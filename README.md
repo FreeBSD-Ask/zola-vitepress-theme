@@ -1,0 +1,2 @@
+# zola-vitepress-theme
+
