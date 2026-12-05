@@ -1,0 +1,76 @@
++++
+title = "从 GitBook 迁移"
+weight = 3
+[extra]
+nav_key = "guide/gitbook"
+edit_path = "guide/gitbook.md"
++++
+
+# 从 GitBook 迁移
+
+GitBook 用 `SUMMARY.md` 描述目录，正文是平铺的 Markdown 文件；Zola 则从内容目录推导章节。`bin/gitbook2zola.ts` 负责在构建时完成这层映射，不修改原书内容。
+
+## 运行转换器
+
+```sh
+bun run bin/gitbook2zola.ts \
+  --source ../FreeBSD-Ask \
+  --output ../site \
+  --base-url https://docs.bsdcn.org \
+  --preset presets/freebsd.json \
+  --theme-path ../zola-vitepress-theme
+```
+
+常用参数：
+
+| 参数 | 说明 |
+| ---- | ---- |
+| `--source` | GitBook 项目根目录（含 `SUMMARY.md`） |
+| `--output` | 生成的 Zola 站点目录 |
+| `--base-url` | 站点根 URL |
+| `--preset` | JSON 预设，提供标题、导航、社交链接、评论等 |
+| `--theme-path` | 把主题链接到 `themes/`，便于本地构建 |
+| `--assets referenced` | 只复制被引用的 `.gitbook/assets` 文件 |
+
+## 转换内容
+
+- 读取 `SUMMARY.md`，生成 `toc.json` 与页面 `weight`；
+- 把 `README.md` 映射为 `_index.md`（Zola 章节）；
+- 把相对 `.md` 链接改写为 `@/` 内部链接；
+- 把 `.gitbook/assets` 与 `public/` 复制到 `static/`；
+- 按 VitePress 规则为标题编号，并写入兼容 VitePress 的锚点 ID；
+- 给每个代码块追加 `label=<书写的语言>`，让标签显示 `sh` 而不是 Giallo 的 `shellscript`；
+- 从 Git 提交时间生成“最后更新于”；
+- 按预设生成 `zola.toml`（含明暗高亮、语言与界面文案配置）、`package.json`、`build.ts` 与 `pagefind.yml`。
+
+## 预设
+
+`presets/freebsd.json` 对应 FreeBSD 中文社区的 VitePress 配置，可用的键包括：
+
+| 键 | 说明 |
+| ---- | ---- |
+| `title`、`description` | 站点标题与描述 |
+| `site_title`、`logo`、`favicon` | 导航栏品牌 |
+| `nav`、`social_links` | 导航与社交链接 |
+| `edit_link_pattern` | “在 GitHub 上编辑此页面”的链接模板 |
+| `default_language` | 默认语言代码（写入 `zola.toml`） |
+| `language_names` | 语言切换器的显示名 |
+| `i18n` | 逐语言界面文案（生成 `[extra.i18n.<lang>]`） |
+| `analytics_google`、`analytics_google_loader` | gtag 配置与加载脚本的 ID |
+| `giscus`、`giscus_repo`、`giscus_repo_id`、`giscus_category`、`giscus_category_id` | 评论 |
+
+## 构建
+
+生成的站点自带 `build.ts`：
+
+```sh
+bun run build
+```
+
+它依次执行 `zola build`、把 `public/feed.xml` 复制为 `public/feed.rss`（Zola 的模板加载器只接受 `html/xml/md/txt/json/ics` 扩展名，无法直接输出 `feed.rss`），并运行 `pagefind --site public` 生成搜索索引。
+
+## 已知差异
+
+- Zola 页面 URL 带尾部斜杠，VitePress 的 `cleanUrls` 不带；由托管平台或反向代理补 `try_files` 即可。
+- Zola 的 TOML 前言与摘要需要转换器补写；原文 Markdown 中的 VitePress 专属语法（如 `::: tip` 容器）需改写为 GitHub 提示块。
+- 页面“最后更新于”取自 Git 提交时间；克隆时若使用了浅克隆，所有页面会落到同一时间。

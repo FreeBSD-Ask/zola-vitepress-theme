@@ -1,0 +1,62 @@
++++
+title = "快速开始"
+weight = 1
+[extra]
+nav_key = "guide/getting-started"
+edit_path = "guide/getting-started.md"
++++
+
+# 快速开始
+
+## 安装 Zola
+
+主题要求 Zola 0.23.0 或更高版本（Tera 2）。可以从 [Zola 发布页](https://github.com/getzola/zola/releases) 下载二进制，或使用包管理器安装。
+
+```sh
+zola --version
+```
+
+## 以主题方式使用
+
+把本仓库放到站点根目录的 `themes/` 下：
+
+```sh
+git submodule add https://github.com/FreeBSD-Ask/zola-vitepress-theme themes/zola-vitepress-theme
+```
+
+在 `zola.toml` 中启用主题：
+
+```toml
+base_url = "https://example.com"
+title = "我的文档"
+theme = "zola-vitepress-theme"
+compile_sass = false # 主题的 Sass 会自动编译
+default_language = "zh-CN"
+
+# 代码块的明暗跟随站点开关，需要这两项
+[markdown.highlighting]
+style = "inline"
+light_theme = "github-light"
+dark_theme = "github-dark"
+add_color_scheme = false
+data_attr_position = "pre"
+```
+
+主题的字体、脚本与样式位于 `static/` 和 `sass/`，Zola 会从 `themes/zola-vitepress-theme/` 自动加载，无需手工复制。
+
+## 生成本地预览
+
+```sh
+zola serve
+```
+
+生产构建与搜索索引：
+
+```sh
+zola build
+bun x pagefind --site public
+```
+
+> **注意**
+>
+> 搜索结果由 Pagefind 在构建后生成。站点若由转换器生成，会自带 `build.ts`，运行 `bun run build` 会依次执行 `zola build`、发布 `/feed.rss` 并运行 `pagefind`（见[从 GitBook 迁移](@/guide/gitbook.md)）。
