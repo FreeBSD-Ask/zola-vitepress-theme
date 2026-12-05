@@ -228,7 +228,7 @@
 }
 
 .vp-doc .footnote-reference a,
-.vp-doc .footnotes-list a[href^="#fr-"] {
+.vp-doc .footnotes-list a[href*='#fr-'] {
   text-decoration: none;
 }
 
@@ -238,11 +238,11 @@
 }
 
 // the site renders the back-reference as 🔼 (markdown-it-footnote override)
-.vp-doc .footnotes-list a[href^="#fr-"] {
+.vp-doc .footnotes-list a[href*='#fr-'] {
   font-size: 0;
 }
 
-.vp-doc .footnotes-list a[href^="#fr-"]::after {
+.vp-doc .footnotes-list a[href*='#fr-']::after {
   content: "🔼";
   font-size: 1rem;
 }

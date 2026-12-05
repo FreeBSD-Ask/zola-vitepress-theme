@@ -1,11 +1,11 @@
 {# Runtime scripts. theme.js covers everything VitePress hydrates: appearance,
    drawers, flyouts, the nav overflow engine, the outline scroll spy, the code
    copy buttons and image zoom. #}
-{% if config.extra.lightbox %}<script defer src="{{ get_url(path='js/medium-zoom.min.js') }}"></script>{% endif %}
+{% if config.extra.lightbox is not defined or config.extra.lightbox %}<script defer src="{{ get_url(path='js/medium-zoom.min.js') }}"></script>{% endif %}
 <script defer src="{{ get_url(path='js/theme.js') }}"></script>
-{% if config.extra.pagefind %}<script defer src="{{ get_url(path='js/search.js') }}"></script>{% endif %}
+{% if config.extra.pagefind is not defined or config.extra.pagefind %}<script defer src="{{ get_url(path='js/search.js') }}"></script>{% endif %}
 {% set doc_content = "" %}{% if page is defined %}{% set_global doc_content = page.content %}{% elif section is defined %}{% set_global doc_content = section.content %}{% endif %}
-{% if config.extra.math and "$" in doc_content %}
+{% if (config.extra.math is not defined or config.extra.math) and "$" in doc_content %}
   <script>
     window.MathJax = {
       tex: {
