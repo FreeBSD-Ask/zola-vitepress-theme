@@ -3,7 +3,9 @@
      { "groups": [ { "title": …, "items": [ { "title", "path"?, "href"?,
                                               "key"?, "keys"?, "titles"?, "children"? } ] } ] }
    `path` entries are Zola internal paths (`@/…`), `href` entries open in a new tab. #}
-{% set toc = load_data(path="toc.json", required=false) %}
+{% set toc_localized = load_data(path="toc." ~ lang ~ ".json", required=false) %}
+{% set toc = toc_localized | default(value=false) %}
+{% if not toc %}{% set toc = load_data(path="toc.json", required=false) %}{% endif %}
 {% if toc and toc.groups %}
 <aside class="VPSidebar" data-sidebar>
   <div class="curtain"></div>

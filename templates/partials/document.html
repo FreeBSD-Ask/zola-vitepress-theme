@@ -1,6 +1,8 @@
 {# Document page shell: nav + local nav + sidebar + VPContent/VPDoc.
    `doc` is a Zola page or section (same fields). The caller sets it. #}
-{% set toc_data = load_data(path="toc.json", required=false) %}
+{% set toc_localized = load_data(path="toc." ~ lang ~ ".json", required=false) %}
+{% set toc_data = toc_localized | default(value=false) %}
+{% if not toc_data %}{% set toc_data = load_data(path="toc.json", required=false) %}{% endif %}
 {% set has_sidebar = toc_data and toc_data.groups %}
 {% set outline_level = config.extra.outline_level | default(value="deep") %}
 {% set outline_min = 2 %}

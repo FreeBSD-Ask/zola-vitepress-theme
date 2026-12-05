@@ -382,6 +382,8 @@ class Converter {
   titlesByLogical = new Map<string, Record<string, string>>();
   /** Group index -> language code -> title. */
   groupTitles: Record<string, string>[] = [];
+  /** Language code -> that language's parsed SUMMARY groups (multilingual). */
+  langGroups = new Map<string, NavGroup[]>();
 
   constructor(options: {
     source: string;
@@ -503,6 +505,7 @@ class Converter {
     const groups = isDefault
       ? this.groups
       : parseSummary(fs.readFileSync(path.join(root, "SUMMARY.md"), "utf8"));
+    this.langGroups.set(lang.code, groups);
 
     const addRecord = (sourceRel: string, logicalRel: string, title: string, group: NavGroup, item: NavItem) => {
       const contentRel = contentPathForSource(logicalRel);
@@ -1039,8 +1042,15 @@ class Converter {
       };
     });
 
-    // VitePress' auto-nav nests every "##" chapter inside the leading H1 group:
-    // one level-0 group, level-1 chapter groups, level-2 pages.
+    return this.nestTocRoots(roots);
+  }
+
+  /**
+   * VitePress' auto-nav nests every "##" chapter inside the leading H1 group:
+   * one level-0 group, level-1 chapter groups, level-2 pages. Kept as one
+   * transform so the global toc.json and the per-language files agree.
+   */
+  nestTocRoots(roots: any[]) {
     if (roots.length > 1 && roots[0].title) {
       const head = roots[0];
       const chapters = roots.slice(1).map((group) => ({
@@ -1061,6 +1071,42 @@ class Converter {
   writeToc() {
     const toc = { groups: this.tocGroups() };
     fs.writeFileSync(path.join(this.output, "toc.json"), JSON.stringify(toc, null, 2) + "\n");
+    if (!this.multi) return;
+    // One sidebar per language: entries missing from a language's SUMMARY.md
+    // must not appear in that language, or they would link to untranslated
+    // pages. The theme reads `toc.<lang>.json` and falls back to `toc.json`.
+    for (const lang of this.langSpecs) {
+      const groups = this.langGroups.get(lang.code);
+      if (!groups) continue;
+      const localized = { groups: this.tocGroupsFor(groups) };
+      fs.writeFileSync(path.join(this.output, `toc.${lang.code}.json`), JSON.stringify(localized, null, 2) + "\n");
+    }
+  }
+
+  /** Same node shape as tocGroups(), built from one language's own SUMMARY. */
+  tocGroupsFor(groups: NavGroup[]) {
+    const build = (items: NavItem[]): any[] =>
+      items.map((item) => {
+        const children = build(item.children);
+        const keys = [
+          ...(item.key ? [item.key] : []),
+          ...children.flatMap((child: any) => child.keys || [])
+        ];
+        const node: any = { title: item.title, children, keys };
+        if (item.path) node.path = item.path;
+        else if (item.href) node.href = item.href;
+        if (item.key) node.key = item.key;
+        return node;
+      });
+    const roots = groups.map((group) => {
+      const items = build(group.items);
+      return {
+        title: group.title,
+        items,
+        keys: items.flatMap((item: any) => item.keys || [])
+      };
+    });
+    return this.nestTocRoots(roots);
   }
 
   copyStaticAssets() {
