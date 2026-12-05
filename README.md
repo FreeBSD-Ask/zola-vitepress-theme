@@ -11,6 +11,8 @@
 - 读取 `SUMMARY.md` 生成侧栏，保留章节层级与页面顺序
 - 兼容 VitePress 的标题编号与锚点 ID
 
+演示站点：<https://freebsd-ask.github.io/zola-vitepress-theme/>，由 `.github/workflows/pages.yml` 把 [FreeBSD-Ask](https://github.com/FreeBSD-Ask/FreeBSD-Ask) 转换成 Zola 站点后发布。
+
 ## 快速开始
 
 要求 Zola 0.23.0 或更高版本（Tera 2）。

@@ -1,0 +1,83 @@
+name: Pages
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Checkout FreeBSD-Ask book
+        uses: actions/checkout@v4
+        with:
+          repository: FreeBSD-Ask/FreeBSD-Ask
+          path: book
+          fetch-depth: 0
+
+      - name: Install Zola
+        run: |
+          curl -sSL https://github.com/getzola/zola/releases/download/v0.23.6/zola-v0.23.6-x86_64-unknown-linux-gnu.tar.gz \
+            | tar -xz -C /usr/local/bin
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+
+      - name: Install theme dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Configure Pages
+        id: pages
+        uses: actions/configure-pages@v5
+        with:
+          enablement: true
+
+      - name: Resolve base URL
+        id: base
+        run: |
+          ORIGIN="${{ steps.pages.outputs.origin }}"
+          ORIGIN="${ORIGIN/http:\/\//https:\/\/}"
+          echo "url=${ORIGIN%/}${{ steps.pages.outputs.base_path }}" >> "$GITHUB_OUTPUT"
+
+      - name: Convert the book
+        run: |
+          bun run bin/gitbook2zola.ts \
+            --source book \
+            --output demo \
+            --base-url "${{ steps.base.outputs.url }}" \
+            --preset presets/freebsd.json \
+            --theme-path .
+
+      - name: Build the demo site
+        working-directory: demo
+        run: |
+          bun install
+          bun run build
+
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: demo/public
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

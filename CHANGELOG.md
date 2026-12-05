@@ -9,6 +9,8 @@
 - 图片恢复为 eager 加载（VitePress 2.0.0-alpha.21 的 `markdown.image.lazyLoading` 尚未生效）。
 - 转换器修正预设 `i18n` 表可能把后续 `[extra]` 键并入子表的问题；`[extra.i18n.<lang>]` 统一写到配置末尾。
 - 数学公式升级到 MathJax 4.1.3（New Computer Modern 字体）。TeX 扩展与 SVG 字体动态范围随主题分发，`loader.paths.fonts` 指向本地副本，渲染不访问 CDN；语音与 Braille worker 不启用，与 VitePress 站保持一致。
+- 新增 GitHub Pages 工作流：检出 FreeBSD-Ask 书稿、用转换器生成演示站并发布，用于和 docs.bsdcn.org 逐项比对。
+- 修正社交链接里 `get_url` 结果被斜杠替换逻辑破坏的问题（`https://` 被压成 `https:/`）。
 
 ## 0.2.0 — 2026-12-05
 
