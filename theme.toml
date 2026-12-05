@@ -1,0 +1,112 @@
+name = "zola-vitepress-theme"
+description = "A Zola theme that reproduces the VitePress default theme used by the FreeBSD Chinese community, with first-class support for GitBook books (SUMMARY.md) and native Zola multilingual sites."
+license = "BSD-2-Clause"
+homepage = "https://github.com/FreeBSD-Ask/zola-vitepress-theme"
+min_version = "0.23.0"
+demo = ""
+
+[extra]
+
+# Branding ------------------------------------------------------------------
+# Empty values fall back to the site title / no logo.
+site_title = ""
+logo = ""
+logo_width = 24
+logo_height = 24
+favicon = "favicon.ico"
+# Public feed URL for autodiscovery (e.g. "/feed.rss" served by a host alias).
+# Empty falls back to the feed_filenames Zola generates.
+feed_url = ""
+
+# Navigation ----------------------------------------------------------------
+# Example:
+# nav = [
+#   { text = "目录", link = "@/mu-lu.md", texts = { en = "Contents" } },
+#   { text = "GitHub", link = "https://github.com/FreeBSD-Ask/FreeBSD-Ask" },
+# ]
+nav = []
+
+# Social links shown next to the appearance switch. `icon` is a Simple Icons
+# name the theme precompiles (bilibili, discord, github, gitlab, gitee,
+# mastodon, rss, telegram, x, youtube) or an inline `{ svg = "<svg …>" }`.
+# Example: social_links = [{ icon = "rss", link = "/feed.rss", label = "RSS" }]
+social_links = []
+
+# UI strings ----------------------------------------------------------------
+# Defaults mirror the FreeBSD 中文社区 VitePress configuration. Per-language
+# overrides live in `extra.i18n.<lang>` (VitePress `locales.*.themeConfig`).
+nav_menu_label = "Main Navigation"
+menu_label = "Menu"
+extra_menu_label = "More options"
+skip_to_content_label = "Skip to content"
+outline_label = "此页目录"
+# "deep" (h2–h6), a single level (2–6), or [min, max].
+outline_level = "deep"
+sidebar_menu_label = "目录"
+return_to_top_label = "回到顶部"
+dark_mode_switch_label = "主题"
+light_mode_switch_title = "切换到浅色模式"
+dark_mode_switch_title = "切换到深色模式"
+lang_menu_label = "多语言"
+search_label = "搜索"
+search_placeholder = "搜索文档"
+search_empty_text = "空空如也"
+search_heading = "共: {{searchResult}} 条结果"
+search_close = "Close search"
+search_detail = "Display detailed list"
+search_reset = "Reset search"
+search_by = "Search by"
+search_select = "to select"
+search_navigate = "to navigate"
+not_found = { code = "404 - 页面未找到", title = "页面未找到", quote = "哎呀，抱歉！您访问的页面好像去“捉迷藏”了，没找着呀！", link_text = "返回首页", link = "", link_label = "go to home" }
+
+# Document page -------------------------------------------------------------
+edit_link_text = "在 GitHub 上编辑此页面"
+# Use :path as the placeholder for the page path relative to content/.
+# Example: edit_link_pattern = "https://github.com/user/repo/edit/main/:path"
+edit_link_pattern = ""
+last_updated_text = "最后更新于"
+prev_text = "上一页"
+next_text = "下一页"
+
+# Localisation --------------------------------------------------------------
+# Display names for the language switcher, keyed by Zola language code
+# (VitePress `locales.*.label`). Example:
+#   [extra.language_names]
+#   "zh-CN" = "简体中文"
+#   en = "English"
+language_names = {}
+# Per-language UI strings, keyed by language code then by the keys above.
+# Example:
+#   [extra.i18n.en]
+#   outline_label = "On this page"
+i18n = {}
+
+# Features ------------------------------------------------------------------
+math = true
+lightbox = true
+pagefind = true
+giscus = false
+
+# Comments (Giscus). Set `giscus = true` and fill in the identifiers.
+giscus_repo = ""
+giscus_repo_id = ""
+giscus_category = ""
+giscus_category_id = ""
+giscus_mapping = "pathname"
+giscus_lang = "zh-CN"
+
+# Analytics is opt-in: `analytics_google = "G-XXXXXXXXXX"`.
+# `analytics_google_loader` is the id of the gtag loader script; it defaults to
+# `analytics_google` (the FreeBSD 中文社区 site loads and configures two ids).
+analytics_google = ""
+analytics_google_loader = ""
+
+[author]
+name = "FreeBSD 中文社区"
+homepage = "https://bsdcn.org"
+
+[original]
+author = "VitePress"
+homepage = "https://vitepress.dev"
+repo = "https://github.com/vuejs/vitepress"

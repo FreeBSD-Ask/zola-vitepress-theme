@@ -134,3 +134,15 @@ dist
 .yarn/build-state.yml
 .yarn/install-state.gz
 .pnp.*
+
+# Zola
+public/
+.zola/
+sass/.sass-cache/
+
+# Bun
+node_modules/
+bun.lockb
+
+# Local test output
+test-output/

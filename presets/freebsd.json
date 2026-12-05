@@ -1,0 +1,52 @@
+{
+  "title": "FreeBSD 从入门到跑路",
+  "description": "FreeBSD 从入门到跑路",
+  "site_title": "FreeBSD 中文社区",
+  "logo": "logo.svg",
+  "favicon": "favicon.ico",
+  "nav": [
+    {
+      "text": "QQ 群 787969044",
+      "link": "https://qm.qq.com/q/cX5mpJ36gg"
+    },
+    {
+      "text": "FreeBSD 中文社区",
+      "link": "https://bsdcn.org"
+    },
+    {
+      "text": "回到主站",
+      "link": "https://book.bsdcn.org"
+    },
+    {
+      "text": "目录",
+      "link": "@/mu-lu.md"
+    },
+    {
+      "text": "视频教程Ⅰ",
+      "link": "https://www.bilibili.com/video/BV1Qji2YLEgS/"
+    },
+    {
+      "text": "视频教程Ⅱ",
+      "link": "https://www.bilibili.com/video/BV12m4y1w7FS/"
+    }
+  ],
+  "social_links": [
+    {
+      "icon": "rss",
+      "link": "/feed.rss",
+      "label": "RSS"
+    }
+  ],
+  "edit_link_pattern": "https://github.com/FreeBSD-Ask/FreeBSD-Ask/edit/main/:path",
+  "analytics_google": "G-31WQ8W3FF6",
+  "giscus": true,
+  "giscus_repo": "FreeBSD-Ask/Handbook-giscus-discussions",
+  "giscus_repo_id": "R_kgDOIFzFKw",
+  "giscus_category": "General",
+  "giscus_category_id": "DIC_kwDOIFzFK84CRsdz",
+  "default_language": "zh-CN",
+  "analytics_google_loader": "G-GKTJ5MJJ58",
+  "language_names": {
+    "zh-CN": "简体中文"
+  }
+}

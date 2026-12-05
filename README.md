@@ -1,2 +1,149 @@
 # zola-vitepress-theme
 
+把 [FreeBSD 中文社区](https://bsdcn.org) 使用的 VitePress 2 默认主题迁移到 [Zola](https://www.getzola.org/) 的主题。版式、字体、配色、数学公式、代码块与移动端交互按该站的 VitePress 配置逐项复刻，并提供从 GitBook（`SUMMARY.md`）项目导入内容的转换器。
+
+- 固定导航栏、左侧栏、右侧页内目录、文档页脚与 404 页面
+- VitePress 2 的优先级溢出导航（`⋯` 菜单）、语言切换浮层与移动端抽屉
+- 标题渐变、品牌色、OLED 纯黑夜间模式、首行缩进与引用块样式
+- MathJax 数学公式、行号、语言标签与复制按钮、medium-zoom 图片缩放
+- Pagefind 中文搜索、`Ctrl K` 快捷键与模态结果面板
+- 原生 Zola 多语言：`config.languages`、`page.translations` 与逐语言字体栈
+- 读取 `SUMMARY.md` 生成侧栏，保留章节层级与页面顺序
+- 兼容 VitePress 的标题编号与锚点 ID
+
+## 快速开始
+
+要求 Zola 0.23.0 或更高版本（Tera 2）。
+
+```sh
+git submodule add https://github.com/FreeBSD-Ask/zola-vitepress-theme themes/zola-vitepress-theme
+```
+
+在站点 `zola.toml` 中启用主题：
+
+```toml
+base_url = "https://example.com"
+title = "我的文档"
+theme = "zola-vitepress-theme"
+compile_sass = false
+default_language = "zh-CN"
+
+# 代码块：主题的明暗开关依赖这两项
+[markdown.highlighting]
+style = "inline"
+light_theme = "github-light"
+dark_theme = "github-dark"
+add_color_scheme = false
+data_attr_position = "pre"
+```
+
+主题的 Sass、字体与脚本位于 `sass/` 与 `static/`，由 Zola 从 `themes/` 自动加载，无需复制。随后运行 `zola serve`。
+
+## 目录结构
+
+| 路径 | 说明 |
+| ---- | ---- |
+| `theme.toml` | 主题元数据与默认配置 |
+| `templates/` | Tera 模板与组件（`components/` 为可复用组件） |
+| `sass/` | 主题样式；`sass/vendor/` 是 VitePress 上游样式表的逐字副本 |
+| `static/fonts/` | Inter、Inter Core、霞鹜文楷屏幕阅读版与等宽版字体子集 |
+| `static/js/` | 主题交互、Pagefind 搜索、medium-zoom 与 MathJax |
+| `bin/gitbook2zola.ts` | GitBook → Zola 内容转换器 |
+| `bin/build-fonts.ts` | 从 npm 包重建 `static/css/fonts.css` 与字体文件 |
+| `bin/build-icons.ts` | 从 Simple Icons 生成 `vpi-simple-icons-*` 图标样式 |
+| `bin/sync-vitepress-css.ts` | 同步 VitePress 上游的无作用域样式表 |
+| `presets/freebsd.json` | FreeBSD 中文社区站点预设 |
+| `content/`、`zola.toml` | 可直接运行的演示站点 |
+
+## 字体
+
+`zh-CN` 页面的正文字体栈以 **霞鹜文楷屏幕阅读版**（`LXGW WenKai GB Screen`）打头，其后是 `Inter Core` 与系统 CJK 字体；粗体沿用正文字体栈，不另切字体。`ja`、`ko` 页面采用 VitePress 2 的默认语言字体栈。Noto Sans SC 不再随主题分发。
+
+字体文件与 `static/css/fonts.css` 可用 `bun run bin/build-fonts.ts` 重新生成；版本与来源见文件头注释。
+
+## 搜索
+
+搜索界面由 Pagefind 提供，样式与交互移植自 `vitepress-plugin-pagefind` 0.4.22（线上站所用版本）。索引需要在 `zola build` 之后生成：
+
+```sh
+zola build
+bun x pagefind --site public
+```
+
+站点若由 `bin/gitbook2zola.ts` 生成，会自带 `build.ts`，运行 `bun run build` 即可完成这两步，并把 `public/feed.xml` 复制为 `/feed.rss`（Zola 的模板加载器只接受 `html/xml/md/txt/json/ics` 扩展名，`feed.rss` 只能由构建步骤发布到历史地址）。
+
+## 多语言
+
+主题使用 Zola 原生的多语言机制：
+
+```toml
+default_language = "zh-CN"
+
+[languages.en]
+title = "My docs (EN)"
+[languages.en.translations]
+language_name = "English"
+
+[extra.language_names]
+"zh-CN" = "简体中文"
+en = "English"
+
+[extra.i18n.en]
+outline_label = "On this page"
+```
+
+- 语言代码即 `<html lang>`，也是页面翻译文件的后缀（`page.en.md`）；
+- `extra.language_names` 提供切换器里的显示名（对应 VitePress `locales.*.label`）；
+- `extra.i18n.<lang>` 覆盖界面文案（VitePress `locales.*.themeConfig`）。Zola 不会把当前语言的 `[translations]` 表暴露给模板，因此逐语言文案走 `extra`；
+- 切换器按 VitePress 渲染三种形态：导航栏浮层、移动端折叠面板、`⋯` 菜单分组。目标页面存在译文时直接链接译文，否则回到该语言首页，避免死链。
+
+## 数学公式
+
+页面包含 `$` 时主题会加载 MathJax（`static/js/mathjax/tex-svg.js`）。块级公式使用 `$$...$$`；转换器会把跨行公式包进原始 HTML 块，避免 CommonMark 把 LaTeX 中的 `\\` 当作转义。
+
+## 从 GitBook 迁移
+
+```sh
+bun run bin/gitbook2zola.ts \
+  --source ../FreeBSD-Ask \
+  --output ../site \
+  --base-url https://docs.bsdcn.org \
+  --preset presets/freebsd.json \
+  --theme-path ../zola-vitepress-theme
+```
+
+转换器会：
+
+1. 解析 `SUMMARY.md`，生成 `toc.json` 与页面 `weight`；
+2. 把 `README.md` 映射为 `_index.md`，保留章节与页面顺序；
+3. 把相对 `.md` 链接改写为 `@/` 内部链接，把 `.gitbook/assets` 与 `public/` 复制到 `static/`；
+4. 按 VitePress 规则为 H2–H6 编号，并写入与 VitePress 一致的锚点 ID；
+5. 给代码块追加 `label=` 标注，保留作者书写时的语言别名（`sh` 不会显示为 `shellscript`）；
+6. 从 Git 提交时间生成“最后更新于”；
+7. 生成可直接运行的 `package.json` 与 `build.ts`。
+
+详细说明与已知差异见演示站的 `content/guide/gitbook.md`。
+
+## 与 VitePress 的差异
+
+- Zola 的页面 URL 默认带尾部斜杠，VitePress 的 `cleanUrls` 不带。
+- VitePress 的 `::: tip` 容器语法不在 Zola 的 Markdown 解析范围内，请使用 GitHub 提示块（`> [!TIP]`）或普通引用块。
+- 代码块的包装元素由 CSS 直接作用在 `pre.giallo` 上（Zola 不提供包装钩子），复制按钮由脚本追加；行号由 CSS 计数器生成，滚动时固定。
+- 导航栏搜索框左缘与正文首字对齐（正文有 2em 首行缩进），因此比正文栏左缘再右移 2rem。
+- 主题按 FreeBSD 中文社区的配置只渲染一个 RSS 入口，不复刻该站由插件叠加出的重复图标。
+
+## 开发
+
+演示站点就是主题仓库本身：
+
+```sh
+bun install
+bun run build   # zola build + feed.rss 别名 + pagefind
+bun run serve   # zola serve
+```
+
+上游样式与字体的同步脚本需要网络：`bin/sync-vitepress-css.ts`、`bin/build-fonts.ts`、`bin/build-icons.ts`，均支持 `--check` 以校验仓库中的产物是否过期。
+
+## 许可与致谢
+
+主题以 BSD-2-Clause 许可发布。VitePress、Inter、霞鹜文楷、MathJax、medium-zoom、Pagefind、Simple Icons 与 Lucide 的许可见 [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md)。

@@ -1,0 +1,114 @@
+{
+  "groups": [
+    {
+      "title": "Table of contents",
+      "keys": [
+        "_index",
+        "guide/getting-started",
+        "guide/configuration",
+        "guide/gitbook",
+        "reference/markdown",
+        "reference/math"
+      ],
+      "items": [
+        {
+          "title": "简介",
+          "path": "@/_index.md",
+          "key": "_index",
+          "keys": [
+            "_index"
+          ],
+          "children": [],
+          "titles": {
+            "en": "Introduction"
+          }
+        },
+        {
+          "title": "指南",
+          "keys": [
+            "guide/getting-started",
+            "guide/configuration",
+            "guide/gitbook"
+          ],
+          "children": [
+            {
+              "title": "快速开始",
+              "path": "@/guide/getting-started.md",
+              "key": "guide/getting-started",
+              "keys": [
+                "guide/getting-started"
+              ],
+              "children": [],
+              "titles": {
+                "en": "Getting started"
+              }
+            },
+            {
+              "title": "站点配置",
+              "path": "@/guide/configuration.md",
+              "key": "guide/configuration",
+              "keys": [
+                "guide/configuration"
+              ],
+              "children": [],
+              "titles": {
+                "en": "Configuration"
+              }
+            },
+            {
+              "title": "从 GitBook 迁移",
+              "path": "@/guide/gitbook.md",
+              "key": "guide/gitbook",
+              "keys": [
+                "guide/gitbook"
+              ],
+              "children": [],
+              "titles": {
+                "en": "Migrating from GitBook"
+              }
+            }
+          ],
+          "titles": {
+            "en": "Guide"
+          }
+        },
+        {
+          "title": "参考",
+          "keys": [
+            "reference/markdown",
+            "reference/math"
+          ],
+          "children": [
+            {
+              "title": "Markdown 支持",
+              "path": "@/reference/markdown.md",
+              "key": "reference/markdown",
+              "keys": [
+                "reference/markdown"
+              ],
+              "children": [],
+              "titles": {
+                "en": "Markdown"
+              }
+            },
+            {
+              "title": "数学公式",
+              "path": "@/reference/math.md",
+              "key": "reference/math",
+              "keys": [
+                "reference/math"
+              ],
+              "children": [],
+              "titles": {
+                "en": "Math"
+              }
+            }
+          ],
+          "titles": {
+            "en": "Reference"
+          }
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,13 @@
+{
+  "name": "zola-vitepress-theme",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "bun run build.ts",
+    "serve": "zola serve",
+    "check": "zola check"
+  },
+  "devDependencies": {
+    "pagefind": "^1.4.0"
+  }
+}

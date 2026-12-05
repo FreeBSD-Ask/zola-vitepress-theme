@@ -1,0 +1,72 @@
+base_url = "http://localhost:1111"
+title = "Zola VitePress 主题"
+description = "复刻 FreeBSD 中文社区 VitePress 主题的 Zola 主题，支持 GitBook 目录结构"
+default_language = "zh-CN"
+compile_sass = true
+minify_html = false
+build_search_index = false
+generate_feeds = true
+feed_filenames = ["feed.xml"]
+feed_limit = 20
+generate_sitemap = true
+generate_robots_txt = true
+skip_content_templating = ["**/*.md"]
+
+[slugify]
+paths = "safe"
+taxonomies = "on"
+anchors = "on"
+
+[markdown]
+smart_punctuation = false
+bottom_footnotes = true
+lazy_async_image = true
+github_alerts = true
+insert_anchor_links = "right"
+external_links_target_blank = true
+external_links_no_referrer = true
+external_links_external = false
+
+[markdown.highlighting]
+style = "inline"
+light_theme = "github-light"
+dark_theme = "github-dark"
+error_on_missing_language = false
+data_attr_position = "pre"
+add_color_scheme = false
+
+[link_checker]
+internal_level = "error"
+
+[extra]
+site_title = "Zola VitePress 主题"
+logo = "logo.svg"
+favicon = "logo.svg"
+feed_url = "http://localhost:1111/feed.rss"
+lang_menu_label = "多语言"
+# 多语言站点：语言代码即 <html lang> 与页面文件后缀；显示名放 language_names，
+# 逐语言界面文案放 extra.i18n.<lang>。示例：
+# [languages.en]
+# title = "Zola VitePress theme"
+# [languages.en.translations]
+# language_name = "English"
+# [extra.language_names]
+# "zh-CN" = "简体中文"
+# en = "English"
+# [extra.i18n.en]
+# outline_label = "On this page"
+outline_level = "deep"
+nav = [
+  { text = "简介", texts = { en = "Introduction" }, link = "@/_index.md" },
+  { text = "快速开始", texts = { en = "Getting started" }, link = "@/guide/getting-started.md" },
+  { text = "GitBook 迁移", texts = { en = "GitBook migration" }, link = "@/guide/gitbook.md" },
+  { text = "GitHub", link = "https://github.com/FreeBSD-Ask/zola-vitepress-theme" }
+]
+social_links = [
+  { icon = "rss", link = "/feed.rss", label = "RSS" },
+  { icon = "github", link = "https://github.com/FreeBSD-Ask/zola-vitepress-theme", label = "GitHub" }
+]
+edit_link_pattern = "https://github.com/FreeBSD-Ask/zola-vitepress-theme/edit/main/content/:path"
+edit_link_text = "在 GitHub 上编辑此页面"
+giscus = false
+analytics_google = ""

@@ -1,0 +1,1034 @@
+#!/usr/bin/env bun
+/**
+ * gitbook2zola — convert a GitBook project into a Zola site using
+ * zola-vitepress-theme.
+ *
+ * The converter is deliberately a build-time tool: GitBook keeps navigation in
+ * SUMMARY.md and content in flat Markdown files, while Zola derives pages and
+ * sections from the content tree. This script bridges the two without patching
+ * either format:
+ *
+ *   - SUMMARY.md                     -> toc.json (sidebar) + page weights
+ *   - README.md / dir/README.md      -> _index.md (Zola sections)
+ *   - relative *.md links            -> @/ internal links (validated by Zola)
+ *   - .gitbook/assets and public/    -> static/ assets
+ *   - VitePress heading numbering    -> written into the generated Markdown
+ *
+ * Usage:
+ *   bun run bin/gitbook2zola.ts --source ../FreeBSD-Ask --output ../site \
+ *     --base-url https://docs.bsdcn.org --preset presets/freebsd.json
+ */
+
+import fs from "node:fs";
+import path from "node:path";
+
+type NavItem = {
+  title: string;
+  target?: string;
+  href?: string;
+  key?: string;
+  path?: string;
+  editPath?: string;
+  children: NavItem[];
+  keys?: string[];
+};
+
+type NavGroup = {
+  title: string;
+  items: NavItem[];
+  keys?: string[];
+};
+
+type PageRecord = {
+  sourceRel: string;
+  contentRel: string;
+  key: string;
+  title: string;
+  group: NavGroup;
+  item: NavItem;
+};
+
+const EXTERNAL_RE = /^(?:[a-z][a-z0-9+.-]*:|\/\/)/i;
+const MD_RE = /\.md$/i;
+
+function parseArgs(argv: string[]) {
+  const args: Record<string, string | boolean> = {};
+  for (let i = 0; i < argv.length; i++) {
+    const arg = argv[i];
+    if (!arg.startsWith("--")) continue;
+    const key = arg.slice(2);
+    const next = argv[i + 1];
+    if (!next || next.startsWith("--")) {
+      args[key] = true;
+    } else {
+      args[key] = next;
+      i++;
+    }
+  }
+  return args;
+}
+
+function posix(p: string) {
+  return p.split(path.sep).join("/");
+}
+
+function ensureDir(dir: string) {
+  fs.mkdirSync(dir, { recursive: true });
+}
+
+function escapeToml(value: string) {
+  return JSON.stringify(value);
+}
+
+function stripInlineMarkdown(text: string) {
+  return text
+    .replace(/!\[([^\]]*)\]\([^)]*\)/g, "$1")
+    .replace(/\[([^\]]*)\]\([^)]*\)/g, "$1")
+    .replace(/[*_~`]/g, "")
+    .replace(/<[^>]+>/g, "")
+    .trim();
+}
+
+function decodeTarget(target: string) {
+  try {
+    return decodeURI(target);
+  } catch {
+    return target;
+  }
+}
+
+function encodePath(p: string) {
+  return p
+    .split("/")
+    .map((part) => encodeURIComponent(part))
+    .join("/");
+}
+
+function parseSummary(summary: string): NavGroup[] {
+  const groups: NavGroup[] = [];
+  let current: NavGroup = { title: "", items: [] };
+  groups.push(current);
+  const stack: Array<{ indent: number; item: NavItem }> = [];
+  let inFence = false;
+
+  const lines = summary.split(/\r?\n/);
+  for (const line of lines) {
+    if (/^\s*```/.test(line)) {
+      inFence = !inFence;
+      continue;
+    }
+    if (inFence) continue;
+
+    const h1 = line.match(/^#\s+(.+?)\s*$/);
+    if (h1) {
+      current = { title: stripInlineMarkdown(h1[1]), items: [] };
+      groups.push(current);
+      stack.length = 0;
+      continue;
+    }
+
+    const h2 = line.match(/^##\s+(.+?)\s*$/);
+    if (h2) {
+      current = { title: stripInlineMarkdown(h2[1]), items: [] };
+      groups.push(current);
+      stack.length = 0;
+      continue;
+    }
+
+    if (/^\s*(?:\*\*\*|---|___)\s*$/.test(line)) continue;
+
+    const itemMatch = line.match(/^(\s*)[*-]\s+(.*)$/);
+    if (!itemMatch) continue;
+
+    const indent = itemMatch[1].replace(/\t/g, "  ").length;
+    const raw = itemMatch[2].trim();
+    const link = raw.match(/^\[(.*?)\]\((.*?)\)\s*$/);
+    let title: string;
+    let target: string | undefined;
+    if (link) {
+      title = stripInlineMarkdown(link[1]);
+      target = link[2].trim();
+    } else {
+      title = stripInlineMarkdown(raw);
+    }
+    const item: NavItem = { title, target, children: [] };
+
+    while (stack.length && indent <= stack[stack.length - 1].indent) {
+      stack.pop();
+    }
+    if (stack.length) {
+      stack[stack.length - 1].item.children.push(item);
+    } else {
+      current.items.push(item);
+    }
+    stack.push({ indent, item });
+  }
+
+  return groups.filter((group) => group.title || group.items.length);
+}
+
+function walkMarkdown(root: string, skipDirs: Set<string>) {
+  const files: string[] = [];
+  function walk(rel: string) {
+    const abs = rel ? path.join(root, rel) : root;
+    for (const entry of fs.readdirSync(abs, { withFileTypes: true })) {
+      if (entry.name.startsWith(".")) {
+        if (entry.name === ".gitbook" && !rel) continue;
+        if (entry.name === ".github" || entry.name === ".vitepress" || entry.name === ".vuepress") continue;
+      }
+      const childRel = rel ? `${rel}/${entry.name}` : entry.name;
+      if (entry.isDirectory()) {
+        if (skipDirs.has(entry.name)) continue;
+        walk(childRel);
+      } else if (/\.md$/i.test(entry.name)) {
+        files.push(childRel);
+      }
+    }
+  }
+  walk("");
+  return files;
+}
+
+function firstHeading(markdown: string) {
+  const match = markdown.match(/^#\s+(.+?)\s*$/m);
+  return match ? stripInlineMarkdown(match[1]) : "";
+}
+
+function contentPathForSource(sourceRel: string) {
+  const normalized = posix(sourceRel);
+  const parts = normalized.split("/");
+  const file = parts.pop()!;
+  if (file.toLowerCase() === "readme.md") {
+    return parts.length ? `${parts.join("/")}/_index.md` : "_index.md";
+  }
+  // VitePress serves both README.md and index.md as the directory route
+  // (`/dir/`), so both become the Zola section index.
+  if (file.toLowerCase() === "index.md") {
+    return parts.length ? `${parts.join("/")}/_index.md` : "_index.md";
+  }
+  return normalized;
+}
+
+function urlDepth(contentRel: string) {
+  const parts = posix(contentRel).split("/");
+  const file = parts.pop()!;
+  if (file === "_index.md" || file === "index.md") return parts.length;
+  return parts.length + 1;
+}
+
+function relativePrefix(depth: number) {
+  return depth ? "../".repeat(depth) : "";
+}
+
+/**
+ * Slugify exactly like VitePress' @mdit-vue/shared, so the heading ids stay
+ * compatible with existing deep links.
+ */
+function vitepressSlug(text: string) {
+  return text
+    .normalize("NFKD")
+    .replace(/[\u0300-\u036F]/g, "")
+    .replace(/[\u0000-\u001f]/g, "")
+    .replace(/[\s~`!@#$%^&*()\-_+=[\]{}|\\;:"'“”‘’<>,.?/]+/g, "-")
+    .replace(/-{2,}/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .replace(/^(\d)/, "_$1")
+    .toLowerCase();
+}
+
+function rewriteHeadings(markdown: string) {
+  let h1Prefix = "";
+  let skipNumbering = false;
+  const counters = new Array(7).fill(0);
+  const seen = new Map<string, number>();
+  let inFence = false;
+  let fenceMarker = "";
+  const out: string[] = [];
+
+  const uniqueSlug = (base: string) => {
+    if (!base) return "";
+    const count = seen.get(base) ?? 0;
+    seen.set(base, count + 1);
+    return count === 0 ? base : `${base}-${count}`;
+  };
+
+  for (const line of markdown.split(/\r?\n/)) {
+    const fence = line.match(/^\s*(```+|~~~+)/);
+    if (fence) {
+      if (!inFence) {
+        inFence = true;
+        fenceMarker = fence[1][0];
+      } else if (fence[1][0] === fenceMarker) {
+        inFence = false;
+      }
+      out.push(line);
+      continue;
+    }
+    if (inFence) {
+      out.push(line);
+      continue;
+    }
+
+    const heading = line.match(/^(#{1,6})\s+(.*)$/);
+    if (!heading) {
+      out.push(line);
+      continue;
+    }
+
+    const hashes = heading[1];
+    const level = hashes.length;
+    let text = heading[2].trim();
+    let explicitId = "";
+    const idMatch = text.match(/^(.*?)\s*\{#([^}]+)\}\s*$/);
+    if (idMatch) {
+      text = idMatch[1];
+      explicitId = idMatch[2];
+    }
+
+    if (explicitId) seen.set(explicitId, (seen.get(explicitId) ?? 0) + 1);
+    const slug = explicitId || uniqueSlug(vitepressSlug(stripInlineMarkdown(text)));
+
+    if (level === 1) {
+      const match = text.match(/^(\d+\.\d+)\s+/);
+      if (match) {
+        h1Prefix = match[1];
+        skipNumbering = false;
+        counters.fill(0, 2);
+      } else {
+        h1Prefix = "";
+        skipNumbering = true;
+      }
+      out.push(`${hashes} ${text} {#${slug}}`);
+      continue;
+    }
+
+    let numbered = text;
+    if (!skipNumbering && h1Prefix) {
+      counters[level]++;
+      for (let deeper = level + 1; deeper <= 6; deeper++) counters[deeper] = 0;
+      const parts = [h1Prefix];
+      for (let l = 2; l <= level; l++) parts.push(String(counters[l]));
+      numbered = `${parts.join(".")} ${text}`;
+    }
+    out.push(`${hashes} ${numbered} {#${slug}}`);
+  }
+
+  return out.join("\n");
+}
+
+/**
+ * Keep the fence's typed language as `label=` metadata. Giallo resolves aliases
+ * to a canonical grammar name (`sh` → `shellscript`), while VitePress prints the
+ * fence text verbatim; Zola passes unknown key=value pairs through as data-*
+ * attributes, and the theme reads `data-label` for the code-block tag.
+ */
+function annotateFenceLanguage(info: string) {
+  const trimmed = info.trim();
+  if (!trimmed || trimmed.includes("label=")) return info;
+  const lang = trimmed.match(/^([^\s,{]+)/)?.[1];
+  if (!lang) return info;
+  return `${trimmed},label=${lang}`;
+}
+
+class Converter {
+  source: string;
+  output: string;
+  contentDir: string;
+  staticDir: string;
+  assetMode: "all" | "referenced";
+  useGit: boolean;
+  baseUrl: string;
+  themeName: string;
+  themePath?: string;
+  preset: Record<string, any>;
+  copiedAssets = new Set<string>();
+  warnings: string[] = [];
+  pages = new Map<string, PageRecord>();
+  orderedPages: PageRecord[] = [];
+  groups: NavGroup[] = [];
+  dirTitles = new Map<string, { title: string; weight: number }>();
+
+  constructor(options: {
+    source: string;
+    output: string;
+    baseUrl: string;
+    themeName: string;
+    themePath?: string;
+    assetMode: "all" | "referenced";
+    useGit: boolean;
+    preset: Record<string, any>;
+  }) {
+    this.source = path.resolve(options.source);
+    this.output = path.resolve(options.output);
+    this.contentDir = path.join(this.output, "content");
+    this.staticDir = path.join(this.output, "static");
+    this.baseUrl = options.baseUrl.replace(/\/$/, "");
+    this.themeName = options.themeName;
+    this.themePath = options.themePath ? path.resolve(options.themePath) : undefined;
+    this.assetMode = options.assetMode;
+    this.useGit = options.useGit;
+    this.preset = options.preset;
+  }
+
+  /** Language code of the book's default language (file names carry it). */
+  defaultLanguage() {
+    return String(this.preset.default_language || "zh");
+  }
+
+  log(message: string) {
+    console.log(message);
+  }
+
+  warn(message: string) {
+    this.warnings.push(message);
+    console.warn(`warning: ${message}`);
+  }
+
+  run() {
+    const summaryPath = path.join(this.source, "SUMMARY.md");
+    if (!fs.existsSync(summaryPath)) {
+      throw new Error(`SUMMARY.md not found in ${this.source}`);
+    }
+    const summary = fs.readFileSync(summaryPath, "utf8");
+    this.groups = parseSummary(summary);
+    if (!this.groups.length) throw new Error("SUMMARY.md contains no navigation items");
+
+    this.prepareOutput();
+    this.collectPages();
+    this.assignPrevNext();
+    this.writePages();
+    this.writeSections();
+    this.writeToc();
+    this.copyStaticAssets();
+    this.writeConfig();
+    this.writeBuildFiles();
+    this.linkTheme();
+    this.log(`\nDone: ${this.pages.size} pages, ${this.groups.length} sidebar groups`);
+    if (this.warnings.length) {
+      this.log(`Warnings: ${this.warnings.length} (see above)`);
+    }
+  }
+
+  prepareOutput() {
+    ensureDir(this.contentDir);
+    ensureDir(this.staticDir);
+    ensureDir(path.join(this.output, "themes"));
+  }
+
+  collectPages() {
+    const skipDirs = new Set(["node_modules", "themes", "public", ".gitbook", "target", "dist", "build"]);
+    const allMd = walkMarkdown(this.source, skipDirs);
+    const allMdSet = new Set(allMd.map(posix));
+
+    let order = 0;
+    for (let g = 0; g < this.groups.length; g++) {
+      const group = this.groups[g];
+      this.walkItems(group.items, (item) => {
+        if (!item.target) return;
+        if (EXTERNAL_RE.test(item.target)) {
+          item.href = item.target;
+          return;
+        }
+        const clean = decodeTarget(item.target.split("#")[0].split("?")[0]);
+        if (!MD_RE.test(clean)) return;
+        const sourceRel = posix(path.posix.normalize(clean.replace(/^\/+/, "")));
+        if (!allMdSet.has(sourceRel)) {
+          this.warn(`SUMMARY references missing file: ${sourceRel}`);
+          return;
+        }
+        const contentRel = contentPathForSource(sourceRel);
+        const key = sourceRel.replace(/\.md$/i, "");
+        item.key = key;
+        item.path = `@/${contentRel}`;
+        item.editPath = sourceRel;
+        const record: PageRecord = {
+          sourceRel,
+          contentRel,
+          key,
+          title: item.title || firstHeading(fs.readFileSync(path.join(this.source, sourceRel), "utf8")),
+          group,
+          item
+        };
+        this.pages.set(sourceRel, record);
+        this.orderedPages.push(record);
+        order++;
+        const dir = path.posix.dirname(contentRel);
+        if (dir !== "." && !this.dirTitles.has(dir)) {
+          this.dirTitles.set(dir, { title: group.title, weight: g });
+        }
+      });
+    }
+
+    // Copy every non-SUMMARY Markdown file too: VitePress renders all .md pages,
+    // even when they are not listed in SUMMARY.md.
+    for (const sourceRel of allMd) {
+      if (sourceRel === "SUMMARY.md") continue;
+      if (this.pages.has(sourceRel)) continue;
+      const contentRel = contentPathForSource(sourceRel);
+      const raw = fs.readFileSync(path.join(this.source, sourceRel), "utf8");
+      const key = sourceRel.replace(/\.md$/i, "");
+      const record: PageRecord = {
+        sourceRel,
+        contentRel,
+        key,
+        title: firstHeading(raw),
+        group: this.groups[0],
+        item: { title: firstHeading(raw), children: [], key, path: `@/${contentRel}`, editPath: sourceRel }
+      };
+      this.pages.set(sourceRel, record);
+    }
+
+    // Ensure the root section exists even without a README.
+    if (!fs.existsSync(path.join(this.contentDir, "_index.md"))) {
+      const rootReadme = this.pages.get("README.md");
+      if (!rootReadme) {
+        this.dirTitles.set(".", { title: this.preset.site_title || "Home", weight: 0 });
+      }
+    }
+  }
+
+  walkItems(items: NavItem[], visit: (item: NavItem) => void) {
+    for (const item of items) {
+      visit(item);
+      this.walkItems(item.children, visit);
+    }
+  }
+
+  assignPrevNext() {
+    for (let i = 0; i < this.orderedPages.length; i++) {
+      const current = this.orderedPages[i];
+      const prev = this.orderedPages[i - 1];
+      const next = this.orderedPages[i + 1];
+      if (prev) {
+        current.item.children = current.item.children || [];
+        (current.item as any).prev = { title: prev.title, path: prev.item.path };
+      }
+      if (next) {
+        (current.item as any).next = { title: next.title, path: next.item.path };
+      }
+    }
+  }
+
+  writePages() {
+    for (const record of this.pages.values()) {
+      const absOut = path.join(this.contentDir, record.contentRel);
+      ensureDir(path.dirname(absOut));
+      const raw = fs.readFileSync(path.join(this.source, record.sourceRel), "utf8");
+      const depth = urlDepth(record.contentRel);
+      const rewritten = this.rewriteMarkdown(raw, record.sourceRel, depth);
+      const numbered = rewriteHeadings(rewritten);
+      const front = this.frontMatter(record);
+      fs.writeFileSync(absOut, `${front}\n${numbered.trimStart()}`);
+    }
+  }
+
+  frontMatter(record: PageRecord) {
+    const isSection = record.contentRel.endsWith("_index.md");
+    const isRoot = record.contentRel === "_index.md";
+    const lines: string[] = ["+++"];
+    lines.push(`title = ${escapeToml(record.title)}`);
+    if (isSection) {
+      lines.push(`sort_by = "weight"`);
+      if (isRoot) {
+        lines.push(`template = "index.html"`);
+      } else {
+        lines.push(`template = "section.html"`);
+        const dir = path.posix.dirname(record.contentRel);
+        const meta = this.dirTitles.get(dir);
+        if (meta) lines.push(`weight = ${meta.weight}`);
+      }
+    } else {
+      lines.push(`template = "page.html"`);
+      lines.push(`weight = ${this.orderedPages.indexOf(record) + 1}`);
+      const date = this.gitDate(record.sourceRel);
+      if (date) {
+        lines.push(`date = ${date}`);
+      }
+    }
+    lines.push("[extra]");
+    // VitePress serves README.md at /README (clean URL) and the site root is a
+    // separate route. Its sidebar link is therefore never active on "/", so
+    // do not mark the root page as the README entry.
+    if (!isRoot) lines.push(`nav_key = ${escapeToml(record.key)}`);
+    lines.push(`edit_path = ${escapeToml(record.sourceRel)}`);
+    const updated = this.gitDate(record.sourceRel);
+    if (updated) lines.push(`updated = ${escapeToml(updated)}`);
+    const item = record.item as any;
+    if (item.prev) {
+      lines.push(`prev = { title = ${escapeToml(item.prev.title)}, path = ${escapeToml(item.prev.path)} }`);
+    }
+    if (item.next) {
+      lines.push(`next = { title = ${escapeToml(item.next.title)}, path = ${escapeToml(item.next.path)} }`);
+    }
+    lines.push("+++");
+    return lines.join("\n");
+  }
+
+  gitDate(sourceRel: string) {
+    if (!this.useGit) return "";
+    const result = Bun.spawnSync(
+      ["git", "-C", this.source, "log", "-1", "--format=%cI", "--", sourceRel],
+      { stdout: "pipe", stderr: "ignore" }
+    );
+    if (result.exitCode !== 0) return "";
+    const value = result.stdout.toString().trim();
+    return value || "";
+  }
+
+  rewriteMarkdown(markdown: string, sourceRel: string, depth: number) {
+    const dir = path.posix.dirname(posix(sourceRel));
+    const rewriteTarget = (rawTarget: string, isImage: boolean) => {
+      const target = rawTarget.trim();
+      if (!target) return rawTarget;
+      if (target.startsWith("#") || target.startsWith("@/")) return rawTarget;
+      if (EXTERNAL_RE.test(target)) return rawTarget;
+
+      const hashIndex = target.indexOf("#");
+      const fragment = hashIndex >= 0 ? target.slice(hashIndex) : "";
+      const withoutHash = hashIndex >= 0 ? target.slice(0, hashIndex) : target;
+      if (!withoutHash) return rawTarget;
+      const clean = decodeTarget(withoutHash);
+
+      const resolved = clean.startsWith("/")
+        ? posix(path.posix.normalize(clean.replace(/^\/+/, "")))
+        : posix(path.posix.normalize(path.posix.join(dir === "." ? "" : dir, clean)));
+
+      if (MD_RE.test(clean)) {
+        const mapped = contentPathForSource(resolved);
+        if (fs.existsSync(path.join(this.source, resolved))) {
+          return `@/${mapped}${fragment}`;
+        }
+        return rawTarget;
+      }
+
+      const assetSource = resolved;
+      if (fs.existsSync(path.join(this.source, assetSource)) && fs.statSync(path.join(this.source, assetSource)).isFile()) {
+        if (assetSource.startsWith(".gitbook/assets/")) {
+          const rel = assetSource.slice(".gitbook/assets/".length);
+          this.ensureAsset(assetSource);
+          return `${relativePrefix(depth)}assets/${encodePath(rel)}${fragment}`;
+        }
+        this.ensureStaticFile(assetSource);
+        return `${relativePrefix(depth)}${encodePath(assetSource)}${fragment}`;
+      }
+
+      if (clean.startsWith("/")) {
+        const publicRel = clean.replace(/^\/+/, "");
+        if (fs.existsSync(path.join(this.source, "public", publicRel))) {
+          this.ensurePublic(publicRel);
+          return `${relativePrefix(depth)}${encodePath(publicRel)}${fragment}`;
+        }
+      }
+
+      if (isImage) this.warn(`unresolved image: ${clean} (in ${sourceRel})`);
+      return rawTarget;
+    };
+
+    const rewriteLine = (line: string) => {
+      if (/^ {4,}\S/.test(line)) return line;
+
+      const inlineCode: string[] = [];
+      let protectedLine = line.replace(/`[^`]*`/g, (match) => {
+        inlineCode.push(match);
+        return `\u0000CODE${inlineCode.length - 1}\u0000`;
+      });
+
+      protectedLine = protectedLine.replace(/(!?\[[^\]]*\]\()([^)\s]+)(\s+"[^"]*")?\)/g, (all, prefix, target, title) => {
+        const isImage = prefix.startsWith("!");
+        const rewritten = rewriteTarget(target, isImage);
+        return `${prefix}${rewritten}${title || ""})`;
+      });
+
+      protectedLine = protectedLine.replace(/^(\s*\[[^\]]+\]:\s*)(\S+)(.*)$/gm, (all, prefix, target, rest) => {
+        return `${prefix}${rewriteTarget(target, false)}${rest}`;
+      });
+
+      protectedLine = protectedLine.replace(/\b(src|href)="([^"]+)"/g, (all, attr, target) => {
+        if (target.startsWith("http") || target.startsWith("//") || target.startsWith("#") || target.startsWith("mailto:")) {
+          return all;
+        }
+        return `${attr}="${rewriteTarget(target, attr === "src")}"`;
+      });
+
+      return protectedLine.replace(/\u0000CODE(\d+)\u0000/g, (_, index) => inlineCode[Number(index)]);
+    };
+
+    const lines = markdown.split(/\r?\n/);
+    const out: string[] = [];
+    let inFence = false;
+    let fenceChar = "";
+    let inMath = false;
+    for (const line of lines) {
+      if (!inFence) {
+        const single = line.match(/^\s*\$\$(.+?)\$\$\s*$/);
+        if (single) {
+          out.push(`<div class="math math-display">$$ ${single[1]} $$</div>`);
+          continue;
+        }
+        if (/^\s*\$\$\s*$/.test(line)) {
+          if (!inMath) {
+            inMath = true;
+            out.push('<div class="math math-display">$$');
+          } else {
+            inMath = false;
+            out.push('$$</div>');
+          }
+          continue;
+        }
+      }
+      if (inMath) {
+        out.push(line);
+        continue;
+      }
+      const fence = line.match(/^\s*(\`\`\`+|~~~+)(.*)$/);
+      if (fence) {
+        if (!inFence) {
+          inFence = true;
+          fenceChar = fence[1][0];
+          out.push(fence[1] + annotateFenceLanguage(fence[2]));
+        } else if (fence[1][0] === fenceChar) {
+          inFence = false;
+          out.push(line);
+        } else {
+          out.push(line);
+        }
+        continue;
+      }
+      out.push(inFence ? line : rewriteLine(line));
+    }
+    return out.join("\n");
+  }
+
+  ensureAsset(sourceRel: string) {
+    const rel = sourceRel.slice(".gitbook/assets/".length);
+    const dest = path.join(this.staticDir, "assets", rel);
+    if (this.copiedAssets.has(dest)) return;
+    ensureDir(path.dirname(dest));
+    fs.copyFileSync(path.join(this.source, sourceRel), dest);
+    this.copiedAssets.add(dest);
+  }
+
+  ensureStaticFile(sourceRel: string) {
+    const dest = path.join(this.staticDir, sourceRel);
+    if (this.copiedAssets.has(dest)) return;
+    ensureDir(path.dirname(dest));
+    fs.copyFileSync(path.join(this.source, sourceRel), dest);
+    this.copiedAssets.add(dest);
+  }
+
+  ensurePublic(publicRel: string) {
+    const dest = path.join(this.staticDir, publicRel);
+    if (this.copiedAssets.has(dest)) return;
+    ensureDir(path.dirname(dest));
+    fs.copyFileSync(path.join(this.source, "public", publicRel), dest);
+    this.copiedAssets.add(dest);
+  }
+
+  writeSections() {
+    const dirs = new Set<string>();
+    for (const record of this.pages.values()) {
+      const dir = path.posix.dirname(record.contentRel);
+      if (dir !== ".") dirs.add(dir);
+    }
+    // Add parent directories for nested sections.
+    for (const dir of Array.from(dirs)) {
+      let current = dir;
+      while (current.includes("/")) {
+        current = path.posix.dirname(current);
+        if (current !== ".") dirs.add(current);
+      }
+    }
+
+    for (const dir of dirs) {
+      const abs = path.join(this.contentDir, dir, "_index.md");
+      if (fs.existsSync(abs)) continue;
+      ensureDir(path.dirname(abs));
+      const meta = this.dirTitles.get(dir) || { title: dir.split("/").pop()!, weight: 999 };
+      const weight = meta.weight >= 0 ? meta.weight : 999;
+      // VitePress only renders files listed by its router; an intermediate
+      // directory without README/index is not a page. Keep the section for
+      // Zola's hierarchy but do not emit a route for it.
+      fs.writeFileSync(
+        abs,
+        `+++\ntitle = ${escapeToml(meta.title)}\ntemplate = "section.html"\nrender = false\nsort_by = "weight"\nweight = ${weight}\n[extra]\nnav_key = ${escapeToml(dir + "/_index")}\n+++\n`
+      );
+    }
+
+    // Root section.
+    const root = path.join(this.contentDir, "_index.md");
+    if (!fs.existsSync(root)) {
+      const meta = this.dirTitles.get(".") || { title: this.preset.site_title || "Home" };
+      fs.writeFileSync(root, `+++\ntitle = ${escapeToml(meta.title)}\ntemplate = "index.html"\nsort_by = "weight"\n[extra]\nnav_key = ${escapeToml("_index")}\n+++\n`);
+    }
+  }
+
+  tocGroups() {
+    const build = (items: NavItem[]): any[] =>
+      items.map((item) => {
+        const children = build(item.children);
+        const keys = [
+          ...(item.key ? [item.key] : []),
+          ...children.flatMap((child: any) => child.keys || [])
+        ];
+        const node: any = { title: item.title, children, keys };
+        if (item.path) node.path = item.path;
+        else if (item.href) node.href = item.href;
+        if (item.key) node.key = item.key;
+        return node;
+      });
+
+    const roots = this.groups.map((group) => {
+      const items = build(group.items);
+      return {
+        title: group.title,
+        items,
+        keys: items.flatMap((item: any) => item.keys || [])
+      };
+    });
+
+    // VitePress' auto-nav nests every "##" chapter inside the leading H1 group:
+    // one level-0 group, level-1 chapter groups, level-2 pages.
+    if (roots.length > 1 && roots[0].title) {
+      const head = roots[0];
+      const chapters = roots.slice(1).map((group) => ({
+        title: group.title,
+        children: group.items,
+        keys: group.keys
+      }));
+      const items = [...head.items, ...chapters];
+      return [{
+        title: head.title,
+        items,
+        keys: items.flatMap((item: any) => item.keys || [])
+      }];
+    }
+    return roots;
+  }
+
+  writeToc() {
+    const toc = { groups: this.tocGroups() };
+    fs.writeFileSync(path.join(this.output, "toc.json"), JSON.stringify(toc, null, 2) + "\n");
+  }
+
+  copyStaticAssets() {
+    const assetsDir = path.join(this.source, ".gitbook", "assets");
+    if (this.assetMode === "all" && fs.existsSync(assetsDir)) {
+      this.log("Copying .gitbook/assets ...");
+      fs.cpSync(assetsDir, path.join(this.staticDir, "assets"), { recursive: true });
+    }
+    const publicDir = path.join(this.source, "public");
+    if (fs.existsSync(publicDir)) {
+      this.log("Copying public/ ...");
+      fs.cpSync(publicDir, this.staticDir, { recursive: true });
+    }
+  }
+
+  writeConfig() {
+    const preset = this.preset;
+    const title = preset.title || this.preset.site_title || "GitBook";
+    const description = preset.description || title;
+    const nav = preset.nav || [];
+    const social = preset.social_links || [];
+
+    const navToml = nav.length
+      ? `[\n${nav
+          .map((item: any) => `  { text = ${escapeToml(item.text)}, link = ${escapeToml(item.link)} }`)
+          .join(",\n")}\n]`
+      : "[]";
+    const socialToml = social.length
+      ? `[\n${social
+          .map((item: any) => `  { icon = ${escapeToml(item.icon)}, link = ${escapeToml(item.link)}, label = ${escapeToml(item.label || item.icon)} }`)
+          .join(",\n")}\n]`
+      : "[]";
+
+    const extraLines: string[] = [];
+    extraLines.push(`site_title = ${escapeToml(preset.site_title || title)}`);
+    if (preset.logo) extraLines.push(`logo = ${escapeToml(preset.logo)}`);
+    if (preset.favicon) extraLines.push(`favicon = ${escapeToml(preset.favicon)}`);
+    extraLines.push(`feed_url = ${escapeToml(this.baseUrl + "/feed.rss")}`);
+    if (preset.language_names) {
+      const names = Object.entries(preset.language_names as Record<string, string>)
+        .map(([code, label]) => `${escapeToml(code)} = ${escapeToml(String(label))}`)
+        .join(", ");
+      extraLines.push(`language_names = { ${names} }`);
+    }
+    if (preset.i18n) {
+      // per-language UI strings live in extra.i18n.<lang> (see theme.toml)
+      extraLines.push("");
+      for (const [code, strings] of Object.entries(preset.i18n as Record<string, Record<string, string>>)) {
+        extraLines.push(`[extra.i18n.${escapeToml(code).slice(1, -1)}]`);
+        for (const [key, value] of Object.entries(strings)) {
+          extraLines.push(`${key} = ${escapeToml(String(value))}`);
+        }
+        extraLines.push("");
+      }
+    }
+    extraLines.push(`nav = ${navToml}`);
+    extraLines.push(`social_links = ${socialToml}`);
+    if (preset.edit_link_pattern) extraLines.push(`edit_link_pattern = ${escapeToml(preset.edit_link_pattern)}`);
+    if (preset.analytics_google) extraLines.push(`analytics_google = ${escapeToml(preset.analytics_google)}`);
+    if (preset.analytics_google_loader) extraLines.push(`analytics_google_loader = ${escapeToml(preset.analytics_google_loader)}`);
+    if (preset.giscus) {
+      extraLines.push(`giscus = true`);
+      for (const key of ["giscus_repo", "giscus_repo_id", "giscus_category", "giscus_category_id"]) {
+        if (preset[key]) extraLines.push(`${key} = ${escapeToml(preset[key])}`);
+      }
+    }
+
+    const config = `# Generated by bin/gitbook2zola.ts. Edit the preset or the converter,
+# not this file, if you want reproducible output.
+base_url = ${escapeToml(this.baseUrl)}
+title = ${escapeToml(title)}
+description = ${escapeToml(description)}
+default_language = ${escapeToml(this.defaultLanguage() || "zh")}
+theme = ${escapeToml(this.themeName)}
+compile_sass = false
+minify_html = false
+build_search_index = false
+generate_feeds = true
+feed_filenames = ["feed.xml"]
+feed_limit = 20
+hard_link_static = false
+skip_content_templating = ["**/*.md"]
+
+[slugify]
+paths = "safe"
+taxonomies = "on"
+anchors = "on"
+
+[markdown]
+smart_punctuation = false
+bottom_footnotes = true
+lazy_async_image = true
+github_alerts = true
+insert_anchor_links = "right"
+external_links_target_blank = true
+external_links_no_referrer = true
+external_links_external = false
+
+[markdown.highlighting]
+style = "inline"
+light_theme = "github-light"
+dark_theme = "github-dark"
+error_on_missing_language = false
+# the theme's light/dark switch drives light-dark(); Giallo must not pin the OS scheme
+add_color_scheme = false
+# the code-block language tag reads data-lang via attr()
+data_attr_position = "pre"
+
+[link_checker]
+internal_level = "error"
+
+[extra]
+${extraLines.join("\n")}
+`;
+
+    fs.writeFileSync(path.join(this.output, "zola.toml"), config);
+
+    const pagefind = `site: public
+exclude_selectors:
+  - "a.header-anchor"
+  - ".VPSidebar"
+  - ".VPDocAside"
+  - ".VPLocalNav"
+  - ".VPDocFooter"
+  - ".VPNav"
+  - ".VPComments"
+`;
+    fs.writeFileSync(path.join(this.output, "pagefind.yml"), pagefind);
+  }
+
+  writeBuildFiles() {
+    const packageJson = {
+      private: true,
+      type: "module",
+      scripts: {
+        build: "bun run build.ts",
+        serve: "zola serve",
+        check: "zola check"
+      },
+      devDependencies: {
+        pagefind: "^1.4.0"
+      }
+    };
+    fs.writeFileSync(path.join(this.output, "package.json"), JSON.stringify(packageJson, null, 2) + "\n");
+
+    const buildScript = `#!/usr/bin/env bun
+/**
+ * Build pipeline: Zola -> feed.rss alias -> Pagefind index.
+ * Generated by bin/gitbook2zola.ts.
+ */
+import { $ } from "bun";
+import fs from "node:fs";
+
+await $\`zola build\`;
+
+// Zola only loads feed templates with an .xml extension, while the site keeps
+// the historical /feed.rss URL. Publish the same document under both names.
+if (fs.existsSync("public/feed.xml")) {
+  fs.copyFileSync("public/feed.xml", "public/feed.rss");
+}
+
+if (fs.existsSync("pagefind.yml")) {
+  await $\`bun x pagefind --site public\`;
+}
+`;
+    fs.writeFileSync(path.join(this.output, "build.ts"), buildScript);
+  }
+
+  linkTheme() {
+    if (!this.themePath) return;
+    const dest = path.join(this.output, "themes", this.themeName);
+    if (fs.existsSync(dest)) return;
+    try {
+      fs.symlinkSync(this.themePath, dest, process.platform === "win32" ? "junction" : "dir");
+      this.log(`Linked theme: ${dest} -> ${this.themePath}`);
+    } catch (error: any) {
+      this.warn(`could not link theme (${error.message}); install it under themes/${this.themeName}`);
+    }
+  }
+}
+
+async function main() {
+  const args = parseArgs(process.argv.slice(2));
+  if (!args.source || !args.output) {
+    console.error("Usage: bun run bin/gitbook2zola.ts --source <gitbook dir> --output <zola dir> [options]");
+    console.error("Options: --base-url, --theme, --theme-path, --preset, --assets all|referenced, --no-git");
+    process.exit(1);
+  }
+
+  let preset: Record<string, any> = {};
+  if (args.preset) {
+    const presetPath = path.resolve(String(args.preset));
+    preset = JSON.parse(fs.readFileSync(presetPath, "utf8"));
+  }
+  if (args["base-url"]) preset.base_url = String(args["base-url"]);
+  if (args.title) preset.title = String(args.title);
+  if (args.description) preset.description = String(args.description);
+
+  const output = path.resolve(String(args.output));
+  if (fs.existsSync(output) && fs.readdirSync(output).length) {
+    if (!args.force) {
+      console.error(`Output directory is not empty: ${output}\nPass --force to overwrite generated content.`);
+      process.exit(1);
+    }
+    for (const entry of fs.readdirSync(output)) {
+      if (entry === "themes") continue;
+      fs.rmSync(path.join(output, entry), { recursive: true, force: true });
+    }
+  }
+
+  const converter = new Converter({
+    source: String(args.source),
+    output,
+    baseUrl: String(args["base-url"] || preset.base_url || "http://localhost:1111"),
+    themeName: String(args.theme || "zola-vitepress-theme"),
+    themePath: args["theme-path"] ? String(args["theme-path"]) : undefined,
+    assetMode: args.assets === "referenced" ? "referenced" : "all",
+    useGit: !args["no-git"],
+    preset
+  });
+  converter.run();
+}
+
+main();
