@@ -43,6 +43,24 @@ bun run bin/gitbook2zola.ts \
 - 从 Git 提交时间生成“最后更新于”；
 - 按预设生成 `zola.toml`（含明暗高亮、语言与界面文案配置）、`package.json`、`build.ts` 与 `pagefind.yml`。
 
+## 多语言书籍（LANGS.md）
+
+GitBook 的多语言书用 `LANGS.md` 列出每种语言所在的目录：
+
+```md
+# Languages
+
+* [简体中文](zh/)
+* [English](en/)
+```
+
+每个目录各有自己的 `SUMMARY.md`。转换器会自动识别这种结构：
+
+- 默认语言的页面落在根路径，其余语言的同名页写成 Zola 译文文件（`page.<lang>.md`），章节索引写成 `_index.<lang>.md`；
+- 侧栏标题按语言记录在 `toc.json` 的 `titles` 中，切换语言时侧栏随之切换；
+- 语言切换器的显示名来自 `LANGS.md` 的链接文字，写入 `[extra.language_names]`；
+- 默认语言用预设中的 `default_language` 指定（须与目录名一致），未指定时取 `LANGS.md` 的第一项。
+
 ## 预设
 
 `presets/freebsd.json` 对应 FreeBSD 中文社区的 VitePress 配置，可用的键包括：

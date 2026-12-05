@@ -41,12 +41,19 @@ type NavGroup = {
 
 type PageRecord = {
   sourceRel: string;
+  /** Path the page would have in the default language (used for links/keys). */
   contentRel: string;
   key: string;
   title: string;
   group: NavGroup;
   item: NavItem;
+  /** Language code when converting a multilingual book (LANGS.md). */
+  lang?: string;
+  /** File path under content/: `page.<lang>.md` for non-default languages. */
+  physicalRel?: string;
 };
+
+type LangSpec = { code: string; label: string; dir: string };
 
 const EXTERNAL_RE = /^(?:[a-z][a-z0-9+.-]*:|\/\/)/i;
 const MD_RE = /\.md$/i;
@@ -330,6 +337,25 @@ function annotateFenceLanguage(info: string) {
   return `${trimmed},label=${lang}`;
 }
 
+/** Parse a GitBook LANGS.md (`* [English](en/)`) into language entries. */
+function parseLangsMarkdown(markdown: string): Array<{ label: string; dir: string }> {
+  const out: Array<{ label: string; dir: string }> = [];
+  for (const line of markdown.split(/\r?\n/)) {
+    const m = line.match(/^\s*[*+-]\s+\[(.+?)\]\((.+?)\)\s*$/);
+    if (!m) continue;
+    const label = stripInlineMarkdown(m[1]);
+    const dir = m[2].trim().replace(/^\.\//, "").replace(/\/+$/, "");
+    if (!dir || EXTERNAL_RE.test(dir)) continue;
+    out.push({ label, dir });
+  }
+  return out;
+}
+
+/** `dir/page.md` + `en` -> `dir/page.en.md` (Zola's translation file naming). */
+function withLangSuffix(contentRel: string, lang: string) {
+  return contentRel.replace(/\.md$/i, `.${lang}.md`);
+}
+
 class Converter {
   source: string;
   output: string;
@@ -347,6 +373,15 @@ class Converter {
   orderedPages: PageRecord[] = [];
   groups: NavGroup[] = [];
   dirTitles = new Map<string, { title: string; weight: number }>();
+  /** Multilingual books (LANGS.md): one directory per language. */
+  langSpecs: LangSpec[] = [];
+  defaultLangCode = "";
+  /** Logical page path -> weight, so translations sort like the default language. */
+  weightByLogical = new Map<string, number>();
+  /** Logical page path -> language code -> title. */
+  titlesByLogical = new Map<string, Record<string, string>>();
+  /** Group index -> language code -> title. */
+  groupTitles: Record<string, string>[] = [];
 
   constructor(options: {
     source: string;
@@ -372,6 +407,7 @@ class Converter {
 
   /** Language code of the book's default language (file names carry it). */
   defaultLanguage() {
+    if (this.defaultLangCode) return this.defaultLangCode;
     return String(this.preset.default_language || "zh");
   }
 
@@ -385,6 +421,10 @@ class Converter {
   }
 
   run() {
+    const langsPath = path.join(this.source, "LANGS.md");
+    if (fs.existsSync(langsPath)) {
+      return this.runMultilingual(langsPath);
+    }
     const summaryPath = path.join(this.source, "SUMMARY.md");
     if (!fs.existsSync(summaryPath)) {
       throw new Error(`SUMMARY.md not found in ${this.source}`);
@@ -413,6 +453,203 @@ class Converter {
     ensureDir(this.contentDir);
     ensureDir(this.staticDir);
     ensureDir(path.join(this.output, "themes"));
+  }
+
+  /**
+   * Multilingual GitBook: LANGS.md lists one directory per language, each with
+   * its own SUMMARY.md. The default language becomes the unprefixed content;
+   * the others become Zola translation files (`page.<lang>.md`) at the same
+   * logical paths, with the sidebar titles collected per language.
+   */
+  runMultilingual(langsPath: string) {
+    const entries = parseLangsMarkdown(fs.readFileSync(langsPath, "utf8"));
+    if (!entries.length) throw new Error("LANGS.md contains no languages");
+    this.multi = true;
+    this.langSpecs = entries.map((entry) => ({ code: entry.dir, label: entry.label, dir: entry.dir }));
+
+    const wanted = String(this.preset.default_language || "");
+    const def = this.langSpecs.find((lang) => lang.code === wanted) || this.langSpecs[0];
+    this.defaultLangCode = def.code;
+
+    const summaryPath = path.join(this.source, def.dir, "SUMMARY.md");
+    if (!fs.existsSync(summaryPath)) {
+      throw new Error(`SUMMARY.md not found in ${def.dir}`);
+    }
+    this.groups = parseSummary(fs.readFileSync(summaryPath, "utf8"));
+    if (!this.groups.length) throw new Error("SUMMARY.md contains no navigation items");
+
+    this.prepareOutput();
+    this.collectLangPages(def, true);
+    for (const lang of this.langSpecs) {
+      if (lang.code !== def.code) this.collectLangPages(lang, false);
+    }
+    this.assignPrevNext();
+    this.writePages();
+    this.writeSectionsMultilingual();
+    this.writeToc();
+    this.copyStaticAssets();
+    this.writeConfig();
+    this.writeBuildFiles();
+    this.linkTheme();
+    this.log(`\nDone: ${this.pages.size} pages in ${this.langSpecs.length} languages, ${this.groups.length} sidebar groups`);
+    if (this.warnings.length) this.log(`Warnings: ${this.warnings.length} (see above)`);
+  }
+
+  collectLangPages(lang: LangSpec, isDefault: boolean) {
+    const skipDirs = new Set(["node_modules", "themes", "public", ".gitbook", "target", "dist", "build"]);
+    const root = path.join(this.source, lang.dir);
+    const allMd = walkMarkdown(root, skipDirs);
+    const allMdSet = new Set(allMd.map(posix));
+    const groups = isDefault
+      ? this.groups
+      : parseSummary(fs.readFileSync(path.join(root, "SUMMARY.md"), "utf8"));
+
+    const addRecord = (sourceRel: string, logicalRel: string, title: string, group: NavGroup, item: NavItem) => {
+      const contentRel = contentPathForSource(logicalRel);
+      const physicalRel = isDefault ? contentRel : withLangSuffix(contentRel, lang.code);
+      const key = logicalRel.replace(/\.md$/i, "");
+      const record: PageRecord = {
+        sourceRel: path.posix.join(lang.dir, sourceRel),
+        contentRel,
+        physicalRel,
+        key,
+        title: title || firstHeading(fs.readFileSync(path.join(root, sourceRel), "utf8")),
+        group,
+        item,
+        lang: lang.code
+      };
+      this.pages.set(record.sourceRel, record);
+      this.orderedPages.push(record);
+      if (!this.titlesByLogical.has(contentRel)) this.titlesByLogical.set(contentRel, {});
+      this.titlesByLogical.get(contentRel)![lang.code] = record.title;
+      return record;
+    };
+
+    let order = 0;
+    for (let g = 0; g < groups.length; g++) {
+      const group = groups[g];
+      if (isDefault) {
+        this.groupTitles[g] = this.groupTitles[g] || {};
+        this.groupTitles[g][lang.code] = group.title;
+      } else if (this.groupTitles[g]) {
+        this.groupTitles[g][lang.code] = group.title;
+      }
+      this.walkItems(group.items, (item) => {
+        if (!item.target) return;
+        if (EXTERNAL_RE.test(item.target)) {
+          item.href = item.target;
+          return;
+        }
+        const clean = decodeTarget(item.target.split("#")[0].split("?")[0]);
+        if (!MD_RE.test(clean)) return;
+        const logicalRel = posix(path.posix.normalize(clean.replace(/^\/+/, "")));
+        if (!allMdSet.has(logicalRel)) {
+          this.warn(`SUMMARY references missing file: ${lang.dir}/${logicalRel}`);
+          return;
+        }
+        item.key = logicalRel.replace(/\.md$/i, "");
+        item.path = `@/${contentPathForSource(logicalRel)}`;
+        item.editPath = path.posix.join(lang.dir, logicalRel);
+        if (isDefault) {
+          order++;
+          this.weightByLogical.set(contentPathForSource(logicalRel), order);
+        }
+        const record = addRecord(logicalRel, logicalRel, item.title, group, item);
+        item.key = record.key;
+        const dir = path.posix.dirname(record.contentRel);
+        if (dir !== "." && !this.dirTitles.has(dir)) {
+          this.dirTitles.set(dir, { title: group.title, weight: g });
+        }
+      });
+    }
+
+    // Pages not listed in SUMMARY.md are still rendered by VitePress.
+    for (const sourceRel of allMd) {
+      if (sourceRel === "SUMMARY.md") continue;
+      if (this.pages.has(path.posix.join(lang.dir, sourceRel))) continue;
+      const logicalRel = contentPathForSource(sourceRel);
+      const key = sourceRel.replace(/\.md$/i, "");
+      const title = firstHeading(fs.readFileSync(path.join(root, sourceRel), "utf8"));
+      const record = addRecord(sourceRel, sourceRel, title, groups[0] || { title: "", items: [] }, {
+        title,
+        children: [],
+        key,
+        path: `@/${logicalRel}`,
+        editPath: path.posix.join(lang.dir, sourceRel)
+      });
+      record.key = key;
+    }
+  }
+
+  /** Sections of the default language, mirrored as `_index.<lang>.md` for every other one. */
+  writeSectionsMultilingual() {
+    const dirs = new Set<string>();
+    for (const record of this.pages.values()) {
+      const dir = path.posix.dirname(record.contentRel);
+      if (dir !== ".") dirs.add(dir);
+    }
+    for (const dir of Array.from(dirs)) {
+      let current = dir;
+      while (current.includes("/")) {
+        current = path.posix.dirname(current);
+        if (current !== ".") dirs.add(current);
+      }
+    }
+
+    const sectionRecords = new Map<string, PageRecord>();
+    for (const record of this.pages.values()) {
+      if (record.contentRel.endsWith("_index.md")) sectionRecords.set(record.contentRel, record);
+    }
+
+    for (const dir of dirs) {
+      const logical = `${dir}/_index.md`;
+      const meta = this.dirTitles.get(dir) || { title: dir.split("/").pop()!, weight: 999 };
+      const defaultRecord = sectionRecords.get(logical);
+      const defaultTitle = defaultRecord?.title || meta.title;
+      const weight = meta.weight >= 0 ? meta.weight : 999;
+      if (!defaultRecord) {
+        const abs = path.join(this.contentDir, logical);
+        if (!fs.existsSync(abs)) {
+          ensureDir(path.dirname(abs));
+          fs.writeFileSync(
+            abs,
+            `+++\ntitle = ${escapeToml(defaultTitle)}\ntemplate = "section.html"\nrender = false\nsort_by = "weight"\nweight = ${weight}\n[extra]\nnav_key = ${escapeToml(dir + "/_index")}\n+++\n`
+          );
+        }
+      }
+      for (const lang of this.langSpecs) {
+        if (lang.code === this.defaultLangCode) continue;
+        const physical = withLangSuffix(logical, lang.code);
+        const abs = path.join(this.contentDir, physical);
+        if (fs.existsSync(abs)) continue;
+        ensureDir(path.dirname(abs));
+        const title = this.titlesByLogical.get(logical)?.[lang.code] || defaultTitle;
+        fs.writeFileSync(
+          abs,
+          `+++\ntitle = ${escapeToml(title)}\ntemplate = "section.html"\nsort_by = "weight"\nweight = ${weight}\n[extra]\nnav_key = ${escapeToml(dir + "/_index")}\n+++\n`
+        );
+      }
+    }
+
+    const root = path.join(this.contentDir, "_index.md");
+    if (!fs.existsSync(root)) {
+      const meta = this.dirTitles.get(".") || { title: this.preset.site_title || "Home" };
+      fs.writeFileSync(
+        root,
+        `+++\ntitle = ${escapeToml(meta.title)}\ntemplate = "index.html"\nsort_by = "weight"\n[extra]\nnav_key = "_index"\n+++\n`
+      );
+    }
+    for (const lang of this.langSpecs) {
+      if (lang.code === this.defaultLangCode) continue;
+      const abs = path.join(this.contentDir, withLangSuffix("_index.md", lang.code));
+      if (fs.existsSync(abs)) continue;
+      const meta = this.dirTitles.get(".") || { title: this.preset.site_title || "Home" };
+      const title = this.titlesByLogical.get("_index.md")?.[lang.code] || meta.title;
+      fs.writeFileSync(
+        abs,
+        `+++\ntitle = ${escapeToml(title)}\ntemplate = "index.html"\nsort_by = "weight"\n[extra]\nnav_key = "_index"\n+++\n`
+      );
+    }
   }
 
   collectPages() {
@@ -495,26 +732,36 @@ class Converter {
   }
 
   assignPrevNext() {
-    for (let i = 0; i < this.orderedPages.length; i++) {
-      const current = this.orderedPages[i];
-      const prev = this.orderedPages[i - 1];
-      const next = this.orderedPages[i + 1];
-      if (prev) {
-        current.item.children = current.item.children || [];
-        (current.item as any).prev = { title: prev.title, path: prev.item.path };
-      }
-      if (next) {
-        (current.item as any).next = { title: next.title, path: next.item.path };
+    // one pager per language: translations keep the order of their own SUMMARY.md
+    const buckets = new Map<string, PageRecord[]>();
+    for (const record of this.orderedPages) {
+      const key = record.lang || "";
+      if (!buckets.has(key)) buckets.set(key, []);
+      buckets.get(key)!.push(record);
+    }
+    for (const pages of buckets.values()) {
+      for (let i = 0; i < pages.length; i++) {
+        const current = pages[i];
+        const prev = pages[i - 1];
+        const next = pages[i + 1];
+        if (prev) {
+          current.item.children = current.item.children || [];
+          (current.item as any).prev = { title: prev.title, path: prev.item.path };
+        }
+        if (next) {
+          (current.item as any).next = { title: next.title, path: next.item.path };
+        }
       }
     }
   }
 
   writePages() {
     for (const record of this.pages.values()) {
-      const absOut = path.join(this.contentDir, record.contentRel);
+      const physical = record.physicalRel || record.contentRel;
+      const absOut = path.join(this.contentDir, physical);
       ensureDir(path.dirname(absOut));
       const raw = fs.readFileSync(path.join(this.source, record.sourceRel), "utf8");
-      const depth = urlDepth(record.contentRel);
+      const depth = urlDepth(physical);
       const rewritten = this.rewriteMarkdown(raw, record.sourceRel, depth);
       const numbered = rewriteHeadings(rewritten);
       const front = this.frontMatter(record);
@@ -523,8 +770,8 @@ class Converter {
   }
 
   frontMatter(record: PageRecord) {
-    const isSection = record.contentRel.endsWith("_index.md");
-    const isRoot = record.contentRel === "_index.md";
+    const isSection = /(^|\/)_index(\.[\w-]+)?\.md$/.test(record.physicalRel || record.contentRel);
+    const isRoot = /^_index(\.[\w-]+)?\.md$/.test(record.physicalRel || record.contentRel);
     const lines: string[] = ["+++"];
     lines.push(`title = ${escapeToml(record.title)}`);
     if (isSection) {
@@ -539,7 +786,8 @@ class Converter {
       }
     } else {
       lines.push(`template = "page.html"`);
-      lines.push(`weight = ${this.orderedPages.indexOf(record) + 1}`);
+      const stableWeight = record.lang ? this.weightByLogical.get(record.contentRel) : undefined;
+      lines.push(`weight = ${stableWeight ?? this.orderedPages.indexOf(record) + 1}`);
       const date = this.gitDate(record.sourceRel);
       if (date) {
         lines.push(`date = ${date}`);
@@ -774,13 +1022,18 @@ class Converter {
         if (item.path) node.path = item.path;
         else if (item.href) node.href = item.href;
         if (item.key) node.key = item.key;
+        if (this.multi && item.path) {
+          const titles = this.titlesByLogical.get(item.path.replace(/^@\//, ""));
+          if (titles && Object.keys(titles).length > 1) node.titles = titles;
+        }
         return node;
       });
 
-    const roots = this.groups.map((group) => {
+    const roots = this.groups.map((group, index) => {
       const items = build(group.items);
       return {
         title: group.title,
+        titles: this.multi ? this.groupTitles[index] : undefined,
         items,
         keys: items.flatMap((item: any) => item.keys || [])
       };
@@ -846,7 +1099,26 @@ class Converter {
     if (preset.logo) extraLines.push(`logo = ${escapeToml(preset.logo)}`);
     if (preset.favicon) extraLines.push(`favicon = ${escapeToml(preset.favicon)}`);
     extraLines.push(`feed_url = ${escapeToml(this.baseUrl + "/feed.rss")}`);
-    if (preset.language_names) {
+    let languageSection = "";
+    if (this.multi) {
+      const defaultLabel =
+        this.langSpecs.find((lang) => lang.code === this.defaultLangCode)?.label || this.defaultLangCode;
+      const blocks = [`[translations]\nlanguage_name = ${escapeToml(defaultLabel)}`];
+      for (const lang of this.langSpecs) {
+        if (lang.code === this.defaultLangCode) continue;
+        const bookTitle = firstHeading(
+          fs.readFileSync(path.join(this.source, lang.dir, "SUMMARY.md"), "utf8")
+        );
+        blocks.push(
+          `[languages.${lang.code}]\ntitle = ${escapeToml(bookTitle || title)}\n\n[languages.${lang.code}.translations]\nlanguage_name = ${escapeToml(lang.label)}`
+        );
+      }
+      languageSection = blocks.join("\n\n") + "\n";
+      const names = this.langSpecs
+        .map((lang) => `${escapeToml(lang.code)} = ${escapeToml(lang.label)}`)
+        .join(", ");
+      extraLines.push(`language_names = { ${names} }`);
+    } else if (preset.language_names) {
       const names = Object.entries(preset.language_names as Record<string, string>)
         .map(([code, label]) => `${escapeToml(code)} = ${escapeToml(String(label))}`)
         .join(", ");
@@ -919,6 +1191,7 @@ data_attr_position = "pre"
 [link_checker]
 internal_level = "error"
 
+${languageSection}
 [extra]
 ${extraLines.join("\n")}
 `;

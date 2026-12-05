@@ -120,7 +120,8 @@ bun run bin/gitbook2zola.ts \
 4. 按 VitePress 规则为 H2–H6 编号，并写入与 VitePress 一致的锚点 ID；
 5. 给代码块追加 `label=` 标注，保留作者书写时的语言别名（`sh` 不会显示为 `shellscript`）；
 6. 从 Git 提交时间生成“最后更新于”；
-7. 生成可直接运行的 `package.json` 与 `build.ts`。
+7. 遇到多语言书（`LANGS.md`）时，把各语言目录转换为 Zola 译文文件，并按语言记录侧栏标题；
+8. 生成可直接运行的 `package.json` 与 `build.ts`。
 
 详细说明与已知差异见演示站的 `content/guide/gitbook.md`。
 
