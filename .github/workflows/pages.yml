@@ -28,9 +28,9 @@ jobs:
           fetch-depth: 0
 
       - name: Install Zola
-        run: |
-          curl -sSL https://github.com/getzola/zola/releases/download/v0.23.6/zola-v0.23.6-x86_64-unknown-linux-gnu.tar.gz \
-            | tar -xz -C /usr/local/bin
+        uses: taiki-e/install-action@v2
+        with:
+          tool: zola@0.23.6
 
       - uses: oven-sh/setup-bun@v2
         with:
@@ -48,9 +48,9 @@ jobs:
       - name: Resolve base URL
         id: base
         run: |
-          ORIGIN="${{ steps.pages.outputs.origin }}"
-          ORIGIN="${ORIGIN/http:\/\//https:\/\/}"
-          echo "url=${ORIGIN%/}${{ steps.pages.outputs.base_path }}" >> "$GITHUB_OUTPUT"
+          # GitHub Pages 把自定义域名报告为 http://，站点实际由 https 提供。
+          URL="${{ steps.pages.outputs.base_url }}"
+          echo "url=${URL/http:\/\//https:\/\/}" >> "$GITHUB_OUTPUT"
 
       - name: Convert the book
         run: |
