@@ -94,7 +94,8 @@
 
 // between 60rem and 80rem the local nav is pinned right under the bar and
 // its surface extends up behind it, carrying the paint for both bars
-@media (min-width: 60rem) and (max-width: 79.99rem) {
+// (range syntax kept verbatim from VPNavBar.vue; Sass passes it through)
+@media (60rem <= width < 80rem) {
   .VPNavBar.has-local-nav::before {
     background-color: transparent;
     -webkit-backdrop-filter: none;

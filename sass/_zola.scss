@@ -91,7 +91,8 @@
   }
 }
 
-@media (max-width: 39.99rem) {
+// same breakpoint expression as vp-doc.css (`not all and (min-width: 40rem)`)
+@media not all and (min-width: 40rem) {
   .vp-doc li pre.giallo {
     border-radius: 0;
     border-start-start-radius: 0.5rem;
