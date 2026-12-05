@@ -1,0 +1,20 @@
+// zola-vitepress-theme entry point; Zola compiles it to public/main.css.
+//
+// The cascade mirrors a VitePress 2.0.0-alpha.21 build of the FreeBSD 中文社区
+// site: theme defaults → component styles → search UI → Zola adapters →
+// site overrides (custom.css). vendor/ holds upstream stylesheets verbatim.
+
+@use "vendor/vars";
+@use "vendor/base";
+@use "vendor/icons";
+@use "vendor/simple-icons";
+@use "vendor/utils";
+@use "vendor/vp-code";
+@use "vendor/vp-doc";
+@use "nav";
+@use "sidebar";
+@use "localnav";
+@use "doc";
+@use "vendor/search";
+@use "zola";
+@use "custom";

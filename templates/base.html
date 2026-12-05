@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html dir="{{ text_direction(lang=lang) }}" lang="{{ lang }}">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>{% block title %}{{ config.title }}{% endblock %}</title>
+  <meta name="description" content="{% block description %}{{ config.description }}{% endblock %}">
+  {% if canonical is defined %}<link rel="canonical" href="{{ canonical }}">{% elif current_url is defined %}<link rel="canonical" href="{{ current_url }}">{% endif %}
+  <link rel="icon" href="{{ get_url(path=config.extra.favicon | default(value='favicon.ico')) }}">
+  {% if config.extra.feed_url %}<link rel="alternate" type="application/rss+xml" title="{{ config.title }}" href="{{ config.extra.feed_url | safe }}">{% elif config.generate_feeds %}{% for feed in config.feed_filenames %}<link rel="alternate" type="{% if feed is ending_with(pat='.rss') %}application/rss+xml{% elif feed is ending_with(pat='.json') %}application/feed+json{% else %}application/atom+xml{% endif %}" title="{{ config.title }}" href="{{ get_url(path=feed, lang=lang) }}">{% endfor %}{% endif %}
+  <link rel="stylesheet" href="{{ get_url(path='css/fonts.css') }}">
+  <link rel="stylesheet" href="{{ get_url(path='main.css') }}">
+  <script id="check-dark-mode">
+    (function () {
+      var stored = null;
+      try { stored = localStorage.getItem('vitepress-theme-appearance'); } catch (e) {}
+      var prefersDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
+      if (!stored || stored === 'auto' ? prefersDark : stored === 'dark') {
+        document.documentElement.classList.add('dark');
+      }
+    })();
+  </script>
+  <script id="check-mac-os">document.documentElement.classList.toggle('mac', /Mac|iPhone|iPod|iPad/i.test(navigator.platform));</script>
+  {% block head %}{% endblock %}
+</head>
+<body>
+  <div class="Layout">
+    <span tabindex="-1"></span>
+    <a href="#VPContent" class="VPSkipLink visually-hidden">{{<t key="skip_to_content_label" />}}</a>
+    <div class="VPBackdrop" hidden></div>
+    {% block page %}{% endblock %}
+  </div>
+  {% include "partials/search-modal.html" %}
+  {% include "partials/scripts.html" %}
+</body>
+</html>

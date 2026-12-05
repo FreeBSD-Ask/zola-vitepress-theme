@@ -1,0 +1,41 @@
+{# Document page shell: nav + local nav + sidebar + VPContent/VPDoc.
+   `doc` is a Zola page or section (same fields). The caller sets it. #}
+{% set toc_data = load_data(path="toc.json", required=false) %}
+{% set has_sidebar = toc_data and toc_data.groups %}
+{% set outline_level = config.extra.outline_level | default(value="deep") %}
+{% set outline_min = 2 %}
+{% set outline_max = 6 %}
+{% if outline_level is number %}
+{% set_global outline_min = outline_level %}
+{% set_global outline_max = outline_level %}
+{% elif outline_level is iterable and outline_level is not string %}
+{% set_global outline_min = outline_level[0] %}
+{% set_global outline_max = outline_level[1] %}
+{% endif %}
+{% set has_outline = (<toc.check items={doc.toc} min={outline_min} />) is containing(pat="1") %}
+{% set nav_key = doc.extra.nav_key | default(value="") %}
+{% set doc_toc = doc.toc %}
+{% set doc_translations = doc.translations %}
+{% set page_name = "_" ~ doc.relative_path | replace(from=".md", to="") | replace(from=".", to="_") | replace(from="/", to="_") %}
+{% set doc_updated = doc.extra.updated | default(value="") %}
+{% include "partials/nav.html" %}
+{% include "partials/local-nav.html" %}
+{% include "partials/sidebar.html" %}
+<div class="VPContent{% if has_sidebar %} has-sidebar{% endif %}" id="VPContent">
+  <div class="VPDoc{% if has_sidebar %} has-sidebar{% endif %}{% if has_outline %} has-aside{% endif %}">
+    <div class="container">
+      {% if has_outline %}{% include "partials/aside.html" %}{% endif %}
+      <div class="content">
+        <div class="content-container">
+          <main class="main">
+            <div style="position:relative;" class="vp-doc {{ page_name }}">
+              <div data-pagefind-body="true"{% if doc_updated %} data-pagefind-meta="date:{{ doc_updated | date(format="%s") }}"{% endif %}>{{ doc.content | safe }}</div>
+            </div>
+          </main>
+          {% include "partials/doc-footer.html" %}
+          {% include "partials/comments.html" %}
+        </div>
+      </div>
+    </div>
+  </div>
+</div>

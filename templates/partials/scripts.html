@@ -1,0 +1,32 @@
+{# Runtime scripts. theme.js covers everything VitePress hydrates: appearance,
+   drawers, flyouts, the nav overflow engine, the outline scroll spy, the code
+   copy buttons and image zoom. #}
+{% if config.extra.lightbox %}<script defer src="{{ get_url(path='js/medium-zoom.min.js') }}"></script>{% endif %}
+<script defer src="{{ get_url(path='js/theme.js') }}"></script>
+{% if config.extra.pagefind %}<script defer src="{{ get_url(path='js/search.js') }}"></script>{% endif %}
+{% set doc_content = "" %}{% if page is defined %}{% set_global doc_content = page.content %}{% elif section is defined %}{% set_global doc_content = section.content %}{% endif %}
+{% if config.extra.math and "$" in doc_content %}
+  <script>
+    window.MathJax = {
+      tex: {
+        inlineMath: [['$', '$'], ['\\(', '\\)']],
+        displayMath: [['$$', '$$'], ['\\[', '\\]']],
+        processEscapes: true
+      },
+      options: {
+        skipHtmlTags: ['script', 'noscript', 'style', 'textarea', 'pre', 'code', 'annotation', 'annotation-xml']
+      },
+      svg: { fontCache: 'global' }
+    };
+  </script>
+  <script defer src="{{ get_url(path='js/mathjax/tex-svg.js') }}"></script>
+{% endif %}
+{% if config.extra.analytics_google %}
+<script async src="https://www.googletagmanager.com/gtag/js?id={{ config.extra.analytics_google_loader | default(value=config.extra.analytics_google) }}"></script>
+<script>
+  window.dataLayer = window.dataLayer || [];
+  function gtag(){dataLayer.push(arguments);}
+  gtag('js', new Date());
+  gtag('config', '{{ config.extra.analytics_google }}');
+</script>
+{% endif %}

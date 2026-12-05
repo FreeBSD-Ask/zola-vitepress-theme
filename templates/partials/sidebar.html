@@ -1,0 +1,15 @@
+{# Sidebar (VPSidebar.vue) fed by the `toc.json` the GitBook converter writes
+   (or any data file with the same shape):
+     { "groups": [ { "title": …, "items": [ { "title", "path"?, "href"?,
+                                              "key"?, "keys"?, "titles"?, "children"? } ] } ] }
+   `path` entries are Zola internal paths (`@/…`), `href` entries open in a new tab. #}
+{% set toc = load_data(path="toc.json", required=false) %}
+{% if toc and toc.groups %}
+<aside class="VPSidebar" data-sidebar>
+  <div class="curtain"></div>
+  <nav class="nav" id="VPSidebarNav" aria-labelledby="sidebar-aria-label" tabindex="-1">
+    <span class="visually-hidden" id="sidebar-aria-label">Sidebar Navigation</span>
+    {% for group in toc.groups %}{{<sidebar.group group={group} nav_key={nav_key} />}}{% endfor %}
+  </nav>
+</aside>
+{% endif %}
