@@ -57,7 +57,7 @@ GitBook 的多语言书用 `LANGS.md` 列出每种语言所在的目录：
 每个目录各有自己的 `SUMMARY.md`。转换器会自动识别这种结构：
 
 - 默认语言的页面落在根路径，其余语言的同名页写成 Zola 译文文件（`page.<lang>.md`），章节索引写成 `_index.<lang>.md`；
-- 侧栏标题按语言记录在 `toc.json` 的 `titles` 中，切换语言时侧栏随之切换；
+- 每种语言生成自己的侧栏文件 `toc.<lang>.json`（结构与 `SUMMARY.md` 一致，缺译文的条目不会出现在该语言），主题优先读取本地化文件、找不到时回退 `toc.json`；通用 `toc.json` 的 `titles` 也保留各语言标题；
 - 语言切换器的显示名来自 `LANGS.md` 的链接文字，写入 `[extra.language_names]`；
 - 默认语言用预设中的 `default_language` 指定（须与目录名一致），未指定时取 `LANGS.md` 的第一项。
 

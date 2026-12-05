@@ -95,7 +95,8 @@ outline_label = "On this page"
 - 语言代码即 `<html lang>`，也是页面翻译文件的后缀（`page.en.md`）；
 - `extra.language_names` 提供切换器里的显示名（对应 VitePress `locales.*.label`）；
 - `extra.i18n.<lang>` 覆盖界面文案（VitePress `locales.*.themeConfig`）。Zola 不会把当前语言的 `[translations]` 表暴露给模板，因此逐语言文案走 `extra`；
-- 切换器按 VitePress 渲染三种形态：导航栏浮层、移动端折叠面板、`⋯` 菜单分组。目标页面存在译文时直接链接译文，否则回到该语言首页，避免死链。
+- 切换器按 VitePress 渲染三种形态：导航栏浮层、移动端折叠面板、`⋯` 菜单分组。目标页面存在译文时直接链接译文，否则回到该语言首页，避免死链；
+- 转换器为每种语言生成 `toc.<lang>.json` 侧栏（缺失时回退 `toc.json`），某语言没有的条目不会出现在该语言的侧栏里。
 
 ## 数学公式
 
