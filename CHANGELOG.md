@@ -10,6 +10,8 @@
 - 转换器修正预设 `i18n` 表可能把后续 `[extra]` 键并入子表的问题；`[extra.i18n.<lang>]` 统一写到配置末尾。
 - 数学公式升级到 MathJax 4.1.3（New Computer Modern 字体）。TeX 扩展与 SVG 字体动态范围随主题分发，`loader.paths.fonts` 指向本地副本，渲染不访问 CDN；语音与 Braille worker 不启用，与 VitePress 站保持一致。
 - 新增 GitHub Pages 工作流：检出 FreeBSD-Ask 书稿、用转换器生成演示站并发布，用于和 docs.bsdcn.org 逐项比对。
+- 修正导航溢出计算：把搜索框的 4rem 外边距计入固定占用，空间不足时菜单不再压到搜索框上。
+- 修正 48rem 以下导航栏仍显示社交图标的问题：`.VPSocialLinks` 与 `.VPNavBarSocialLinks` 权重相同，调整声明顺序让导航栏的隐藏规则生效。
 - 修正社交链接里 `get_url` 结果被斜杠替换逻辑破坏的问题（`https://` 被压成 `https:/`）。
 
 ## 0.2.0 — 2026-12-05

@@ -746,6 +746,14 @@ html.dark .VPImage.light {
 
 // Social links --------------------------------------------------------------
 
+// VPSocialLinks' own `display:flex` must come first: both selectors have the
+// same specificity, so the bar-only `display:none` has to be declared after it
+// to keep the icon out of the 48rem-and-below navbar.
+.VPSocialLinks {
+  display: flex;
+  justify-content: center;
+}
+
 .VPNavBarSocialLinks {
   display: none;
 }
@@ -755,11 +763,6 @@ html.dark .VPImage.light {
     display: flex;
     align-items: center;
   }
-}
-
-.VPSocialLinks {
-  display: flex;
-  justify-content: center;
 }
 
 // Reset styles from vp-doc if used in markdown

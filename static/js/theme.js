@@ -490,7 +490,14 @@
         for (var unit in clusterEls) {
           if (clusterEls[unit] === child) return;
         }
-        fixed += child.offsetWidth;
+        // The site's search box is shifted right by 4rem to line up with the
+        // indented first character. VitePress' engine only measures offsetWidth,
+        // which would leave that margin out of the budget and let the menu
+        // overflow into the search field; include the horizontal margins.
+        var style = getComputedStyle(child);
+        fixed += child.offsetWidth +
+          (parseFloat(style.marginLeft) || 0) +
+          (parseFloat(style.marginRight) || 0);
       });
       var itemWidths = navItems.map(function (el) { return measure(el); });
       var clusterWidth = function (unit) {

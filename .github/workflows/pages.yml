@@ -61,6 +61,10 @@ jobs:
             --preset presets/freebsd.json \
             --theme-path .
 
+      - name: Check internal links
+        working-directory: demo
+        run: zola check --skip-external-links
+
       - name: Build the demo site
         working-directory: demo
         run: |
