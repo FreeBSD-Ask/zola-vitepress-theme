@@ -86,15 +86,6 @@ i18n = {}
 math = true
 lightbox = true
 pagefind = true
-giscus = false
-
-# Comments (Giscus). Set `giscus = true` and fill in the identifiers.
-giscus_repo = ""
-giscus_repo_id = ""
-giscus_category = ""
-giscus_category_id = ""
-giscus_mapping = "pathname"
-giscus_lang = "zh-CN"
 
 # Analytics is opt-in: `analytics_google = "G-XXXXXXXXXX"`.
 # `analytics_google_loader` is the id of the gtag loader script; it defaults to

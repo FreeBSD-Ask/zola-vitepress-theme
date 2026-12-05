@@ -1,5 +1,15 @@
 # 更新日志
 
+## 未发布
+
+- 撤下 Giscus 评论插件：删除评论模板、明暗同步脚本、配置项与预设字段，主题不再加载任何第三方评论。
+- 主题的全部可调项写入演示站 `zola.toml` 与转换器生成的配置（品牌、导航、布局、界面文案、页脚、404、功能开关、统计），不再依赖隐藏的 `theme.toml` 默认值。
+- 首页标题不再重复站点名（按 VitePress `createTitle` 规则：标题与站点名相同时不加后缀）。
+- “最后更新于”按 VitePress 规则处理冒号间距与浏览器语言格式化；大纲下拉按钮消除模板空白节点带来的 3.2px 宽度偏差。
+- 图片恢复为 eager 加载（VitePress 2.0.0-alpha.21 的 `markdown.image.lazyLoading` 尚未生效）。
+- 转换器修正预设 `i18n` 表可能把后续 `[extra]` 键并入子表的问题；`[extra.i18n.<lang>]` 统一写到配置末尾。
+- 数学公式升级到 MathJax 4.1.3（New Computer Modern 字体）。TeX 扩展与 SVG 字体动态范围随主题分发，`loader.paths.fonts` 指向本地副本，渲染不访问 CDN；语音与 Braille worker 不启用，与 VitePress 站保持一致。
+
 ## 0.2.0 — 2026-12-05
 
 对齐 VitePress 2.0.0-alpha.21 的重构版本。

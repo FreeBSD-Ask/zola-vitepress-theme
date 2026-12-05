@@ -10,10 +10,7 @@
     {% endif %}
     <div class="VPLocalNavOutlineDropdown" style="--vp-vh:0px">
       {% if has_outline is defined and has_outline %}
-      <button type="button" aria-expanded="false" aria-controls="vp-local-outline" data-outline-toggle>
-        <span class="menu-text">{{<t key="outline_label" />}}</span>
-        <span class="vpi-chevron-right icon" aria-hidden="true"></span>
-      </button>
+      <button type="button" aria-expanded="false" aria-controls="vp-local-outline" data-outline-toggle><span class="menu-text">{{<t key="outline_label" />}}</span><span class="vpi-chevron-right icon" aria-hidden="true"></span></button>
       <div id="vp-local-outline" class="items" hidden>
         <div class="header">
           <a class="top-link" href="#" data-return-top>{{<t key="return_to_top_label" />}}</a>

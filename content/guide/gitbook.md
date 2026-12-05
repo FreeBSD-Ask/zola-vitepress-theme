@@ -67,15 +67,16 @@ GitBook 的多语言书用 `LANGS.md` 列出每种语言所在的目录：
 
 | 键 | 说明 |
 | ---- | ---- |
-| `title`、`description` | 站点标题与描述 |
-| `site_title`、`logo`、`favicon` | 导航栏品牌 |
-| `nav`、`social_links` | 导航与社交链接 |
-| `edit_link_pattern` | “在 GitHub 上编辑此页面”的链接模板 |
-| `default_language` | 默认语言代码（写入 `zola.toml`） |
-| `language_names` | 语言切换器的显示名 |
-| `i18n` | 逐语言界面文案（生成 `[extra.i18n.<lang>]`） |
+| `title`、`description` | 顶层站点标题与描述 |
+| `default_language` | 默认语言代码（写入顶层配置） |
+| `site_title`、`logo`、`logo_width`、`logo_height`、`favicon`、`feed_url` | 品牌与 RSS |
+| `nav`、`social_links`、`outline_level` | 导航与布局 |
+| 界面文案键（`outline_label`、`search_*`、`prev_text` 等） | 见“站点配置”的完整列表 |
+| `not_found` | 404 页面文案表 |
+| `edit_link_pattern`、`edit_link_text` | 文档页脚 |
+| `math`、`lightbox`、`pagefind` | 功能开关 |
 | `analytics_google`、`analytics_google_loader` | gtag 配置与加载脚本的 ID |
-| `giscus`、`giscus_repo`、`giscus_repo_id`、`giscus_category`、`giscus_category_id` | 评论 |
+| `language_names`、`i18n` | 语言切换器的显示名与逐语言文案 |
 
 ## 构建
 

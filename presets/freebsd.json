@@ -39,11 +39,6 @@
   ],
   "edit_link_pattern": "https://github.com/FreeBSD-Ask/FreeBSD-Ask/edit/main/:path",
   "analytics_google": "G-31WQ8W3FF6",
-  "giscus": true,
-  "giscus_repo": "FreeBSD-Ask/Handbook-giscus-discussions",
-  "giscus_repo_id": "R_kgDOIFzFKw",
-  "giscus_category": "General",
-  "giscus_category_id": "DIC_kwDOIFzFK84CRsdz",
   "default_language": "zh-CN",
   "analytics_google_loader": "G-GKTJ5MJJ58",
   "language_names": {

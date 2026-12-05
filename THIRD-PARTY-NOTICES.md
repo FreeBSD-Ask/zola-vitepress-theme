@@ -31,7 +31,7 @@
 
 - 项目：<https://www.mathjax.org/>
 - 许可：Apache License 2.0，见 `licenses/MATHJAX-APACHE-2.0.txt`
-- 使用范围：`static/js/mathjax/tex-svg.js`，来自 npm 包 `mathjax` 3.2.2。
+- 使用范围：`static/js/mathjax/`，来自 npm 包 `mathjax` 4.1.3 的 `tex-svg.js` 与 TeX 扩展，以及 `@mathjax/mathjax-newcm-font` 4.1.3 的 SVG 字体动态范围（`mathjax-newcm-font/svg/dynamic/`）。
 
 ## medium-zoom
 

@@ -1140,11 +1140,53 @@ class Converter {
           .join(",\n")}\n]`
       : "[]";
 
+    // Every theme option is written out, so a generated config is a complete
+    // reference instead of relying on hidden theme.toml defaults.
+    const uiStrings: Record<string, string> = {
+      nav_menu_label: "Main Navigation",
+      menu_label: "Menu",
+      extra_menu_label: "More options",
+      skip_to_content_label: "Skip to content",
+      outline_label: "此页目录",
+      sidebar_menu_label: "目录",
+      return_to_top_label: "回到顶部",
+      dark_mode_switch_label: "主题",
+      light_mode_switch_title: "切换到浅色模式",
+      dark_mode_switch_title: "切换到深色模式",
+      lang_menu_label: "多语言",
+      search_label: "搜索",
+      search_placeholder: "搜索文档",
+      search_empty_text: "空空如也",
+      search_heading: "共: {{searchResult}} 条结果",
+      search_close: "Close search",
+      search_detail: "Display detailed list",
+      search_reset: "Reset search",
+      search_by: "Search by",
+      search_select: "to select",
+      search_navigate: "to navigate",
+      edit_link_text: "在 GitHub 上编辑此页面",
+      last_updated_text: "最后更新于",
+      prev_text: "上一页",
+      next_text: "下一页"
+    };
+    const pickBool = (key: string, fallback: boolean) =>
+      preset[key] === undefined ? fallback : Boolean(preset[key]);
+    const notFound = preset.not_found || {
+      code: "404 - 页面未找到",
+      title: "页面未找到",
+      quote: "哎呀，抱歉！您访问的页面好像去“捉迷藏”了，没找着呀！",
+      link_text: "返回首页",
+      link: "",
+      link_label: "go to home"
+    };
+
     const extraLines: string[] = [];
     extraLines.push(`site_title = ${escapeToml(preset.site_title || title)}`);
-    if (preset.logo) extraLines.push(`logo = ${escapeToml(preset.logo)}`);
-    if (preset.favicon) extraLines.push(`favicon = ${escapeToml(preset.favicon)}`);
-    extraLines.push(`feed_url = ${escapeToml(this.baseUrl + "/feed.rss")}`);
+    extraLines.push(`logo = ${escapeToml(preset.logo || "")}`);
+    extraLines.push(`logo_width = ${Number(preset.logo_width ?? 24)}`);
+    extraLines.push(`logo_height = ${Number(preset.logo_height ?? 24)}`);
+    extraLines.push(`favicon = ${escapeToml(preset.favicon || "favicon.ico")}`);
+    extraLines.push(`feed_url = ${escapeToml(preset.feed_url || this.baseUrl + "/feed.rss")}`);
     let languageSection = "";
     if (this.multi) {
       const defaultLabel =
@@ -1170,27 +1212,34 @@ class Converter {
         .join(", ");
       extraLines.push(`language_names = { ${names} }`);
     }
-    if (preset.i18n) {
-      // per-language UI strings live in extra.i18n.<lang> (see theme.toml)
-      extraLines.push("");
-      for (const [code, strings] of Object.entries(preset.i18n as Record<string, Record<string, string>>)) {
-        extraLines.push(`[extra.i18n.${escapeToml(code).slice(1, -1)}]`);
-        for (const [key, value] of Object.entries(strings)) {
-          extraLines.push(`${key} = ${escapeToml(String(value))}`);
-        }
-        extraLines.push("");
-      }
-    }
     extraLines.push(`nav = ${navToml}`);
     extraLines.push(`social_links = ${socialToml}`);
-    if (preset.edit_link_pattern) extraLines.push(`edit_link_pattern = ${escapeToml(preset.edit_link_pattern)}`);
-    if (preset.analytics_google) extraLines.push(`analytics_google = ${escapeToml(preset.analytics_google)}`);
-    if (preset.analytics_google_loader) extraLines.push(`analytics_google_loader = ${escapeToml(preset.analytics_google_loader)}`);
-    if (preset.giscus) {
-      extraLines.push(`giscus = true`);
-      for (const key of ["giscus_repo", "giscus_repo_id", "giscus_category", "giscus_category_id"]) {
-        if (preset[key]) extraLines.push(`${key} = ${escapeToml(preset[key])}`);
+    extraLines.push(`outline_level = ${escapeToml(preset.outline_level || "deep")}`);
+    for (const [key, value] of Object.entries(uiStrings)) {
+      extraLines.push(`${key} = ${escapeToml(String(preset[key] ?? value))}`);
+    }
+    extraLines.push(
+      `not_found = { code = ${escapeToml(notFound.code)}, title = ${escapeToml(notFound.title)}, quote = ${escapeToml(notFound.quote)}, link_text = ${escapeToml(notFound.link_text)}, link = ${escapeToml(notFound.link || "")}, link_label = ${escapeToml(notFound.link_label)} }`
+    );
+    extraLines.push(`edit_link_pattern = ${escapeToml(preset.edit_link_pattern || "")}`);
+    extraLines.push(`math = ${pickBool("math", true)}`);
+    extraLines.push(`lightbox = ${pickBool("lightbox", true)}`);
+    extraLines.push(`pagefind = ${pickBool("pagefind", true)}`);
+    extraLines.push(`analytics_google = ${escapeToml(preset.analytics_google || "")}`);
+    extraLines.push(`analytics_google_loader = ${escapeToml(preset.analytics_google_loader || "")}`);
+
+    // Per-language UI strings are tables under [extra.i18n.<lang>]; they must
+    // come after every top-level [extra] key or TOML would nest those keys.
+    let i18nSection = "";
+    if (preset.i18n) {
+      const blocks: string[] = [];
+      for (const [code, strings] of Object.entries(preset.i18n as Record<string, Record<string, string>>)) {
+        const lines = Object.entries(strings).map(
+          ([key, value]) => `${key} = ${escapeToml(String(value))}`
+        );
+        blocks.push(`[extra.i18n.${escapeToml(code).slice(1, -1)}]\n${lines.join("\n")}`);
       }
+      i18nSection = "\n" + blocks.join("\n\n") + "\n";
     }
 
     const config = `# Generated by bin/gitbook2zola.ts. Edit the preset or the converter,
@@ -1217,7 +1266,8 @@ anchors = "on"
 [markdown]
 smart_punctuation = false
 bottom_footnotes = true
-lazy_async_image = true
+# VitePress 2.0.0-alpha.21 ignores markdown.image.lazyLoading; images are eager
+lazy_async_image = false
 github_alerts = true
 insert_anchor_links = "right"
 external_links_target_blank = true
@@ -1240,7 +1290,7 @@ internal_level = "error"
 ${languageSection}
 [extra]
 ${extraLines.join("\n")}
-`;
+${i18nSection}`;
 
     fs.writeFileSync(path.join(this.output, "zola.toml"), config);
 
@@ -1252,7 +1302,6 @@ exclude_selectors:
   - ".VPLocalNav"
   - ".VPDocFooter"
   - ".VPNav"
-  - ".VPComments"
 `;
     fs.writeFileSync(path.join(this.output, "pagefind.yml"), pagefind);
   }

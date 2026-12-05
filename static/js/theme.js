@@ -114,20 +114,6 @@
     return value === 'dark' || (value !== 'light' && mq('(prefers-color-scheme: dark)').matches);
   }
 
-  function setGiscusTheme(dark) {
-    var frames = [];
-    each(document.querySelectorAll('iframe.giscus-frame'), function (frame) { frames.push(frame); });
-    each(document.querySelectorAll('giscus-widget'), function (widget) {
-      var frame = widget.shadowRoot && widget.shadowRoot.querySelector('iframe');
-      if (frame) frames.push(frame);
-    });
-    each(frames, function (frame) {
-      try {
-        frame.contentWindow.postMessage({ giscus: { setConfig: { theme: dark ? 'dark' : 'light' } } }, 'https://giscus.app');
-      } catch (e) { /* cross-origin failures are harmless */ }
-    });
-  }
-
   function applyAppearance(value) {
     var dark = isDark(value);
     root.classList.toggle('dark', dark);
@@ -136,7 +122,6 @@
       btn.setAttribute('aria-checked', String(dark));
       btn.setAttribute('title', dark ? btn.getAttribute('data-light-title') : btn.getAttribute('data-dark-title'));
     });
-    setGiscusTheme(dark);
   }
 
   applyAppearance(storedAppearance());
@@ -651,14 +636,20 @@
 
   var lastUpdatedEls = document.querySelectorAll('time[data-last-updated]');
   if (lastUpdatedEls.length) {
+    // VPDocFooterLastUpdated formats with the browser locale (unless the theme
+    // forces the page locale) and tags the element when the two differ.
+    var pageLang = root.lang || 'en';
+    var formatLang = navigator.language || pageLang;
     var formatter;
     try {
-      formatter = new Intl.DateTimeFormat(root.lang || 'en', { dateStyle: 'full', timeStyle: 'full' });
+      formatter = new Intl.DateTimeFormat(formatLang, { dateStyle: 'full', timeStyle: 'full' });
     } catch (e) { /* keep the server-rendered value */ }
     if (formatter) {
       each(lastUpdatedEls, function (el) {
         var date = new Date(el.getAttribute('datetime'));
-        if (!isNaN(date.getTime())) el.textContent = formatter.format(date);
+        if (isNaN(date.getTime())) return;
+        el.textContent = formatter.format(date);
+        if (formatLang !== pageLang) el.setAttribute('lang', formatLang);
       });
     }
   }

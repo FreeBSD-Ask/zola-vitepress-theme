@@ -100,7 +100,9 @@ outline_label = "On this page"
 
 ## 数学公式
 
-页面包含 `$` 时主题会加载 MathJax（`static/js/mathjax/tex-svg.js`）。块级公式使用 `$$...$$`；转换器会把跨行公式包进原始 HTML 块，避免 CommonMark 把 LaTeX 中的 `\\` 当作转义。
+页面包含 `$` 时主题会加载 MathJax 4（`static/js/mathjax/tex-svg.js`）及其 New Computer Modern 字体。块级公式使用 `$$...$$`；转换器会把跨行公式包进原始 HTML 块，避免 CommonMark 把 LaTeX 中的 `\\` 当作转义。
+
+MathJax 4 按需加载生僻字形，主题把字体范围与 TeX 扩展一并放在 `static/js/mathjax/`，并显式指定 `loader.paths.fonts`，因此渲染时不访问任何 CDN；语音与 Braille worker 和 VitePress 站一样不启用。
 
 ## 从 GitBook 迁移
 
@@ -133,6 +135,8 @@ bun run bin/gitbook2zola.ts \
 - 代码块的包装元素由 CSS 直接作用在 `pre.giallo` 上（Zola 不提供包装钩子），复制按钮由脚本追加；行号由 CSS 计数器生成，滚动时固定。
 - 导航栏搜索框左缘与正文首字对齐（正文有 2em 首行缩进），因此比正文栏左缘再右移 2rem。
 - 主题按 FreeBSD 中文社区的配置只渲染一个 RSS 入口，不复刻该站由插件叠加出的重复图标。
+- 不包含评论插件：FreeBSD 中文社区站点的 Giscus 评论按部署要求撤下，主题不加载任何第三方评论。
+- 演示站 `zola.toml` 的 `[extra]` 列出了全部主题选项；转换器生成的配置同样完整写出所有选项。
 
 ## 开发
 

@@ -8,13 +8,22 @@
 {% if (config.extra.math is not defined or config.extra.math) and "$" in doc_content %}
   <script>
     window.MathJax = {
+      // MathJax 4 loads rarely used font ranges on demand; point them at the
+      // copy shipped with the theme instead of the default jsDelivr URL.
+      loader: { paths: { fonts: '{{ get_url(path='js/mathjax/fonts') }}' } },
       tex: {
         inlineMath: [['$', '$'], ['\\(', '\\)']],
         displayMath: [['$$', '$$'], ['\\[', '\\]']],
         processEscapes: true
       },
       options: {
-        skipHtmlTags: ['script', 'noscript', 'style', 'textarea', 'pre', 'code', 'annotation', 'annotation-xml']
+        skipHtmlTags: ['script', 'noscript', 'style', 'textarea', 'pre', 'code', 'annotation', 'annotation-xml'],
+        // VitePress 站点的 MathJax 3 配置不加载语音/Braille worker；这里保持
+        // 同样的行为，也省掉约 3 MB 的额外下载。
+        enableEnrichment: false,
+        enableSpeech: false,
+        enableBraille: false,
+        menuOptions: { settings: { enrich: false, speech: false, braille: false } }
       },
       svg: { fontCache: 'global' }
     };

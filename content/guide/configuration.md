@@ -10,22 +10,73 @@ edit_path = "guide/configuration.md"
 
 主题的所有可调项都放在 `zola.toml` 的 `[extra]` 中；未设置时使用 `theme.toml` 的默认值。
 
-## 常用选项
+演示站的 `zola.toml` 列出了全部选项；下表按用途说明。未写出的键使用 `theme.toml` 中的同名默认值。
+
+## 品牌、导航与布局
 
 | 选项 | 类型 | 默认值 | 说明 |
 | ---- | ---- | ------ | ---- |
 | `site_title` | 字符串 | 站点标题 | 导航栏左侧显示的名称 |
 | `logo` | 字符串 | 空 | 相对 `static/` 的 Logo 路径 |
+| `logo_width` | 整数 | `24` | Logo 宽度（像素） |
+| `logo_height` | 整数 | `24` | Logo 高度（像素） |
+| `favicon` | 字符串 | `favicon.ico` | 站点图标路径 |
+| `feed_url` | 字符串 | 空 | RSS 自动发现地址；空则使用 Zola 生成的 feed |
 | `nav` | 数组 | `[]` | 顶部导航，元素为 `{ text, texts, link }` |
 | `social_links` | 数组 | `[]` | 右上角社交链接，元素为 `{ icon, link, label }` |
-| `language_names` | 表 | `{}` | 各语言的显示名，键为语言代码 |
-| `i18n` | 表 | `{}` | 逐语言界面文案：`[extra.i18n.<lang>]` |
 | `outline_level` | 字符串/数字/数组 | `deep` | 页内目录层级：`deep`、单层或 `[min, max]` |
+
+## 界面文案
+
+| 选项 | 默认值 |
+| ---- | ------ |
+| `nav_menu_label` | `Main Navigation` |
+| `menu_label` | `Menu` |
+| `extra_menu_label` | `More options` |
+| `skip_to_content_label` | `Skip to content` |
+| `outline_label` | `此页目录` |
+| `sidebar_menu_label` | `目录` |
+| `return_to_top_label` | `回到顶部` |
+| `dark_mode_switch_label` | `主题` |
+| `light_mode_switch_title` | `切换到浅色模式` |
+| `dark_mode_switch_title` | `切换到深色模式` |
+| `lang_menu_label` | `多语言` |
+| `search_label` | `搜索` |
+| `search_placeholder` | `搜索文档` |
+| `search_empty_text` | `空空如也` |
+| `search_heading` | `共: {{searchResult}} 条结果` |
+| `search_close` | `Close search` |
+| `search_detail` | `Display detailed list` |
+| `search_reset` | `Reset search` |
+| `search_by` | `Search by` |
+| `search_select` | `to select` |
+| `search_navigate` | `to navigate` |
+| `edit_link_text` | `在 GitHub 上编辑此页面` |
+| `last_updated_text` | `最后更新于` |
+| `prev_text` | `上一页` |
+| `next_text` | `下一页` |
+
+## 页脚与 404
+
+| 选项 | 类型 | 默认值 | 说明 |
+| ---- | ---- | ------ | ---- |
 | `edit_link_pattern` | 字符串 | 空 | 编辑链接模板，`:path` 会替换为页面路径 |
+| `not_found.code` | 字符串 | `404 - 页面未找到` | 404 页面顶部代码 |
+| `not_found.title` | 字符串 | `页面未找到` | 404 页面标题 |
+| `not_found.quote` | 字符串 | 见演示站 | 404 页面引文 |
+| `not_found.link_text` | 字符串 | `返回首页` | 404 页面返回链接文字 |
+| `not_found.link` | 字符串 | 空 | 返回链接地址；空则指向站点首页 |
+| `not_found.link_label` | 字符串 | `go to home` | 返回链接的 `aria-label` |
+
+## 功能与统计
+
+| 选项 | 类型 | 默认值 | 说明 |
+| ---- | ---- | ------ | ---- |
 | `math` | 布尔 | `true` | 是否加载 MathJax |
 | `lightbox` | 布尔 | `true` | 是否启用图片缩放 |
 | `pagefind` | 布尔 | `true` | 是否加载搜索界面 |
-| `giscus` | 布尔 | `false` | 是否显示 Giscus 评论 |
+| `analytics_google` | 字符串 | 空 | Google Analytics 的 `G-` id；空则不加载 |
+| `analytics_google_loader` | 字符串 | 空 | gtag 加载脚本的 id；空则同 `analytics_google` |
 
 ## 导航与社交链接
 
@@ -98,19 +149,6 @@ search_heading = "共: {{searchResult}} 条结果"
 ```
 
 搜索框左缘与正文首字对齐：正文段落有 2em 首行缩进，主题据此把搜索框右移 2rem。若改动了首行缩进，可同步调整 `sass/_custom.scss` 中的 `.VPNavBar .content-body > .search`。
-
-## 评论
-
-```toml
-[extra]
-giscus = true
-giscus_repo = "user/repo"
-giscus_repo_id = "R_kgDO..."
-giscus_category = "General"
-giscus_category_id = "DIC_kwDO..."
-```
-
-评论容器位于文档页脚之后，主题切换时会同步 Giscus 的明暗主题。
 
 ## 代码块
 

@@ -20,7 +20,7 @@ anchors = "on"
 [markdown]
 smart_punctuation = false
 bottom_footnotes = true
-lazy_async_image = true
+lazy_async_image = false
 github_alerts = true
 insert_anchor_links = "right"
 external_links_target_blank = true
@@ -38,24 +38,20 @@ add_color_scheme = false
 [link_checker]
 internal_level = "error"
 
+# 下面是主题支持的全部选项。未写出的键使用 theme.toml 中的同名默认值。
 [extra]
+
+# 品牌 ----------------------------------------------------------------------
 site_title = "Zola VitePress 主题"
+# 相对于 static/ 的 Logo 路径；留空则不显示 Logo。
 logo = "logo.svg"
+logo_width = 24
+logo_height = 24
 favicon = "logo.svg"
+# RSS 自动发现地址；留空则使用 Zola 生成的 feed_filenames。
 feed_url = "http://localhost:1111/feed.rss"
-lang_menu_label = "多语言"
-# 多语言站点：语言代码即 <html lang> 与页面文件后缀；显示名放 language_names，
-# 逐语言界面文案放 extra.i18n.<lang>。示例：
-# [languages.en]
-# title = "Zola VitePress theme"
-# [languages.en.translations]
-# language_name = "English"
-# [extra.language_names]
-# "zh-CN" = "简体中文"
-# en = "English"
-# [extra.i18n.en]
-# outline_label = "On this page"
-outline_level = "deep"
+
+# 导航 ----------------------------------------------------------------------
 nav = [
   { text = "简介", texts = { en = "Introduction" }, link = "@/_index.md" },
   { text = "快速开始", texts = { en = "Getting started" }, link = "@/guide/getting-started.md" },
@@ -66,7 +62,65 @@ social_links = [
   { icon = "rss", link = "/feed.rss", label = "RSS" },
   { icon = "github", link = "https://github.com/FreeBSD-Ask/zola-vitepress-theme", label = "GitHub" }
 ]
-edit_link_pattern = "https://github.com/FreeBSD-Ask/zola-vitepress-theme/edit/main/content/:path"
+
+# 布局 ----------------------------------------------------------------------
+# "deep"（H2–H6）、单个层级（2–6）或 [min, max]。
+outline_level = "deep"
+
+# 界面文案 ------------------------------------------------------------------
+# 多语言站点按语言覆盖： [extra.i18n.<lang>] 下的同名键。
+nav_menu_label = "Main Navigation"
+menu_label = "Menu"
+extra_menu_label = "More options"
+skip_to_content_label = "Skip to content"
+outline_label = "此页目录"
+sidebar_menu_label = "目录"
+return_to_top_label = "回到顶部"
+dark_mode_switch_label = "主题"
+light_mode_switch_title = "切换到浅色模式"
+dark_mode_switch_title = "切换到深色模式"
+lang_menu_label = "多语言"
+search_label = "搜索"
+search_placeholder = "搜索文档"
+search_empty_text = "空空如也"
+search_heading = "共: {{searchResult}} 条结果"
+search_close = "Close search"
+search_detail = "Display detailed list"
+search_reset = "Reset search"
+search_by = "Search by"
+search_select = "to select"
+search_navigate = "to navigate"
 edit_link_text = "在 GitHub 上编辑此页面"
-giscus = false
+last_updated_text = "最后更新于"
+prev_text = "上一页"
+next_text = "下一页"
+not_found = { code = "404 - 页面未找到", title = "页面未找到", quote = "哎呀，抱歉！您访问的页面好像去“捉迷藏”了，没找着呀！", link_text = "返回首页", link = "", link_label = "go to home" }
+
+# 文档页脚 ------------------------------------------------------------------
+# :path 会替换为页面相对于 content/ 的路径；留空则隐藏编辑链接。
+edit_link_pattern = "https://github.com/FreeBSD-Ask/zola-vitepress-theme/edit/main/content/:path"
+
+# 本地化 --------------------------------------------------------------------
+# 多语言站点：语言代码即 <html lang> 与页面文件后缀；显示名放
+# language_names，逐语言界面文案放 extra.i18n.<lang>。示例：
+# [languages.en]
+# title = "Zola VitePress theme"
+# [languages.en.translations]
+# language_name = "English"
+language_names = { "zh-CN" = "简体中文" }
+
+# 功能开关 ------------------------------------------------------------------
+math = true
+lightbox = true
+pagefind = true
+
+# 统计 ----------------------------------------------------------------------
+# 留空则不加载；analytics_google_loader 是 gtag 加载脚本的 id，默认同
+# analytics_google（FreeBSD 中文社区站分别使用两个 id）。
 analytics_google = ""
+analytics_google_loader = ""
+
+# 逐语言界面文案：单语言站点留空；多语言时按语言追加子表，例如
+# [extra.i18n.en]
+# outline_label = "On this page"
+[extra.i18n]
