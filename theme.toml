@@ -15,7 +15,8 @@ logo_width = 24
 logo_height = 24
 favicon = "favicon.ico"
 # Public feed URL for autodiscovery (e.g. "/feed.rss" served by a host alias).
-# Empty falls back to the feed_filenames Zola generates.
+# Only the default language advertises it; other languages advertise their own
+# generated feed. Empty falls back to the feed_filenames Zola generates.
 feed_url = ""
 
 # Navigation ----------------------------------------------------------------
@@ -71,7 +72,10 @@ next_text = "下一页"
 
 # Localisation --------------------------------------------------------------
 # Display names for the language switcher, keyed by Zola language code
-# (VitePress `locales.*.label`). Example:
+# (VitePress `locales.*.label`). Other languages also fall back to their
+# `[languages.<code>.translations] language_name`; the current language's own
+# translations table is not exposed to templates, so give it a name here.
+# Example:
 #   [extra.language_names]
 #   "zh-CN" = "简体中文"
 #   en = "English"
@@ -83,6 +87,9 @@ language_names = {}
 i18n = {}
 
 # Features ------------------------------------------------------------------
+# MathJax loads only when the rendered prose contains math delimiters; code
+# blocks and inline code are ignored. Page/section front matter can override
+# with `[extra] math = true/false`.
 math = true
 lightbox = true
 pagefind = true

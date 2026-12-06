@@ -35,12 +35,14 @@
   try { detail = localStorage.getItem('pagefind-search-showDetail') === 'true'; } catch (e) {}
 
   var segmenter = null;
+  var pageLang = document.documentElement.lang || undefined;
   try {
-    if (window.Intl && Intl.Segmenter) segmenter = new Intl.Segmenter('zh-CN', { granularity: 'word' });
+    if (window.Intl && Intl.Segmenter) segmenter = new Intl.Segmenter(pageLang, { granularity: 'word' });
   } catch (e) { /* optional */ }
 
-  /* Chinese pages are searched word by word (the site config's
-     customSearchQuery); Pagefind indexes CJK by its own segmentation too. */
+  /* Segment in the page's own language: Pagefind indexes each language
+     separately and CJK queries need word segmentation, while spaced
+     languages pass through unchanged. */
   function optimizeQuery(text) {
     if (!segmenter) return text;
     var words = [];

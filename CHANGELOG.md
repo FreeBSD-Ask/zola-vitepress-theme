@@ -13,6 +13,12 @@
 - 修正导航溢出计算：把搜索框的 4rem 外边距计入固定占用，空间不足时菜单不再压到搜索框上。
 - 修正 48rem 以下导航栏仍显示社交图标的问题：`.VPSocialLinks` 与 `.VPNavBarSocialLinks` 权重相同，调整声明顺序让导航栏的隐藏规则生效。
 - 修正社交链接里 `get_url` 结果被斜杠替换逻辑破坏的问题（`https://` 被压成 `https:/`）。
+- 修正 RSS 自动发现的 MIME 类型：`feed.xml`/`rss.xml` 按 RSS 2.0 输出，`atom.xml` 才是 Atom；`feed_url` 只用于默认语言，其他语言指向各自的 `/<lang>/feed.xml`。转换器为每种语言写入 `generate_feeds` 与 `feed_filenames`。
+- MathJax 改为只为正文里的真实公式分隔符加载：先剔除渲染后的 `<pre>`/`<code>` 再检测，整本书 256 页里只有 2 个公式页下载 MathJax，含 shell 提示符 `$` 的 130 余页不再误加载；页面可用 `[extra] math` 覆盖。
+- CSS、字体表、主题脚本与搜索脚本改用 `get_url(cachebust=true)` 附加内容哈希，部署后自动失效旧缓存。
+- 语言切换器不再因当前语言缺少 `language_names` 而整体消失（当前语言的显示名仍以 `extra.language_names` 为准，缺失时显示语言代码）；其他语言可直接使用 `[languages.<code>.translations] language_name`，缺少首页的语言会被省略而不是构建失败。多语言导航里的 `@/` 链接在当前语言缺译文时回退默认语言，任何语言都不存在时隐藏。
+- Pagefind 脚本地址改由 `get_url` 生成，避免 `base_url` 尾部斜杠产生双斜杠；查询分词改用页面自身语言，不再写死中文。
+- 自定义 RSS 模板支持 section/taxonomy feed 的标题与链接，并容忍语言级 `description` 为空；演示站页面补上日期，RSS 不再为空。
 
 ## 0.2.0 — 2026-12-05
 

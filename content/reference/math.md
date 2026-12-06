@@ -1,5 +1,6 @@
 +++
 title = "数学公式"
+date = 2026-12-05
 weight = 2
 [extra]
 nav_key = "reference/math"
@@ -18,13 +19,13 @@ $$
 
 矩阵与多行公式同样支持：
 
-<div class="math math-display">$
+<div class="math math-display">$$
 \begin{bmatrix} a & b \\ c & d \end{bmatrix}
 \begin{bmatrix} x \\ y \end{bmatrix}
 =
 \begin{bmatrix} ax + by \\ cx + dy \end{bmatrix}
-$</div>
+$$</div>
 
 > **注意**
 >
-> MathJax 只在页面包含 `$` 时加载；代码块与行内代码不会被当作公式解析。
+> MathJax 只在正文检测到公式分隔符时加载；代码块与行内代码不计入检测。

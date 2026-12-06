@@ -7,9 +7,22 @@
   <meta name="description" content="{% block description %}{{ config.description }}{% endblock %}">
   {% if canonical is defined %}<link rel="canonical" href="{{ canonical }}">{% elif current_url is defined %}<link rel="canonical" href="{{ current_url }}">{% endif %}
   <link rel="icon" href="{{ get_url(path=config.extra.favicon | default(value='favicon.ico')) }}">
-  {% if config.extra.feed_url %}<link rel="alternate" type="application/rss+xml" title="{{ config.title }}" href="{{ config.extra.feed_url | safe }}">{% elif config.generate_feeds %}{% for feed in config.feed_filenames %}<link rel="alternate" type="{% if feed is ending_with(pat='.rss') %}application/rss+xml{% elif feed is ending_with(pat='.json') %}application/feed+json{% else %}application/atom+xml{% endif %}" title="{{ config.title }}" href="{{ get_url(path=feed, lang=lang) }}">{% endfor %}{% endif %}
-  <link rel="stylesheet" href="{{ get_url(path='css/fonts.css') }}">
-  <link rel="stylesheet" href="{{ get_url(path='main.css') }}">
+  {% block rss %}
+  {% set page_lang = lang | default(value=config.default_language) %}
+  {% set public_feed = config.extra.feed_url | default(value="") %}
+  {# `feed_url` names the host-level alias of the default-language feed (for
+     example /feed.rss). Other languages advertise the feed Zola generates. #}
+  {% if public_feed and page_lang == config.default_language %}
+  {% set feed_path = public_feed | split(pat="?") | first %}
+  <link rel="alternate" type="{% if feed_path is ending_with(pat='.json') %}application/feed+json{% elif feed_path is ending_with(pat='atom.xml') or feed_path is ending_with(pat='.atom') %}application/atom+xml{% else %}application/rss+xml{% endif %}" title="{{ config.title }}" href="{{ public_feed | safe }}">
+  {% elif config.generate_feeds %}
+  {% for feed in config.feed_filenames %}
+  <link rel="alternate" type="{% if feed is ending_with(pat='.json') %}application/feed+json{% elif feed is ending_with(pat='atom.xml') or feed is ending_with(pat='.atom') %}application/atom+xml{% else %}application/rss+xml{% endif %}" title="{{ config.title }}" href="{{ get_url(path=feed, lang=page_lang) }}">
+  {% endfor %}
+  {% endif %}
+  {% endblock rss %}
+  <link rel="stylesheet" href="{{ get_url(path='css/fonts.css', cachebust=true) }}">
+  <link rel="stylesheet" href="{{ get_url(path='main.css', cachebust=true) }}">
   <script id="check-dark-mode">
     (function () {
       var stored = null;

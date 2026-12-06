@@ -1,11 +1,17 @@
 {# Runtime scripts. theme.js covers everything VitePress hydrates: appearance,
    drawers, flyouts, the nav overflow engine, the outline scroll spy, the code
    copy buttons and image zoom. #}
-{% if config.extra.lightbox is not defined or config.extra.lightbox %}<script defer src="{{ get_url(path='js/medium-zoom.min.js') }}"></script>{% endif %}
-<script defer src="{{ get_url(path='js/theme.js') }}"></script>
-{% if config.extra.pagefind is not defined or config.extra.pagefind %}<script defer src="{{ get_url(path='js/search.js') }}"></script>{% endif %}
+{% if config.extra.lightbox is not defined or config.extra.lightbox %}<script defer src="{{ get_url(path='js/medium-zoom.min.js', cachebust=true) }}"></script>{% endif %}
+<script defer src="{{ get_url(path='js/theme.js', cachebust=true) }}"></script>
+{% if config.extra.pagefind is not defined or config.extra.pagefind %}<script defer src="{{ get_url(path='js/search.js', cachebust=true) }}"></script>{% endif %}
 {% set doc_content = "" %}{% if page is defined %}{% set_global doc_content = page.content %}{% elif section is defined %}{% set_global doc_content = section.content %}{% endif %}
-{% if (config.extra.math is not defined or config.extra.math) and "$" in doc_content %}
+{% set math_enabled = config.extra.math is not defined or config.extra.math %}
+{% if page is defined and page.extra.math is defined %}{% set_global math_enabled = page.extra.math %}{% elif section is defined and section.extra.math is defined %}{% set_global math_enabled = section.extra.math %}{% endif %}
+{# A bare `$` is also a shell prompt. Strip rendered code first, then look for
+   actual delimiters so code-heavy pages do not download MathJax. #}
+{% if math_enabled and ("$" in doc_content or "\\(" in doc_content or "\\[" in doc_content) %}
+  {% set prose = doc_content | regex_replace(pattern=`(?s)<pre[^>]*>.*?</pre>|<code[^>]*>.*?</code>`, rep="") | striptags %}
+  {% if prose is matching(pat=`(?s)\\$\\$.+?\\$\\$`) or prose is matching(pat=`\\$[^$\\n\\s{](?:[^$\\n]*[^$\\n\\s])?\\$`) or prose is containing(pat="\\(") or prose is containing(pat="\\[") %}
   <script>
     window.MathJax = {
       // MathJax 4 loads rarely used font ranges on demand; point them at the
@@ -29,6 +35,7 @@
     };
   </script>
   <script defer src="{{ get_url(path='js/mathjax/tex-svg.js') }}"></script>
+  {% endif %}
 {% endif %}
 {% if config.extra.analytics_google %}
 <script async src="https://www.googletagmanager.com/gtag/js?id={{ config.extra.analytics_google_loader | default(value=config.extra.analytics_google) }}"></script>

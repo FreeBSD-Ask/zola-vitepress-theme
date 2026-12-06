@@ -2,6 +2,8 @@ base_url = "http://localhost:1111"
 title = "Zola VitePress 主题"
 description = "复刻 FreeBSD 中文社区 VitePress 主题的 Zola 主题，支持 GitBook 目录结构"
 default_language = "zh-CN"
+# 本仓库同时是演示站点，sass/ 属于站点自身，必须开启。作为主题安装到
+# 其他站点时，主题的 sass/ 由 Zola 无条件编译，此开关可保持 false。
 compile_sass = true
 minify_html = false
 build_search_index = false

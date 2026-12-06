@@ -1,5 +1,6 @@
 +++
 title = "快速开始"
+date = 2026-12-05
 weight = 1
 [extra]
 nav_key = "guide/getting-started"

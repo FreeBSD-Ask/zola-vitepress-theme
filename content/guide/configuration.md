@@ -1,5 +1,6 @@
 +++
 title = "站点配置"
+date = 2026-12-05
 weight = 2
 [extra]
 nav_key = "guide/configuration"
@@ -21,7 +22,7 @@ edit_path = "guide/configuration.md"
 | `logo_width` | 整数 | `24` | Logo 宽度（像素） |
 | `logo_height` | 整数 | `24` | Logo 高度（像素） |
 | `favicon` | 字符串 | `favicon.ico` | 站点图标路径 |
-| `feed_url` | 字符串 | 空 | RSS 自动发现地址；空则使用 Zola 生成的 feed |
+| `feed_url` | 字符串 | 空 | 默认语言 RSS 自动发现地址（如 `/feed.rss` 别名）；其他语言使用 Zola 生成的 feed |
 | `nav` | 数组 | `[]` | 顶部导航，元素为 `{ text, texts, link }` |
 | `social_links` | 数组 | `[]` | 右上角社交链接，元素为 `{ icon, link, label }` |
 | `outline_level` | 字符串/数字/数组 | `deep` | 页内目录层级：`deep`、单层或 `[min, max]` |
@@ -72,7 +73,7 @@ edit_path = "guide/configuration.md"
 
 | 选项 | 类型 | 默认值 | 说明 |
 | ---- | ---- | ------ | ---- |
-| `math` | 布尔 | `true` | 是否加载 MathJax |
+| `math` | 布尔 | `true` | 是否启用 MathJax；页面 `[extra] math = false/true` 可覆盖，正文检测到公式分隔符才加载 |
 | `lightbox` | 布尔 | `true` | 是否启用图片缩放 |
 | `pagefind` | 布尔 | `true` | 是否加载搜索界面 |
 | `analytics_google` | 字符串 | 空 | Google Analytics 的 `G-` id；空则不加载 |
@@ -92,7 +93,7 @@ social_links = [
 ]
 ```
 
-`link` 以 `@/` 开头时按 Zola 内部链接解析；以 `http://` 或 `https://` 开头时作为外链；其他写法按站点根路径解析。
+`link` 以 `@/` 开头时按 Zola 内部链接解析；当前语言缺少对应译文时回退到默认语言，任何语言都不存在时隐藏该条目。以 `http://` 或 `https://` 开头时作为外链；其他写法按站点根路径解析。
 
 `social_links` 的 `icon` 可以是主题预编译的 Simple Icons 名称（`bilibili`、`discord`、`github`、`gitlab`、`gitee`、`mastodon`、`rss`、`telegram`、`x`、`youtube`），也可以是 `{ svg = "<svg …>" }` 内联图标。导航栏只渲染配置里的条目；主题不会额外添加入口。
 
@@ -129,7 +130,7 @@ outline_label = "On this page"
 sidebar_menu_label = "Menu"
 ```
 
-语言代码即 `<html lang>`，也是翻译文件的后缀（`page.en.md`）。Zola 不会把当前语言的 `[translations]` 表暴露给模板，因此切换器显示名放 `extra.language_names`，界面文案放 `extra.i18n.<lang>`。切换器会出现在导航栏（浮层）、移动端抽屉（折叠面板）与 `⋯` 菜单（分组）三处；目标页面有译文时直接链接译文，否则回到该语言首页。
+语言代码即 `<html lang>`，也是翻译文件的后缀（`page.en.md`）。Zola 不会把当前语言的 `[translations]` 表暴露给模板，因此切换器里当前语言的显示名放 `extra.language_names`；其他语言优先用 `extra.language_names`，缺失时用该语言的 `[languages.<code>.translations] language_name`，再退到语言代码。界面文案放 `extra.i18n.<lang>`。只要配置了 `[languages]`，切换器就会出现在导航栏（浮层）、移动端抽屉（折叠面板）与 `⋯` 菜单（分组）三处；目标页面有译文时直接链接译文，否则回到该语言首页，连首页也不存在时省略该语言。
 
 ## 搜索
 
@@ -139,6 +140,8 @@ sidebar_menu_label = "Menu"
 zola build
 bun x pagefind --site public
 ```
+
+Pagefind 按 `<html lang>` 分别建索引，浏览器端也只搜索当前语言；查询分词使用页面自身语言，中文/日文/泰文按词切分，英文等以空格分词的语言保持原样。
 
 ```toml
 [extra]

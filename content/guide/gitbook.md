@@ -1,5 +1,6 @@
 +++
 title = "从 GitBook 迁移"
+date = 2026-12-05
 weight = 3
 [extra]
 nav_key = "guide/gitbook"

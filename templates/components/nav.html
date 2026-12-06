@@ -1,3 +1,37 @@
+{# Resolve a configured link once, for the navbar and social links. `@/`
+   targets are language-aware and fall back to the default language when the
+   current language has no translation; a target missing in every language
+   resolves to an empty string so the caller can hide it. #}
+{% component nav.href(link: string, @config, @lang) -%}
+{%- set current_lang = lang | default(value=config.default_language) -%}
+{%- if not link -%}
+{%- elif link is containing(pat="://") or link is starting_with(pat="//") -%}{{ link }}
+{%- elif link is starting_with(pat="@/") -%}
+{%- set parts = link | split(pat="#") -%}
+{%- set target = parts[0] | replace(from="@/", to="") -%}
+{%- set_global fragment = "" -%}
+{%- if parts | length > 1 -%}{%- set_global fragment = "#" ~ parts[1] -%}{%- endif -%}
+{%- if target is ending_with(pat=".md") -%}
+{%- if target is ending_with(pat="_index.md") -%}
+{%- set translated = get_section(path=target, lang=current_lang, allow_missing=true) -%}
+{%- if translated -%}{{ translated.permalink }}{{ fragment }}
+{%- else -%}
+{%- set fallback = get_section(path=target, lang=config.default_language, allow_missing=true) -%}
+{%- if fallback -%}{{ fallback.permalink }}{{ fragment }}{%- endif -%}
+{%- endif -%}
+{%- else -%}
+{%- set translated = get_page(path=target, lang=current_lang, allow_missing=true) -%}
+{%- if translated -%}{{ translated.permalink }}{{ fragment }}
+{%- else -%}
+{%- set fallback = get_page(path=target, lang=config.default_language, allow_missing=true) -%}
+{%- if fallback -%}{{ fallback.permalink }}{{ fragment }}{%- endif -%}
+{%- endif -%}
+{%- endif -%}
+{%- else -%}{{ get_url(path=link) }}
+{%- endif -%}
+{%- endif -%}
+{%- endcomponent %}
+
 {# Social links (VPSocialLinks.vue, VPSocialLink.vue, VPIcon.vue).
    `icon` is either a name resolved like VitePress's `simple-icons:<name>`
    (see sass/vendor/_simple-icons.scss for the available names) or an
@@ -7,10 +41,27 @@
 {# `extra_class` carries the variant classes VitePress passes down, e.g.
    "VPNavSocialLinks VPNavBarSocialLinks" for the bar or "social-links-list"
    inside the `⋯` menu. #}
-{% component nav.social_list(links: array, extra_class: string = "", cluster: bool = false, @config, @lang) %}<ul class="VPSocialLinks {{ extra_class }}"{% if cluster %} data-nav-cluster="socialLinks"{% endif %}>{% for social in links %}{% set external = social.link is containing(pat="://") or social.link is starting_with(pat="//") %}{% if social.link is starting_with(pat="@/") %}{% set href = get_url(path=social.link, trailing_slash=true, lang=lang) %}{% elif external %}{% set href = social.link %}{% else %}{% set href = get_url(path=social.link) %}{% endif %}<li><a class="VPSocialLink no-icon" href="{{ href | safe }}" aria-label="{{ social.label | default(value=social.icon) }}"{% if external %} target="_blank"{% endif %} rel="me noopener">{{<nav.icon social={social} />}}</a></li>{% endfor %}</ul>{% endcomponent %}
+{% component nav.social_list(links: array, extra_class: string = "", cluster: bool = false, @config, @lang) %}<ul class="VPSocialLinks {{ extra_class }}"{% if cluster %} data-nav-cluster="socialLinks"{% endif %}>{% for social in links %}{% set href %}{{<nav.href link={social.link} />}}{% endset %}{% if href %}{% set external = social.link is containing(pat="://") or social.link is starting_with(pat="//") %}<li><a class="VPSocialLink no-icon" href="{{ href | safe }}" aria-label="{% if social.label is defined %}{{ social.label }}{% elif social.icon is string %}{{ social.icon }}{% endif %}"{% if external %} target="_blank"{% endif %} rel="me noopener">{{<nav.icon social={social} />}}</a></li>{% endif %}{% endfor %}</ul>{% endcomponent %}
 
 {# One entry of `themeConfig.nav[]`. VitePress renders the same item three ways:
    in the bar (`bar`), in the mobile screen (`screen`) and — when the overflow
    engine pushes it out — in the `⋯` flyout (`menu`). The active state is an
    exact path match, like `isActive()` without `activeMatch`. #}
-{% component nav.item(item: map, place: string, current_path: string = "", index: integer = 0, @config, @lang) %}{% set external = item.link is containing(pat="://") or item.link is starting_with(pat="//") %}{% if item.link is starting_with(pat="@/") %}{% set href = get_url(path=item.link, trailing_slash=true, lang=lang) %}{% elif item.link is containing(pat="://") or item.link is starting_with(pat="//") %}{% set href = item.link %}{% else %}{% set href = get_url(path=item.link) %}{% endif %}{% set label = item.text %}{% if item.texts is defined and item.texts[lang] is defined %}{% set label = item.texts[lang] %}{% endif %}{% set active = false %}{% if not external and current_path %}{% set target_path = (href | replace(from=config.base_url, to="") ~ "/") | replace(from="//", to="/") %}{% set self_path = (current_path ~ "/") | replace(from="//", to="/") %}{% set active = self_path == target_path %}{% endif %}{% if place == "bar" %}<li data-nav-item="{{ index }}"><a class="VPLink link{% if external %} vp-external-link-icon{% endif %} VPNavMenuLink VPNavBarMenuLink{% if active %} active{% endif %}" href="{{ href | safe }}"{% if active %} aria-current="page"{% endif %}{% if external %} target="_blank" rel="noreferrer"{% endif %}><span dir="auto">{{ label }}</span></a></li>{% elif place == "screen" %}<li class=""><a class="VPLink link{% if external %} vp-external-link-icon{% endif %} VPNavMenuLink VPNavScreenMenuLink{% if active %} active{% endif %}" href="{{ href | safe }}"{% if active %} aria-current="page"{% endif %}{% if external %} target="_blank" rel="noreferrer"{% endif %}><span dir="auto">{{ label }}</span></a></li>{% else %}<li class="VPMenuLink" data-overflow-index="{{ index }}"><a class="VPLink link{% if external %} vp-external-link-icon{% endif %}{% if active %} active{% endif %}" href="{{ href | safe }}"{% if active %} aria-current="page"{% endif %}{% if external %} target="_blank" rel="noreferrer"{% endif %}><span dir="auto">{{ label }}</span></a></li>{% endif %}{% endcomponent %}
+{% component nav.item(item: map, place: string, current_path: string = "", index: integer = 0, @config, @lang) %}
+{%- set href %}{{<nav.href link={item.link} />}}{% endset -%}
+{%- if href -%}
+{%- set external = item.link is containing(pat="://") or item.link is starting_with(pat="//") -%}
+{%- set label = item.text -%}
+{%- if item.texts is defined and item.texts[lang] is defined -%}{%- set label = item.texts[lang] -%}{%- endif -%}
+{%- set active = false -%}
+{%- if not external and current_path -%}
+{%- set target_path = (href | replace(from=config.base_url, to="") ~ "/") | replace(from="//", to="/") -%}
+{%- set self_path = (current_path ~ "/") | replace(from="//", to="/") -%}
+{%- set active = self_path == target_path -%}
+{%- endif -%}
+{%- if place == "bar" -%}<li data-nav-item="{{ index }}"><a class="VPLink link{% if external %} vp-external-link-icon{% endif %} VPNavMenuLink VPNavBarMenuLink{% if active %} active{% endif %}" href="{{ href | safe }}"{% if active %} aria-current="page"{% endif %}{% if external %} target="_blank" rel="noreferrer"{% endif %}><span dir="auto">{{ label }}</span></a></li>
+{%- elif place == "screen" -%}<li class=""><a class="VPLink link{% if external %} vp-external-link-icon{% endif %} VPNavMenuLink VPNavScreenMenuLink{% if active %} active{% endif %}" href="{{ href | safe }}"{% if active %} aria-current="page"{% endif %}{% if external %} target="_blank" rel="noreferrer"{% endif %}><span dir="auto">{{ label }}</span></a></li>
+{%- else -%}<li class="VPMenuLink" data-overflow-index="{{ index }}"><a class="VPLink link{% if external %} vp-external-link-icon{% endif %}{% if active %} active{% endif %}" href="{{ href | safe }}"{% if active %} aria-current="page"{% endif %}{% if external %} target="_blank" rel="noreferrer"{% endif %}><span dir="auto">{{ label }}</span></a></li>
+{%- endif -%}
+{%- endif -%}
+{% endcomponent %}

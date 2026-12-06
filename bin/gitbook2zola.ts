@@ -1198,7 +1198,7 @@ class Converter {
           fs.readFileSync(path.join(this.source, lang.dir, "SUMMARY.md"), "utf8")
         );
         blocks.push(
-          `[languages.${lang.code}]\ntitle = ${escapeToml(bookTitle || title)}\n\n[languages.${lang.code}.translations]\nlanguage_name = ${escapeToml(lang.label)}`
+          `[languages.${lang.code}]\ntitle = ${escapeToml(bookTitle || title)}\ngenerate_feeds = true\nfeed_filenames = ["feed.xml"]\n\n[languages.${lang.code}.translations]\nlanguage_name = ${escapeToml(lang.label)}`
         );
       }
       languageSection = blocks.join("\n\n") + "\n";

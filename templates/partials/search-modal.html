@@ -1,7 +1,7 @@
 {# Search dialog, modelled on vitepress-plugin-pagefind 0.4.22 (the release the
    deployed site was built with): command-palette markup, no label icon, footer
    only once there are results. static/js/search.js drives it. #}
-<div class="algolia" command-theme="algolia" id="VPSearchModal" hidden data-search-empty-text="{{<t key="search_empty_text" />}}" data-search-heading="{{<t key="search_heading" />}}" data-search-pagefind="{{ config.base_url | safe }}/pagefind/pagefind.js">
+<div class="algolia" command-theme="algolia" id="VPSearchModal" hidden data-search-empty-text="{{<t key="search_empty_text" />}}" data-search-heading="{{<t key="search_heading" />}}" data-search-pagefind="{{ get_url(path='pagefind/pagefind.js', trailing_slash=false) }}">
   <div command-root>
     <div command-dialog>
       <div command-dialog-mask data-search-mask>

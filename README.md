@@ -72,6 +72,8 @@ zola build
 bun x pagefind --site public
 ```
 
+Pagefind 按 `<html lang>` 分别建索引，浏览器端只搜索当前语言；查询分词也使用页面自身语言，中文、日文、泰文按词切分，英文等以空格分词的语言保持原样。
+
 站点若由 `bin/gitbook2zola.ts` 生成，会自带 `build.ts`，运行 `bun run build` 即可完成这两步，并把 `public/feed.xml` 复制为 `/feed.rss`（Zola 的模板加载器只接受 `html/xml/md/txt/json/ics` 扩展名，`feed.rss` 只能由构建步骤发布到历史地址）。
 
 ## 多语言
@@ -95,14 +97,15 @@ outline_label = "On this page"
 ```
 
 - 语言代码即 `<html lang>`，也是页面翻译文件的后缀（`page.en.md`）；
-- `extra.language_names` 提供切换器里的显示名（对应 VitePress `locales.*.label`）；
+- `extra.language_names` 提供切换器里的显示名（对应 VitePress `locales.*.label`）；其他语言缺失时回退到该语言的 `[languages.<code>.translations] language_name`，再退到语言代码。当前语言自己的 `[translations]` 表不在模板上下文里，因此当前语言的显示名仍需写进 `extra.language_names`；
 - `extra.i18n.<lang>` 覆盖界面文案（VitePress `locales.*.themeConfig`）。Zola 不会把当前语言的 `[translations]` 表暴露给模板，因此逐语言文案走 `extra`；
-- 切换器按 VitePress 渲染三种形态：导航栏浮层、移动端折叠面板、`⋯` 菜单分组。目标页面存在译文时直接链接译文，否则回到该语言首页，避免死链；
+- 只要配置了 `[languages]`，切换器就会渲染三种形态：导航栏浮层、移动端折叠面板、`⋯` 菜单分组。目标页面存在译文时直接链接译文，否则回到该语言首页，连首页也不存在时省略该语言，避免死链和构建失败；
+- 导航里的 `@/` 链接按当前语言解析，缺少译文时回退到默认语言；任何语言都不存在的目标会被隐藏，不会让构建失败；
 - 转换器为每种语言生成 `toc.<lang>.json` 侧栏（缺失时回退 `toc.json`），某语言没有的条目不会出现在该语言的侧栏里。
 
 ## 数学公式
 
-页面包含 `$` 时主题会加载 MathJax 4（`static/js/mathjax/tex-svg.js`）及其 New Computer Modern 字体。块级公式使用 `$$...$$`；转换器会把跨行公式包进原始 HTML 块，避免 CommonMark 把 LaTeX 中的 `\\` 当作转义。
+页面正文检测到公式分隔符时主题才加载 MathJax 4（`static/js/mathjax/tex-svg.js`）及其 New Computer Modern 字体；代码块与行内代码会先剔除，所以含 shell 提示符 `$` 的页面不会误加载。页面可用 `[extra] math = false` 关闭，或 `true` 强制启用。块级公式使用 `$$...$$`；转换器会把跨行公式包进原始 HTML 块，避免 CommonMark 把 LaTeX 中的 `\\` 当作转义。
 
 MathJax 4 按需加载生僻字形，主题把字体范围与 TeX 扩展一并放在 `static/js/mathjax/`，并显式指定 `loader.paths.fonts`，因此渲染时不访问任何 CDN；语音与 Braille worker 和 VitePress 站一样不启用。
 
@@ -125,7 +128,7 @@ bun run bin/gitbook2zola.ts \
 4. 按 VitePress 规则为 H2–H6 编号，并写入与 VitePress 一致的锚点 ID；
 5. 给代码块追加 `label=` 标注，保留作者书写时的语言别名（`sh` 不会显示为 `shellscript`）；
 6. 从 Git 提交时间生成“最后更新于”；
-7. 遇到多语言书（`LANGS.md`）时，把各语言目录转换为 Zola 译文文件，并按语言记录侧栏标题；
+7. 遇到多语言书（`LANGS.md`）时，把各语言目录转换为 Zola 译文文件，按语言记录侧栏标题，并为每种语言生成自己的 `feed.xml`；
 8. 生成可直接运行的 `package.json` 与 `build.ts`。
 
 详细说明与已知差异见演示站的 `content/guide/gitbook.md`。
@@ -137,6 +140,8 @@ bun run bin/gitbook2zola.ts \
 - 代码块的包装元素由 CSS 直接作用在 `pre.giallo` 上（Zola 不提供包装钩子），复制按钮由脚本追加；行号由 CSS 计数器生成，滚动时固定。
 - 导航栏搜索框左缘与正文首字对齐（正文有 2em 首行缩进），因此比正文栏左缘再右移 2rem。
 - 主题按 FreeBSD 中文社区的配置只渲染一个 RSS 入口，不复刻该站由插件叠加出的重复图标。
+- `feed_url` 只用于默认语言的自动发现地址（例如主机层的 `/feed.rss` 别名）；其他语言自动发现指向 Zola 为各自生成的 `/<lang>/feed.xml`。
+- `main.css`、`fonts.css`、`theme.js`、`search.js` 与 medium-zoom 通过 `get_url(cachebust=true)` 附加内容哈希，部署后无需手动清浏览器缓存。
 - 不包含评论插件：FreeBSD 中文社区站点的 Giscus 评论按部署要求撤下，主题不加载任何第三方评论。
 - 演示站 `zola.toml` 的 `[extra]` 列出了全部主题选项；转换器生成的配置同样完整写出所有选项。
 
