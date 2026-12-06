@@ -1,19 +1,19 @@
 /* zola-vitepress-theme interactions.
  *
- * Everything VitePress hydrates client-side, as plain ES2020 with no build
- * step: appearance switch, mobile nav screen, sidebar drawer, flyouts, the
- * nav-bar overflow engine, the outline scroll spy, code-block copy buttons,
- * last-updated formatting and image zoom. The server-rendered markup is
- * complete; this file only adds state and behaviour.
+ * Everything the reference site hydrates client-side, as plain ES2020 with no
+ * build step: appearance switch, mobile nav screen, sidebar drawer, flyouts,
+ * the nav-bar overflow engine, the outline scroll spy, code-block copy
+ * buttons, last-updated formatting and image zoom. The server-rendered markup
+ * is complete; this file only adds state and behaviour.
  */
 (function () {
   'use strict';
 
   var root = document.documentElement;
-  var APPEARANCE_KEY = 'vitepress-theme-appearance';
-  var BREAKPOINT_MD = '(min-width: 48rem)';   /* VitePress: sidebar / nav menu */
-  var BREAKPOINT_LG = '(min-width: 60rem)';   /* VitePress: xl outline aside  */
-  var BREAKPOINT_XL = '(min-width: 80rem)';   /* VitePress: outline visible   */
+  var APPEARANCE_KEY = 'zola-theme-appearance';
+  var BREAKPOINT_MD = '(min-width: 48rem)';   /* sidebar / nav menu */
+  var BREAKPOINT_LG = '(min-width: 60rem)';   /* xl outline aside  */
+  var BREAKPOINT_XL = '(min-width: 80rem)';   /* outline visible   */
 
   function mq(query) {
     return window.matchMedia(query);
@@ -24,7 +24,7 @@
   }
 
   /* ------------------------------------------------------------------------
-   * Vue <Transition> replay
+   * Transition replay
    * --------------------------------------------------------------------- */
 
   function longestTransition(el) {
@@ -48,20 +48,27 @@
   }
 
   function transition(el, name, show) {
-    clearTimeout(el.__vpTransition);
+    clearTimeout(el.__themeTransition);
+    // A reversed transition must not leave the previous enter/leave classes
+    // behind: the pending cleanup timer is cancelled below, so clear both
+    // sides before starting the new one.
+    el.classList.remove(
+      name + '-enter-from', name + '-enter-active',
+      name + '-leave-from', name + '-leave-active', name + '-leave-to'
+    );
     if (show) {
       el.hidden = false;
       el.classList.add(name + '-enter-from', name + '-enter-active');
       void el.offsetWidth;
       el.classList.remove(name + '-enter-from');
-      el.__vpTransition = setTimeout(function () {
+      el.__themeTransition = setTimeout(function () {
         el.classList.remove(name + '-enter-active');
       }, longestTransition(el) || 250);
     } else {
       el.classList.add(name + '-leave-active');
       void el.offsetWidth;
       el.classList.add(name + '-leave-to');
-      el.__vpTransition = setTimeout(function () {
+      el.__themeTransition = setTimeout(function () {
         el.hidden = true;
         el.classList.remove(name + '-leave-active', name + '-leave-to');
       }, longestTransition(el) || 250);
@@ -69,7 +76,7 @@
   }
 
   /* ------------------------------------------------------------------------
-   * Body scroll lock (ported from VitePress composables/scroll-lock.ts)
+   * Body scroll lock (ported from the reference site)
    * --------------------------------------------------------------------- */
 
   var overflowLocks = 0;
@@ -197,15 +204,17 @@
   if (screenLangs) {
     var screenLangButton = screenLangs.querySelector('[data-translations-screen-toggle]');
     var screenLangList = screenLangs.querySelector('.list');
-    screenLangButton.addEventListener('click', function () {
-      var open = screenLangList.hidden;
-      screenLangList.hidden = !open;
-      screenLangs.classList.toggle('open', open);
-      screenLangButton.setAttribute('aria-expanded', String(open));
-    });
-    screenLangList.addEventListener('click', function (event) {
-      if (event.target.closest('a')) setScreen(false);
-    });
+    if (screenLangButton && screenLangList) {
+      screenLangButton.addEventListener('click', function () {
+        var open = screenLangList.hidden;
+        screenLangList.hidden = !open;
+        screenLangs.classList.toggle('open', open);
+        screenLangButton.setAttribute('aria-expanded', String(open));
+      });
+      screenLangList.addEventListener('click', function (event) {
+        if (event.target.closest('a')) setScreen(false);
+      });
+    }
   }
 
   /* ------------------------------------------------------------------------
@@ -265,9 +274,11 @@
     if (!box.classList.contains('is-link')) item.addEventListener('click', toggle);
   });
 
-  setTimeout(function () {
-    each(document.querySelectorAll('.no-transition'), function (el) { el.classList.remove('no-transition'); });
-  }, 300);
+  requestAnimationFrame(function () {
+    requestAnimationFrame(function () {
+      each(document.querySelectorAll('.no-transition'), function (el) { el.classList.remove('no-transition'); });
+    });
+  });
 
   /* ------------------------------------------------------------------------
    * Escape handling (screen, sidebar, outline, flyouts)
@@ -303,7 +314,8 @@
       event.stopPropagation();
       var open = outlinePanel.hidden;
       if (open) {
-        document.querySelector('.VPLocalNavOutlineDropdown').style.setProperty('--vp-vh', window.innerHeight + 'px');
+        var dropdown = document.querySelector('.VPLocalNavOutlineDropdown');
+        if (dropdown) dropdown.style.setProperty('--vp-vh', window.innerHeight + 'px');
         transition(outlinePanel, 'flyout', true);
       } else {
         transition(outlinePanel, 'flyout', false);
@@ -491,9 +503,10 @@
           if (clusterEls[unit] === child) return;
         }
         // The site's search box is shifted right by 4rem to line up with the
-        // indented first character. VitePress' engine only measures offsetWidth,
-        // which would leave that margin out of the budget and let the menu
-        // overflow into the search field; include the horizontal margins.
+        // indented first character. The upstream engine only measures
+        // offsetWidth, which would leave that margin out of the budget and let
+        // the menu overflow into the search field; include the horizontal
+        // margins.
         var style = getComputedStyle(child);
         fixed += child.offsetWidth +
           (parseFloat(style.marginLeft) || 0) +
@@ -674,9 +687,10 @@
    * Code blocks: copy button and alias label
    *
    * Zola renders `pre.giallo > code > span.giallo-l`; vp-doc.css expects the
-   * VitePress wrapper around it, which sass/_zola.scss emulates. The copy
-   * button is the only element VitePress injects, and `label=` fence metadata
-   * (written by the GitBook converter) wins over the grammar-name fallback.
+   * reference theme's wrapper around it, which sass/_zola.scss emulates. The
+   * copy button is the only element the reference theme injects, and `label=`
+   * fence metadata (written by the GitBook converter) wins over the
+   * grammar-name fallback.
    * --------------------------------------------------------------------- */
 
   var LANG_LABELS = {
@@ -690,6 +704,8 @@
     yaml: 'yaml',
     powershell: 'powershell'
   };
+  var copyLabel = root.getAttribute('data-copy-code-label') || 'Copy code';
+  var copiedLabel = root.getAttribute('data-copied-label') || 'Copied';
 
   each(document.querySelectorAll('.vp-doc pre.giallo'), function (pre) {
     var code = pre.querySelector(':scope > code');
@@ -702,9 +718,9 @@
     var copy = document.createElement('button');
     copy.type = 'button';
     copy.className = 'copy';
-    copy.title = 'Copy code';
-    copy.setAttribute('data-copied', 'Copied');
-    copy.setAttribute('aria-label', 'Copy code');
+    copy.title = copyLabel;
+    copy.setAttribute('data-copied', copiedLabel);
+    copy.setAttribute('aria-label', copyLabel);
     pre.appendChild(copy);
     copy.addEventListener('click', function () {
       var clone = code.cloneNode(true);
@@ -731,10 +747,11 @@
   });
 
   /* ------------------------------------------------------------------------
-   * Image zoom (Layout.vue: mediumZoom('[data-zoomable]', { background: 'transparent' }))
+   * Image zoom (mediumZoom on standalone prose images; linked images keep
+   * their link, and `data-no-zoom` opts a figure out)
    * --------------------------------------------------------------------- */
 
   if (typeof window.mediumZoom === 'function') {
-    window.mediumZoom('.vp-doc img', { background: 'transparent' });
+    window.mediumZoom('.vp-doc img:not(a img):not([data-no-zoom])', { background: 'transparent' });
   }
 })();

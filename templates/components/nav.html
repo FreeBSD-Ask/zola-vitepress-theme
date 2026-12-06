@@ -32,21 +32,20 @@
 {%- endif -%}
 {%- endcomponent %}
 
-{# Social links (VPSocialLinks.vue, VPSocialLink.vue, VPIcon.vue).
-   `icon` is either a name resolved like VitePress's `simple-icons:<name>`
-   (see sass/vendor/_simple-icons.scss for the available names) or an
-   `{ svg = "<svg …>…</svg>" }` object rendered as-is inside a VPIcon. #}
+{# Social links. `icon` is either a name resolved through the precompiled
+   Simple Icons collection (see sass/vendor/_simple-icons.scss for the
+   available names) or an `{ svg = "<svg …>…</svg>" }` object rendered as-is
+   inside a VPIcon. #}
 {% component nav.icon(social: map) %}{% if social.icon is string %}<span class="vpi-simple-icons-{{ social.icon }}"></span>{% elif social.icon is map %}<span class="VPIcon">{{ social.icon.svg | safe }}</span>{% endif %}{% endcomponent %}
 
-{# `extra_class` carries the variant classes VitePress passes down, e.g.
-   "VPNavSocialLinks VPNavBarSocialLinks" for the bar or "social-links-list"
-   inside the `⋯` menu. #}
+{# `extra_class` carries the variant classes used by the bar and the `⋯`
+   menu, e.g. "VPNavSocialLinks VPNavBarSocialLinks" or "social-links-list". #}
 {% component nav.social_list(links: array, extra_class: string = "", cluster: bool = false, @config, @lang) %}<ul class="VPSocialLinks {{ extra_class }}"{% if cluster %} data-nav-cluster="socialLinks"{% endif %}>{% for social in links %}{% set href %}{{<nav.href link={social.link} />}}{% endset %}{% if href %}{% set external = social.link is containing(pat="://") or social.link is starting_with(pat="//") %}<li><a class="VPSocialLink no-icon" href="{{ href | safe }}" aria-label="{% if social.label is defined %}{{ social.label }}{% elif social.icon is string %}{{ social.icon }}{% endif %}"{% if external %} target="_blank"{% endif %} rel="me noopener">{{<nav.icon social={social} />}}</a></li>{% endif %}{% endfor %}</ul>{% endcomponent %}
 
-{# One entry of `themeConfig.nav[]`. VitePress renders the same item three ways:
-   in the bar (`bar`), in the mobile screen (`screen`) and — when the overflow
-   engine pushes it out — in the `⋯` flyout (`menu`). The active state is an
-   exact path match, like `isActive()` without `activeMatch`. #}
+{# One configured nav entry. The same item renders three ways: in the bar
+   (`bar`), in the mobile screen (`screen`) and — when the overflow engine
+   pushes it out — in the `⋯` flyout (`menu`). The active state is an exact
+   path match, like the upstream `isActive()` without `activeMatch`. #}
 {% component nav.item(item: map, place: string, current_path: string = "", index: integer = 0, @config, @lang) %}
 {%- set href %}{{<nav.href link={item.link} />}}{% endset -%}
 {%- if href -%}

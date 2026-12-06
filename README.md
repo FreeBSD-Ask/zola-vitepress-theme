@@ -15,7 +15,7 @@
 
 ## 快速开始
 
-要求 Zola 0.23.0 或更高版本（Tera 2）。
+要求 Zola 0.23.6 或更高版本（Tera 2 的组件隐式参数）。
 
 ```sh
 git submodule add https://github.com/FreeBSD-Ask/zola-vitepress-theme themes/zola-vitepress-theme
@@ -47,13 +47,13 @@ data_attr_position = "pre"
 | ---- | ---- |
 | `theme.toml` | 主题元数据与默认配置 |
 | `templates/` | Tera 模板与组件（`components/` 为可复用组件） |
-| `sass/` | 主题样式；`sass/vendor/` 是 VitePress 上游样式表的逐字副本 |
+| `sass/` | 主题样式；`sass/vendor/` 是上游默认主题样式表的副本（注释已中性化） |
 | `static/fonts/` | Inter、Inter Core、霞鹜文楷屏幕阅读版与等宽版字体子集 |
 | `static/js/` | 主题交互、Pagefind 搜索、medium-zoom 与 MathJax |
 | `bin/gitbook2zola.ts` | GitBook → Zola 内容转换器 |
 | `bin/build-fonts.ts` | 从 npm 包重建 `static/css/fonts.css` 与字体文件 |
 | `bin/build-icons.ts` | 从 Simple Icons 生成 `vpi-simple-icons-*` 图标样式 |
-| `bin/sync-vitepress-css.ts` | 同步 VitePress 上游的无作用域样式表 |
+| `bin/sync-vendor-css.ts` | 同步上游默认主题的无作用域样式表 |
 | `presets/freebsd.json` | FreeBSD 中文社区站点预设 |
 | `content/`、`zola.toml` | 可直接运行的演示站点 |
 
@@ -65,7 +65,7 @@ data_attr_position = "pre"
 
 ## 搜索
 
-搜索界面由 Pagefind 提供，样式与交互移植自 `vitepress-plugin-pagefind` 0.4.22（线上站所用版本）。索引需要在 `zola build` 之后生成：
+搜索界面由 Pagefind 提供，样式与交互移植自 `vitepress-plugin-pagefind` 0.4.22（线上站所用版本）。搜索默认关闭；在站点 `zola.toml` 中设 `pagefind = true`，并在 `zola build` 之后生成索引：
 
 ```sh
 zola build
@@ -155,7 +155,7 @@ bun run build   # zola build + feed.rss 别名 + pagefind
 bun run serve   # zola serve
 ```
 
-上游样式与字体的同步脚本需要网络：`bin/sync-vitepress-css.ts`、`bin/build-fonts.ts`、`bin/build-icons.ts`，均支持 `--check` 以校验仓库中的产物是否过期。
+上游样式与字体的同步脚本需要网络：`bin/sync-vendor-css.ts`、`bin/build-fonts.ts`、`bin/build-icons.ts`，均支持 `--check` 以校验仓库中的产物是否过期。
 
 ## 许可与致谢
 

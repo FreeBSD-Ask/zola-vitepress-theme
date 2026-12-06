@@ -1,4 +1,4 @@
-{# 404 (NotFound.vue). No sidebar, no outline; the nav bar keeps its top state. #}
+{# 404 page: no sidebar, no outline; the nav bar keeps its top state. #}
 {% extends "base.html" %}
 {% block title %}{% set nf = config.extra.not_found | default(value={}) %}{{ nf.code | default(value="404") }} | {{ config.title }}{% endblock %}
 {% block description %}{% set nf = config.extra.not_found | default(value={}) %}{{ nf.quote | default(value="") }}{% endblock %}

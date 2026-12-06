@@ -1,6 +1,6 @@
-{# Runtime scripts. theme.js covers everything VitePress hydrates: appearance,
-   drawers, flyouts, the nav overflow engine, the outline scroll spy, the code
-   copy buttons and image zoom. #}
+{# Runtime scripts. theme.js covers everything the reference site hydrates:
+   appearance, drawers, flyouts, the nav overflow engine, the outline scroll
+   spy, the code copy buttons and image zoom. #}
 {% if config.extra.lightbox is not defined or config.extra.lightbox %}<script defer src="{{ get_url(path='js/medium-zoom.min.js', cachebust=true) }}"></script>{% endif %}
 <script defer src="{{ get_url(path='js/theme.js', cachebust=true) }}"></script>
 {% if config.extra.pagefind is not defined or config.extra.pagefind %}<script defer src="{{ get_url(path='js/search.js', cachebust=true) }}"></script>{% endif %}
@@ -24,8 +24,9 @@
       },
       options: {
         skipHtmlTags: ['script', 'noscript', 'style', 'textarea', 'pre', 'code', 'annotation', 'annotation-xml'],
-        // VitePress 站点的 MathJax 3 配置不加载语音/Braille worker；这里保持
-        // 同样的行为，也省掉约 3 MB 的额外下载。
+        // The reference site's MathJax configuration does not load the
+        // speech/Braille workers; keep the same behaviour and save the extra
+        // download.
         enableEnrichment: false,
         enableSpeech: false,
         enableBraille: false,

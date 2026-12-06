@@ -12,7 +12,7 @@
  *   - README.md / dir/README.md      -> _index.md (Zola sections)
  *   - relative *.md links            -> @/ internal links (validated by Zola)
  *   - .gitbook/assets and public/    -> static/ assets
- *   - VitePress heading numbering    -> written into the generated Markdown
+ *   - Reference-site heading numbering -> written into the generated Markdown
  *
  * Usage:
  *   bun run bin/gitbook2zola.ts --source ../FreeBSD-Ask --output ../site \
@@ -179,10 +179,7 @@ function walkMarkdown(root: string, skipDirs: Set<string>) {
   function walk(rel: string) {
     const abs = rel ? path.join(root, rel) : root;
     for (const entry of fs.readdirSync(abs, { withFileTypes: true })) {
-      if (entry.name.startsWith(".")) {
-        if (entry.name === ".gitbook" && !rel) continue;
-        if (entry.name === ".github" || entry.name === ".vitepress" || entry.name === ".vuepress") continue;
-      }
+      if (entry.name.startsWith(".")) continue;
       const childRel = rel ? `${rel}/${entry.name}` : entry.name;
       if (entry.isDirectory()) {
         if (skipDirs.has(entry.name)) continue;
@@ -208,7 +205,7 @@ function contentPathForSource(sourceRel: string) {
   if (file.toLowerCase() === "readme.md") {
     return parts.length ? `${parts.join("/")}/_index.md` : "_index.md";
   }
-  // VitePress serves both README.md and index.md as the directory route
+  // The reference site serves both README.md and index.md as the directory route
   // (`/dir/`), so both become the Zola section index.
   if (file.toLowerCase() === "index.md") {
     return parts.length ? `${parts.join("/")}/_index.md` : "_index.md";
@@ -228,10 +225,10 @@ function relativePrefix(depth: number) {
 }
 
 /**
- * Slugify exactly like VitePress' @mdit-vue/shared, so the heading ids stay
- * compatible with existing deep links.
+ * Slugify headings with the same rules as the reference site, so the heading
+ * ids stay compatible with existing deep links.
  */
-function vitepressSlug(text: string) {
+function headingSlug(text: string) {
   return text
     .normalize("NFKD")
     .replace(/[\u0300-\u036F]/g, "")
@@ -293,7 +290,7 @@ function rewriteHeadings(markdown: string) {
     }
 
     if (explicitId) seen.set(explicitId, (seen.get(explicitId) ?? 0) + 1);
-    const slug = explicitId || uniqueSlug(vitepressSlug(stripInlineMarkdown(text)));
+    const slug = explicitId || uniqueSlug(headingSlug(stripInlineMarkdown(text)));
 
     if (level === 1) {
       const match = text.match(/^(\d+\.\d+)\s+/);
@@ -325,9 +322,9 @@ function rewriteHeadings(markdown: string) {
 
 /**
  * Keep the fence's typed language as `label=` metadata. Giallo resolves aliases
- * to a canonical grammar name (`sh` → `shellscript`), while VitePress prints the
- * fence text verbatim; Zola passes unknown key=value pairs through as data-*
- * attributes, and the theme reads `data-label` for the code-block tag.
+ * to a canonical grammar name (`sh` → `shellscript`), while the reference site
+ * prints the fence text verbatim; Zola passes unknown key=value pairs through
+ * as data-* attributes, and the theme reads `data-label` for the code-block tag.
  */
 function annotateFenceLanguage(info: string) {
   const trimmed = info.trim();
@@ -566,7 +563,7 @@ class Converter {
       });
     }
 
-    // Pages not listed in SUMMARY.md are still rendered by VitePress.
+    // Pages not listed in SUMMARY.md are still rendered.
     for (const sourceRel of allMd) {
       if (sourceRel === "SUMMARY.md") continue;
       if (this.pages.has(path.posix.join(lang.dir, sourceRel))) continue;
@@ -699,7 +696,7 @@ class Converter {
       });
     }
 
-    // Copy every non-SUMMARY Markdown file too: VitePress renders all .md pages,
+    // Copy every non-SUMMARY Markdown file too: all .md pages are rendered,
     // even when they are not listed in SUMMARY.md.
     for (const sourceRel of allMd) {
       if (sourceRel === "SUMMARY.md") continue;
@@ -797,7 +794,7 @@ class Converter {
       }
     }
     lines.push("[extra]");
-    // VitePress serves README.md at /README (clean URL) and the site root is a
+    // README.md is served at /README (clean URL) and the site root is a
     // separate route. Its sidebar link is therefore never active on "/", so
     // do not mark the root page as the README entry.
     if (!isRoot) lines.push(`nav_key = ${escapeToml(record.key)}`);
@@ -996,7 +993,7 @@ class Converter {
       ensureDir(path.dirname(abs));
       const meta = this.dirTitles.get(dir) || { title: dir.split("/").pop()!, weight: 999 };
       const weight = meta.weight >= 0 ? meta.weight : 999;
-      // VitePress only renders files listed by its router; an intermediate
+      // Only files listed by the source router are rendered; an intermediate
       // directory without README/index is not a page. Keep the section for
       // Zola's hierarchy but do not emit a route for it.
       fs.writeFileSync(
@@ -1046,9 +1043,9 @@ class Converter {
   }
 
   /**
-   * VitePress' auto-nav nests every "##" chapter inside the leading H1 group:
-   * one level-0 group, level-1 chapter groups, level-2 pages. Kept as one
-   * transform so the global toc.json and the per-language files agree.
+   * The reference site's auto-nav nests every "##" chapter inside the leading
+   * H1 group: one level-0 group, level-1 chapter groups, level-2 pages. Kept as
+   * one transform so the global toc.json and the per-language files agree.
    */
   nestTocRoots(roots: any[]) {
     if (roots.length > 1 && roots[0].title) {
@@ -1167,7 +1164,12 @@ class Converter {
       edit_link_text: "在 GitHub 上编辑此页面",
       last_updated_text: "最后更新于",
       prev_text: "上一页",
-      next_text: "下一页"
+      next_text: "下一页",
+      copy_code_label: "复制代码",
+      copied_label: "已复制",
+      toggle_section_label: "展开或收起本节",
+      sidebar_nav_label: "侧栏导航",
+      pager_label: "翻页"
     };
     const pickBool = (key: string, fallback: boolean) =>
       preset[key] === undefined ? fallback : Boolean(preset[key]);
@@ -1186,6 +1188,7 @@ class Converter {
     extraLines.push(`logo_width = ${Number(preset.logo_width ?? 24)}`);
     extraLines.push(`logo_height = ${Number(preset.logo_height ?? 24)}`);
     extraLines.push(`favicon = ${escapeToml(preset.favicon || "favicon.ico")}`);
+    extraLines.push(`custom_css = ${escapeToml(preset.custom_css || "")}`);
     extraLines.push(`feed_url = ${escapeToml(preset.feed_url || this.baseUrl + "/feed.rss")}`);
     let languageSection = "";
     if (this.multi) {
@@ -1266,7 +1269,7 @@ anchors = "on"
 [markdown]
 smart_punctuation = false
 bottom_footnotes = true
-# VitePress 2.0.0-alpha.21 ignores markdown.image.lazyLoading; images are eager
+# Keep images eager, matching the reference site's Markdown renderer
 lazy_async_image = false
 github_alerts = true
 insert_anchor_links = "right"

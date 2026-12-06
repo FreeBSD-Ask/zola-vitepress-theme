@@ -1,6 +1,6 @@
 base_url = "http://localhost:1111"
-title = "Zola VitePress 主题"
-description = "复刻 FreeBSD 中文社区 VitePress 主题的 Zola 主题，支持 GitBook 目录结构"
+title = "Zola 文档主题"
+description = "面向技术文档的 Zola 主题，支持 GitBook 目录结构与原生多语言"
 default_language = "zh-CN"
 # 本仓库同时是演示站点，sass/ 属于站点自身，必须开启。作为主题安装到
 # 其他站点时，主题的 sass/ 由 Zola 无条件编译，此开关可保持 false。
@@ -44,12 +44,14 @@ internal_level = "error"
 [extra]
 
 # 品牌 ----------------------------------------------------------------------
-site_title = "Zola VitePress 主题"
+site_title = "Zola 文档主题"
 # 相对于 static/ 的 Logo 路径；留空则不显示 Logo。
 logo = "logo.svg"
 logo_width = 24
 logo_height = 24
 favicon = "logo.svg"
+# 额外的站点样式表（相对于 static/），在 main.css 之后加载；留空则不加载。
+custom_css = ""
 # RSS 自动发现地址；留空则使用 Zola 生成的 feed_filenames。
 feed_url = "http://localhost:1111/feed.rss"
 
@@ -96,6 +98,11 @@ edit_link_text = "在 GitHub 上编辑此页面"
 last_updated_text = "最后更新于"
 prev_text = "上一页"
 next_text = "下一页"
+copy_code_label = "复制代码"
+copied_label = "已复制"
+toggle_section_label = "展开或收起本节"
+sidebar_nav_label = "侧栏导航"
+pager_label = "翻页"
 not_found = { code = "404 - 页面未找到", title = "页面未找到", quote = "哎呀，抱歉！您访问的页面好像去“捉迷藏”了，没找着呀！", link_text = "返回首页", link = "", link_label = "go to home" }
 
 # 文档页脚 ------------------------------------------------------------------
@@ -106,7 +113,7 @@ edit_link_pattern = "https://github.com/FreeBSD-Ask/zola-vitepress-theme/edit/ma
 # 多语言站点：语言代码即 <html lang> 与页面文件后缀；显示名放
 # language_names，逐语言界面文案放 extra.i18n.<lang>。示例：
 # [languages.en]
-# title = "Zola VitePress theme"
+# title = "Zola 文档主题"
 # [languages.en.translations]
 # language_name = "English"
 language_names = { "zh-CN" = "简体中文" }

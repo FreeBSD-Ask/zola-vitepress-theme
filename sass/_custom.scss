@@ -1,19 +1,20 @@
-// Site overrides, ported from FreeBSD-Ask/.vitepress/theme/custom.css and the
-// <style> block of its Layout.vue. In a VitePress build these unscoped rules
-// come last and win on source order where selectors tie, which `@use "custom"`
-// at the end of main.scss reproduces.
+// Site overrides, ported from the reference site's custom.css and the
+// <style> block of its layout component. These unscoped rules come last and
+// win on source order where selectors tie, which `@use "custom"` at the end of
+// main.scss reproduces.
 
 // 霞鹜文楷屏幕阅读版 -----------------------------------------------------------
 //
-// custom.css asks for 霞鹜文楷 as the body font. VitePress 2 ships
-// language-aware stacks in fonts.css that come later in the cascade, so its
-// zh-CN build ends up on "Inter Core" + system sans, with 霞鹜文楷 only in
+// custom.css asks for 霞鹜文楷 as the body font. The upstream default theme
+// ships language-aware stacks in fonts.css that come later in the cascade, so
+// its zh-CN build ends up on "Inter Core" + system sans, with 霞鹜文楷 only in
 // code. This theme makes zh-CN pages lead with 霞鹜文楷 instead (2026-12-05),
 // and no longer ships Noto Sans SC: bold runs stay in the body face.
 //
-// VitePress deliberately leaves the "Inter Core" subsets short of CJK and some
-// punctuation so a CJK webfont can sit between it and the system families;
-// keeping it behind 霞鹜文楷 only lends glyphs 霞鹜文楷 lacks (extended Latin).
+// The upstream theme deliberately leaves the "Inter Core" subsets short of CJK
+// and some punctuation so a CJK webfont can sit between it and the system
+// families; keeping it behind 霞鹜文楷 only lends glyphs 霞鹜文楷 lacks
+// (extended Latin).
 
 :root {
   --vp-sidebar-width: 17rem;
@@ -34,7 +35,7 @@
   --vp-font-family-base: "LXGW WenKai GB Screen", "Inter Core", "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", BlinkMacSystemFont, sans-serif, "Apple Color Emoji", "Segoe UI Emoji", "Segoe UI Symbol", "Noto Color Emoji";
 }
 
-// ja / ko：VitePress 2 的默认语言字体栈，原样采纳。
+// ja / ko：上游默认主题的语言字体栈，原样采纳。
 [lang]:where(:lang(ja)) {
   --vp-font-family-base: "Inter Core", "Hiragino Sans", "Meiryo", "Yu Gothic", "Noto Sans CJK JP", BlinkMacSystemFont, sans-serif, "Apple Color Emoji", "Segoe UI Emoji", "Segoe UI Symbol", "Noto Color Emoji";
 }
@@ -248,7 +249,7 @@ mjx-container[jax="SVG"] {
   text-align: center;
 }
 
-// 图片缩放（Layout.vue 的 <style>）
+// 图片缩放（站点布局组件的 <style>）
 .medium-zoom-overlay {
   -webkit-backdrop-filter: blur(5rem);
   backdrop-filter: blur(5rem);

@@ -1,5 +1,5 @@
 {# Languages ---------------------------------------------------------------
-   VitePress keeps a display name per locale (`locales.*.label`). Prefer
+   The reference site keeps a display name per locale. Prefer
    `extra.language_names.<code>`; otherwise use the other language's native
    `[languages.<code>.translations] language_name`, then the bare code. The
    current language's own `[translations]` table is not in `config.languages`,
@@ -11,10 +11,10 @@
 {%- endcomponent %}
 
 {# One entry: the corresponding page when a translation exists, else that
-   locale's home. VitePress rewrites the current path and lets it 404; Zola knows
-   the existing translations at build time, so the home is used instead of
-   handing out a dead link. A language without any home page is omitted rather
-   than failing the build. #}
+   locale's home. The reference site rewrites the current path and lets it 404;
+   Zola knows the existing translations at build time, so the home is used
+   instead of handing out a dead link. A language without any home page is
+   omitted rather than failing the build. #}
 {% component lang.item(code: string, translations: array, place: string, @config, @lang) %}
 {% set_global href = "" %}
 {% for t in translations %}{% set t_lang = t.lang | default(value=config.default_language) %}{% if t_lang == code %}{% set_global href = t.permalink %}{% endif %}{% endfor %}

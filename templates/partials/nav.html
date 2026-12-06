@@ -1,7 +1,8 @@
-{# Header: VPNav → VPNavBar + VPNavScreen, following VitePress 2.0.0-alpha.21
-   markup. `has_sidebar` / `has_outline` decide the column-reservation classes and
-   are set by the caller. Everything that the overflow engine and the flyouts need
-   is marked with data-* attributes for static/js/theme.js. #}
+{# Header: navigation bar plus mobile screen, following the reference site's
+   default-theme markup. `has_sidebar` / `has_outline` decide the
+   column-reservation classes and are set by the caller. Everything that the
+   overflow engine and the flyouts need is marked with data-* attributes for
+   static/js/theme.js. #}
 {% set nav_items = config.extra.nav | default(value=[]) %}
 {% set social_links = config.extra.social_links | default(value=[]) %}
 {% set show_has_sidebar = has_sidebar is defined and has_sidebar %}
@@ -21,6 +22,7 @@
         </div>
         <div class="content">
           <div class="content-body" data-nav-content>
+            {% if config.extra.pagefind is not defined or config.extra.pagefind %}
             <div class="blog-search search" data-pagefind-ignore="all">
               <div class="nav-search-btn-wait" role="button" tabindex="0" aria-label="{{<t key="search_label" />}}" aria-haspopup="dialog" data-search-open>
                 <span><svg width="14" height="14" viewBox="0 0 20 20" aria-hidden="true"><path d="M14.386 14.386l4.0877 4.0877-4.0877-4.0877c-2.9418 2.9419-7.7115 2.9419-10.6533 0-2.9419-2.9418-2.9419-7.7115 0-10.6533 2.9418-2.9419 7.7115-2.9419 10.6533 0 2.9419 2.9418 2.9419 7.7115 0 10.6533z" stroke="currentColor" fill="none" fill-rule="evenodd" stroke-linecap="round" stroke-linejoin="round"></path></svg></span>
@@ -28,6 +30,7 @@
                 <span class="metaKey" data-meta-key></span>
               </div>
             </div>
+            {% endif %}
             {% if nav_items | length > 0 %}
             <nav aria-label="{{<t key="nav_menu_label" />}}" class="VPNavMenu VPNavBarMenu menu">
               <ul class="list">

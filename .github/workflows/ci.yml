@@ -30,11 +30,12 @@ jobs:
           path: |
             .cache/fonts
             .cache/icons
-          key: vendored-${{ hashFiles('bin/build-fonts.ts', 'bin/build-icons.ts', 'bin/sync-vitepress-css.ts') }}
+            .cache/vendor-css
+          key: vendored-${{ hashFiles('bin/build-fonts.ts', 'bin/build-icons.ts', 'bin/sync-vendor-css.ts') }}
 
       - name: Verify generated assets are current
         run: |
-          bun run bin/sync-vitepress-css.ts --check
+          bun run bin/sync-vendor-css.ts --check
           bun run bin/build-fonts.ts --check
           bun run bin/build-icons.ts --check
 

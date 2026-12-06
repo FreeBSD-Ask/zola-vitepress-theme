@@ -1,8 +1,7 @@
-// Sidebar drawer (VPSidebar.vue, VPSidebarGroup.vue, VPSidebarItem.vue) and
-// the backdrop behind it (VPBackdrop.vue), ported from VitePress 2.0.0-alpha.21
-// (MIT). The scoped rules of VPSidebarItem apply to every nesting level —
-// each item is an instance of the same component — which `.VPSidebarItem > …`
-// reproduces.
+// Sidebar drawer and the backdrop behind it, ported from the reference site's
+// default theme (MIT). The scoped rules for sidebar items apply to every
+// nesting level — each item is an instance of the same component — which
+// `.VPSidebarItem > …` reproduces.
 
 .VPSidebar {
   position: fixed;

@@ -1,17 +1,16 @@
 // Navigation: bar, search button slot, flyouts (languages, `⋯`), appearance
 // switch, social links, hamburger and the mobile nav screen.
 //
-// Ported from the scoped <style> blocks of VitePress 2.0.0-alpha.21
-// (VPNav.vue, VPNavBar.vue, VPNavBarTitle.vue, VPNavMenu*.vue, VPFlyout.vue,
-// VPMenu*.vue, VPNavTranslations.vue, VPNavAppearance.vue, VPSwitch*.vue,
-// VPSocialLink*.vue, VPIcon.vue, VPNavBarExtra.vue, VPNavBarHamburger.vue,
-// VPNavScreen.vue, VPLink.vue — MIT).
+// Ported from the reference site's default theme, scoped component styles
+// (MIT): navigation bar and title, menus, flyouts, translations, appearance
+// switch, social links, extra menu, hamburger and mobile screen.
 //
-// Vue scopes those rules to the component's own template plus the root of
-// child components, via `[data-v-…]` attributes. The same reach is expressed
-// here with the component's root class and child combinators, so a rule can
-// never leak onto a same-named class nested deeper — `.VPNavBar .container`
-// would also hit the hamburger's `span.container`, for instance.
+// The upstream components scope those rules to the component's own template
+// plus the root of child components, via `[data-v-…]` attributes. The same
+// reach is expressed here with the component's root class and child
+// combinators, so a rule can never leak onto a same-named class nested
+// deeper — `.VPNavBar .container` would also hit the hamburger's
+// `span.container`, for instance.
 
 // VPNav ---------------------------------------------------------------------
 
@@ -94,7 +93,7 @@
 
 // between 60rem and 80rem the local nav is pinned right under the bar and
 // its surface extends up behind it, carrying the paint for both bars
-// (range syntax kept verbatim from VPNavBar.vue; Sass passes it through)
+// (range syntax kept from the upstream component style; Sass passes it through)
 @media (60rem <= width < 80rem) {
   .VPNavBar.has-local-nav::before {
     background-color: transparent;

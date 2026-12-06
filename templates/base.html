@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html dir="{{ text_direction(lang=lang) }}" lang="{{ lang }}">
+<html dir="{{ text_direction(lang=lang) }}" lang="{{ lang }}" data-copy-code-label="{{<t key="copy_code_label" />}}" data-copied-label="{{<t key="copied_label" />}}">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
@@ -23,10 +23,11 @@
   {% endblock rss %}
   <link rel="stylesheet" href="{{ get_url(path='css/fonts.css', cachebust=true) }}">
   <link rel="stylesheet" href="{{ get_url(path='main.css', cachebust=true) }}">
+  {% if config.extra.custom_css %}<link rel="stylesheet" href="{{ get_url(path=config.extra.custom_css, cachebust=true) }}">{% endif %}
   <script id="check-dark-mode">
     (function () {
       var stored = null;
-      try { stored = localStorage.getItem('vitepress-theme-appearance'); } catch (e) {}
+      try { stored = localStorage.getItem('zola-theme-appearance'); } catch (e) {}
       var prefersDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
       if (!stored || stored === 'auto' ? prefersDark : stored === 'dark') {
         document.documentElement.classList.add('dark');
@@ -37,13 +38,15 @@
   {% block head %}{% endblock %}
 </head>
 <body>
+  {% block body_start %}{% endblock %}
   <div class="Layout">
     <span tabindex="-1"></span>
     <a href="#VPContent" class="VPSkipLink visually-hidden">{{<t key="skip_to_content_label" />}}</a>
     <div class="VPBackdrop" hidden></div>
     {% block page %}{% endblock %}
   </div>
-  {% include "partials/search-modal.html" %}
-  {% include "partials/scripts.html" %}
+  {% if config.extra.pagefind is not defined or config.extra.pagefind %}{% include "partials/search-modal.html" %}{% endif %}
+  {% block scripts %}{% include "partials/scripts.html" %}{% endblock %}
+  {% block body_end %}{% endblock %}
 </body>
 </html>

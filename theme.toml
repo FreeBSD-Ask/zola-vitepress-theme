@@ -1,9 +1,10 @@
 name = "zola-vitepress-theme"
-description = "A Zola theme that reproduces the VitePress default theme used by the FreeBSD Chinese community, with first-class support for GitBook books (SUMMARY.md) and native Zola multilingual sites."
+description = "A Zola documentation theme in the style of the FreeBSD Chinese community docs site, with first-class support for GitBook books (SUMMARY.md) and native Zola multilingual sites."
 license = "BSD-2-Clause"
 homepage = "https://github.com/FreeBSD-Ask/zola-vitepress-theme"
-min_version = "0.23.0"
-demo = ""
+min_version = "0.23.6"
+demo = "https://docs.bsdcn.org/zola-vitepress-theme/"
+tags = ["documentation", "docs", "gitbook"]
 
 [extra]
 
@@ -14,6 +15,8 @@ logo = ""
 logo_width = 24
 logo_height = 24
 favicon = "favicon.ico"
+# Additional stylesheet from static/, loaded after main.css (e.g. "css/site.css").
+custom_css = ""
 # Public feed URL for autodiscovery (e.g. "/feed.rss" served by a host alias).
 # Only the default language advertises it; other languages advertise their own
 # generated feed. Empty falls back to the feed_filenames Zola generates.
@@ -34,8 +37,8 @@ nav = []
 social_links = []
 
 # UI strings ----------------------------------------------------------------
-# Defaults mirror the FreeBSD 中文社区 VitePress configuration. Per-language
-# overrides live in `extra.i18n.<lang>` (VitePress `locales.*.themeConfig`).
+# Defaults mirror the reference site's configuration. Per-language overrides
+# live in `extra.i18n.<lang>`.
 nav_menu_label = "Main Navigation"
 menu_label = "Menu"
 extra_menu_label = "More options"
@@ -69,10 +72,15 @@ edit_link_pattern = ""
 last_updated_text = "最后更新于"
 prev_text = "上一页"
 next_text = "下一页"
+copy_code_label = "复制代码"
+copied_label = "已复制"
+toggle_section_label = "展开或收起本节"
+sidebar_nav_label = "侧栏导航"
+pager_label = "翻页"
 
 # Localisation --------------------------------------------------------------
-# Display names for the language switcher, keyed by Zola language code
-# (VitePress `locales.*.label`). Other languages also fall back to their
+# Display names for the language switcher, keyed by Zola language code.
+# Other languages also fall back to their native
 # `[languages.<code>.translations] language_name`; the current language's own
 # translations table is not exposed to templates, so give it a name here.
 # Example:
@@ -92,7 +100,9 @@ i18n = {}
 # with `[extra] math = true/false`.
 math = true
 lightbox = true
-pagefind = true
+# Pagefind needs a post-build `pagefind --site public` run. It is opt-in so a
+# plain `zola build` never shows a search box without an index behind it.
+pagefind = false
 
 # Analytics is opt-in: `analytics_google = "G-XXXXXXXXXX"`.
 # `analytics_google_loader` is the id of the gtag loader script; it defaults to

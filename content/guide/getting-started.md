@@ -11,7 +11,7 @@ edit_path = "guide/getting-started.md"
 
 ## 安装 Zola
 
-主题要求 Zola 0.23.0 或更高版本（Tera 2）。可以从 [Zola 发布页](https://github.com/getzola/zola/releases) 下载二进制，或使用包管理器安装。
+主题要求 Zola 0.23.6 或更高版本（Tera 2 的组件隐式参数）。可以从 [Zola 发布页](https://github.com/getzola/zola/releases) 下载二进制，或使用包管理器安装。
 
 ```sh
 zola --version

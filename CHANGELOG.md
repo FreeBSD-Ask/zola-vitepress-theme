@@ -2,6 +2,13 @@
 
 ## 未发布
 
+- 源码与注释移除上游品牌字样：样式同步脚本改为 `bin/sync-vendor-css.ts`，厂商样式与字体表的生成注释中性化，`@layer` 改为 `__theme_base`；主题运行时的外观偏好键改为 `zola-theme-appearance`（旧键下的偏好不会迁移，首次访问回到跟随系统）。
+- 代码块复制按钮、侧栏折叠按钮、侧栏导航与翻页器的无障碍文案接入 `extra.i18n`（新增 `copy_code_label`、`copied_label`、`toggle_section_label`、`sidebar_nav_label`、`pager_label`），不再写死英文。
+- `pagefind` 默认改为关闭：没有索引时不再渲染点不动的搜索框与模态；演示站、转换器与 Pages 构建仍显式开启。
+- 主题脚本补上空节点防护；`.no-transition` 的初始状态改用双 `requestAnimationFrame` 解除；搜索关闭后把焦点还给打开它的按钮；反转过渡时清理残留的 enter/leave 类，移动端导航不再卡在过渡状态。
+- 图片缩放不再接管链接图片；正文图片加 `data-no-zoom` 可单独退出。
+- 新增 `custom_css`：站点可在 `static/` 放自己的样式表，由主题在 `main.css` 之后加载，无需改主题 Sass。
+- `.gitignore` 精简为本项目实际产物；`theme.toml` 补 `tags` 与演示站地址。
 - 撤下 Giscus 评论插件：删除评论模板、明暗同步脚本、配置项与预设字段，主题不再加载任何第三方评论。
 - 主题的全部可调项写入演示站 `zola.toml` 与转换器生成的配置（品牌、导航、布局、界面文案、页脚、404、功能开关、统计），不再依赖隐藏的 `theme.toml` 默认值。
 - 首页标题不再重复站点名（按 VitePress `createTitle` 规则：标题与站点名相同时不加后缀）。

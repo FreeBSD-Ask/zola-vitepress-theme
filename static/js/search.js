@@ -1,6 +1,5 @@
-/* Pagefind search dialog, ported from vitepress-plugin-pagefind 0.4.22 — the
- * release the deployed VitePress site was built with. The markup lives in
- * templates/partials/search-modal.html, the stylesheet in
+/* Pagefind search dialog, ported from the reference site's search plugin. The
+ * markup lives in templates/partials/search-modal.html, the stylesheet in
  * sass/vendor/_search.scss (lifted from the site's CSS bundle). */
 (function () {
   'use strict';
@@ -237,7 +236,10 @@
     detailBtn.classList.toggle('active', detail);
   }
 
+  var lastFocus = null;
+
   function open() {
+    lastFocus = document.activeElement;
     modal.hidden = false;
     document.body.style.overflow = 'hidden';
     applyDetail();
@@ -251,6 +253,7 @@
   function close() {
     modal.hidden = true;
     document.body.style.overflow = '';
+    if (lastFocus && typeof lastFocus.focus === 'function') lastFocus.focus();
   }
 
   if (sizer && list) {

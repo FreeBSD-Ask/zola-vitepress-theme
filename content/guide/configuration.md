@@ -22,6 +22,7 @@ edit_path = "guide/configuration.md"
 | `logo_width` | 整数 | `24` | Logo 宽度（像素） |
 | `logo_height` | 整数 | `24` | Logo 高度（像素） |
 | `favicon` | 字符串 | `favicon.ico` | 站点图标路径 |
+| `custom_css` | 字符串 | 空 | 相对于 `static/` 的站点样式表，在 `main.css` 之后加载 |
 | `feed_url` | 字符串 | 空 | 默认语言 RSS 自动发现地址（如 `/feed.rss` 别名）；其他语言使用 Zola 生成的 feed |
 | `nav` | 数组 | `[]` | 顶部导航，元素为 `{ text, texts, link }` |
 | `social_links` | 数组 | `[]` | 右上角社交链接，元素为 `{ icon, link, label }` |
@@ -56,6 +57,11 @@ edit_path = "guide/configuration.md"
 | `last_updated_text` | `最后更新于` |
 | `prev_text` | `上一页` |
 | `next_text` | `下一页` |
+| `copy_code_label` | `复制代码` |
+| `copied_label` | `已复制` |
+| `toggle_section_label` | `展开或收起本节` |
+| `sidebar_nav_label` | `侧栏导航` |
+| `pager_label` | `翻页` |
 
 ## 页脚与 404
 
@@ -74,8 +80,8 @@ edit_path = "guide/configuration.md"
 | 选项 | 类型 | 默认值 | 说明 |
 | ---- | ---- | ------ | ---- |
 | `math` | 布尔 | `true` | 是否启用 MathJax；页面 `[extra] math = false/true` 可覆盖，正文检测到公式分隔符才加载 |
-| `lightbox` | 布尔 | `true` | 是否启用图片缩放 |
-| `pagefind` | 布尔 | `true` | 是否加载搜索界面 |
+| `lightbox` | 布尔 | `true` | 是否启用图片缩放；链接图片不接管，给图片加 `data-no-zoom` 可单独关闭 |
+| `pagefind` | 布尔 | `false` | 是否渲染搜索界面；启用后需在 `zola build` 之后运行 `pagefind --site public` |
 | `analytics_google` | 字符串 | 空 | Google Analytics 的 `G-` id；空则不加载 |
 | `analytics_google_loader` | 字符串 | 空 | gtag 加载脚本的 id；空则同 `analytics_google` |
 

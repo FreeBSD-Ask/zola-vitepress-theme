@@ -1,7 +1,6 @@
-{# Document footer (VPDocFooter.vue + VPDocFooterLastUpdated.vue): edit link,
-   last-updated stamp and the previous/next pager. The converter records
-   `extra.prev` / `extra.next` ({ title, path }) in SUMMARY.md order, the same
-   flat order VitePress's pager uses. #}
+{# Document footer: edit link, last-updated stamp and the previous/next pager.
+   The converter records `extra.prev` / `extra.next` ({ title, path }) in
+   SUMMARY.md order, the same flat order the reference site's pager uses. #}
 {% set edit_path = doc.extra.edit_path | default(value=doc.relative_path) %}
 {% set updated = doc.extra.updated | default(value="") %}
 {% set prev = doc.extra.prev | default(value=false) %}
@@ -24,7 +23,7 @@
   {% endif %}
   {% if prev or next %}
   <nav class="prev-next" aria-labelledby="doc-footer-aria-label">
-    <span class="visually-hidden" id="doc-footer-aria-label">Pager</span>
+    <span class="visually-hidden" id="doc-footer-aria-label">{{<t key="pager_label" />}}</span>
     <div class="pager">
       {% if prev %}<a class="VPLink link pager-link prev" href="{{ get_url(path=prev.path, trailing_slash=true, lang=lang) }}"><span class="desc">{{<t key="prev_text" />}}</span><span class="title"><bdi>{{ prev.title }}</bdi></span></a>{% endif %}
     </div>

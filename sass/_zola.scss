@@ -1,16 +1,15 @@
-// Adapter for what Zola renders differently from VitePress's markdown-it
-// pipeline. Everything here maps Zola's own markup onto the VitePress look
+// Adapter for what Zola renders differently from the reference site's
+// Markdown pipeline. Everything here maps Zola's own markup onto the look
 // defined in vendor/_vp-doc.scss; it must not restate upstream rules.
 
 // Code blocks -----------------------------------------------------------------
 //
-// VitePress wraps every fence in `div.language-x.line-numbers-mode`: a
-// positioned box with a 2rem line-number gutter, a language tag and a copy
-// button around `pre > code > span.line*` (vp-doc.css + preWrapper.ts). Zola
-// has no hook to wrap the block and emits the highlighted
-// `pre.giallo > code > span.giallo-l*` directly, so the same box is styled
-// onto the `<pre>` itself and the gutter is driven by a CSS counter on the
-// per-line spans. Only the copy button is added at runtime
+// The reference theme wraps every fence in `div.language-x.line-numbers-mode`:
+// a positioned box with a 2rem line-number gutter, a language tag and a copy
+// button around `pre > code > span.line*`. Zola has no hook to wrap the block
+// and emits the highlighted `pre.giallo > code > span.giallo-l*` directly, so
+// the same box is styled onto the `<pre>` itself and the gutter is driven by a
+// CSS counter on the per-line spans. Only the copy button is added at runtime
 // (static/js/theme.js); nothing is moved, so there is no flash before JS.
 //
 // `[markdown.highlighting]` needs `add_color_scheme = false` so the
@@ -61,10 +60,11 @@
   transition: color 0.5s;
 }
 
-// line-numbers-mode: the counter box is 2rem wide like VitePress's gutter and
+// line-numbers-mode: the counter box is 2rem wide like the upstream gutter and
 // keeps the following 1.5rem of `code` padding, so text starts at 3.5rem. It is
 // sticky, so numbers stay put while the code scrolls beneath them — the same
-// behaviour as VitePress, whose gutter lives outside the scrolling `pre`.
+// behaviour as the reference theme, whose gutter lives outside the scrolling
+// `pre`.
 .vp-doc pre.giallo > code > .giallo-l::before {
   content: counter(giallo-line);
   counter-increment: giallo-line;
@@ -249,7 +249,7 @@
 
 // GitHub alerts (`[markdown] github_alerts = true`) ------------------------------
 //
-// Rendered with the palette of VitePress custom blocks.
+// Rendered with the palette of the reference theme's custom blocks.
 
 .vp-doc blockquote[class^="markdown-alert-"] {
   border-inline-start-width: 4px;

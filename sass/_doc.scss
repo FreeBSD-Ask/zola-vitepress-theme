@@ -1,8 +1,6 @@
 // Document layout: page shell, content column, right-hand outline, document
-// footer and the 404 page (Layout.vue, VPContent.vue, VPDoc.vue,
-// VPDocAside.vue, VPDocAsideOutline.vue, VPDocOutlineItem.vue, VPDocFooter.vue,
-// VPDocFooterLastUpdated.vue, NotFound.vue — VitePress 2.0.0-alpha.21, MIT).
-// Markdown typography itself is the verbatim vendor/_vp-doc.scss.
+// footer and the 404 page. Ported from the reference site's default theme
+// (MIT). Markdown typography itself is the vendored _vp-doc.scss.
 
 // Layout ----------------------------------------------------------------------
 
