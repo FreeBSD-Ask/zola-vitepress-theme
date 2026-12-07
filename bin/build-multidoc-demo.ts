@@ -13,6 +13,7 @@
  */
 import fs from "node:fs";
 import path from "node:path";
+import { GENERATED_BUILD_SH } from "./lib/build-script";
 
 type DocSpec = {
   slug: string;
@@ -512,20 +513,14 @@ social_links = [
   if (fs.existsSync(themeDest)) fs.rmSync(themeDest, { recursive: true, force: true });
   fs.symlinkSync(themeRoot, themeDest, process.platform === "win32" ? "junction" : "dir");
 
-  fs.copyFileSync(path.join(themeRoot, "build.ts"), path.join(output, "build.ts"));
   fs.copyFileSync(path.join(themeRoot, "pagefind.yml"), path.join(output, "pagefind.yml"));
-  fs.writeFileSync(
-    path.join(output, "package.json"),
-    JSON.stringify(
-      {
-        private: true,
-        type: "module",
-        devDependencies: { pagefind: "1.6.0" },
-      },
-      null,
-      2,
-    ) + "\n",
-  );
+  const buildScript = path.join(output, "build.sh");
+  fs.writeFileSync(buildScript, GENERATED_BUILD_SH);
+  try {
+    fs.chmodSync(buildScript, 0o755);
+  } catch {
+    // Windows has no executable bit.
+  }
 }
 
 async function main() {

@@ -2,6 +2,7 @@
 
 ## 未发布
 
+- 使用者侧不再依赖 bun：转换器与多文档构建改为生成 POSIX `build.sh`（`zola build` → `feed.rss` 别名 → `pagefind`），不再生成 `package.json` 与 `build.ts`；文档改用 Pagefind 独立二进制，主题使用者只需要 Zola 与可选的 Pagefind。仓库自身的字体、图标、测试与审计脚本仍用 bun，仅作开发工具链。
 - 多文档构建把预设中的 `analytics_google` 与 `analytics_google_loader` 写入聚合站配置，单书与多文档部署共用同一套 Google Analytics 设置，不再只在单书生成结果里出现。
 - 安全审计：转换器所有读写路径经过目录包含校验，拒绝 `../` 逃逸；SUMMARY、正文链接、404 返回链接、编辑链接与导航统一过滤 `javascript:`、`data:`、`vbscript:`、`file:` 等危险协议。
 - 搜索结果片段改为白名单清理（仅保留 `<mark>` 并去除属性），结果 URL 限制为同源，避免异常索引通过 `innerHTML` 注入。

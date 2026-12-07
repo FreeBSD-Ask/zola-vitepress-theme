@@ -42,7 +42,7 @@ bun run bin/gitbook2zola.ts \
 - 按 VitePress 规则为标题编号，并写入兼容 VitePress 的锚点 ID；
 - 给每个代码块追加 `label=<书写的语言>`，让标签显示 `sh` 而不是 Giallo 的 `shellscript`；
 - 从 Git 提交时间生成“最后更新于”；
-- 按预设生成 `zola.toml`（含明暗高亮、语言与界面文案配置）、`package.json`、`build.ts` 与 `pagefind.yml`。
+- 按预设生成 `zola.toml`（含明暗高亮、语言与界面文案配置）、`build.sh` 与 `pagefind.yml`。
 
 ## 多语言书籍（LANGS.md）
 
@@ -83,13 +83,13 @@ GitBook 的多语言书用 `LANGS.md` 列出每种语言所在的目录：
 
 ## 构建
 
-生成的站点自带 `build.ts`：
+生成的站点自带 `build.sh`：
 
 ```sh
-bun run build
+sh build.sh
 ```
 
-它依次执行 `zola build`、把 `public/feed.xml` 复制为 `public/feed.rss`（Zola 的模板加载器只接受 `html/xml/md/txt/json/ics` 扩展名，无法直接输出 `feed.rss`），并运行 `pagefind --site public` 生成搜索索引。
+它依次执行 `zola build`、把 `public/feed.xml` 复制为 `public/feed.rss`（Zola 的模板加载器只接受 `html/xml/md/txt/json/ics` 扩展名，无法直接输出 `feed.rss`），并运行 `pagefind --site public` 生成搜索索引。脚本只依赖 `zola` 与 `pagefind` 两个可执行文件，不需要 Node.js 或 bun；`pagefind` 用官方独立二进制即可。
 
 ## 已知差异
 

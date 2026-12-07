@@ -204,6 +204,15 @@ const convResult = run([
   "--no-git"
 ], root);
 check("converter succeeds on a normal book", convResult.code === 0, convResult.err.trim());
+const convBuild = path.join(convOut, "build.sh");
+check(
+  "converter writes a bun-free build script",
+  fs.existsSync(convBuild) &&
+    !fs.existsSync(path.join(convOut, "build.ts")) &&
+    !fs.existsSync(path.join(convOut, "package.json")) &&
+    fs.readFileSync(convBuild, "utf8").includes("pagefind --site public"),
+  "expected build.sh without build.ts/package.json",
+);
 const convIndex = fs.existsSync(path.join(convOut, "content", "_index.md"))
   ? fs.readFileSync(path.join(convOut, "content", "_index.md"), "utf8")
   : "";

@@ -55,9 +55,11 @@ zola serve
 
 ```sh
 zola build
-bun x pagefind --site public
+pagefind --site public
 ```
 
 > **注意**
 >
-> 搜索结果由 Pagefind 在构建后生成。站点若由转换器生成，会自带 `build.ts`，运行 `bun run build` 会依次执行 `zola build`、发布 `/feed.rss` 并运行 `pagefind`（见[从 GitBook 迁移](@/guide/gitbook.md)）。
+> Pagefind 是独立的索引工具，从 [Pagefind 发布页](https://github.com/Pagefind/pagefind/releases) 下载对应平台的压缩包，解压后把 `pagefind` 放进 `PATH` 即可，不需要 Node.js 或 bun。未开启搜索的站点可以跳过这一步。
+>
+> 站点若由转换器生成，会自带 `build.sh`，运行 `sh build.sh` 会依次执行 `zola build`、发布 `/feed.rss` 并运行 `pagefind`（见[从 GitBook 迁移](@/guide/gitbook.md)）。

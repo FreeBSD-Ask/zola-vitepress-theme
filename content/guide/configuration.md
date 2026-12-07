@@ -207,8 +207,10 @@ sidebar_menu_label = "Menu"
 
 ```sh
 zola build
-bun x pagefind --site public
+pagefind --site public
 ```
+
+`pagefind` 使用官方发布的独立二进制，从 [Pagefind 发布页](https://github.com/Pagefind/pagefind/releases) 下载对应平台的压缩包并解压到 `PATH` 即可，不需要 Node.js 或 bun。
 
 Pagefind 按 `<html lang>` 分别建索引，浏览器端也只搜索当前语言；查询分词使用页面自身语言，中文/日文/泰文按词切分，英文等以空格分词的语言保持原样。
 

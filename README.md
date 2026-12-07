@@ -77,12 +77,14 @@ data_attr_position = "pre"
 
 ```sh
 zola build
-bun x pagefind --site public
+pagefind --site public
 ```
+
+`pagefind` 用官方独立二进制：从 [Pagefind 发布页](https://github.com/Pagefind/pagefind/releases) 下载对应平台的压缩包，解压后放进 `PATH`。主题使用者不需要 Node.js 或 bun。
 
 Pagefind 按 `<html lang>` 分别建索引，浏览器端只搜索当前语言；查询分词也使用页面自身语言，中文、日文、泰文按词切分，英文等以空格分词的语言保持原样。
 
-站点若由 `bin/gitbook2zola.ts` 生成，会自带 `build.ts`，运行 `bun run build` 即可完成这两步，并把 `public/feed.xml` 复制为 `/feed.rss`（Zola 的模板加载器只接受 `html/xml/md/txt/json/ics` 扩展名，`feed.rss` 只能由构建步骤发布到历史地址）。
+站点若由 `bin/gitbook2zola.ts` 生成，会自带 `build.sh`，运行 `sh build.sh` 即可完成这两步，并把 `public/feed.xml` 复制为 `/feed.rss`（Zola 的模板加载器只接受 `html/xml/md/txt/json/ics` 扩展名，`feed.rss` 只能由构建步骤发布到历史地址）。
 
 ## 多语言
 
@@ -137,7 +139,7 @@ bun run bin/gitbook2zola.ts \
 5. 给代码块追加 `label=` 标注，保留作者书写时的语言别名（`sh` 不会显示为 `shellscript`）；
 6. 从 Git 提交时间生成“最后更新于”；
 7. 遇到多语言书（`LANGS.md`）时，把各语言目录转换为 Zola 译文文件，按语言记录侧栏标题，并为每种语言生成自己的 `feed.xml`；
-8. 生成可直接运行的 `package.json` 与 `build.ts`。
+8. 生成可直接运行的 `build.sh`（Zola → `feed.rss` 别名 → Pagefind，不需要 Node.js 或 bun）。
 
 详细说明与已知差异见演示站的 `content/guide/gitbook.md`。
 
@@ -164,7 +166,7 @@ bun run bin/build-multidoc-demo.ts \
   --config docs.json
 ```
 
-`docs.json` 是文档数组，每项写 `slug`、`dir`（`--sources` 下的目录名）、`title`、`repo`，可选 `assets`（`all` 或 `referenced`）。脚本会分别转换、合并 `content/` 与 `static/`、重写 `@/` 链接、生成每本书的 `toc.doc.<slug>.json`，并把旧书稿里的 GitBook 锚点映射到转换器生成的标题 ID。预设里的 `analytics_google` 与 `analytics_google_loader` 会写入聚合站配置，单书与多文档部署共用同一套 Google Analytics；随后 `bun run build` 执行 Zola 构建与 Pagefind 全站索引。
+`docs.json` 是文档数组，每项写 `slug`、`dir`（`--sources` 下的目录名）、`title`、`repo`，可选 `assets`（`all` 或 `referenced`）。脚本会分别转换、合并 `content/` 与 `static/`、重写 `@/` 链接、生成每本书的 `toc.doc.<slug>.json`，并把旧书稿里的 GitBook 锚点映射到转换器生成的标题 ID。预设里的 `analytics_google` 与 `analytics_google_loader` 会写入聚合站配置，单书与多文档部署共用同一套 Google Analytics；随后 `sh build.sh` 执行 Zola 构建与 Pagefind 全站索引。
 
 正式的多文档聚合站使用 `FreeBSD-Ask.github.io` 仓库：`docs.json` 列出全部中文文档，CI 负责同步子模块与构建，Vercel 负责发布。主题仓库的 Pages 只保留单书测试，避免把全部文档的部署体积压到 GitHub Pages 上。
 
@@ -182,7 +184,7 @@ bun run bin/build-multidoc-demo.ts \
 
 ## 开发
 
-演示站点就是主题仓库本身：
+演示站点就是主题仓库本身。以下命令用 bun 执行本仓库的 TypeScript 工具链；bun 只是开发依赖，主题使用者与转换器生成的站点都不需要它：
 
 ```sh
 bun install

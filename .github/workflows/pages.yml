@@ -75,8 +75,10 @@ jobs:
       - name: Build the demo site
         working-directory: demo
         run: |
-          bun install
-          bun run build
+          # The converted site has no package.json: build.sh drives Zola and
+          # Pagefind directly. Reuse the Pagefind binary installed at the repo root.
+          export PATH="$GITHUB_WORKSPACE/node_modules/.bin:$PATH"
+          sh build.sh
 
       - name: Audit the built site
         working-directory: demo
