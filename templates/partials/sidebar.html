@@ -5,8 +5,13 @@
    `path` entries are Zola internal paths (`@/…`), `href` entries open in a new tab.
    Without toc.json, the section tree of `_index.md` is used instead, so a plain
    Zola documentation site gets a sidebar without running the converter. #}
+{% set doc_key = doc.relative_path | split(pat="/") | first %}
+{# A multi-document site stores one sidebar per top-level document. It wins
+   over the language files; single-document sites keep the old lookup. #}
+{% set toc_doc = load_data(path="toc.doc." ~ doc_key ~ ".json", required=false) %}
 {% set toc_localized = load_data(path="toc." ~ lang ~ ".json", required=false) %}
-{% set toc = toc_localized | default(value=false) %}
+{% set toc = toc_doc | default(value=false) %}
+{% if not toc %}{% set toc = toc_localized | default(value=false) %}{% endif %}
 {% if not toc %}{% set toc = load_data(path="toc.json", required=false) %}{% endif %}
 {% set root_section = get_section(path="_index.md", lang=lang, allow_missing=true) %}
 {% set has_toc = toc and toc.groups %}

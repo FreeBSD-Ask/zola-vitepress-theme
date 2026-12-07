@@ -14,7 +14,7 @@
 - 可选 `image` 组件：同目录资源、宽高、懒加载与图注
 - 兼容 VitePress 的标题编号与锚点 ID
 
-演示站点：<https://docs.bsdcn.org/zola-vitepress-theme/>，由 `.github/workflows/pages.yml` 把 [FreeBSD-Ask](https://github.com/FreeBSD-Ask/FreeBSD-Ask) 转换成 Zola 站点后发布。
+演示站点：<https://docs.bsdcn.org/zola-vitepress-theme/>。`.github/workflows/pages.yml` 把《FreeBSD 从入门到跑路》、《FreeBSD 中文手册》与《FreeBSD 期刊》三个 GitBook 仓库分别转换，再合并成一个多文档 Zola 站点发布；顶部导航与 Pagefind 搜索覆盖全部文档，左侧栏按当前文档切换。
 
 ## 快速开始
 
@@ -54,6 +54,7 @@ data_attr_position = "pre"
 | `static/fonts/` | Inter、Inter Core、霞鹜文楷屏幕阅读版与等宽版字体子集 |
 | `static/js/` | 主题交互、Pagefind 搜索、medium-zoom 与 MathJax |
 | `bin/gitbook2zola.ts` | GitBook → Zola 内容转换器 |
+| `bin/build-multidoc-demo.ts` | 把多个 GitBook 仓库转换、合并成多文档演示站 |
 | `bin/build-fonts.ts` | 从 npm 包重建 `static/css/fonts.css` 与字体文件 |
 | `bin/build-icons.ts` | 从 Simple Icons 生成 `vpi-simple-icons-*` 图标样式 |
 | `bin/sync-vendor-css.ts` | 同步上游默认主题的无作用域样式表 |
@@ -63,7 +64,7 @@ data_attr_position = "pre"
 
 ## 字体
 
-`zh-CN` 页面的正文字体栈以 **霞鹜文楷屏幕阅读版**（`LXGW WenKai GB Screen`）打头，其后是 `Inter Core` 与系统 CJK 字体；粗体沿用正文字体栈，不另切字体。`ja`、`ko` 页面采用 VitePress 2 的默认语言字体栈。Noto Sans SC 不再随主题分发。
+`zh-CN` 页面的正文字体栈以 **霞鹜文楷屏幕阅读版**（`LXGW WenKai GB Screen`）打头，其后是 `Inter Core` 与系统 CJK 字体；粗体沿用正文字体栈，不另切字体。代码块与行内代码使用同一字体的等宽版 **霞鹜文楷屏幕阅读版等宽**（`LXGW WenKai Mono GB Screen`），即用 Inconsolata 打底、内嵌拉丁字符的构建。`ja`、`ko` 页面采用 VitePress 2 的默认语言字体栈。Noto Sans SC 不再随主题分发。
 
 字体文件与 `static/css/fonts.css` 可用 `bun run bin/build-fonts.ts` 重新生成；版本与来源见文件头注释。
 
@@ -137,12 +138,36 @@ bun run bin/gitbook2zola.ts \
 
 详细说明与已知差异见演示站的 `content/guide/gitbook.md`。
 
+## 多文档站点
+
+一个 Zola 站点可以同时承载多本书。每本书放在自己的顶层目录下，页面 URL 带 `/<slug>/` 前缀：
+
+| 路径 | 内容 |
+| ---- | ---- |
+| `content/<slug>/` | 一本书转换后的页面与 `_index.md` |
+| `static/<slug>/` | 该书的图片与附件；页面里的相对路径随 URL 前缀自然生效 |
+| `toc.doc.<slug>.json` | 该书独立的侧栏；主题按当前页面的顶层目录选择 |
+
+根 `content/_index.md` 和 `toc.json` 作为文档入口；导航里的 `@/<slug>/_index.md` 指向各书首页。主题优先读取 `toc.doc.<slug>.json`，没有时回退 `toc.<lang>.json` 或 `toc.json`，所以单文档站点不受影响。
+
+仓库里的 `bin/build-multidoc-demo.ts` 是演示站的现成实现：
+
+```sh
+bun run bin/build-multidoc-demo.ts \
+  --sources sources \
+  --output demo \
+  --base-url https://example.com/docs \
+  --theme-path .
+```
+
+`--sources` 下按 `book/`、`handbook/`、`journal/` 放三个含 `SUMMARY.md` 的 GitBook 仓库。脚本会分别转换、合并 `content/` 与 `static/`、重写 `@/` 链接、生成每本书的 `toc.doc.<slug>.json`，并把旧书稿里的 GitBook 锚点（`#id-23.3.16.-…`、去点编号与少量拼音锚点）映射到转换器生成的标题 ID。随后 `bun run build` 执行 Zola 构建与 Pagefind 全站索引。
+
 ## 与 VitePress 的差异
 
 - Zola 的页面 URL 默认带尾部斜杠，VitePress 的 `cleanUrls` 不带。
 - VitePress 的 `::: tip` 容器语法不在 Zola 的 Markdown 解析范围内，请使用 GitHub 提示块（`> [!TIP]`）或普通引用块。
 - 代码块的包装元素由 CSS 直接作用在 `pre.giallo` 上（Zola 不提供包装钩子），复制按钮由脚本追加；行号由 CSS 计数器生成，滚动时固定。
-- 导航栏搜索框左缘与正文首字对齐（正文有 2em 首行缩进），因此比正文栏左缘再右移 2rem。
+- 导航栏搜索框左缘与 H1 左缘（正文列左缘）重合，不随段落 2em 首行缩进右移。
 - 主题按 FreeBSD 中文社区的配置只渲染一个 RSS 入口，不复刻该站由插件叠加出的重复图标。
 - `feed_url` 只用于默认语言的自动发现地址（例如主机层的 `/feed.rss` 别名）；其他语言自动发现指向 Zola 为各自生成的 `/<lang>/feed.xml`。
 - `main.css`、`fonts.css`、`theme.js`、`search.js` 与 medium-zoom 通过 `get_url(cachebust=true)` 附加内容哈希，部署后无需手动清浏览器缓存。

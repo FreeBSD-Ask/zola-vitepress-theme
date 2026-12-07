@@ -56,7 +56,35 @@ type PageRecord = {
 type LangSpec = { code: string; label: string; dir: string };
 
 const EXTERNAL_RE = /^(?:[a-z][a-z0-9+.-]*:|\/\/)/i;
+const SAFE_EXTERNAL_RE = /^(?:https?:|mailto:|\/\/)/i;
+const UNSAFE_SCHEME_RE = /^(?:javascript|vbscript|file):/i;
+const DATA_IMAGE_RE = /^data:image\//i;
+const SAFE_LANG_RE = /^[A-Za-z0-9][A-Za-z0-9_-]*$/;
 const MD_RE = /\.md$/i;
+
+/** Resolve `rel` under `root`, or return null when it escapes the directory. */
+function resolveInside(root: string, rel: string) {
+  const base = path.resolve(root);
+  const candidate = path.resolve(root, rel);
+  return candidate === base || candidate.startsWith(base + path.sep) ? candidate : null;
+}
+
+/** True when `child` is `parent` or lives under it (lexical check). */
+function isSameOrInside(child: string, parent: string) {
+  const c = path.resolve(child);
+  const p = path.resolve(parent);
+  return c === p || c.startsWith(p + path.sep);
+}
+
+/**
+ * Language directories come from the book's LANGS.md. They become Zola
+ * language codes, translation-file suffixes and output file names, so only a
+ * single path segment is accepted; `../`, absolute paths and empty segments
+ * are rejected rather than normalised.
+ */
+function isSafeLangCode(code: string) {
+  return SAFE_LANG_RE.test(code) && code !== "." && code !== "..";
+}
 
 function parseArgs(argv: string[]) {
   const args: Record<string, string | boolean> = {};
@@ -181,10 +209,20 @@ function walkMarkdown(root: string, skipDirs: Set<string>) {
     for (const entry of fs.readdirSync(abs, { withFileTypes: true })) {
       if (entry.name.startsWith(".")) continue;
       const childRel = rel ? `${rel}/${entry.name}` : entry.name;
-      if (entry.isDirectory()) {
+      const childAbs = path.join(abs, entry.name);
+      // Never follow symlinks/junctions out of the book: a malicious checkout
+      // could otherwise make the converter read (and publish) host files.
+      let stat: ReturnType<typeof fs.lstatSync>;
+      try {
+        stat = fs.lstatSync(childAbs);
+      } catch {
+        continue;
+      }
+      if (stat.isSymbolicLink()) continue;
+      if (stat.isDirectory()) {
         if (skipDirs.has(entry.name)) continue;
         walk(childRel);
-      } else if (/\.md$/i.test(entry.name)) {
+      } else if (stat.isFile() && /\.md$/i.test(entry.name)) {
         files.push(childRel);
       }
     }
@@ -337,12 +375,15 @@ function annotateFenceLanguage(info: string) {
 /** Parse a GitBook LANGS.md (`* [English](en/)`) into language entries. */
 function parseLangsMarkdown(markdown: string): Array<{ label: string; dir: string }> {
   const out: Array<{ label: string; dir: string }> = [];
+  const seen = new Set<string>();
   for (const line of markdown.split(/\r?\n/)) {
     const m = line.match(/^\s*[*+-]\s+\[(.+?)\]\((.+?)\)\s*$/);
     if (!m) continue;
     const label = stripInlineMarkdown(m[1]);
     const dir = m[2].trim().replace(/^\.\//, "").replace(/\/+$/, "");
-    if (!dir || EXTERNAL_RE.test(dir)) continue;
+    if (!dir || EXTERNAL_RE.test(dir) || !isSafeLangCode(dir)) continue;
+    if (seen.has(dir)) continue;
+    seen.add(dir);
     out.push({ label, dir });
   }
   return out;
@@ -537,7 +578,11 @@ class Converter {
       this.walkItems(group.items, (item) => {
         if (!item.target) return;
         if (EXTERNAL_RE.test(item.target)) {
-          item.href = item.target;
+          if (SAFE_EXTERNAL_RE.test(item.target)) {
+            item.href = item.target;
+          } else {
+            this.warn(`unsafe SUMMARY link skipped: ${item.target}`);
+          }
           return;
         }
         const clean = decodeTarget(item.target.split("#")[0].split("?")[0]);
@@ -663,7 +708,11 @@ class Converter {
       this.walkItems(group.items, (item) => {
         if (!item.target) return;
         if (EXTERNAL_RE.test(item.target)) {
-          item.href = item.target;
+          if (SAFE_EXTERNAL_RE.test(item.target)) {
+            item.href = item.target;
+          } else {
+            this.warn(`unsafe SUMMARY link skipped: ${item.target}`);
+          }
           return;
         }
         const clean = decodeTarget(item.target.split("#")[0].split("?")[0]);
@@ -758,7 +807,10 @@ class Converter {
   writePages() {
     for (const record of this.pages.values()) {
       const physical = record.physicalRel || record.contentRel;
-      const absOut = path.join(this.contentDir, physical);
+      const absOut = resolveInside(this.contentDir, physical);
+      if (!absOut) {
+        throw new Error(`refusing to write outside content/: ${physical}`);
+      }
       ensureDir(path.dirname(absOut));
       const raw = fs.readFileSync(path.join(this.source, record.sourceRel), "utf8");
       const depth = urlDepth(physical);
@@ -829,7 +881,6 @@ class Converter {
       const target = rawTarget.trim();
       if (!target) return rawTarget;
       if (target.startsWith("#") || target.startsWith("@/")) return rawTarget;
-      if (EXTERNAL_RE.test(target)) return rawTarget;
 
       const hashIndex = target.indexOf("#");
       const fragment = hashIndex >= 0 ? target.slice(hashIndex) : "";
@@ -837,20 +888,33 @@ class Converter {
       if (!withoutHash) return rawTarget;
       const clean = decodeTarget(withoutHash);
 
+      // Check dangerous schemes before treating the target as an external URL:
+      // "javascript:" also matches EXTERNAL_RE, so the old order let it pass.
+      if (UNSAFE_SCHEME_RE.test(clean) || (clean.toLowerCase().startsWith("data:") && !(isImage && DATA_IMAGE_RE.test(clean)))) {
+        this.warn(`unsafe link skipped: ${clean} (in ${sourceRel})`);
+        return isImage ? rawTarget : "#";
+      }
+      if (EXTERNAL_RE.test(clean)) return rawTarget;
+
       const resolved = clean.startsWith("/")
         ? posix(path.posix.normalize(clean.replace(/^\/+/, "")))
         : posix(path.posix.normalize(path.posix.join(dir === "." ? "" : dir, clean)));
+      const resolvedAbs = resolveInside(this.source, resolved);
+      if (!resolvedAbs) {
+        this.warn(`path escapes the source directory: ${clean} (in ${sourceRel})`);
+        return rawTarget;
+      }
 
       if (MD_RE.test(clean)) {
         const mapped = contentPathForSource(resolved);
-        if (fs.existsSync(path.join(this.source, resolved))) {
+        if (fs.existsSync(resolvedAbs)) {
           return `@/${mapped}${fragment}`;
         }
         return rawTarget;
       }
 
       const assetSource = resolved;
-      if (fs.existsSync(path.join(this.source, assetSource)) && fs.statSync(path.join(this.source, assetSource)).isFile()) {
+      if (fs.existsSync(resolvedAbs) && fs.statSync(resolvedAbs).isFile()) {
         if (assetSource.startsWith(".gitbook/assets/")) {
           const rel = assetSource.slice(".gitbook/assets/".length);
           this.ensureAsset(assetSource);
@@ -862,7 +926,8 @@ class Converter {
 
       if (clean.startsWith("/")) {
         const publicRel = clean.replace(/^\/+/, "");
-        if (fs.existsSync(path.join(this.source, "public", publicRel))) {
+        const publicAbs = resolveInside(path.join(this.source, "public"), publicRel);
+        if (publicAbs && fs.existsSync(publicAbs)) {
           this.ensurePublic(publicRel);
           return `${relativePrefix(depth)}${encodePath(publicRel)}${fragment}`;
         }
@@ -949,26 +1014,41 @@ class Converter {
 
   ensureAsset(sourceRel: string) {
     const rel = sourceRel.slice(".gitbook/assets/".length);
-    const dest = path.join(this.staticDir, "assets", rel);
+    const src = resolveInside(this.source, sourceRel);
+    const dest = resolveInside(this.staticDir, path.join("assets", rel));
+    if (!src || !dest) {
+      this.warn(`asset path escapes the output directory: ${sourceRel}`);
+      return;
+    }
     if (this.copiedAssets.has(dest)) return;
     ensureDir(path.dirname(dest));
-    fs.copyFileSync(path.join(this.source, sourceRel), dest);
+    fs.copyFileSync(src, dest);
     this.copiedAssets.add(dest);
   }
 
   ensureStaticFile(sourceRel: string) {
-    const dest = path.join(this.staticDir, sourceRel);
+    const src = resolveInside(this.source, sourceRel);
+    const dest = resolveInside(this.staticDir, sourceRel);
+    if (!src || !dest) {
+      this.warn(`static path escapes the output directory: ${sourceRel}`);
+      return;
+    }
     if (this.copiedAssets.has(dest)) return;
     ensureDir(path.dirname(dest));
-    fs.copyFileSync(path.join(this.source, sourceRel), dest);
+    fs.copyFileSync(src, dest);
     this.copiedAssets.add(dest);
   }
 
   ensurePublic(publicRel: string) {
-    const dest = path.join(this.staticDir, publicRel);
+    const src = resolveInside(path.join(this.source, "public"), publicRel);
+    const dest = resolveInside(this.staticDir, publicRel);
+    if (!src || !dest) {
+      this.warn(`public path escapes the output directory: ${publicRel}`);
+      return;
+    }
     if (this.copiedAssets.has(dest)) return;
     ensureDir(path.dirname(dest));
-    fs.copyFileSync(path.join(this.source, "public", publicRel), dest);
+    fs.copyFileSync(src, dest);
     this.copiedAssets.add(dest);
   }
 
@@ -1110,12 +1190,45 @@ class Converter {
     const assetsDir = path.join(this.source, ".gitbook", "assets");
     if (this.assetMode === "all" && fs.existsSync(assetsDir)) {
       this.log("Copying .gitbook/assets ...");
-      fs.cpSync(assetsDir, path.join(this.staticDir, "assets"), { recursive: true });
+      this.copyTreeSafe(assetsDir, path.join(this.staticDir, "assets"));
     }
     const publicDir = path.join(this.source, "public");
     if (fs.existsSync(publicDir)) {
       this.log("Copying public/ ...");
-      fs.cpSync(publicDir, this.staticDir, { recursive: true });
+      this.copyTreeSafe(publicDir, this.staticDir);
+    }
+  }
+
+  /**
+   * Recursive copy that refuses symlinks and keeps every destination inside
+   * `destDir`. Node's `fs.cpSync` would happily copy a symlink pointing at a
+   * host file, which a malicious book checkout could publish through static/.
+   */
+  copyTreeSafe(sourceDir: string, destDir: string) {
+    for (const entry of fs.readdirSync(sourceDir, { withFileTypes: true })) {
+      const src = path.join(sourceDir, entry.name);
+      const dest = resolveInside(destDir, entry.name);
+      if (!dest) {
+        this.warn(`copy path escapes the output directory: ${src}`);
+        continue;
+      }
+      let stat: ReturnType<typeof fs.lstatSync>;
+      try {
+        stat = fs.lstatSync(src);
+      } catch {
+        continue;
+      }
+      if (stat.isSymbolicLink()) {
+        this.warn(`symlink skipped: ${src}`);
+        continue;
+      }
+      if (stat.isDirectory()) {
+        ensureDir(dest);
+        this.copyTreeSafe(src, dest);
+      } else if (stat.isFile()) {
+        ensureDir(path.dirname(dest));
+        fs.copyFileSync(src, dest);
+      }
     }
   }
 
@@ -1230,6 +1343,7 @@ class Converter {
     extraLines.push(`math = ${pickBool("math", true)}`);
     extraLines.push(`lightbox = ${pickBool("lightbox", true)}`);
     extraLines.push(`copy_code = ${pickBool("copy_code", true)}`);
+    extraLines.push(`integrity = ${pickBool("integrity", true)}`);
     extraLines.push(`pagefind = ${pickBool("pagefind", true)}`);
     extraLines.push(`analytics_google = ${escapeToml(preset.analytics_google || "")}`);
     extraLines.push(`analytics_google_loader = ${escapeToml(preset.analytics_google_loader || "")}`);
@@ -1240,10 +1354,14 @@ class Converter {
     if (preset.i18n) {
       const blocks: string[] = [];
       for (const [code, strings] of Object.entries(preset.i18n as Record<string, Record<string, string>>)) {
+        if (!isSafeLangCode(code)) {
+          this.warn(`invalid i18n language code skipped: ${code}`);
+          continue;
+        }
         const lines = Object.entries(strings).map(
           ([key, value]) => `${key} = ${escapeToml(String(value))}`
         );
-        blocks.push(`[extra.i18n.${escapeToml(code).slice(1, -1)}]\n${lines.join("\n")}`);
+        blocks.push(`[extra.i18n.${code}]\n${lines.join("\n")}`);
       }
       i18nSection = "\n" + blocks.join("\n\n") + "\n";
     }
@@ -1381,6 +1499,30 @@ async function main() {
   if (args.description) preset.description = String(args.description);
 
   const output = path.resolve(String(args.output));
+  const source = path.resolve(String(args.source));
+  const themePath = args["theme-path"] ? path.resolve(String(args["theme-path"])) : "";
+  const cwd = process.cwd();
+  // `--force` deletes everything under the output directory except themes/.
+  // Refuse outputs that contain the source, the theme or the working
+  // directory, and refuse an output inside the source (it would be walked
+  // back in on the next run and can delete checked-in files).
+  if (output === cwd || isSameOrInside(cwd, output)) {
+    console.error(`Output directory must not contain the working directory: ${output}`);
+    process.exit(1);
+  }
+  if (output === source || isSameOrInside(output, source) || isSameOrInside(source, output)) {
+    console.error(`Output directory must not overlap the source directory: ${output}`);
+    process.exit(1);
+  }
+  if (themePath && (output === themePath || isSameOrInside(themePath, output))) {
+    console.error(`Output directory must not contain the theme: ${output}`);
+    process.exit(1);
+  }
+  const themeName = String(args.theme || "zola-vitepress-theme");
+  if (!/^[A-Za-z0-9._-]+$/.test(themeName) || themeName === "." || themeName === "..") {
+    console.error(`Invalid theme name: ${themeName}`);
+    process.exit(1);
+  }
   if (fs.existsSync(output) && fs.readdirSync(output).length) {
     if (!args.force) {
       console.error(`Output directory is not empty: ${output}\nPass --force to overwrite generated content.`);
@@ -1393,11 +1535,11 @@ async function main() {
   }
 
   const converter = new Converter({
-    source: String(args.source),
+    source,
     output,
     baseUrl: String(args["base-url"] || preset.base_url || "http://localhost:1111"),
-    themeName: String(args.theme || "zola-vitepress-theme"),
-    themePath: args["theme-path"] ? String(args["theme-path"]) : undefined,
+    themeName,
+    themePath: themePath || undefined,
     assetMode: args.assets === "referenced" ? "referenced" : "all",
     useGit: !args["no-git"],
     preset

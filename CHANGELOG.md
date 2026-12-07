@@ -32,6 +32,11 @@
 - 语言切换器不再因当前语言缺少 `language_names` 而整体消失（当前语言的显示名仍以 `extra.language_names` 为准，缺失时显示语言代码）；其他语言可直接使用 `[languages.<code>.translations] language_name`，缺少首页的语言会被省略而不是构建失败。多语言导航里的 `@/` 链接在当前语言缺译文时回退默认语言，任何语言都不存在时隐藏。
 - Pagefind 脚本地址改由 `get_url` 生成，避免 `base_url` 尾部斜杠产生双斜杠；查询分词改用页面自身语言，不再写死中文。
 - 自定义 RSS 模板支持 section/taxonomy feed 的标题与链接，并容忍语言级 `description` 为空；演示站页面补上日期，RSS 不再为空。
+- 修正 `nav.href` 不处理根相对链接的问题：`link = "/feed.rss"` 这类写法会被解析成空串，社交链接模板据此整条丢弃，导航栏因此一直没有 RSS 入口；现在回退到 `get_url`。
+- 导航栏搜索框左缘改为与 H1 左缘（正文列左缘）重合，不再跟随段落 2em 首行缩进右移；导航溢出预算按计算后的外边距计入，无需改动脚本常量。
+- 新增多文档演示构建脚本 `bin/build-multidoc-demo.ts` 与对应的 Pages 工作流：把《FreeBSD 从入门到跑路》、《FreeBSD 中文手册》、《FreeBSD 期刊》分别转换后合并成一个 Zola 站点，顶部导航、全站 Pagefind 搜索与逐文档侧栏同时生效。
+- 主题侧栏新增 `toc.doc.<doc_key>.json` 约定：按页面顶层目录选择侧栏，缺失时回退 `toc.<lang>.json`/`toc.json`；单文档站点行为不变。
+- 多文档构建补齐 GitBook 旧锚点映射（`id-23.3.16.-…`、去点编号与少量拼音别名）与空链接清洗，三书聚合的 `zola check --skip-external-links` 通过。
 
 ## 0.2.0 — 2026-12-05
 
