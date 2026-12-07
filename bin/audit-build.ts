@@ -1,0 +1,246 @@
+#!/usr/bin/env bun
+/**
+ * 构建产物审计：检查 `public/` 是否自包含、可解析、无外联。
+ *
+ * 覆盖以下回归点：
+ * - 资源（script/link/img/source/iframe/video）不得指向站外，也不得使用危险协议；
+ * - 引用的本地文件必须真实存在（Linux 区分大小写，Windows 不区分，构建机与部署机不同）；
+ * - 图片必须有 alt 属性；
+ * - 开启 SRI 时，本地样式表与脚本必须带 integrity；
+ * - 每页恰好一个 h1，标题层级不跳级；
+ * - id 不重复，页内锚点必须能落到目标元素。
+ *
+ * 用法：`bun run bin/audit-build.ts [public]`，默认审计 `public/`。
+ */
+import fs from "node:fs";
+import path from "node:path";
+
+const siteDir = path.resolve(process.argv[2] ?? "public");
+const configFile = path.join("zola.toml");
+
+function readConfig(): { baseUrl: string; integrity: boolean } {
+  const toml = fs.readFileSync(configFile, "utf8");
+  const baseUrl = toml.match(/^base_url\s*=\s*"([^"]*)"/m)?.[1] ?? "http://localhost:1111";
+  const extra = toml.split(/^\[extra\]\s*$/m)[1] ?? "";
+  const integrity = !/^\s*integrity\s*=\s*false\s*$/m.test(extra);
+  return { baseUrl, integrity };
+}
+
+const { baseUrl, integrity } = readConfig();
+const base = new URL(baseUrl.endsWith("/") ? baseUrl : `${baseUrl}/`);
+const basePath = base.pathname;
+
+const errors: string[] = [];
+const notes: string[] = [];
+const fail = (file: string, message: string) => errors.push(`${path.relative(siteDir, file)}: ${message}`);
+
+const ASSET_TAGS = new Set(["script", "link", "img", "source", "iframe", "video", "audio", "embed"]);
+const UNSAFE_SCHEME = /^(?:javascript|vbscript|file):/i;
+
+function* walk(dir: string): Generator<string> {
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    const full = path.join(dir, entry.name);
+    if (entry.isDirectory()) yield* walk(full);
+    else if (entry.isFile()) yield full;
+  }
+}
+
+function attr(tag: string, name: string): string | null {
+  const m = tag.match(new RegExp(`\\s${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s>]+))`, "i"));
+  return m ? m[1] ?? m[2] ?? m[3] ?? "" : null;
+}
+
+function splitRef(ref: string): { pathname: string; hash: string; scheme: string } {
+  const hashAt = ref.indexOf("#");
+  const hash = hashAt >= 0 ? ref.slice(hashAt + 1) : "";
+  const withoutHash = hashAt >= 0 ? ref.slice(0, hashAt) : ref;
+  const queryAt = withoutHash.indexOf("?");
+  const pathname = queryAt >= 0 ? withoutHash.slice(0, queryAt) : withoutHash;
+  const scheme = pathname.match(/^([a-z][a-z0-9+.-]*):/i)?.[1]?.toLowerCase() ?? "";
+  return { pathname, hash, scheme };
+}
+
+// 把引用解析成 public/ 下的真实文件；找不到时返回候选路径用于报错。
+function resolveLocal(ref: string, pageFile: string): string | null {
+  const { pathname } = splitRef(ref);
+  if (!pathname) return null;
+  let p: string;
+  try {
+    p = decodeURIComponent(pathname);
+  } catch {
+    p = pathname;
+  }
+  if (p.startsWith("/")) {
+    if (basePath !== "/" && p.startsWith(basePath)) p = `/${p.slice(basePath.length)}`;
+    p = p.slice(1);
+  } else {
+    p = path.relative(siteDir, path.resolve(path.dirname(pageFile), p));
+  }
+  const candidates = [p, path.join(p, "index.html"), `${p}.html`];
+  return candidates.find((c) => fs.existsSync(path.join(siteDir, c))) ?? null;
+}
+
+const htmlFiles: string[] = [];
+const cssFiles: string[] = [];
+for (const file of walk(siteDir)) {
+  if (file.endsWith(".html")) htmlFiles.push(file);
+  else if (file.endsWith(".css")) cssFiles.push(file);
+}
+
+if (htmlFiles.length === 0) {
+  console.error(`没有在 ${siteDir} 找到 HTML，请先构建站点`);
+  process.exit(1);
+}
+
+const idCache = new Map<string, Set<string>>();
+function idsOf(file: string): Set<string> {
+  let ids = idCache.get(file);
+  if (!ids) {
+    const html = fs.readFileSync(file, "utf8");
+    ids = new Set(
+      [...html.matchAll(/\sid\s*=\s*"([^"]*)"/g)].map((m) => m[1]).filter(Boolean)
+    );
+    idCache.set(file, ids);
+  }
+  return ids;
+}
+
+let tagCount = 0;
+for (const file of htmlFiles) {
+  const html = fs.readFileSync(file, "utf8");
+
+  // 标题层级与唯一 h1。
+  const headings = [...html.matchAll(/<h([1-6])\b/gi)].map((m) => Number(m[1]));
+  if (headings.length) {
+    const h1 = headings.filter((h) => h === 1).length;
+    if (h1 !== 1) fail(file, `应有 1 个 h1，实际 ${h1} 个`);
+    let previous = 1;
+    for (const level of headings) {
+      if (level > previous + 1) fail(file, `标题层级从 h${previous} 跳到 h${level}`);
+      previous = level;
+    }
+  }
+
+  // id 重复。
+  const seen = new Set<string>();
+  for (const m of html.matchAll(/\sid\s*=\s*"([^"]*)"/g)) {
+    const id = m[1];
+    if (!id) continue;
+    if (seen.has(id)) fail(file, `id 重复：${id}`);
+    seen.add(id);
+  }
+
+  for (const m of html.matchAll(/<([a-z][a-z0-9-]*)\b[^>]*>/gi)) {
+    const tag = m[0];
+    const name = m[1].toLowerCase();
+    if (name === "a") {
+      const href = attr(tag, "href");
+      if (href && UNSAFE_SCHEME.test(href.trim())) fail(file, `危险链接：${href}`);
+      if (href && href.startsWith("#") && href.length > 1) {
+        const frag = href.slice(1);
+        if (!idsOf(file).has(frag)) fail(file, `页内锚点不存在：#${frag}`);
+      }
+      continue;
+    }
+    if (!ASSET_TAGS.has(name)) continue;
+
+    const ref = attr(tag, "src") ?? attr(tag, "href") ?? attr(tag, "poster");
+    if (!ref) continue;
+    tagCount++;
+    const value = ref.trim();
+    if (!value || value.startsWith("#")) continue;
+    if (/^data:image\//i.test(value)) continue;
+    if (UNSAFE_SCHEME.test(value)) {
+      fail(file, `<${name}> 使用危险协议：${value}`);
+      continue;
+    }
+
+    const { pathname, hash, scheme } = splitRef(value);
+    if (scheme === "http" || scheme === "https") {
+      const url = new URL(value);
+      if (url.origin !== base.origin || !url.pathname.startsWith(basePath)) {
+        fail(file, `<${name}> 指向站外：${value}`);
+      }
+      continue;
+    }
+    if (scheme === "mailto" || scheme === "tel") continue;
+    if (scheme) {
+      fail(file, `<${name}> 未知协议：${value}`);
+      continue;
+    }
+
+    const resolved = resolveLocal(value, file);
+    if (!resolved) {
+      fail(file, `<${name}> 引用的文件不存在：${pathname}`);
+      continue;
+    }
+    if (name === "img" && attr(tag, "alt") === null) fail(file, `<img> 缺少 alt：${value}`);
+
+    if (integrity) {
+      const rel = name === "link" ? (attr(tag, "rel") ?? "").toLowerCase() : "";
+      const needsSri =
+        (name === "script" && attr(tag, "integrity") === null) ||
+        (name === "link" && rel.split(/\s+/).includes("stylesheet") && attr(tag, "integrity") === null);
+      if (needsSri) fail(file, `<${name}> 缺少 integrity：${value}`);
+    }
+
+    if (hash) {
+      const target = path.join(siteDir, resolved);
+      if (!fs.existsSync(target)) {
+        fail(file, `锚点目标不存在：${value}`);
+      } else if (target.endsWith(".html") && !idsOf(target).has(hash)) {
+        fail(file, `锚点不存在：${value}`);
+      }
+    }
+  }
+}
+
+// 本地 CSS 里的 url() 与 @import 同样不得外联，引用的文件必须存在。
+for (const file of cssFiles) {
+  const css = fs.readFileSync(file, "utf8");
+  const refs = [
+    ...css.matchAll(/url\(\s*(?:"([^"]*)"|'([^']*)'|([^)'"]*))\s*\)/gi),
+    ...css.matchAll(/@import\s+(?:"([^"]*)"|'([^']*)')/gi)
+  ];
+  for (const m of refs) {
+    const value = (m[1] ?? m[2] ?? m[3] ?? "").trim();
+    if (!value || value.startsWith("#") || /^data:/i.test(value)) continue;
+    const { pathname, scheme } = splitRef(value);
+    if (scheme === "http" || scheme === "https") {
+      const url = new URL(value);
+      if (url.origin !== base.origin || !url.pathname.startsWith(basePath)) {
+        fail(file, `CSS 指向站外：${value}`);
+      }
+      continue;
+    }
+    if (scheme) {
+      fail(file, `CSS 未知协议：${value}`);
+      continue;
+    }
+    let p: string;
+    try {
+      p = decodeURIComponent(pathname);
+    } catch {
+      p = pathname;
+    }
+    if (p.startsWith("/")) {
+      if (basePath !== "/" && p.startsWith(basePath)) p = p.slice(basePath.length - 1);
+      p = p.slice(1);
+    } else {
+      p = path.relative(siteDir, path.resolve(path.dirname(file), p));
+    }
+    if (!fs.existsSync(path.join(siteDir, p))) fail(file, `CSS 引用的文件不存在：${pathname}`);
+  }
+}
+
+if (errors.length) {
+  console.error(`构建产物审计失败，共 ${errors.length} 项：`);
+  for (const error of errors.slice(0, 100)) console.error(`  - ${error}`);
+  if (errors.length > 100) console.error(`  ……另有 ${errors.length - 100} 项`);
+  process.exit(1);
+}
+
+console.log(
+  `构建产物审计通过：${htmlFiles.length} 页、${cssFiles.length} 个样式表、${tagCount} 个资源引用；无外联，锚点、alt 与 SRI 正常。`
+);
+if (notes.length) for (const note of notes) console.log(`  - ${note}`);

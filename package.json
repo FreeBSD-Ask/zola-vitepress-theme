@@ -6,6 +6,7 @@
     "build": "bun run build.ts",
     "serve": "zola serve",
     "check": "zola check",
+    "audit": "bun run bin/audit-build.ts",
     "test": "bun run bin/test-theme.ts"
   },
   "devDependencies": {

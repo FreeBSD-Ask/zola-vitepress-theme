@@ -53,6 +53,7 @@ bun run bin/build-fonts.ts --check
 bun run bin/build-icons.ts --check
 bun run bin/check-ui-strings.ts
 bun run test
+bun run audit   # 审计 public/：外联、缺失资源、alt、SRI、锚点
 ```
 
 `bin/test-theme.ts` 会生成临时 fixture 站点（`.cache/theme-tests/`），覆盖导航下拉/activeMatch、`outline=false`、侧栏折叠、页脚、首页布局、Badge、SRI 以及转换器的路径/协议防护。

@@ -187,6 +187,7 @@ bun run bin/build-multidoc-demo.ts \
 ```sh
 bun install
 bun run build   # zola build + feed.rss 别名 + pagefind
+bun run audit   # 检查产物：无外联、资源可解析、alt/SRI/锚点完整
 bun run serve   # zola serve
 ```
 
