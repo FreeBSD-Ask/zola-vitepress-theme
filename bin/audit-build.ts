@@ -10,13 +10,20 @@
  * - 每页恰好一个 h1，标题层级不跳级；
  * - id 不重复，页内锚点必须能落到目标元素。
  *
- * 用法：`bun run bin/audit-build.ts [public]`，默认审计 `public/`。
+ * 用法：`bun run bin/audit-build.ts [public] [--config=zola.toml]`，默认审计 `public/`。
  */
 import fs from "node:fs";
 import path from "node:path";
 
-const siteDir = path.resolve(process.argv[2] ?? "public");
-const configFile = path.join("zola.toml");
+const args = process.argv.slice(2);
+let siteArg = "";
+let configArg = "";
+for (const arg of args) {
+  if (arg.startsWith("--config=")) configArg = arg.slice("--config=".length);
+  else siteArg = arg;
+}
+const siteDir = path.resolve(siteArg || "public");
+const configFile = path.resolve(configArg || "zola.toml");
 
 function readConfig(): { baseUrl: string; integrity: boolean } {
   const toml = fs.readFileSync(configFile, "utf8");

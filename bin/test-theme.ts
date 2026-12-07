@@ -159,6 +159,13 @@ write(site, "toc.json", JSON.stringify({
 }, null, 2) + "\n");
 linkTheme(site);
 build(site);
+const audit = run([
+  process.execPath,
+  path.join(root, "bin", "audit-build.ts"),
+  path.join(work, site, "public"),
+  `--config=${path.join(work, site, "zola.toml")}`
+], root);
+check("fixture passes built-output audit", audit.code === 0, audit.err.trim());
 
 const home = page(site, "index.html");
 const a = page(site, "guide/a/index.html");

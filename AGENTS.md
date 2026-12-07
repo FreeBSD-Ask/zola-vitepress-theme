@@ -56,7 +56,7 @@ bun run test
 bun run audit   # 审计 public/：外联、缺失资源、alt、SRI、锚点
 ```
 
-`bin/test-theme.ts` 会生成临时 fixture 站点（`.cache/theme-tests/`），覆盖导航下拉/activeMatch、`outline=false`、侧栏折叠、页脚、首页布局、Badge、SRI 以及转换器的路径/协议防护。
+`bin/test-theme.ts` 会生成临时 fixture 站点（`.cache/theme-tests/`），覆盖导航下拉/activeMatch、`outline=false`、侧栏折叠、页脚、首页布局、Badge、SRI 以及转换器的路径/协议防护，并对 fixture 产物运行 `bin/audit-build.ts`。
 
 转换器的最小用法：
 
