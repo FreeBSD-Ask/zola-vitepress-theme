@@ -162,7 +162,7 @@ bun run bin/build-multidoc-demo.ts \
   --config docs.json
 ```
 
-`docs.json` 是文档数组，每项写 `slug`、`dir`（`--sources` 下的目录名）、`title`、`repo`，可选 `assets`（`all` 或 `referenced`）。脚本会分别转换、合并 `content/` 与 `static/`、重写 `@/` 链接、生成每本书的 `toc.doc.<slug>.json`，并把旧书稿里的 GitBook 锚点映射到转换器生成的标题 ID。随后 `bun run build` 执行 Zola 构建与 Pagefind 全站索引。
+`docs.json` 是文档数组，每项写 `slug`、`dir`（`--sources` 下的目录名）、`title`、`repo`，可选 `assets`（`all` 或 `referenced`）。脚本会分别转换、合并 `content/` 与 `static/`、重写 `@/` 链接、生成每本书的 `toc.doc.<slug>.json`，并把旧书稿里的 GitBook 锚点映射到转换器生成的标题 ID。预设里的 `analytics_google` 与 `analytics_google_loader` 会写入聚合站配置，单书与多文档部署共用同一套 Google Analytics；随后 `bun run build` 执行 Zola 构建与 Pagefind 全站索引。
 
 正式的多文档聚合站使用 `FreeBSD-Ask.github.io` 仓库：`docs.json` 列出全部中文文档，CI 负责同步子模块与构建，Vercel 负责发布。主题仓库的 Pages 只保留单书测试，避免把全部文档的部署体积压到 GitHub Pages 上。
 

@@ -2,6 +2,7 @@
 
 ## 未发布
 
+- 多文档构建把预设中的 `analytics_google` 与 `analytics_google_loader` 写入聚合站配置，单书与多文档部署共用同一套 Google Analytics 设置，不再只在单书生成结果里出现。
 - 安全审计：转换器所有读写路径经过目录包含校验，拒绝 `../` 逃逸；SUMMARY、正文链接、404 返回链接、编辑链接与导航统一过滤 `javascript:`、`data:`、`vbscript:`、`file:` 等危险协议。
 - 搜索结果片段改为白名单清理（仅保留 `<mark>` 并去除属性），结果 URL 限制为同源，避免异常索引通过 `innerHTML` 注入。
 - 本地 CSS/JS 默认输出 SRI（sha384）与 `crossorigin`，新增 `extra.integrity` 开关；CI 的 Actions 固定到提交 SHA、使用只读 token 并关闭 checkout 凭据持久化。

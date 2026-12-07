@@ -372,14 +372,40 @@ function normalizeSourceCase(sourceDir: string) {
   return fixed;
 }
 
+type SiteAnalytics = { google: string; loader: string };
+
+// 单书转换器会把预设里的统计配置写进每本书的 zola.toml；聚合站只有一份
+// 站点配置，所以这里直接沿用同一个预设，避免多文档部署漏掉 GA。
+function readPresetAnalytics(presetPath: string): SiteAnalytics {
+  try {
+    const preset = JSON.parse(fs.readFileSync(presetPath, "utf8"));
+    return {
+      google: typeof preset.analytics_google === "string" ? preset.analytics_google : "",
+      loader:
+        typeof preset.analytics_google_loader === "string"
+          ? preset.analytics_google_loader
+          : "",
+    };
+  } catch {
+    return { google: "", loader: "" };
+  }
+}
+
 function writeSiteFiles(options: {
   output: string;
   baseUrl: string;
   themeRoot: string;
   docs: DocSpec[];
+  analytics: SiteAnalytics;
 }) {
-  const { output, baseUrl, themeRoot, docs } = options;
+  const { output, baseUrl, themeRoot, docs, analytics } = options;
   const feedUrl = baseUrl ? `${baseUrl}/feed.rss` : "";
+  const analyticsToml = [
+    analytics.google ? `analytics_google = ${escapeToml(analytics.google)}` : "",
+    analytics.loader ? `analytics_google_loader = ${escapeToml(analytics.loader)}` : "",
+  ]
+    .filter(Boolean)
+    .join("\n");
 
   fs.writeFileSync(
     path.join(output, "content", "_index.md"),
@@ -470,7 +496,7 @@ pagefind = true
 math = true
 lightbox = true
 copy_code = true
-nav = [
+${analyticsToml ? `${analyticsToml}\n` : ""}nav = [
 ${docs.map((doc) => `  { text = ${escapeToml(doc.title)}, link = "@/${doc.slug}/_index.md" },`).join("\n")}
   { text = "FreeBSD 中文社区", link = "https://bsdcn.org" },
   { text = "视频教程Ⅰ", link = "https://www.bilibili.com/video/BV1Qji2YLEgS/" },
@@ -509,6 +535,7 @@ async function main() {
   const output = path.resolve(args.output || "demo");
   const baseUrl = (args["base-url"] || "").replace(/\/$/, "");
   const preset = path.resolve(args.preset || path.join(themeRoot, "presets", "freebsd.json"));
+  const analytics = readPresetAnalytics(preset);
   const docs = loadDocs(args.config);
 
   // The script deletes the output tree before rebuilding it. Refuse outputs
@@ -605,7 +632,7 @@ async function main() {
       for (const sample of anchors.samples) console.log(`  - ${sample}`);
     }
 
-    writeSiteFiles({ output, baseUrl, themeRoot, docs });
+    writeSiteFiles({ output, baseUrl, themeRoot, docs, analytics });
     console.log(`\nMulti-document site generated at ${output}`);
   } finally {
     fs.rmSync(workRoot, { recursive: true, force: true });
