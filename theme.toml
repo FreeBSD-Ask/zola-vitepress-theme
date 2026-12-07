@@ -11,7 +11,15 @@ tags = ["documentation", "docs", "gitbook"]
 # Branding ------------------------------------------------------------------
 # Empty values fall back to the site title / no logo.
 site_title = ""
+# Hide the text next to the logo without changing site_title.
+show_site_title = true
 logo = ""
+# Optional dark-mode logo and alt text (same type as logo, hence separate keys:
+# Zola refuses to merge a string theme default with a boolean/table override).
+logo_dark = ""
+logo_alt = ""
+# Where the logo/title links; "/" is the site root.
+logo_link = "/"
 logo_width = 24
 logo_height = 24
 favicon = "favicon.ico"
@@ -26,10 +34,17 @@ custom_css = ""
 feed_url = ""
 
 # Navigation ----------------------------------------------------------------
+# Links and dropdowns share the same item shape. `items` turns an entry into a
+# dropdown/accordion; `activeMatch` is a regex tested against current_path;
+# `target`/`rel` override the external-link defaults; `noIcon` hides the
+# external-link icon.
 # Example:
 # nav = [
 #   { text = "目录", link = "@/mu-lu.md", texts = { en = "Contents" } },
-#   { text = "GitHub", link = "https://github.com/FreeBSD-Ask/FreeBSD-Ask" },
+#   { text = "资源", activeMatch = "^/resources/", items = [
+#     { text = "文章", link = "/posts/" },
+#     { text = "GitHub", link = "https://github.com/FreeBSD-Ask/FreeBSD-Ask" },
+#   ] },
 # ]
 nav = []
 
@@ -47,7 +62,8 @@ menu_label = "Menu"
 extra_menu_label = "More options"
 skip_to_content_label = "Skip to content"
 outline_label = "此页目录"
-# "deep" (h2–h6), a single level (2–6), or [min, max].
+# "deep" (h2–h6), a single level (2–6), [min, max], or false to hide the
+# outline entirely. `outline_level` is resolved per page/section.
 outline_level = "deep"
 sidebar_menu_label = "目录"
 return_to_top_label = "回到顶部"
@@ -68,11 +84,19 @@ search_navigate = "to navigate"
 not_found = { code = "404 - 页面未找到", title = "页面未找到", quote = "哎呀，抱歉！您访问的页面好像去“捉迷藏”了，没找着呀！", link_text = "返回首页", link = "", link_label = "go to home" }
 
 # Document page -------------------------------------------------------------
+# Site footer. Only rendered when the page has no sidebar; per-page opt-out is
+# `[extra] footer = false` in front matter.
+# footer = { message = "用 Zola 构建", copyright = "© 2026 Example" }
 edit_link_text = "在 GitHub 上编辑此页面"
 # Use :path as the placeholder for the page path relative to content/.
 # Example: edit_link_pattern = "https://github.com/user/repo/edit/main/:path"
 edit_link_pattern = ""
 last_updated_text = "最后更新于"
+# Intl.DateTimeFormat dateStyle/timeStyle: full, long, medium, short, or none.
+last_updated_date_style = "full"
+last_updated_time_style = "full"
+# Force a locale for the timestamp; empty uses the browser locale.
+last_updated_locale = ""
 prev_text = "上一页"
 next_text = "下一页"
 copy_code_label = "复制代码"

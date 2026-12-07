@@ -29,6 +29,10 @@
 {% elif outline_level is iterable and outline_level is not string %}
 {% set outline_min = outline_level[0] %}
 {% set outline_max = outline_level[1] %}
+{% elif outline_level == false %}
+{# `outline_level = false` disables the aside and the mobile outline button. #}
+{% set outline_min = 0 %}
+{% set outline_max = 0 %}
 {% endif %}
 {# Render the outline once; its presence also decides whether the aside and
    the mobile outline button exist. A separate "has any heading" probe would
@@ -62,3 +66,4 @@
     </div>
   </div>
 </div>
+{% include "partials/footer.html" %}

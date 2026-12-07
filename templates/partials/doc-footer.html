@@ -5,6 +5,9 @@
 {% set updated = doc.extra.updated | default(value="") %}
 {% set prev = doc.extra.prev | default(value=false) %}
 {% set next = doc.extra.next | default(value=false) %}
+{% set last_updated_date_style = config.extra.last_updated_date_style | default(value="full") %}
+{% set last_updated_time_style = config.extra.last_updated_time_style | default(value="full") %}
+{% set last_updated_locale = config.extra.last_updated_locale | default(value="") %}
 {% set edit_href = "" %}
 {% if config.extra.edit_link_pattern and edit_path %}
 {% set edit_href = config.extra.edit_link_pattern | replace(from=':path', to=edit_path) %}
@@ -21,7 +24,7 @@
     {% endif %}
     {% if updated %}
     <div class="last-updated">
-      <p class="VPLastUpdated"><bdi>{{<t key="last_updated_text" />}}:</bdi><time dir="auto" datetime="{{ updated }}" data-last-updated>{{ updated | date(format="%Y-%m-%d %H:%M:%S") }}</time></p>
+      <p class="VPLastUpdated"><bdi>{{<t key="last_updated_text" />}}:</bdi><time dir="auto" datetime="{{ updated }}" class="last-updated-time" data-last-updated data-date-style="{{ last_updated_date_style }}" data-time-style="{{ last_updated_time_style }}"{% if last_updated_locale %} data-locale="{{ last_updated_locale }}"{% endif %}>{{ updated | date(format="%Y-%m-%d %H:%M:%S") }}</time></p>
     </div>
     {% endif %}
   </div>

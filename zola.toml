@@ -45,8 +45,12 @@ internal_level = "error"
 
 # 品牌 ----------------------------------------------------------------------
 site_title = "Zola 文档主题"
+show_site_title = true
 # 相对于 static/ 的 Logo 路径；留空则不显示 Logo。
 logo = "logo.svg"
+logo_dark = ""
+logo_alt = ""
+logo_link = "/"
 logo_width = 24
 logo_height = 24
 favicon = "logo.svg"
@@ -99,6 +103,9 @@ search_select = "to select"
 search_navigate = "to navigate"
 edit_link_text = "在 GitHub 上编辑此页面"
 last_updated_text = "最后更新于"
+last_updated_date_style = "full"
+last_updated_time_style = "full"
+last_updated_locale = ""
 prev_text = "上一页"
 next_text = "下一页"
 copy_code_label = "复制代码"

@@ -7,16 +7,28 @@
 {% set social_links = config.extra.social_links | default(value=[]) %}
 {% set show_has_sidebar = has_sidebar is defined and has_sidebar %}
 {% set show_has_outline = has_outline is defined and has_outline %}
-{% set site_title = config.extra.site_title | default(value=config.title) %}
+{% set raw_site_title = config.extra.site_title | default(value=config.title) %}
+{# `show_site_title = false` hides the text next to the logo. `site_title`
+   itself stays a string because Zola refuses to merge a string theme default
+   with a boolean site value. #}
+{% set site_title = raw_site_title %}
+{% set show_site_title = config.extra.show_site_title is not defined or config.extra.show_site_title %}
+{% set logo_light = config.extra.logo | default(value="") %}
+{% set logo_dark = config.extra.logo_dark | default(value="") %}
+{% set logo_alt = config.extra.logo_alt | default(value="") %}
+{% set logo_link = config.extra.logo_link | default(value="/") %}
+{% set logo_href %}{{<nav.href link={logo_link} />}}{% endset %}
+{% if not logo_href %}{% set logo_href = get_url(path="/") %}{% endif %}
 <header class="VPNav">
   <div class="VPNavBar{% if show_has_sidebar %} has-sidebar{% endif %}{% if show_has_outline %} has-local-nav{% endif %} top" data-nav-bar>
     <div class="wrapper">
       <div class="container">
         <div class="title">
           <div class="VPNavBarTitle{% if show_has_sidebar %} has-sidebar{% endif %}">
-            <a class="title" href="{{ get_url(path='/') }}" title="{{ site_title }}">
-              {% if config.extra.logo %}<img class="VPImage logo" src="{{ get_url(path=config.extra.logo) }}" width="{{ config.extra.logo_width | default(value=24) }}" height="{{ config.extra.logo_height | default(value=24) }}" alt="">{% endif %}
-              <span dir="auto">{{ site_title }}</span>
+            <a class="title" href="{{ logo_href }}" title="{% if show_site_title %}{{ site_title }}{% else %}{{ config.title }}{% endif %}">
+              {% if logo_light %}<img class="VPImage logo light" src="{{ get_url(path=logo_light) }}" width="{{ config.extra.logo_width | default(value=24) }}" height="{{ config.extra.logo_height | default(value=24) }}" alt="{{ logo_alt }}">{% endif %}
+              {% if logo_dark %}<img class="VPImage logo dark" src="{{ get_url(path=logo_dark) }}" width="{{ config.extra.logo_width | default(value=24) }}" height="{{ config.extra.logo_height | default(value=24) }}" alt="{{ logo_alt }}">{% endif %}
+              {% if show_site_title %}<span dir="auto">{{ site_title }}</span>{% endif %}
             </a>
           </div>
         </div>

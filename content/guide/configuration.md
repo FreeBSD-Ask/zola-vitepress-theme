@@ -67,11 +67,25 @@ edit_path = "guide/configuration.md"
 
 主题自带 `[extra.i18n.en]` 与 `[extra.i18n.zh-CN]` 两份文案，Zola 会与站点配置递归合并，站点只需覆盖想改的键。新增或修改文案后运行 `bun run bin/check-ui-strings.ts`，它会校验主题、演示站、转换器与模板默认表的键集一致。
 
+## 导航、侧栏与布局
+
+- `nav` 条目支持 `text`/`link`/`texts`，也支持 `items`（下拉分组）、`activeMatch`（相对当前路径的正则）、`target`、`rel` 与 `noIcon`。下拉在桌面端是浮层，移动端是手风琴，空间不足时整组收进 `⋯` 菜单。
+- `outline_level` 支持 `deep`、单个数字、`[min, max]` 与 `false`（完全隐藏右侧大纲与移动端大纲按钮）。
+- `toc.json` 的分组与条目支持 `collapsed: true` 初始折叠；当前页所在的分组会自动展开。
+- Logo 使用 `logo`、`logo_dark`、`logo_alt`、`logo_link`、`logo_width`、`logo_height`；`show_site_title = false` 隐藏标题文字。这些是独立键而不是嵌套表，因为 Zola 拒绝把字符串主题默认值与布尔/表覆盖合并。
+- 首页布局：根 section 的 front matter `[extra] layout = "home"`（或定义 `[extra.hero]`）启用 hero 与特性网格。`hero` 支持 `name`、`text`、`tagline`、`image`、`imageAlt`、`actions`（`text`/`link`/`theme`/`target`/`rel`），`features` 支持 `title`、`details`、`icon`、`link`、`linkText`。
+- 内容启用 Tera 时（`skip_content_templating` 不排除该页面）可用 Badge：`{{<badge text="新" type="tip" />}}`，类型为 `tip`、`info`、`warning`、`danger`。
+
 ## 页脚与 404
 
 | 选项 | 类型 | 默认值 | 说明 |
 | ---- | ---- | ------ | ---- |
 | `edit_link_pattern` | 字符串 | 空 | 编辑链接模板，`:path` 会替换为页面路径 |
+| `last_updated_date_style` | 字符串 | `full` | “最后更新于”的 Intl `dateStyle`（`full/long/medium/short/none`） |
+| `last_updated_time_style` | 字符串 | `full` | “最后更新于”的 Intl `timeStyle`（`none` 只显示日期） |
+| `last_updated_locale` | 字符串 | 空 | 强制时间戳语言；留空使用浏览器语言 |
+| `footer.message` | 字符串 | 空 | 站点页脚说明；仅无侧栏页面渲染 |
+| `footer.copyright` | 字符串 | 空 | 站点页脚版权行 |
 | `not_found.code` | 字符串 | `404 - 页面未找到` | 404 页面顶部代码 |
 | `not_found.title` | 字符串 | `页面未找到` | 404 页面标题 |
 | `not_found.quote` | 字符串 | 见演示站 | 404 页面引文 |
