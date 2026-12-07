@@ -176,12 +176,16 @@ function collectHeadings(root: string): Map<string, HeadingMap> {
       const explicit = text.match(/\s*\{#([^}]+)\}\s*$/);
       if (!explicit) continue;
       text = text.slice(0, explicit.index).trim();
+      const id = explicit[1];
+      // Some books link to `#4-故障排除`, which is the generated id without
+      // the leading underscore; register that spelling too.
+      map.set(id.replace(/^_/, "").toLowerCase(), id);
       const number = text.match(/^([A-Za-z0-9]+(?:\.[A-Za-z0-9]+)+)\.?\s/);
       if (!number) continue;
       const dotted = number[1].toLowerCase();
-      map.set(dotted, explicit[1]);
+      map.set(dotted, id);
       const compact = dotted.replace(/\./g, "");
-      if (/^\d+$/.test(compact)) map.set(compact, explicit[1]);
+      if (/^\d+$/.test(compact)) map.set(compact, id);
     }
     maps.set(file, map);
   }
@@ -196,6 +200,7 @@ function normalizeAnchors(contentRoot: string) {
   const headings = collectHeadings(contentRoot);
   let fixed = 0;
   let unmatched = 0;
+  let stripped = 0;
   const samples: string[] = [];
 
   for (const file of walkFiles(contentRoot, (f) => f.endsWith(".md"))) {
@@ -212,23 +217,42 @@ function normalizeAnchors(contentRoot: string) {
       const key = fragment.startsWith("id-") ? fragment.slice(3) : fragment;
       const dotted = key.match(/^([A-Za-z0-9]+(?:\.[A-Za-z0-9]+)+)\.?(?:-|$)/);
       const compact = key.match(/^(\d{3,})(?:-|$)/);
-      const headingKey = dotted?.[1].toLowerCase() ?? compact?.[1] ?? ANCHOR_ALIASES[fragment];
-      if (!headingKey) return whole;
+      const candidates = [
+        dotted?.[1]?.toLowerCase(),
+        compact?.[1],
+        ANCHOR_ALIASES[fragment],
+        key.replace(/^_/, "").toLowerCase(),
+      ].filter(Boolean) as string[];
       const targetFile = target
         ? path.join(contentRoot, decodeURIComponent(target.replace(/^@\//, "")))
         : file;
-      const id = headings.get(targetFile)?.get(headingKey);
+      const map = headings.get(targetFile);
+      let id = "";
+      for (const candidate of candidates) {
+        const hit = map?.get(candidate);
+        if (hit) {
+          id = hit;
+          break;
+        }
+      }
       if (!id) {
         unmatched++;
         if (samples.length < 10) samples.push(`${path.relative(contentRoot, targetFile)}#${fragment}`);
-        return whole;
+        // Cross-page anchors without a heading match still keep the page link;
+        // same-page anchors fall back to the page top. Both beat a dead anchor.
+        if (target) {
+          stripped++;
+          return `](${target})`;
+        }
+        stripped++;
+        return "](#)";
       }
       fixed++;
       return `](${target}#${id})`;
     });
     if (next !== text) fs.writeFileSync(file, next);
   }
-  return { fixed, unmatched, samples };
+  return { fixed, unmatched, stripped, samples };
 }
 
 /** 转换器会保留原书里的空链接（`[文字]()`），Zola 无法解析，退化为纯文本。 */
@@ -243,6 +267,57 @@ function softenEmptyLinks(contentRoot: string) {
     }
   }
   return count;
+}
+
+/** SUMMARY.md 不是站点页面；把指向它的链接改到所在目录的首页。 */
+function fixSummaryLinks(contentRoot: string) {
+  let fixed = 0;
+  for (const file of walkFiles(contentRoot, (f) => f.endsWith(".md"))) {
+    const text = fs.readFileSync(file, "utf8");
+    const next = text.replace(/\]\(@\/([^)\s]*?)SUMMARY\.md\)/g, (whole, prefix: string) => {
+      const rel = `${prefix}_index.md`;
+      if (!fs.existsSync(path.join(contentRoot, rel))) return whole;
+      fixed++;
+      return `](@/${rel})`;
+    });
+    if (next !== text) fs.writeFileSync(file, next);
+  }
+  return fixed;
+}
+
+/**
+ * 列表项里的围栏代码块：转换器给开启围栏加了 `label=` 后可能把它顶格化，
+ * 结束围栏仍保留四空格缩进，Zola 会把结束围栏当作代码内容，后面的标题
+ * 也随之丢失。把这种“顶格开启、缩进结束”的结束围栏改回顶格。
+ */
+function fixFencedCodeBlocks(contentRoot: string) {
+  let fixed = 0;
+  for (const file of walkFiles(contentRoot, (f) => f.endsWith(".md"))) {
+    const lines = fs.readFileSync(file, "utf8").split(/\r?\n/);
+    let inFence = false;
+    let marker = "";
+    let indent = 0;
+    let changed = false;
+    for (let i = 0; i < lines.length; i++) {
+      const match = lines[i].match(/^(\s*)(`{3,}|~{3,})(.*)$/);
+      if (!match) continue;
+      if (!inFence) {
+        inFence = true;
+        marker = match[2][0];
+        indent = match[1].length;
+        continue;
+      }
+      if (match[2][0] !== marker || match[3].trim() !== "") continue;
+      if (indent === 0 && match[1].length > 0) {
+        lines[i] = match[2];
+        fixed++;
+        changed = true;
+      }
+      inFence = false;
+    }
+    if (changed) fs.writeFileSync(file, lines.join("\n"));
+  }
+  return fixed;
 }
 
 /**
@@ -518,10 +593,12 @@ async function main() {
       if (fs.existsSync(file)) fs.copyFileSync(file, path.join(output, "static", name));
     }
 
+    const fences = fixFencedCodeBlocks(path.join(output, "content"));
+    const summaryLinks = fixSummaryLinks(path.join(output, "content"));
     const anchors = normalizeAnchors(path.join(output, "content"));
     const empty = softenEmptyLinks(path.join(output, "content"));
     console.log(
-      `\nAnchors: fixed ${anchors.fixed}, unmatched ${anchors.unmatched}; empty links softened: ${empty}`,
+      `\nFences fixed: ${fences}; anchors: fixed ${anchors.fixed}, stripped ${anchors.stripped}, unmatched ${anchors.unmatched}; SUMMARY links fixed: ${summaryLinks}; empty links softened: ${empty}`,
     );
     if (anchors.samples.length) {
       console.log("Unmatched anchor samples:");
