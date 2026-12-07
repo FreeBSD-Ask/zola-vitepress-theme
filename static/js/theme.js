@@ -217,6 +217,19 @@
     }
   }
 
+  /* Nav groups inside the mobile screen (VPNavScreenMenuGroup). */
+  each(document.querySelectorAll('[data-nav-screen-group]'), function (group) {
+    var groupButton = group.querySelector(':scope > .button');
+    var groupItems = group.querySelector(':scope > .items');
+    if (!groupButton || !groupItems) return;
+    groupButton.addEventListener('click', function () {
+      var open = groupItems.hidden;
+      groupItems.hidden = !open;
+      group.classList.toggle('open', open);
+      groupButton.setAttribute('aria-expanded', String(open));
+    });
+  });
+
   /* ------------------------------------------------------------------------
    * Sidebar drawer
    * --------------------------------------------------------------------- */
@@ -665,22 +678,28 @@
 
   var lastUpdatedEls = document.querySelectorAll('time[data-last-updated]');
   if (lastUpdatedEls.length) {
-    // VPDocFooterLastUpdated formats with the browser locale (unless the theme
-    // forces the page locale) and tags the element when the two differ.
+    // The theme passes Intl date/time styles and an optional forced locale via
+    // data attributes; the browser locale is only the fallback.
     var pageLang = root.lang || 'en';
-    var formatLang = navigator.language || pageLang;
-    var formatter;
-    try {
-      formatter = new Intl.DateTimeFormat(formatLang, { dateStyle: 'full', timeStyle: 'full' });
-    } catch (e) { /* keep the server-rendered value */ }
-    if (formatter) {
-      each(lastUpdatedEls, function (el) {
-        var date = new Date(el.getAttribute('datetime'));
-        if (isNaN(date.getTime())) return;
-        el.textContent = formatter.format(date);
-        if (formatLang !== pageLang) el.setAttribute('lang', formatLang);
-      });
-    }
+    each(lastUpdatedEls, function (el) {
+      var date = new Date(el.getAttribute('datetime'));
+      if (isNaN(date.getTime())) return;
+      var formatLang = el.getAttribute('data-locale') || navigator.language || pageLang;
+      var options = {};
+      var dateStyle = el.getAttribute('data-date-style') || 'full';
+      var timeStyle = el.getAttribute('data-time-style') || 'full';
+      if (dateStyle && dateStyle !== 'none') options.dateStyle = dateStyle;
+      if (timeStyle && timeStyle !== 'none') options.timeStyle = timeStyle;
+      var formatter;
+      try {
+        formatter = new Intl.DateTimeFormat(formatLang, options);
+      } catch (e) {
+        try { formatter = new Intl.DateTimeFormat(formatLang, { dateStyle: 'full', timeStyle: 'full' }); } catch (e2) { /* keep server value */ }
+      }
+      if (!formatter) return;
+      el.textContent = formatter.format(date);
+      if (formatLang !== pageLang) el.setAttribute('lang', formatLang);
+    });
   }
 
   /* ------------------------------------------------------------------------
