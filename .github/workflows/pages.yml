@@ -78,6 +78,10 @@ jobs:
           bun install
           bun run build
 
+      - name: Audit the built site
+        working-directory: demo
+        run: bun run "$GITHUB_WORKSPACE/bin/audit-build.ts" public --config=zola.toml
+
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa # v3
         with:

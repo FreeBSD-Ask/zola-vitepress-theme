@@ -3,7 +3,8 @@
  * 构建产物审计：检查 `public/` 是否自包含、可解析、无外联。
  *
  * 覆盖以下回归点：
- * - 资源（script/link/img/source/iframe/video）不得指向站外，也不得使用危险协议；
+ * - 脚本与样式等主题资源不得指向站外（显式配置的 Google Analytics 除外）；
+ * - 正文图片/视频的站外引用只提示，不阻断；
  * - 引用的本地文件必须真实存在（Linux 区分大小写，Windows 不区分，构建机与部署机不同）；
  * - 图片必须有 alt 属性；
  * - 开启 SRI 时，本地样式表与脚本必须带 integrity；
@@ -25,24 +26,36 @@ for (const arg of args) {
 const siteDir = path.resolve(siteArg || "public");
 const configFile = path.resolve(configArg || "zola.toml");
 
-function readConfig(): { baseUrl: string; integrity: boolean } {
+function readConfig(): { baseUrl: string; integrity: boolean; allowGa: boolean } {
   const toml = fs.readFileSync(configFile, "utf8");
   const baseUrl = toml.match(/^base_url\s*=\s*"([^"]*)"/m)?.[1] ?? "http://localhost:1111";
   const extra = toml.split(/^\[extra\]\s*$/m)[1] ?? "";
   const integrity = !/^\s*integrity\s*=\s*false\s*$/m.test(extra);
-  return { baseUrl, integrity };
+  // 显式配置 Google Analytics 时，GA 的脚本与上报端点属于预期外联。
+  const allowGa = /^\s*analytics_google\s*=\s*"/m.test(extra);
+  return { baseUrl, integrity, allowGa };
 }
 
-const { baseUrl, integrity } = readConfig();
+const { baseUrl, integrity, allowGa } = readConfig();
 const base = new URL(baseUrl.endsWith("/") ? baseUrl : `${baseUrl}/`);
 const basePath = base.pathname;
 
 const errors: string[] = [];
-const notes: string[] = [];
 const fail = (file: string, message: string) => errors.push(`${path.relative(siteDir, file)}: ${message}`);
 
 const ASSET_TAGS = new Set(["script", "link", "img", "source", "iframe", "video", "audio", "embed"]);
+// 正文媒体由作者 Markdown 控制，站外图片/视频只告警；脚本与样式必须自包含。
+const MEDIA_TAGS = new Set(["img", "source", "iframe", "video", "audio", "embed"]);
 const UNSAFE_SCHEME = /^(?:javascript|vbscript|file):/i;
+
+function isAllowedExternal(url: URL): boolean {
+  return (
+    allowGa &&
+    (url.hostname === "www.googletagmanager.com" ||
+      url.hostname === "google-analytics.com" ||
+      url.hostname.endsWith(".google-analytics.com"))
+  );
+}
 
 function* walk(dir: string): Generator<string> {
   for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
@@ -157,6 +170,7 @@ function idsOf(file: string): Set<string> {
 }
 
 let tagCount = 0;
+const externalMedia: string[] = [];
 for (const file of htmlFiles) {
   const html = fs.readFileSync(file, "utf8");
 
@@ -220,9 +234,14 @@ for (const file of htmlFiles) {
     const value = ref.trim();
     if (!value || value.startsWith("#")) continue;
     if (/^data:image\//i.test(value)) continue;
+    let externalUrl: URL | null = null;
     if (value.startsWith("//")) {
-      fail(file, `<${name}> 指向站外：${value}`);
-      continue;
+      try {
+        externalUrl = new URL(`https:${value}`);
+      } catch {
+        fail(file, `<${name}> 无法解析的地址：${value}`);
+        continue;
+      }
     }
     if (UNSAFE_SCHEME.test(value)) {
       fail(file, `<${name}> 使用危险协议：${value}`);
@@ -230,11 +249,16 @@ for (const file of htmlFiles) {
     }
 
     const { pathname, hash, scheme } = splitRef(value);
-    if (scheme === "http" || scheme === "https") {
-      const url = new URL(value);
-      if (url.origin !== base.origin || !url.pathname.startsWith(basePath)) {
-        fail(file, `<${name}> 指向站外：${value}`);
+    if (scheme === "http" || scheme === "https") externalUrl = new URL(value);
+    if (externalUrl) {
+      const sameSite =
+        externalUrl.origin === base.origin && externalUrl.pathname.startsWith(basePath);
+      if (isAllowedExternal(externalUrl) || sameSite) continue;
+      if (MEDIA_TAGS.has(name)) {
+        externalMedia.push(value);
+        continue;
       }
+      fail(file, `<${name}> 指向站外：${value}`);
       continue;
     }
     if (scheme === "mailto" || scheme === "tel") continue;
@@ -317,4 +341,6 @@ if (errors.length) {
 console.log(
   `构建产物审计通过：${htmlFiles.length} 页、${cssFiles.length} 个样式表、${tagCount} 个资源引用；无外联，锚点、alt 与 SRI 正常。`
 );
-if (notes.length) for (const note of notes) console.log(`  - ${note}`);
+if (externalMedia.length) {
+  console.log(`  提示：正文引用了 ${externalMedia.length} 处站外媒体（作者内容，不阻断）`);
+}
