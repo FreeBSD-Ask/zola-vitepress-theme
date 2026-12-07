@@ -8,7 +8,10 @@
 - MathJax 数学公式、行号、语言标签与复制按钮、medium-zoom 图片缩放
 - Pagefind 中文搜索、`Ctrl K` 快捷键与模态结果面板
 - 原生 Zola 多语言：`config.languages`、`page.translations` 与逐语言字体栈
-- 读取 `SUMMARY.md` 生成侧栏，保留章节层级与页面顺序
+- 读取 `SUMMARY.md` 生成侧栏；没有 `toc.json` 时从 Zola section 树自动生成
+- 页面 → 最近 section → 站点的三级设置覆盖（MathJax、lightbox、复制按钮、目录层级）
+- Open Graph/Twitter 卡片、真实译文 `hreflang` 与 404 `noindex`
+- 可选 `image` 组件：同目录资源、宽高、懒加载与图注
 - 兼容 VitePress 的标题编号与锚点 ID
 
 演示站点：<https://docs.bsdcn.org/zola-vitepress-theme/>，由 `.github/workflows/pages.yml` 把 [FreeBSD-Ask](https://github.com/FreeBSD-Ask/FreeBSD-Ask) 转换成 Zola 站点后发布。
@@ -46,7 +49,7 @@ data_attr_position = "pre"
 | 路径 | 说明 |
 | ---- | ---- |
 | `theme.toml` | 主题元数据与默认配置 |
-| `templates/` | Tera 模板与组件（`components/` 为可复用组件） |
+| `templates/` | Tera 模板与组件（`components/` 为可复用组件：导航、侧栏、SEO、图片、设置等） |
 | `sass/` | 主题样式；`sass/vendor/` 是上游默认主题样式表的副本（注释已中性化） |
 | `static/fonts/` | Inter、Inter Core、霞鹜文楷屏幕阅读版与等宽版字体子集 |
 | `static/js/` | 主题交互、Pagefind 搜索、medium-zoom 与 MathJax |
@@ -54,6 +57,7 @@ data_attr_position = "pre"
 | `bin/build-fonts.ts` | 从 npm 包重建 `static/css/fonts.css` 与字体文件 |
 | `bin/build-icons.ts` | 从 Simple Icons 生成 `vpi-simple-icons-*` 图标样式 |
 | `bin/sync-vendor-css.ts` | 同步上游默认主题的无作用域样式表 |
+| `bin/check-ui-strings.ts` | 校验主题、演示站、转换器与模板默认表的界面文案键集一致 |
 | `presets/freebsd.json` | FreeBSD 中文社区站点预设 |
 | `content/`、`zola.toml` | 可直接运行的演示站点 |
 

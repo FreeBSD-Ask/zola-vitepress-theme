@@ -1,11 +1,17 @@
+{% set setting_page = page | default(value={}) %}
+{% set setting_section = section | default(value={}) %}
+{% set copy_code_raw %}{{<setting key="copy_code" fallback="true" page={setting_page} section={setting_section} />}}{% endset %}
+{% set seo_is_404 = true %}
+{% if page is defined or section is defined %}{% set_global seo_is_404 = false %}{% endif %}
 <!DOCTYPE html>
-<html dir="{{ text_direction(lang=lang) }}" lang="{{ lang }}" data-copy-code-label="{{<t key="copy_code_label" />}}" data-copied-label="{{<t key="copied_label" />}}">
+<html dir="{{ text_direction(lang=lang) }}" lang="{{ lang }}" data-copy-code="{{ copy_code_raw | trim }}" data-copy-code-label="{{<t key="copy_code_label" />}}" data-copied-label="{{<t key="copied_label" />}}">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>{% block title %}{{ config.title }}{% endblock %}</title>
   <meta name="description" content="{% block description %}{{ config.description }}{% endblock %}">
   {% if canonical is defined %}<link rel="canonical" href="{{ canonical }}">{% elif current_url is defined %}<link rel="canonical" href="{{ current_url }}">{% endif %}
+  {{<seo page={setting_page} section={setting_section} current_url={current_url | default(value=config.base_url)} is_404={seo_is_404} />}}
   <link rel="icon" href="{{ get_url(path=config.extra.favicon | default(value='favicon.ico')) }}">
   {% block rss %}
   {% set page_lang = lang | default(value=config.default_language) %}

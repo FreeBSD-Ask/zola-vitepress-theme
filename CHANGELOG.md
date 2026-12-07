@@ -2,6 +2,12 @@
 
 ## 未发布
 
+- 新增 section 树侧栏回退：没有 `toc.json`/`toc.<lang>.json` 时，从 `content/_index.md` 的 `subsections`/`pages` 自动生成侧栏，按 `weight` 排序并标出当前页；`toc.json` 仍优先。
+- 新增三级设置覆盖 `page.extra → 最近父 section.extra → config.extra`，接入 `math`、`lightbox`、`copy_code`、`outline_level`；修复 section 关闭 MathJax 后子页面仍加载的问题。
+- 新增 `templates/components/seo.html`：Open Graph/Twitter 卡片、`article:published_time`/`article:modified_time`、真实译文的 `hreflang`/`x-default`、404 `noindex`；语言切换器只在真实译文上输出 `hreflang`/`rel=alternate`，回退首页不再冒充译文。
+- 新增可选 `image` 组件：同目录资源优先、`get_image_metadata` 补 `width`/`height`、`loading="lazy"`/`decoding="async"`、图注与 `zoom=false`。
+- `theme.toml` 预置 `[extra.i18n.en]` 与 `[extra.i18n.zh-CN]` 两份界面文案；新增 `bin/check-ui-strings.ts` 校验 `theme.toml`、`zola.toml`、转换器与 `i18n.html` 的键集一致，CI 已接入。
+- 新增 `og_image`、`og_locale`、`copy_code` 配置，并写入演示站与转换器生成的配置。
 - 源码与注释移除上游品牌字样：样式同步脚本改为 `bin/sync-vendor-css.ts`，厂商样式与字体表的生成注释中性化，`@layer` 改为 `__theme_base`；主题运行时的外观偏好键改为 `zola-theme-appearance`（旧键下的偏好不会迁移，首次访问回到跟随系统）。
 - 代码块复制按钮、侧栏折叠按钮、侧栏导航与翻页器的无障碍文案接入 `extra.i18n`（新增 `copy_code_label`、`copied_label`、`toggle_section_label`、`sidebar_nav_label`、`pager_label`），不再写死英文。
 - `pagefind` 默认改为关闭：没有索引时不再渲染点不动的搜索框与模态；演示站、转换器与 Pages 构建仍显式开启。

@@ -39,6 +39,9 @@ jobs:
           bun run bin/build-fonts.ts --check
           bun run bin/build-icons.ts --check
 
+      - name: Check UI string key sets
+        run: bun run bin/check-ui-strings.ts
+
       - name: Check links
         run: zola check --skip-external-links
 

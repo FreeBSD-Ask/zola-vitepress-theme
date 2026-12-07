@@ -3,8 +3,24 @@
 {% set toc_localized = load_data(path="toc." ~ lang ~ ".json", required=false) %}
 {% set toc_data = toc_localized | default(value=false) %}
 {% if not toc_data %}{% set toc_data = load_data(path="toc.json", required=false) %}{% endif %}
-{% set has_sidebar = toc_data and toc_data.groups %}
+{% set root_section = get_section(path="_index.md", lang=lang, allow_missing=true) %}
+{% set has_sidebar = (toc_data and toc_data.groups) or (root_section and (root_section.pages or root_section.subsections)) %}
+{% set setting_page = page | default(value={}) %}
+{% set setting_section = section | default(value={}) %}
+{# outline_level keeps its TOML type: "deep", an integer, or [min, max].
+   The generic setting component returns strings, so resolve this one inline. #}
 {% set outline_level = config.extra.outline_level | default(value="deep") %}
+{% set outline_parent = setting_section %}
+{% if not outline_parent and setting_page and setting_page.ancestors is defined and setting_page.ancestors | length > 0 %}
+{% set ancestor_path = setting_page.ancestors | last %}
+{% set ancestor_path = ancestor_path | replace(from="." ~ lang ~ ".md", to=".md") %}
+{% set outline_parent = get_section(path=ancestor_path, metadata_only=true, lang=lang, allow_missing=true) %}
+{% endif %}
+{% if setting_page and setting_page.extra is defined and setting_page.extra.outline_level is defined %}
+{% set outline_level = setting_page.extra.outline_level %}
+{% elif outline_parent and outline_parent.extra is defined and outline_parent.extra.outline_level is defined %}
+{% set outline_level = outline_parent.extra.outline_level %}
+{% endif %}
 {% set outline_min = 2 %}
 {% set outline_max = 6 %}
 {% if outline_level is number %}
@@ -15,7 +31,7 @@
 {% set_global outline_max = outline_level[1] %}
 {% endif %}
 {% set has_outline = (<toc.check items={doc.toc} min={outline_min} />) is containing(pat="1") %}
-{% set nav_key = doc.extra.nav_key | default(value="") %}
+{% set nav_key = doc.extra.nav_key | default(value=doc.relative_path) %}
 {% set doc_toc = doc.toc %}
 {% set doc_translations = doc.translations %}
 {% set page_name = "_" ~ doc.relative_path | replace(from=".md", to="") | replace(from=".", to="_") | replace(from="/", to="_") %}

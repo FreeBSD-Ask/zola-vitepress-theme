@@ -707,44 +707,46 @@
   var copyLabel = root.getAttribute('data-copy-code-label') || 'Copy code';
   var copiedLabel = root.getAttribute('data-copied-label') || 'Copied';
 
-  each(document.querySelectorAll('.vp-doc pre.giallo'), function (pre) {
-    var code = pre.querySelector(':scope > code');
-    if (!code) return;
-    var grammar = pre.getAttribute('data-lang') || '';
-    if (!pre.hasAttribute('data-label') && LANG_LABELS[grammar]) {
-      pre.setAttribute('data-label', LANG_LABELS[grammar]);
-    }
-    if (pre.querySelector(':scope > button.copy')) return;
-    var copy = document.createElement('button');
-    copy.type = 'button';
-    copy.className = 'copy';
-    copy.title = copyLabel;
-    copy.setAttribute('data-copied', copiedLabel);
-    copy.setAttribute('aria-label', copyLabel);
-    pre.appendChild(copy);
-    copy.addEventListener('click', function () {
-      var clone = code.cloneNode(true);
-      each(clone.querySelectorAll('.giallo-ln'), function (ln) { ln.remove(); });
-      var text = clone.textContent;
-      var done = function () {
-        copy.classList.add('copied');
-        setTimeout(function () { copy.classList.remove('copied'); }, 1500);
-      };
-      if (navigator.clipboard && navigator.clipboard.writeText) {
-        navigator.clipboard.writeText(text).then(done, done);
-      } else {
-        var area = document.createElement('textarea');
-        area.value = text;
-        area.style.position = 'fixed';
-        area.style.opacity = '0';
-        document.body.appendChild(area);
-        area.select();
-        try { document.execCommand('copy'); } catch (e) {}
-        document.body.removeChild(area);
-        done();
+  if (root.getAttribute('data-copy-code') !== 'false') {
+    each(document.querySelectorAll('.vp-doc pre.giallo'), function (pre) {
+      var code = pre.querySelector(':scope > code');
+      if (!code) return;
+      var grammar = pre.getAttribute('data-lang') || '';
+      if (!pre.hasAttribute('data-label') && LANG_LABELS[grammar]) {
+        pre.setAttribute('data-label', LANG_LABELS[grammar]);
       }
+      if (pre.querySelector(':scope > button.copy')) return;
+      var copy = document.createElement('button');
+      copy.type = 'button';
+      copy.className = 'copy';
+      copy.title = copyLabel;
+      copy.setAttribute('data-copied', copiedLabel);
+      copy.setAttribute('aria-label', copyLabel);
+      pre.appendChild(copy);
+      copy.addEventListener('click', function () {
+        var clone = code.cloneNode(true);
+        each(clone.querySelectorAll('.giallo-ln'), function (ln) { ln.remove(); });
+        var text = clone.textContent;
+        var done = function () {
+          copy.classList.add('copied');
+          setTimeout(function () { copy.classList.remove('copied'); }, 1500);
+        };
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(text).then(done, done);
+        } else {
+          var area = document.createElement('textarea');
+          area.value = text;
+          area.style.position = 'fixed';
+          area.style.opacity = '0';
+          document.body.appendChild(area);
+          area.select();
+          try { document.execCommand('copy'); } catch (e) {}
+          document.body.removeChild(area);
+          done();
+        }
+      });
     });
-  });
+  }
 
   /* ------------------------------------------------------------------------
    * Image zoom (mediumZoom on standalone prose images; linked images keep

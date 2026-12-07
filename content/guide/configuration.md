@@ -22,6 +22,8 @@ edit_path = "guide/configuration.md"
 | `logo_width` | 整数 | `24` | Logo 宽度（像素） |
 | `logo_height` | 整数 | `24` | Logo 高度（像素） |
 | `favicon` | 字符串 | `favicon.ico` | 站点图标路径 |
+| `og_image` | 字符串 | 空 | 社交预览图（`static/` 路径或绝对 URL） |
+| `og_locale` | 字符串 | 空 | Open Graph locale，如 `zh_CN`；空则用语言代码 |
 | `custom_css` | 字符串 | 空 | 相对于 `static/` 的站点样式表，在 `main.css` 之后加载 |
 | `feed_url` | 字符串 | 空 | 默认语言 RSS 自动发现地址（如 `/feed.rss` 别名）；其他语言使用 Zola 生成的 feed |
 | `nav` | 数组 | `[]` | 顶部导航，元素为 `{ text, texts, link }` |
@@ -63,6 +65,8 @@ edit_path = "guide/configuration.md"
 | `sidebar_nav_label` | `侧栏导航` |
 | `pager_label` | `翻页` |
 
+主题自带 `[extra.i18n.en]` 与 `[extra.i18n.zh-CN]` 两份文案，Zola 会与站点配置递归合并，站点只需覆盖想改的键。新增或修改文案后运行 `bun run bin/check-ui-strings.ts`，它会校验主题、演示站、转换器与模板默认表的键集一致。
+
 ## 页脚与 404
 
 | 选项 | 类型 | 默认值 | 说明 |
@@ -79,11 +83,48 @@ edit_path = "guide/configuration.md"
 
 | 选项 | 类型 | 默认值 | 说明 |
 | ---- | ---- | ------ | ---- |
-| `math` | 布尔 | `true` | 是否启用 MathJax；页面 `[extra] math = false/true` 可覆盖，正文检测到公式分隔符才加载 |
-| `lightbox` | 布尔 | `true` | 是否启用图片缩放；链接图片不接管，给图片加 `data-no-zoom` 可单独关闭 |
+| `math` | 布尔 | `true` | 是否启用 MathJax；页面/分区 `[extra] math = false/true` 可覆盖，正文检测到公式分隔符才加载 |
+| `lightbox` | 布尔 | `true` | 是否启用图片缩放；页面/分区可覆盖；链接图片不接管，`data-no-zoom` 可单独关闭 |
+| `copy_code` | 布尔 | `true` | 是否为代码块追加复制按钮；页面/分区可覆盖 |
 | `pagefind` | 布尔 | `false` | 是否渲染搜索界面；启用后需在 `zola build` 之后运行 `pagefind --site public` |
 | `analytics_google` | 字符串 | 空 | Google Analytics 的 `G-` id；空则不加载 |
 | `analytics_google_loader` | 字符串 | 空 | gtag 加载脚本的 id；空则同 `analytics_google` |
+
+## 设置优先级
+
+`math`、`lightbox`、`copy_code`、`outline_level` 支持三级覆盖：
+
+1. 当前页面 front matter 的 `[extra]`；
+2. 最近的父 section 的 `[extra]`；
+3. 站点 `zola.toml` 的 `[extra]`，最后回退到 `theme.toml` 默认值。
+
+例如整个 `guide/` 分区关闭 MathJax，但其中某一页需要公式：
+
+```toml
+# content/guide/_index.md
+[extra]
+math = false
+
+# content/guide/formula.md
+[extra]
+math = true
+```
+
+`outline_level` 还接受整数（只显示该级）或 `[min, max]`；`deep` 等价于 2–6 级。
+
+## 侧栏来源
+
+侧栏优先读取转换器生成的 `toc.json`/`toc.<lang>.json`，保留 `SUMMARY.md` 的顺序、标题和外部链接。没有 `toc.json` 时，主题会从 `content/_index.md` 的 section 树自动生成侧栏：根页面一组的标题取 `sidebar_menu_label`，每个 `_index.md` 成为分组，页面按 `weight` 排序。因此普通 Zola 文档站不跑转换器也能得到可用的侧栏；需要完全自定义顺序时再提供 `toc.json`。
+
+## 图片组件
+
+Markdown 图片保持原样（与参考站一致，eager 加载）。需要尺寸、懒加载或图注时，在允许内容模板化的站点里使用 `image` 组件：
+
+```markdown
+{{< image src="diagram.png" alt="架构图" caption="图 1：架构" />}}
+```
+
+组件会按“页面同目录资源 → `static/`”解析路径，用 `get_image_metadata` 写入 `width`/`height`，并追加 `loading="lazy" decoding="async"`。`zoom=false` 可退出 medium-zoom，`class` 可加自定义类。注意：`bin/gitbook2zola.ts` 生成的站点默认设置 `skip_content_templating = ["**/*.md"]`，书稿里的组件调用不会被求值；这类站点应继续使用 Markdown 图片，或去掉该配置并自行处理内容中的 `{{`。
 
 ## 导航与社交链接
 

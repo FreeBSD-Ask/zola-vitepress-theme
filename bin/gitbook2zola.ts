@@ -1188,6 +1188,8 @@ class Converter {
     extraLines.push(`logo_width = ${Number(preset.logo_width ?? 24)}`);
     extraLines.push(`logo_height = ${Number(preset.logo_height ?? 24)}`);
     extraLines.push(`favicon = ${escapeToml(preset.favicon || "favicon.ico")}`);
+    extraLines.push(`og_image = ${escapeToml(preset.og_image || "")}`);
+    extraLines.push(`og_locale = ${escapeToml(preset.og_locale || "")}`);
     extraLines.push(`custom_css = ${escapeToml(preset.custom_css || "")}`);
     extraLines.push(`feed_url = ${escapeToml(preset.feed_url || this.baseUrl + "/feed.rss")}`);
     let languageSection = "";
@@ -1227,6 +1229,7 @@ class Converter {
     extraLines.push(`edit_link_pattern = ${escapeToml(preset.edit_link_pattern || "")}`);
     extraLines.push(`math = ${pickBool("math", true)}`);
     extraLines.push(`lightbox = ${pickBool("lightbox", true)}`);
+    extraLines.push(`copy_code = ${pickBool("copy_code", true)}`);
     extraLines.push(`pagefind = ${pickBool("pagefind", true)}`);
     extraLines.push(`analytics_google = ${escapeToml(preset.analytics_google || "")}`);
     extraLines.push(`analytics_google_loader = ${escapeToml(preset.analytics_google_loader || "")}`);

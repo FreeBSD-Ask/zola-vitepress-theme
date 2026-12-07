@@ -15,6 +15,9 @@ logo = ""
 logo_width = 24
 logo_height = 24
 favicon = "favicon.ico"
+# Social preview image (static/ path or absolute URL) and Open Graph locale.
+og_image = ""
+og_locale = ""
 # Additional stylesheet from static/, loaded after main.css (e.g. "css/site.css").
 custom_css = ""
 # Public feed URL for autodiscovery (e.g. "/feed.rss" served by a host alias).
@@ -87,12 +90,13 @@ pager_label = "翻页"
 #   [extra.language_names]
 #   "zh-CN" = "简体中文"
 #   en = "English"
-language_names = {}
+# Shipped defaults live in `[extra.language_names]` at the end of this file.
 # Per-language UI strings, keyed by language code then by the keys above.
+# Shipped translations live in `[extra.i18n.en]` / `[extra.i18n.zh-CN]` at the
+# end of this file; a site only overrides the keys it wants to change.
 # Example:
 #   [extra.i18n.en]
 #   outline_label = "On this page"
-i18n = {}
 
 # Features ------------------------------------------------------------------
 # MathJax loads only when the rendered prose contains math delimiters; code
@@ -100,6 +104,8 @@ i18n = {}
 # with `[extra] math = true/false`.
 math = true
 lightbox = true
+# Add a copy button to fenced code blocks (page/section can override).
+copy_code = true
 # Pagefind needs a post-build `pagefind --site public` run. It is opt-in so a
 # plain `zola build` never shows a search box without an index behind it.
 pagefind = false
@@ -109,6 +115,76 @@ pagefind = false
 # `analytics_google` (the FreeBSD 中文社区 site loads and configures two ids).
 analytics_google = ""
 analytics_google_loader = ""
+
+# Shipped UI translations. Zola deep-merges theme [extra] into the site config,
+# so a site can override a single key without copying the whole table.
+[extra.language_names]
+"zh-CN" = "简体中文"
+en = "English"
+
+[extra.i18n.en]
+nav_menu_label = "Main Navigation"
+menu_label = "Menu"
+extra_menu_label = "More options"
+skip_to_content_label = "Skip to content"
+outline_label = "On this page"
+sidebar_menu_label = "Menu"
+return_to_top_label = "Return to top"
+dark_mode_switch_label = "Theme"
+light_mode_switch_title = "Switch to light mode"
+dark_mode_switch_title = "Switch to dark mode"
+lang_menu_label = "Languages"
+search_label = "Search"
+search_placeholder = "Search docs"
+search_empty_text = "No results found"
+search_heading = "Total: {{searchResult}} search results"
+search_close = "Close search"
+search_detail = "Display detailed list"
+search_reset = "Reset search"
+search_by = "Search by"
+search_select = "to select"
+search_navigate = "to navigate"
+edit_link_text = "Edit this page on GitHub"
+last_updated_text = "Last updated"
+prev_text = "Previous"
+next_text = "Next"
+copy_code_label = "Copy code"
+copied_label = "Copied"
+toggle_section_label = "Toggle section"
+sidebar_nav_label = "Sidebar navigation"
+pager_label = "Pager"
+
+[extra.i18n.zh-CN]
+nav_menu_label = "Main Navigation"
+menu_label = "Menu"
+extra_menu_label = "More options"
+skip_to_content_label = "Skip to content"
+outline_label = "此页目录"
+sidebar_menu_label = "目录"
+return_to_top_label = "回到顶部"
+dark_mode_switch_label = "主题"
+light_mode_switch_title = "切换到浅色模式"
+dark_mode_switch_title = "切换到深色模式"
+lang_menu_label = "多语言"
+search_label = "搜索"
+search_placeholder = "搜索文档"
+search_empty_text = "空空如也"
+search_heading = "共: {{searchResult}} 条结果"
+search_close = "Close search"
+search_detail = "Display detailed list"
+search_reset = "Reset search"
+search_by = "Search by"
+search_select = "to select"
+search_navigate = "to navigate"
+edit_link_text = "在 GitHub 上编辑此页面"
+last_updated_text = "最后更新于"
+prev_text = "上一页"
+next_text = "下一页"
+copy_code_label = "复制代码"
+copied_label = "已复制"
+toggle_section_label = "展开或收起本节"
+sidebar_nav_label = "侧栏导航"
+pager_label = "翻页"
 
 [author]
 name = "FreeBSD 中文社区"
