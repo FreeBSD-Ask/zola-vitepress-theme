@@ -48,6 +48,13 @@
 - 模板重构：大纲只渲染一次并同时按 `min`/`max` 判断，修复“页面只有范围外标题时渲染空大纲”；非循环场景的 `set_global` 改为 `set`；Sidebar 自动树用捕获值判断 active。
 - 安全加固：搜索摘要只保留无属性 `<mark>`，搜索跳转限制同源；大纲滚动高亮不再把 hash 拼进 CSS 选择器；MathJax 字体路径与 GA 配置改用 `json_encode`/`urlencode`。
 - 新增 `extra.integrity`（默认 `true`）：本地 CSS/JS 输出 sha384 SRI；CDN 或代理会改写资源时可在站点配置中关闭。
+- 导航条目支持 `items` 下拉分组、`activeMatch` 正则、每项 `target`/`rel`/`noIcon`；桌面端为浮层，移动端为手风琴，溢出时整组进入 `⋯` 菜单。
+- `outline_level = false` 关闭大纲；`toc.json` 的 `group.collapsed`/`item.collapsed` 支持初始折叠，当前页所在分组自动展开。
+- 新增站点页脚 `[extra.footer]`（仅无侧栏页面渲染）、`show_site_title`、`logo_dark`、`logo_alt`、`logo_link`；`site_title`/`logo` 保持字符串类型，避免 Zola 配置合并的类型冲突。
+- 新增首页布局：根 section 的 `[extra] layout = "home"` 或 `[extra.hero]` 启用 hero 与 features；`Badge` 组件支持 tip/info/warning/danger。
+- “最后更新于”支持 `last_updated_date_style`/`last_updated_time_style`/`last_updated_locale`（Intl dateStyle/timeStyle）。
+- 转换器按完整结构写回 `nav`/`social_links`（分组、`texts`、`activeMatch`、`target`、`rel`、`noIcon`），不再只保留 `text`/`link`。
+- 新增 `bin/test-theme.ts` 与 CI 步骤：fixture 覆盖导航分组、activeMatch、`outline=false`、侧栏折叠、页脚、首页、Badge、SRI 与转换器路径/协议防护。
 
 ## 0.2.0 — 2026-12-05
 

@@ -52,7 +52,10 @@ bun run bin/sync-vendor-css.ts --check
 bun run bin/build-fonts.ts --check
 bun run bin/build-icons.ts --check
 bun run bin/check-ui-strings.ts
+bun run test
 ```
+
+`bin/test-theme.ts` 会生成临时 fixture 站点（`.cache/theme-tests/`），覆盖导航下拉/activeMatch、`outline=false`、侧栏折叠、页脚、首页布局、Badge、SRI 以及转换器的路径/协议防护。
 
 转换器的最小用法：
 
@@ -102,6 +105,12 @@ Zola 的模板引擎就是 Tera，本仓库的 `.html` 模板全部由 Tera 2.4.
 - `theme.toml` 的 `[extra]` 会与站点 `[extra]` **递归合并**，站点标量优先。主题默认值必须保持可被单键覆盖，不要把整张表写死。
 - 演示站 `zola.toml` 与转换器生成的配置要写出全部主题选项，作为可复制的完整参考；新增选项时三处（`theme.toml`、演示站 `zola.toml`、`bin/gitbook2zola.ts` 的 `uiStrings`/`extraLines`）与 `bin/check-ui-strings.ts` 必须同步。
 - 界面文案的查找顺序是 `extra.i18n.<lang>.<key>` → `extra.<key>` → 模板内置默认表。新增文案键必须同时更新 `templates/components/i18n.html` 的默认表，否则脱离 `theme.toml` 复制模板时会缺键。
+- 配置类型必须与 `theme.toml` 默认值一致：Zola 递归合并时**不做联合类型**。字符串默认值不能被子站改成布尔/表（例如 `site_title` 不能写 `false`，要用 `show_site_title = false`；`logo` 不能写表，要用 `logo_dark`/`logo_alt`）。新增选项时先确认默认值类型，需要“关闭/多值”语义就增加独立键。
+- 导航条目支持 `items`（下拉/手风琴/溢出分组）、`activeMatch`、`target`、`rel`、`noIcon`；`nav.active` 是唯一实现 activeMatch 与精确路径回退的组件。新增导航形态时同时补 bar、screen、menu 三处标记与样式。
+- 文档布局选项：`outline_level = false` 关闭大纲；`toc.json` 的 `group.collapsed`/`item.collapsed` 控制初始折叠（当前页所在分组自动展开）；`[extra.footer]` 只在无侧栏页面渲染，页面可用 `[extra] footer = false` 关闭。
+- 首页布局：根 section 的 `[extra] layout = "home"` 或 `[extra.hero]` 启用 `partials/home.html`；支持 `hero.name/text/tagline/image/imageAlt/actions` 与 `features[].title/details/icon/link/linkText`。
+- Badge 组件仅适用于启用内容模板的页面（`skip_content_templating` 未排除）；书稿页面默认跳过 Tera，需要 Badge 时先在转换器里展开。
+- `last_updated_date_style`/`last_updated_time_style` 使用 `Intl.DateTimeFormat` 的 `dateStyle`/`timeStyle`（`none` 表示省略），`last_updated_locale` 为空时用浏览器语言；服务端只输出兜底时间。
 - 代码高亮约定：`[markdown.highlighting] style = "inline"`、`add_color_scheme = false`、`data_attr_position = "pre"`。代码块直接作用于 Zola 的 `pre.giallo`，语言标签读 `data-label`（转换器写入原始别名）并回退 `data-lang`，复制按钮由 `static/js/theme.js` 追加。不要改回需要包装 DOM 的方案。
 - 主题 Sass 由 Zola **无条件编译**（只要 `themes/<name>/sass` 存在）；站点的 `compile_sass` 只控制站点自己的 `sass/`。README 让使用者写 `false` 是正确的，不要“修正”成 `true`。
 - `feed_filenames` 同时是模板名，但 Zola 模板加载器只接受 `html/xml/md/txt/json/ics` 扩展名，无法直接输出 `feed.rss`；`build.ts` 负责把 `public/feed.xml` 复制成 `public/feed.rss`，不要删除这一步。

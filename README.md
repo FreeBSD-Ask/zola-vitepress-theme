@@ -3,7 +3,9 @@
 把 [FreeBSD 中文社区](https://bsdcn.org) 使用的 VitePress 2 默认主题迁移到 [Zola](https://www.getzola.org/) 的主题。版式、字体、配色、数学公式、代码块与移动端交互按该站的 VitePress 配置逐项复刻，并提供从 GitBook（`SUMMARY.md`）项目导入内容的转换器。
 
 - 固定导航栏、左侧栏、右侧页内目录、文档页脚与 404 页面
-- VitePress 2 的优先级溢出导航（`⋯` 菜单）、语言切换浮层与移动端抽屉
+- VitePress 2 的优先级溢出导航（`⋯` 菜单）、导航下拉/手风琴、`activeMatch`、语言切换浮层与移动端抽屉
+- `outline_level = false`、侧栏初始折叠、站点页脚、明暗双 Logo、`show_site_title`
+- 首页 hero/features 布局、Badge 组件、Intl 可配置的“最后更新于”格式
 - 标题渐变、品牌色、OLED 纯黑夜间模式、首行缩进与引用块样式
 - MathJax 数学公式、行号、语言标签与复制按钮、medium-zoom 图片缩放
 - Pagefind 中文搜索、`Ctrl K` 快捷键与模态结果面板
