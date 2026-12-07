@@ -1,4 +1,4 @@
-base_url = "http://localhost:1111"
+base_url = "https://docs.bsdcn.org/zola-vitepress-theme/"
 title = "Zola 文档主题"
 description = "面向技术文档的 Zola 主题，支持 GitBook 目录结构与原生多语言"
 default_language = "zh-CN"
@@ -60,7 +60,7 @@ og_locale = ""
 # 额外的站点样式表（相对于 static/），在 main.css 之后加载；留空则不加载。
 custom_css = ""
 # RSS 自动发现地址；留空则使用 Zola 生成的 feed_filenames。
-feed_url = "http://localhost:1111/feed.rss"
+feed_url = "https://docs.bsdcn.org/zola-vitepress-theme/feed.rss"
 
 # 导航 ----------------------------------------------------------------------
 nav = [
