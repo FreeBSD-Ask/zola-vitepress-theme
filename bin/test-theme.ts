@@ -194,6 +194,8 @@ check("SRI is emitted by default", home.includes('integrity="sha384-'));
 const conv = "conv";
 write(conv, "src/SUMMARY.md", "# Test\n\n* [Home](README.md)\n* [Bad](javascript:alert(1))\n");
 write(conv, "src/README.md", "# Test\n\n[bad](javascript:alert(1))\n\n[good](https://example.com)\n");
+write(conv, "src/logo.svg", '<svg xmlns="http://www.w3.org/2000/svg"/>\n');
+write(conv, "src/favicon.ico", "ICO\n");
 const convOut = path.join(work, conv, "out");
 const convResult = run([
   process.execPath,
@@ -218,6 +220,12 @@ const convIndex = fs.existsSync(path.join(convOut, "content", "_index.md"))
   : "";
 check("converter drops javascript: links", !convIndex.includes("javascript:") && convIndex.includes("](#"));
 check("converter keeps safe external links", convIndex.includes("https://example.com"));
+check(
+  "converter copies root-level brand assets",
+  fs.existsSync(path.join(convOut, "static", "logo.svg")) &&
+    fs.existsSync(path.join(convOut, "static", "favicon.ico")),
+  "expected logo.svg and favicon.ico under static/",
+);
 
 const langs = "langs";
 write(langs, "src/LANGS.md", "* [Evil](../evil/)\n");

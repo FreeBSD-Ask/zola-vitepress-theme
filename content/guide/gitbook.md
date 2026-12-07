@@ -38,7 +38,7 @@ bun run bin/gitbook2zola.ts \
 - 读取 `SUMMARY.md`，生成 `toc.json` 与页面 `weight`；
 - 把 `README.md` 映射为 `_index.md`（Zola 章节）；
 - 把相对 `.md` 链接改写为 `@/` 内部链接；
-- 把 `.gitbook/assets` 与 `public/` 复制到 `static/`；
+- 把 `.gitbook/assets` 与 `public/` 复制到 `static/`；如果书稿根目录有 `logo.svg`、`favicon.ico`，也一并复制，供预设里的站点图标使用；
 - 按 VitePress 规则为标题编号，并写入兼容 VitePress 的锚点 ID；
 - 给每个代码块追加 `label=<书写的语言>`，让标签显示 `sh` 而不是 Giallo 的 `shellscript`；
 - 从 Git 提交时间生成“最后更新于”；

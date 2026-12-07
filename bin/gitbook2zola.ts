@@ -1212,6 +1212,22 @@ class Converter {
       this.log("Copying public/ ...");
       this.copyTreeSafe(publicDir, this.staticDir);
     }
+    // Site-level brand assets may live at the book root instead of public/
+    // (VitePress projects keep them in public/, plain GitBook repos at the top
+    // level). Presets reference them as /logo.svg and /favicon.ico.
+    for (const name of ["logo.svg", "favicon.ico"]) {
+      const src = path.join(this.source, name);
+      const dest = resolveInside(this.staticDir, name);
+      let stat: ReturnType<typeof fs.lstatSync>;
+      try {
+        stat = fs.lstatSync(src);
+      } catch {
+        continue;
+      }
+      if (!dest || stat.isSymbolicLink() || !stat.isFile()) continue;
+      ensureDir(path.dirname(dest));
+      fs.copyFileSync(src, dest);
+    }
   }
 
   /**
