@@ -55,7 +55,7 @@
 - “最后更新于”支持 `last_updated_date_style`/`last_updated_time_style`/`last_updated_locale`（Intl dateStyle/timeStyle）。
 - 转换器按完整结构写回 `nav`/`social_links`（分组、`texts`、`activeMatch`、`target`、`rel`、`noIcon`），不再只保留 `text`/`link`。
 - 新增 `bin/test-theme.ts` 与 CI 步骤：fixture 覆盖导航分组、activeMatch、`outline=false`、侧栏折叠、页脚、首页、Badge、SRI 与转换器路径/协议防护。
-- 新增 `bin/audit-build.ts`（`bun run audit`）并在 CI 构建后执行：审计 `public/` 的资源外联、缺失文件、危险协议、图片 alt、SRI、标题层级、重复 id 与页内锚点，直接覆盖 Linux 大小写敏感与部署前完整性。
+- 新增 `bin/audit-build.ts`（`bun run audit`）并在 CI 构建后执行：审计 `public/` 的资源外联、缺失文件、危险协议、图片 alt、SRI、标题层级、重复 id、内部链接与跨页锚点，并按目录项逐段比对大小写，提前发现 Linux 部署才暴露的 404。
 - 演示站 `base_url` 与 `feed_url` 从遗留的 `http://localhost:1111` 改为 `https://docs.bsdcn.org/zola-vitepress-theme/`；Pages 构建仍按工作流派生的真实地址覆盖。
 
 ## 0.2.0 — 2026-12-05

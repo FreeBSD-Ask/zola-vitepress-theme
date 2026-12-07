@@ -67,6 +67,42 @@ function splitRef(ref: string): { pathname: string; hash: string; scheme: string
   return { pathname, hash, scheme };
 }
 
+// Windows 的文件系统不区分大小写，`existsSync` 会放过 Linux 上 404 的路径。
+// 逐段比对目录项，确保大小写与磁盘完全一致。
+const dirCache = new Map<string, Set<string>>();
+function entriesOf(dir: string): Set<string> {
+  let names = dirCache.get(dir);
+  if (!names) {
+    try {
+      names = new Set(fs.readdirSync(dir));
+    } catch {
+      names = new Set();
+    }
+    dirCache.set(dir, names);
+  }
+  return names;
+}
+
+function existsExact(rel: string): boolean {
+  const parts = rel.split(/[\\/]+/).filter((part) => part && part !== ".");
+  let current = siteDir;
+  for (let i = 0; i < parts.length; i++) {
+    const part = parts[i];
+    if (part === "..") {
+      current = path.dirname(current);
+      continue;
+    }
+    const names = entriesOf(current);
+    if (!names.has(part)) return false;
+    current = path.join(current, part);
+  }
+  try {
+    return fs.statSync(current).isFile();
+  } catch {
+    return false;
+  }
+}
+
 // 把引用解析成 public/ 下的真实文件；找不到时返回候选路径用于报错。
 function resolveLocal(ref: string, pageFile: string): string | null {
   const { pathname } = splitRef(ref);
@@ -84,7 +120,15 @@ function resolveLocal(ref: string, pageFile: string): string | null {
     p = path.relative(siteDir, path.resolve(path.dirname(pageFile), p));
   }
   const candidates = [p, path.join(p, "index.html"), `${p}.html`];
-  return candidates.find((c) => fs.existsSync(path.join(siteDir, c))) ?? null;
+  return candidates.find((c) => existsExact(c)) ?? null;
+}
+
+function decode(value: string): string {
+  try {
+    return decodeURIComponent(value);
+  } catch {
+    return value;
+  }
 }
 
 const htmlFiles: string[] = [];
@@ -142,10 +186,29 @@ for (const file of htmlFiles) {
     const name = m[1].toLowerCase();
     if (name === "a") {
       const href = attr(tag, "href");
-      if (href && UNSAFE_SCHEME.test(href.trim())) fail(file, `危险链接：${href}`);
-      if (href && href.startsWith("#") && href.length > 1) {
-        const frag = href.slice(1);
-        if (!idsOf(file).has(frag)) fail(file, `页内锚点不存在：#${frag}`);
+      if (!href) continue;
+      const value = href.trim();
+      if (UNSAFE_SCHEME.test(value)) {
+        fail(file, `危险链接：${value}`);
+        continue;
+      }
+      if (!value || value.startsWith("#")) {
+        if (value.length > 1 && !idsOf(file).has(decode(value.slice(1)))) {
+          fail(file, `页内锚点不存在：${value}`);
+        }
+        continue;
+      }
+      const { pathname, hash, scheme } = splitRef(value);
+      if (scheme || !pathname || value.startsWith("//")) continue;
+      // 内部链接同样要能在 Linux 上解析；Windows 的大小写不敏感会掩盖问题。
+      const resolved = resolveLocal(value, file);
+      if (!resolved) {
+        fail(file, `链接目标不存在：${pathname}`);
+        continue;
+      }
+      const target = path.join(siteDir, resolved);
+      if (hash && resolved.endsWith(".html") && !idsOf(target).has(decode(hash))) {
+        fail(file, `锚点不存在：${value}`);
       }
       continue;
     }
@@ -157,6 +220,10 @@ for (const file of htmlFiles) {
     const value = ref.trim();
     if (!value || value.startsWith("#")) continue;
     if (/^data:image\//i.test(value)) continue;
+    if (value.startsWith("//")) {
+      fail(file, `<${name}> 指向站外：${value}`);
+      continue;
+    }
     if (UNSAFE_SCHEME.test(value)) {
       fail(file, `<${name}> 使用危险协议：${value}`);
       continue;
@@ -195,7 +262,7 @@ for (const file of htmlFiles) {
       const target = path.join(siteDir, resolved);
       if (!fs.existsSync(target)) {
         fail(file, `锚点目标不存在：${value}`);
-      } else if (target.endsWith(".html") && !idsOf(target).has(hash)) {
+      } else if (target.endsWith(".html") && !idsOf(target).has(decode(hash))) {
         fail(file, `锚点不存在：${value}`);
       }
     }
@@ -236,7 +303,7 @@ for (const file of cssFiles) {
     } else {
       p = path.relative(siteDir, path.resolve(path.dirname(file), p));
     }
-    if (!fs.existsSync(path.join(siteDir, p))) fail(file, `CSS 引用的文件不存在：${pathname}`);
+    if (!existsExact(p)) fail(file, `CSS 引用的文件不存在：${pathname}`);
   }
 }
 
