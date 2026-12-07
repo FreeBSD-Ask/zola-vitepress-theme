@@ -115,6 +115,20 @@ function escapeToml(value: string) {
   return JSON.stringify(value);
 }
 
+/** Serialise a JSON value as a TOML inline value (tables/arrays/scalars). */
+function tomlInline(value: any): string {
+  if (typeof value === "string") return escapeToml(value);
+  if (typeof value === "number" || typeof value === "boolean") return String(value);
+  if (Array.isArray(value)) return `[${value.map(tomlInline).join(", ")}]`;
+  if (value && typeof value === "object") {
+    const fields = Object.entries(value)
+      .filter(([, v]) => v !== undefined)
+      .map(([key, v]) => `${/^[A-Za-z0-9_-]+$/.test(key) ? key : escapeToml(key)} = ${tomlInline(v)}`);
+    return `{ ${fields.join(", ")} }`;
+  }
+  return '""';
+}
+
 function stripInlineMarkdown(text: string) {
   return text
     .replace(/!\[([^\]]*)\]\([^)]*\)/g, "$1")
@@ -1239,15 +1253,13 @@ class Converter {
     const nav = preset.nav || [];
     const social = preset.social_links || [];
 
+    // Preserve the full nav/social shape: groups (`items`), per-language
+    // labels (`texts`), `activeMatch`, `target`, `rel` and `noIcon`.
     const navToml = nav.length
-      ? `[\n${nav
-          .map((item: any) => `  { text = ${escapeToml(item.text)}, link = ${escapeToml(item.link)} }`)
-          .join(",\n")}\n]`
+      ? `[\n${nav.map((item: any) => `  ${tomlInline(item)}`).join(",\n")}\n]`
       : "[]";
     const socialToml = social.length
-      ? `[\n${social
-          .map((item: any) => `  { icon = ${escapeToml(item.icon)}, link = ${escapeToml(item.link)}, label = ${escapeToml(item.label || item.icon)} }`)
-          .join(",\n")}\n]`
+      ? `[\n${social.map((item: any) => `  ${tomlInline(item)}`).join(",\n")}\n]`
       : "[]";
 
     // Every theme option is written out, so a generated config is a complete
@@ -1297,7 +1309,11 @@ class Converter {
 
     const extraLines: string[] = [];
     extraLines.push(`site_title = ${escapeToml(preset.site_title || title)}`);
+    extraLines.push(`show_site_title = ${preset.show_site_title === false ? "false" : "true"}`);
     extraLines.push(`logo = ${escapeToml(preset.logo || "")}`);
+    extraLines.push(`logo_dark = ${escapeToml(preset.logo_dark || "")}`);
+    extraLines.push(`logo_alt = ${escapeToml(preset.logo_alt || "")}`);
+    extraLines.push(`logo_link = ${escapeToml(preset.logo_link || "/")}`);
     extraLines.push(`logo_width = ${Number(preset.logo_width ?? 24)}`);
     extraLines.push(`logo_height = ${Number(preset.logo_height ?? 24)}`);
     extraLines.push(`favicon = ${escapeToml(preset.favicon || "favicon.ico")}`);
@@ -1340,6 +1356,9 @@ class Converter {
       `not_found = { code = ${escapeToml(notFound.code)}, title = ${escapeToml(notFound.title)}, quote = ${escapeToml(notFound.quote)}, link_text = ${escapeToml(notFound.link_text)}, link = ${escapeToml(notFound.link || "")}, link_label = ${escapeToml(notFound.link_label)} }`
     );
     extraLines.push(`edit_link_pattern = ${escapeToml(preset.edit_link_pattern || "")}`);
+    extraLines.push(`last_updated_date_style = ${escapeToml(preset.last_updated_date_style || "full")}`);
+    extraLines.push(`last_updated_time_style = ${escapeToml(preset.last_updated_time_style || "full")}`);
+    extraLines.push(`last_updated_locale = ${escapeToml(preset.last_updated_locale || "")}`);
     extraLines.push(`math = ${pickBool("math", true)}`);
     extraLines.push(`lightbox = ${pickBool("lightbox", true)}`);
     extraLines.push(`copy_code = ${pickBool("copy_code", true)}`);
