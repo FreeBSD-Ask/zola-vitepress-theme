@@ -5,7 +5,8 @@
   "scripts": {
     "build": "bun run build.ts",
     "serve": "zola serve",
-    "check": "zola check"
+    "check": "zola check",
+    "test": "bun run bin/test-theme.ts"
   },
   "devDependencies": {
     "pagefind": "1.6.0"

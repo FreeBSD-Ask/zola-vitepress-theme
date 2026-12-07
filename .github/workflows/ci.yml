@@ -47,6 +47,9 @@ jobs:
       - name: Check UI string key sets
         run: bun run bin/check-ui-strings.ts
 
+      - name: Test theme fixtures
+        run: bun run bin/test-theme.ts
+
       - name: Check links
         run: zola check --skip-external-links
 
