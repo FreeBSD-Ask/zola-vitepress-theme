@@ -125,6 +125,7 @@ language_names = { "zh-CN" = "简体中文" }
 math = true
 lightbox = true
 copy_code = true
+integrity = true
 pagefind = true
 
 # 统计 ----------------------------------------------------------------------

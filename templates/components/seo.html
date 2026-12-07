@@ -7,17 +7,17 @@
 {%- if is_404 -%}
 <meta name="robots" content="noindex, follow">
 {%- else -%}
-{%- set_global seo_title = config.title -%}
-{%- if page and page.title -%}{%- set_global seo_title = page.title -%}{%- elif section and section.title -%}{%- set_global seo_title = section.title -%}{%- endif -%}
-{%- set_global seo_description = config.description | default(value="") -%}
-{%- if page and page.description -%}{%- set_global seo_description = page.description -%}{%- elif section and section.description -%}{%- set_global seo_description = section.description -%}{%- endif -%}
-{%- set_global seo_type = "website" -%}
-{%- if page -%}{%- set_global seo_type = "article" -%}{%- endif -%}
-{%- set_global seo_url = current_url | default(value=config.base_url) -%}
-{%- set_global seo_locale = config.extra.og_locale | default(value="") -%}
-{%- if not seo_locale -%}{%- set_global seo_locale = lang | replace(from="-", to="_") -%}{%- endif -%}
-{%- set_global seo_image = config.extra.og_image | default(value="") -%}
-{%- if page and page.extra is defined and page.extra.og_image is defined -%}{%- set_global seo_image = page.extra.og_image -%}{%- endif -%}
+{%- set seo_title = config.title -%}
+{%- if page and page.title -%}{%- set seo_title = page.title -%}{%- elif section and section.title -%}{%- set seo_title = section.title -%}{%- endif -%}
+{%- set seo_description = config.description | default(value="") -%}
+{%- if page and page.description -%}{%- set seo_description = page.description -%}{%- elif section and section.description -%}{%- set seo_description = section.description -%}{%- endif -%}
+{%- set seo_type = "website" -%}
+{%- if page -%}{%- set seo_type = "article" -%}{%- endif -%}
+{%- set seo_url = current_url | default(value=config.base_url) -%}
+{%- set seo_locale = config.extra.og_locale | default(value="") -%}
+{%- if not seo_locale -%}{%- set seo_locale = lang | replace(from="-", to="_") -%}{%- endif -%}
+{%- set seo_image = config.extra.og_image | default(value="") -%}
+{%- if page and page.extra is defined and page.extra.og_image is defined -%}{%- set seo_image = page.extra.og_image -%}{%- endif -%}
 <meta property="og:title" content="{{ seo_title }}">
 {%- if seo_description %}
 <meta property="og:description" content="{{ seo_description }}">
@@ -32,9 +32,9 @@
 {%- endif %}
 {%- if seo_image %}
 {%- if seo_image is starting_with(pat="http") or seo_image is starting_with(pat="//") -%}
-{%- set_global seo_image_url = seo_image -%}
+{%- set seo_image_url = seo_image -%}
 {%- else -%}
-{%- set_global seo_image_url = get_url(path=seo_image, cachebust=true) -%}
+{%- set seo_image_url = get_url(path=seo_image, cachebust=true) -%}
 {%- endif %}
 <meta property="og:image" content="{{ seo_image_url }}">
 <meta name="twitter:card" content="summary_large_image">
@@ -48,11 +48,11 @@
 {%- if page and page.extra is defined and page.extra.updated is defined and page.extra.updated %}
 <meta property="article:modified_time" content="{{ page.extra.updated }}">
 {%- endif %}
-{%- set_global seo_translations = false -%}
-{%- if page and page.translations is defined -%}{%- set_global seo_translations = page.translations -%}{%- elif section and section.translations is defined -%}{%- set_global seo_translations = section.translations -%}{%- endif -%}
+{%- set seo_translations = false -%}
+{%- if page and page.translations is defined -%}{%- set seo_translations = page.translations -%}{%- elif section and section.translations is defined -%}{%- set seo_translations = section.translations -%}{%- endif -%}
 {%- if seo_translations -%}
 {%- for t in seo_translations -%}
-{%- set_global t_lang = t.lang | default(value=config.default_language) -%}
+{%- set t_lang = t.lang | default(value=config.default_language) -%}
 {%- if t_lang != lang %}
 <link rel="alternate" hreflang="{{ t_lang }}" href="{{ t.permalink }}">
 {%- if t_lang == config.default_language %}

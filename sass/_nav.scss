@@ -281,6 +281,14 @@
   text-overflow: ellipsis;
 }
 
+// The CJK body font is wider than the reference stack; on 320–360px screens
+// it would otherwise truncate "FreeBSD 中文社区" behind the search button.
+@media (max-width: 22.5rem) {
+  .VPNavBarTitle > .title {
+    font-size: 0.9375rem;
+  }
+}
+
 @media (min-width: 60rem) {
   .VPNavBarTitle > .title {
     flex-shrink: 0;

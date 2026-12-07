@@ -9,6 +9,8 @@
 {% set doc_translations = [] %}
 {% set current_path = "" %}
 {% set nf = config.extra.not_found | default(value={}) %}
+{% set nf_link = nf.link | default(value="") %}
+{% if nf_link is matching(pat=`(?i)^(?:javascript|data|vbscript|file):`) %}{% set nf_link = "" %}{% endif %}
 {% include "partials/nav.html" %}
 <div class="VPContent" id="VPContent">
   <div class="NotFound">
@@ -17,7 +19,7 @@
     <div class="divider"></div>
     <blockquote class="quote"><bdi>{{ nf.quote | default(value="") }}</bdi></blockquote>
     <div class="action">
-      <a class="link" href="{% if nf.link %}{{ nf.link | safe }}{% else %}{{ get_url(path='/') }}{% endif %}" aria-label="{{ nf.link_label | default(value='go to home') }}"><bdi>{{ nf.link_text | default(value="Take me home") }}</bdi></a>
+      <a class="link" href="{% if nf_link %}{{ nf_link }}{% else %}{{ get_url(path='/') }}{% endif %}" aria-label="{{ nf.link_label | default(value='go to home') }}"><bdi>{{ nf.link_text | default(value="Take me home") }}</bdi></a>
     </div>
   </div>
 </div>

@@ -137,6 +137,35 @@
       .replace(/"/g, '&quot;');
   }
 
+  /* Pagefind's excerpt is HTML with <mark> tags. Keep only those tags and
+     strip every attribute, so an unexpected index value cannot inject
+     elements or event handlers through innerHTML. */
+  function sanitizeExcerpt(value) {
+    var template = document.createElement('template');
+    template.innerHTML = String(value || '');
+    Array.prototype.forEach.call(template.content.querySelectorAll('*'), function (el) {
+      if (el.tagName === 'MARK') {
+        while (el.attributes.length) el.removeAttribute(el.attributes[0].name);
+      } else {
+        var parent = el.parentNode;
+        while (el.firstChild) parent.insertBefore(el.firstChild, el);
+        parent.removeChild(el);
+      }
+    });
+    return template.innerHTML;
+  }
+
+  function safeRoute(value) {
+    if (typeof value !== 'string') return '';
+    try {
+      var url = new URL(value, location.href);
+      if (url.origin !== location.origin) return '';
+      return url.pathname + url.search + url.hash;
+    } catch (e) {
+      return '';
+    }
+  }
+
   function loadPagefind() {
     if (pagefind) return Promise.resolve(pagefind);
     if (pagefindLoading) return pagefindLoading;
@@ -175,32 +204,42 @@
     var html = '';
     results.forEach(function (item, index) {
       var title = escapeHtml(item.meta.title || '');
-      var description = item.meta.description || '';
+      var description = sanitizeExcerpt(item.meta.description || '');
       html += '<div command-item role="option" aria-selected="' + (index === active) + '" aria-disabled="false" command-item-key="' + index + '" data-value="' + escapeHtml(item.route) + '" data-index="' + index + '">';
       html += '<div class="link"><div class="title"><span class="headings"><i class="prefix"># </i>' + title + '</span></div>';
       if (description) html += '<div class="des">' + description + '</div>';
       html += '</div></div>';
     });
     itemsBox.innerHTML = html;
+    if (list) list.scrollTop = 0;
     Array.prototype.forEach.call(itemsBox.querySelectorAll('[command-item]'), function (el) {
       el.addEventListener('mouseenter', function () { setActive(Number(el.getAttribute('data-index'))); });
       el.addEventListener('click', function () {
-        var target = el.getAttribute('data-value');
+        var target = safeRoute(el.getAttribute('data-value'));
         close();
         if (target && target !== location.pathname) location.href = target;
       });
     });
-    if (active >= 0) setActive(active);
+    if (active >= 0) setActive(active, false);
   }
 
-  function setActive(index) {
+  function setActive(index, scroll) {
     if (index < 0 || index >= results.length) return;
     active = index;
     Array.prototype.forEach.call(itemsBox.querySelectorAll('[command-item]'), function (el, i) {
       el.setAttribute('aria-selected', String(i === index));
     });
     var current = itemsBox.querySelector('[command-item][aria-selected="true"]');
-    if (current) current.scrollIntoView({ block: 'nearest' });
+    if (!current || !list) return;
+    if (scroll === false) return;
+    // Only scroll when the item is actually outside the scroll container.
+    // An unconditional scrollIntoView also scrolls the "N results" heading
+    // out of view on the first render.
+    var listRect = list.getBoundingClientRect();
+    var itemRect = current.getBoundingClientRect();
+    if (itemRect.top < listRect.top || itemRect.bottom > listRect.bottom) {
+      current.scrollIntoView({ block: 'nearest' });
+    }
   }
 
   function search(text) {

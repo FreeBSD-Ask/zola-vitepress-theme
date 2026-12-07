@@ -1,8 +1,9 @@
 {% set setting_page = page | default(value={}) %}
 {% set setting_section = section | default(value={}) %}
 {% set copy_code_raw %}{{<setting key="copy_code" fallback="true" page={setting_page} section={setting_section} />}}{% endset %}
+{% set integrity_enabled = config.extra.integrity is not defined or config.extra.integrity %}
 {% set seo_is_404 = true %}
-{% if page is defined or section is defined %}{% set_global seo_is_404 = false %}{% endif %}
+{% if page is defined or section is defined %}{% set seo_is_404 = false %}{% endif %}
 <!DOCTYPE html>
 <html dir="{{ text_direction(lang=lang) }}" lang="{{ lang }}" data-copy-code="{{ copy_code_raw | trim }}" data-copy-code-label="{{<t key="copy_code_label" />}}" data-copied-label="{{<t key="copied_label" />}}">
 <head>
@@ -27,9 +28,9 @@
   {% endfor %}
   {% endif %}
   {% endblock rss %}
-  <link rel="stylesheet" href="{{ get_url(path='css/fonts.css', cachebust=true) }}">
-  <link rel="stylesheet" href="{{ get_url(path='main.css', cachebust=true) }}">
-  {% if config.extra.custom_css %}<link rel="stylesheet" href="{{ get_url(path=config.extra.custom_css, cachebust=true) }}">{% endif %}
+  <link rel="stylesheet" href="{{ get_url(path='css/fonts.css', cachebust=true) }}" {% if integrity_enabled %}integrity="sha384-{{ get_hash(path='css/fonts.css', sha_type=384, base64=true) }}" crossorigin="anonymous"{% endif %}>
+  <link rel="stylesheet" href="{{ get_url(path='main.css', cachebust=true) }}" {% if integrity_enabled %}integrity="sha384-{{ get_hash(path='main.css', sha_type=384, base64=true) }}" crossorigin="anonymous"{% endif %}>
+  {% if config.extra.custom_css %}<link rel="stylesheet" href="{{ get_url(path=config.extra.custom_css, cachebust=true) }}" {% if integrity_enabled %}integrity="sha384-{{ get_hash(path=config.extra.custom_css, sha_type=384, base64=true) }}" crossorigin="anonymous"{% endif %}>{% endif %}
   <script id="check-dark-mode">
     (function () {
       var stored = null;

@@ -26,23 +26,7 @@ jobs:
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           repository: FreeBSD-Ask/FreeBSD-Ask
-          path: sources/book
-          fetch-depth: 0
-          persist-credentials: false
-
-      - name: Checkout Handbook
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-        with:
-          repository: FreeBSD-Ask/Handbook
-          path: sources/handbook
-          fetch-depth: 0
-          persist-credentials: false
-
-      - name: Checkout journal
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-        with:
-          repository: FreeBSD-Ask/freebsd-journal-cn
-          path: sources/journal
+          path: book
           fetch-depth: 0
           persist-credentials: false
 
@@ -66,17 +50,22 @@ jobs:
 
       - name: Resolve base URL
         id: base
+        env:
+          BASE_URL: ${{ steps.pages.outputs.base_url }}
         run: |
           # GitHub Pages 把自定义域名报告为 http://，站点实际由 https 提供。
-          URL="${{ steps.pages.outputs.base_url }}"
+          URL="$BASE_URL"
           echo "url=${URL/http:\/\//https:\/\/}" >> "$GITHUB_OUTPUT"
 
-      - name: Build the multi-document demo
+      - name: Convert the book
+        env:
+          BASE_URL: ${{ steps.base.outputs.url }}
         run: |
-          bun run bin/build-multidoc-demo.ts \
-            --sources sources \
+          bun run bin/gitbook2zola.ts \
+            --source book \
             --output demo \
-            --base-url "${{ steps.base.outputs.url }}" \
+            --base-url "$BASE_URL" \
+            --preset presets/freebsd.json \
             --theme-path .
 
       - name: Check internal links

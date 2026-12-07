@@ -16,6 +16,7 @@
  * site's default theme resolves string icons against.
  */
 import { $ } from "bun";
+import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 
@@ -23,7 +24,17 @@ const root = path.dirname(path.dirname(Bun.fileURLToPath(import.meta.url)));
 const CACHE = path.join(root, ".cache", "icons");
 const SPEC = "@iconify-json/simple-icons@1.2.99";
 const TARBALL = "https://registry.npmjs.org/@iconify-json/simple-icons/-/simple-icons-1.2.99.tgz";
+const INTEGRITY = "sha512-kouZhqvUoNdxEe+lZksbJJZMCZv4b4Ob62O1GW3fcpz/I0mVPzM+9/Qf/DUuv5ns8l6c46D8M/ubhJjjbLp9HQ==";
 const OUT = path.join(root, "sass", "vendor", "_simple-icons.scss");
+
+function verifyTarball(file: string, integrity: string) {
+  const [algorithm, expected] = integrity.split("-", 2);
+  const actual = createHash(algorithm).update(fs.readFileSync(file)).digest("base64");
+  if (actual !== expected) {
+    fs.rmSync(file, { force: true });
+    throw new Error(`${path.basename(file)}: integrity mismatch (expected ${integrity})`);
+  }
+}
 
 // Names a theme user may write as `icon = "<name>"`.
 export const NAMES = ["bilibili", "discord", "github", "gitlab", "gitee", "mastodon", "rss", "telegram", "x", "youtube"];
@@ -33,14 +44,16 @@ const check = process.argv.includes("--check");
 async function collection() {
   const dir = CACHE;
   const marker = path.join(dir, ".complete");
+  const tgz = path.join(dir, "package.tgz");
+  if (fs.existsSync(tgz)) verifyTarball(tgz, INTEGRITY);
   if (fs.existsSync(marker)) return JSON.parse(fs.readFileSync(path.join(dir, "package", "icons.json"), "utf8"));
   fs.mkdirSync(dir, { recursive: true });
-  const tgz = path.join(dir, "package.tgz");
   if (!fs.existsSync(tgz)) {
     console.log(`download ${SPEC}`);
     const res = await fetch(TARBALL);
     if (!res.ok) throw new Error(`${TARBALL}: HTTP ${res.status}`);
     await Bun.write(tgz, await res.arrayBuffer());
+    verifyTarball(tgz, INTEGRITY);
   }
   // run inside the cache dir: GNU tar reads `D:` in an absolute path as a remote host
   await $`tar -xzf package.tgz package/icons.json package/info.json`.cwd(dir).quiet();

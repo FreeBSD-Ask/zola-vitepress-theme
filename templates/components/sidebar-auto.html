@@ -26,8 +26,11 @@
 {% component sidebar.auto_section(section_path: string, depth: integer, nav_key: string, @config, @lang) %}
 {%- set section = get_section(path=section_path, lang=lang, allow_missing=true) -%}
 {%- if section -%}
-{%- set_global has_active = nav_key == section.relative_path -%}
-{%- if not has_active -%}{%- set_global has_active = (<sidebar.auto_has section_path={section_path} nav_key={nav_key} />) is containing(pat="1") -%}{%- endif -%}
+{%- set has_active = nav_key == section.relative_path -%}
+{%- if not has_active -%}
+{%- set active_marker %}{{<sidebar.auto_has section_path={section_path} nav_key={nav_key} />}}{% endset -%}
+{%- set has_active = active_marker | trim != "" -%}
+{%- endif -%}
 {%- set heading_tag = "h" ~ ([depth + 2, 6] | sort | first) -%}
 <div class="VPSidebarItem level-{{ depth }} collapsible{% if has_active %} has-active{% endif %}">
   <div class="item">
@@ -48,8 +51,11 @@
 {% component sidebar.auto_group(section_path: string, nav_key: string, @config, @lang) %}
 {%- set section = get_section(path=section_path, lang=lang, allow_missing=true) -%}
 {%- if section -%}
-{%- set_global has_active = nav_key == section.relative_path -%}
-{%- if not has_active -%}{%- set_global has_active = (<sidebar.auto_has section_path={section_path} nav_key={nav_key} />) is containing(pat="1") -%}{%- endif -%}
+{%- set has_active = nav_key == section.relative_path -%}
+{%- if not has_active -%}
+{%- set active_marker %}{{<sidebar.auto_has section_path={section_path} nav_key={nav_key} />}}{% endset -%}
+{%- set has_active = active_marker | trim != "" -%}
+{%- endif -%}
 <div class="group no-transition">
   <section class="VPSidebarItem level-0 collapsible{% if has_active %} has-active{% endif %}">
     <div class="item">

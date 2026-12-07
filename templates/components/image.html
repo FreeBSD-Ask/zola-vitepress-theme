@@ -3,24 +3,24 @@
    component is opt-in: plain Markdown images keep the reference site's eager
    behaviour. #}
 {% component image(src: string, alt: string = "", caption: string = "", class: string = "", lazy: bool = true, zoom: bool = true, @page = {}) %}
-{%- set_global image_url = src -%}
-{%- set_global image_meta = false -%}
+{%- set image_url = src -%}
+{%- set image_meta = false -%}
 {%- if src is starting_with(pat="http") or src is starting_with(pat="//") -%}
 {%- else -%}
-{%- set_global image_dir = "" -%}
+{%- set image_dir = "" -%}
 {%- if page and page.relative_path -%}
 {%- set parts = page.relative_path | split(pat="/") -%}
 {%- set_global dir_parts = [] -%}
 {%- for part in parts -%}{%- if not loop.last -%}{%- set_global dir_parts = [...dir_parts, part] -%}{%- endif -%}{%- endfor -%}
-{%- if dir_parts | length > 0 -%}{%- set_global image_dir = dir_parts | join(sep="/") ~ "/" -%}{%- endif -%}
+{%- if dir_parts | length > 0 -%}{%- set image_dir = dir_parts | join(sep="/") ~ "/" -%}{%- endif -%}
 {%- endif -%}
 {%- set relative_path = image_dir ~ src -%}
-{%- set_global image_meta = get_image_metadata(path=relative_path, allow_missing=true) -%}
+{%- set image_meta = get_image_metadata(path=relative_path, allow_missing=true) -%}
 {%- if image_meta -%}
-{%- set_global image_url = get_url(path=relative_path, cachebust=true) -%}
+{%- set image_url = get_url(path=relative_path, cachebust=true) -%}
 {%- else -%}
-{%- set_global image_meta = get_image_metadata(path=src, allow_missing=true) -%}
-{%- set_global image_url = get_url(path=src, cachebust=true) -%}
+{%- set image_meta = get_image_metadata(path=src, allow_missing=true) -%}
+{%- set image_url = get_url(path=src, cachebust=true) -%}
 {%- endif -%}
 {%- endif -%}
 {%- if caption -%}<figure{% if class %} class="{{ class }}"{% endif %}>{%- endif -%}

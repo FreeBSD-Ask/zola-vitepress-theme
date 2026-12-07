@@ -191,10 +191,10 @@ b {
   // 盒子会吃掉一大段空白（1920 下盒子 355px、按钮只有 126px）。
   .VPNavBar .content-body > .search {
     flex: 0 0 auto !important;
-    // 左缘对齐正文开头：正文段落有 2em 首行缩进，首字落在正文列左缘再右
-    // 2rem 处；搜索框左缘 = 导航内容起点 + 4rem（示例：1440 下 320+64=384，
-    // 与首字 352+32 重合）。
-    margin-inline: 4rem 0 !important;
+    // 可见搜索框左缘与 H1 左缘（正文列左缘）重合：.blog-search 自带 32px
+    // 左内边距，导航内容起点再加 2rem 正好补齐（示例：1440 下
+    // 288+32+32=352）。
+    margin-inline: 2rem 0 !important;
   }
 
   // 导航菜单贴着右侧动作组左缘、依次向左排列

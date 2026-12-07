@@ -24,13 +24,19 @@
 {% set outline_min = 2 %}
 {% set outline_max = 6 %}
 {% if outline_level is number %}
-{% set_global outline_min = outline_level %}
-{% set_global outline_max = outline_level %}
+{% set outline_min = outline_level %}
+{% set outline_max = outline_level %}
 {% elif outline_level is iterable and outline_level is not string %}
-{% set_global outline_min = outline_level[0] %}
-{% set_global outline_max = outline_level[1] %}
+{% set outline_min = outline_level[0] %}
+{% set outline_max = outline_level[1] %}
 {% endif %}
-{% set has_outline = (<toc.check items={doc.toc} min={outline_min} />) is containing(pat="1") %}
+{# Render the outline once; its presence also decides whether the aside and
+   the mobile outline button exist. A separate "has any heading" probe would
+   ignore `max` and render an empty outline for pages whose headings are all
+   outside the configured range. #}
+{% set outline_html %}{{<toc.items items={doc.toc} min={outline_min} max={outline_max} />}}{% endset %}
+{% set outline_html = outline_html | trim %}
+{% set has_outline = outline_html != "" %}
 {% set nav_key = doc.extra.nav_key | default(value=doc.relative_path) %}
 {% set doc_toc = doc.toc %}
 {% set doc_translations = doc.translations %}

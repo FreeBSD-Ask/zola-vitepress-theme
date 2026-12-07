@@ -1440,7 +1440,7 @@ exclude_selectors:
         check: "zola check"
       },
       devDependencies: {
-        pagefind: "^1.4.0"
+        pagefind: "1.6.0"
       }
     };
     fs.writeFileSync(path.join(this.output, "package.json"), JSON.stringify(packageJson, null, 2) + "\n");

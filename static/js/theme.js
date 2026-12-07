@@ -502,11 +502,10 @@
         for (var unit in clusterEls) {
           if (clusterEls[unit] === child) return;
         }
-        // The site's search box is shifted right by 4rem to line up with the
-        // indented first character. The upstream engine only measures
-        // offsetWidth, which would leave that margin out of the budget and let
-        // the menu overflow into the search field; include the horizontal
-        // margins.
+        // The site's search box carries a left margin so its visible edge lines
+        // up with the H1. The upstream engine only measures offsetWidth, which
+        // would leave that margin out of the budget and let the menu overflow
+        // into the search field; include the horizontal margins.
         var style = getComputedStyle(child);
         fixed += child.offsetWidth +
           (parseFloat(style.marginLeft) || 0) +
@@ -585,7 +584,17 @@
   }
 
   function activateOutlineLink(hash) {
-    var activeLink = hash == null ? null : document.querySelector('.VPDocAside a[href$="' + decodeURIComponent(hash) + '"]');
+    var activeLink = null;
+    if (hash != null) {
+      var id = hash.replace(/^#/, '');
+      try { id = decodeURIComponent(id); } catch (e) { /* keep the raw fragment */ }
+      for (var i = 0; i < outlineLinks.length; i++) {
+        if (outlineLinks[i].getAttribute('href') === '#' + id) {
+          activeLink = outlineLinks[i];
+          break;
+        }
+      }
+    }
     if (activeLink === prevActiveLink) return;
     if (prevActiveLink) prevActiveLink.classList.remove('active');
     prevActiveLink = activeLink;

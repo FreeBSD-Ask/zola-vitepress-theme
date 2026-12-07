@@ -45,6 +45,45 @@ const DOCS: DocSpec[] = [
   },
 ];
 
+/** Read the document list from `--config` (an array or `{ "docs": [...] }`),
+ *  falling back to the demo's three-book list. */
+function loadDocs(configPath?: string): DocSpec[] {
+  if (!configPath) return DOCS;
+  const raw = JSON.parse(fs.readFileSync(path.resolve(configPath), "utf8"));
+  const list = Array.isArray(raw) ? raw : raw.docs;
+  if (!Array.isArray(list) || list.length === 0) {
+    throw new Error(`${configPath}: expected a non-empty array or a "docs" array`);
+  }
+  const seen = new Set<string>();
+  return list.map((entry, index) => {
+    const doc = entry as DocSpec;
+    for (const key of ["slug", "dir", "title", "repo"] as const) {
+      if (typeof doc[key] !== "string" || !doc[key]) {
+        throw new Error(`${configPath}: docs[${index}].${key} is required`);
+      }
+    }
+    if (seen.has(doc.slug)) {
+      throw new Error(`${configPath}: duplicate slug "${doc.slug}"`);
+    }
+    seen.add(doc.slug);
+    // slug becomes a directory under content/static and a toc file name;
+    // dir is joined under --sources. Reject separators and dot segments.
+    if (!/^[A-Za-z0-9][A-Za-z0-9_-]*$/.test(doc.slug)) {
+      throw new Error(`${configPath}: docs[${index}].slug must be a single safe path segment`);
+    }
+    if (
+      !/^[A-Za-z0-9][A-Za-z0-9._-]*(?:\/[A-Za-z0-9][A-Za-z0-9._-]*)*$/.test(doc.dir) ||
+      doc.dir.split("/").some((part) => part === "." || part === "..")
+    ) {
+      throw new Error(`${configPath}: docs[${index}].dir must stay under --sources`);
+    }
+    if (doc.assets && doc.assets !== "all" && doc.assets !== "referenced") {
+      throw new Error(`${configPath}: docs[${index}].assets must be "all" or "referenced"`);
+    }
+    return doc;
+  });
+}
+
 function parseArgs(argv: string[]) {
   const args: Record<string, string> = {};
   for (let i = 0; i < argv.length; i++) {
@@ -64,6 +103,17 @@ function parseArgs(argv: string[]) {
 
 function ensureDir(dir: string) {
   fs.mkdirSync(dir, { recursive: true });
+}
+
+function escapeToml(value: string) {
+  return JSON.stringify(value);
+}
+
+/** True when `child` is `parent` or lives under it (lexical check). */
+function isSameOrInside(child: string, parent: string) {
+  const c = path.resolve(child);
+  const p = path.resolve(parent);
+  return c === p || c.startsWith(p + path.sep);
 }
 
 function walkFiles(root: string, predicate: (file: string) => boolean) {
@@ -154,6 +204,8 @@ function normalizeAnchors(contentRoot: string) {
       const hash = rawTarget.indexOf("#");
       if (hash < 0) return whole;
       const target = rawTarget.slice(0, hash);
+      // Only internal `@/…` links have heading targets to remap.
+      if (/^(?:[a-z][a-z0-9+.-]*:|\/\/)/i.test(target)) return whole;
       const fragment = decodeURIComponent(rawTarget.slice(hash + 1));
       // GitBook 的锚点有 `id-23.3.16.-...`、`a.2.6.-...`、`35511-...`
       // 几种形式；前两种带编号，第三种把编号里的点省掉了。
@@ -193,12 +245,65 @@ function softenEmptyLinks(contentRoot: string) {
   return count;
 }
 
+/**
+ * GitBook 书稿里偶有链接大小写与磁盘文件名不一致（例如 `11-Why_UNIX.md`
+ * 指向 `11-Why_Unix.md`）。Windows 不区分大小写，Linux 会直接找不到文件；
+ * 构建前按实际文件名把书稿内的链接改回正确大小写。
+ */
+function normalizeSourceCase(sourceDir: string) {
+  const files = walkFiles(sourceDir, () => true).map((file) =>
+    path.relative(sourceDir, file).split(path.sep).join("/"),
+  );
+  const byLower = new Map<string, string>();
+  const conflicts = new Set<string>();
+  for (const file of files) {
+    const key = file.toLowerCase();
+    if (byLower.has(key) && byLower.get(key) !== file) {
+      conflicts.add(key);
+    } else {
+      byLower.set(key, file);
+    }
+  }
+  let fixed = 0;
+  for (const file of files.filter((name) => name.endsWith(".md"))) {
+    const abs = path.join(sourceDir, file);
+    const text = fs.readFileSync(abs, "utf8");
+    const dir = path.posix.dirname(file);
+    const next = text.replace(/\]\(([^)\s]+)\)/g, (whole, raw: string) => {
+      if (/^(?:[a-z][a-z0-9+.-]*:|\/\/|#|@\/)/i.test(raw)) return whole;
+      const clean = raw.split("#")[0].split("?")[0];
+      if (!clean) return whole;
+      let decoded: string;
+      try {
+        decoded = decodeURIComponent(clean);
+      } catch {
+        return whole;
+      }
+      const resolved = path.posix.normalize(
+        path.posix.join(dir === "." ? "" : dir, decoded),
+      );
+      const key = resolved.toLowerCase();
+      if (conflicts.has(key)) return whole;
+      const actual = byLower.get(key);
+      if (!actual || actual === resolved) return whole;
+      fixed++;
+      return `](${actual}${raw.slice(clean.length)})`;
+    });
+    if (next !== text) fs.writeFileSync(abs, next);
+  }
+  for (const key of conflicts) {
+    console.warn(`warning: case-insensitive path conflict: ${key}`);
+  }
+  return fixed;
+}
+
 function writeSiteFiles(options: {
   output: string;
   baseUrl: string;
   themeRoot: string;
+  docs: DocSpec[];
 }) {
-  const { output, baseUrl, themeRoot } = options;
+  const { output, baseUrl, themeRoot, docs } = options;
   const feedUrl = baseUrl ? `${baseUrl}/feed.rss` : "";
 
   fs.writeFileSync(
@@ -212,7 +317,7 @@ template = "index.html"
 
 这里汇总 FreeBSD 中文社区维护的中文文档：
 
-${DOCS.map((doc) => `- [《${doc.title}》](@/${doc.slug}/_index.md)`).join("\n")}
+${docs.map((doc) => `- [《${doc.title}》](@/${doc.slug}/_index.md)`).join("\n")}
 
 每本书都有独立的目录树；顶部导航可以在文档之间切换。搜索框会检索全部文档。
 `,
@@ -222,7 +327,7 @@ ${DOCS.map((doc) => `- [《${doc.title}》](@/${doc.slug}/_index.md)`).join("\n"
     path.join(output, "toc.json"),
     JSON.stringify(
       {
-        groups: DOCS.map((doc) => ({
+        groups: docs.map((doc) => ({
           title: `《${doc.title}》`,
           items: [
             {
@@ -238,7 +343,7 @@ ${DOCS.map((doc) => `- [《${doc.title}》](@/${doc.slug}/_index.md)`).join("\n"
   );
 
   const zola = `# 由 bin/build-multidoc-demo.ts 生成，请勿手工修改。
-base_url = "${baseUrl}"
+base_url = ${escapeToml(baseUrl)}
 title = "FreeBSD 中文文档"
 description = "FreeBSD 中文社区多文档演示"
 default_language = "zh-CN"
@@ -284,14 +389,14 @@ logo = "logo.svg"
 logo_width = 24
 logo_height = 24
 favicon = "favicon.ico"
-feed_url = "${feedUrl}"
+feed_url = ${escapeToml(feedUrl)}
 outline_level = "deep"
 pagefind = true
 math = true
 lightbox = true
 copy_code = true
 nav = [
-${DOCS.map((doc) => `  { text = "${doc.title.replace(/"/g, '\\"')}", link = "@/${doc.slug}/_index.md" },`).join("\n")}
+${docs.map((doc) => `  { text = ${escapeToml(doc.title)}, link = "@/${doc.slug}/_index.md" },`).join("\n")}
   { text = "FreeBSD 中文社区", link = "https://bsdcn.org" },
   { text = "视频教程Ⅰ", link = "https://www.bilibili.com/video/BV1Qji2YLEgS/" },
 ]
@@ -314,7 +419,7 @@ social_links = [
       {
         private: true,
         type: "module",
-        devDependencies: { pagefind: "^1.6.0" },
+        devDependencies: { pagefind: "1.6.0" },
       },
       null,
       2,
@@ -329,24 +434,39 @@ async function main() {
   const output = path.resolve(args.output || "demo");
   const baseUrl = (args["base-url"] || "").replace(/\/$/, "");
   const preset = path.resolve(args.preset || path.join(themeRoot, "presets", "freebsd.json"));
+  const docs = loadDocs(args.config);
 
-  if (output === path.parse(output).root || output === process.cwd()) {
+  // The script deletes the output tree before rebuilding it. Refuse outputs
+  // that would remove the working copy, the theme or the book sources.
+  if (
+    output === path.parse(output).root ||
+    output === process.cwd() ||
+    isSameOrInside(process.cwd(), output) ||
+    isSameOrInside(themeRoot, output) ||
+    isSameOrInside(sources, output) ||
+    isSameOrInside(output, sources)
+  ) {
     throw new Error(`refusing to remove unsafe output directory: ${output}`);
   }
   fs.rmSync(output, { recursive: true, force: true });
   ensureDir(path.join(output, "content"));
   ensureDir(path.join(output, "static"));
 
-  const allSlugs = DOCS.map((doc) => doc.slug);
+  const allSlugs = docs.map((doc) => doc.slug);
   const workRoot = path.join(output, ".build");
   ensureDir(workRoot);
 
   try {
-    for (const doc of DOCS) {
+    for (const doc of docs) {
       const source = path.join(sources, doc.dir);
+      if (!isSameOrInside(source, sources)) {
+        throw new Error(`${doc.title}: source escapes --sources: ${doc.dir}`);
+      }
       if (!fs.existsSync(path.join(source, "SUMMARY.md"))) {
         throw new Error(`${doc.title}: SUMMARY.md not found in ${source}`);
       }
+      const caseFixes = normalizeSourceCase(source);
+      if (caseFixes) console.log(`  normalized ${caseFixes} case-sensitive link(s)`);
       const work = path.join(workRoot, doc.slug);
       console.log(`\n==> ${doc.title} (${doc.repo})`);
       const command = [
@@ -394,7 +514,7 @@ async function main() {
 
     // 站点级图标取自第一本书的 static 根目录。
     for (const name of ["favicon.ico", "logo.svg"]) {
-      const file = path.join(workRoot, DOCS[0].slug, "static", name);
+      const file = path.join(workRoot, docs[0].slug, "static", name);
       if (fs.existsSync(file)) fs.copyFileSync(file, path.join(output, "static", name));
     }
 
@@ -408,7 +528,7 @@ async function main() {
       for (const sample of anchors.samples) console.log(`  - ${sample}`);
     }
 
-    writeSiteFiles({ output, baseUrl, themeRoot });
+    writeSiteFiles({ output, baseUrl, themeRoot, docs });
     console.log(`\nMulti-document site generated at ${output}`);
   } finally {
     fs.rmSync(workRoot, { recursive: true, force: true });

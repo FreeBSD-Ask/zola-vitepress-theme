@@ -1,0 +1,130 @@
+# AGENTS.md
+
+本文件为 AI 编码代理（Claude Code、ZCode 等）在本仓库工作时提供指导。开始修改前先读完本文件；涉及模板、配置或安全边界时，以本文件与源码为准，不要凭对 VitePress 的记忆臆测 Zola 行为。
+
+## 项目定位
+
+`zola-vitepress-theme` 是把 FreeBSD 中文社区使用的 VitePress 2 默认主题迁移到 [Zola](https://www.getzola.org/) 的文档/书籍主题，并附带 GitBook（`SUMMARY.md`）→ Zola 转换器。仓库同时是一个可直接构建的演示站点。
+
+- **运行时**：Zola 0.23.6（模板引擎为 Tera 2.4.0）、Sass、原生 ES2020（无打包步骤）、Pagefind 1.x。
+- **脚本运行时**：Bun。不要用 Node.js/npm 执行仓库脚本。
+- **演示站**：<https://docs.bsdcn.org/zola-vitepress-theme/>，由 `.github/workflows/pages.yml` 检出 `FreeBSD-Ask/FreeBSD-Ask` 书稿、用转换器生成站点后发布。
+- **许可**：BSD-2-Clause。第三方资源与许可记录在 `THIRD-PARTY-NOTICES.md` 与 `licenses/`。
+
+## 目录结构
+
+| 路径 | 说明 |
+| ---- | ---- |
+| `theme.toml` | 主题元数据、`min_version`、全部 `[extra]` 默认值与内置中英文界面文案 |
+| `templates/` | Tera 页面模板；`components/` 为全局组件，`partials/` 为页面级片段 |
+| `sass/` | 主题样式；`sass/vendor/` 是上游无作用域样式表的逐字副本，由脚本同步 |
+| `static/` | 运行时资源：`css/fonts.css`、`fonts/`、`js/theme.js`、`js/search.js`、`js/medium-zoom.min.js`、`js/mathjax/` |
+| `bin/gitbook2zola.ts` | GitBook → Zola 转换器（生成 `toc.json`、页面 front matter、配置与构建脚本） |
+| `bin/build-multidoc-demo.ts` | 把多本 GitBook 合并成一个 Zola 站点（`content/<slug>/`、`static/<slug>/`、`toc.doc.<slug>.json`） |
+| `bin/sync-vendor-css.ts` | 从固定版本 npm 包同步 `sass/vendor/*.scss`，支持 `--check` |
+| `bin/build-fonts.ts` | 从固定版本 npm 包重建字体与 `static/css/fonts.css`，支持 `--check` |
+| `bin/build-icons.ts` | 从固定版本 Simple Icons 生成 `vpi-simple-icons-*`，支持 `--check` |
+| `bin/check-ui-strings.ts` | 校验 `theme.toml`、`zola.toml`、转换器与模板默认表的界面文案键集一致 |
+| `content/`、`zola.toml`、`build.ts` | 演示站点（主题仓库本身即可构建） |
+| `presets/` | 站点预设，例如 `presets/freebsd.json` |
+
+`public/`、`demo/`、`.cache/`、`node_modules/` 都是构建产物或缓存，已忽略，不要提交。
+
+## 环境与常用命令
+
+本机 Zola 不在 `PATH` 中，二进制位于工作区根目录 `../tools/zola.exe`。在 Git Bash 中可这样运行：
+
+```sh
+# 安装依赖（Bun）
+bun install
+
+# 完整构建：zola build → 复制 feed.rss 别名 → Pagefind 索引
+PATH="/d/zola-vitepress-theme/tools:$PATH" bun run build
+
+# 开发服务器
+PATH="/d/zola-vitepress-theme/tools:$PATH" bun run serve
+
+# 内部链接检查
+PATH="/d/zola-vitepress-theme/tools:$PATH" zola check --skip-external-links
+
+# 生成资源是否与固定上游版本一致（CI 会跑）
+bun run bin/sync-vendor-css.ts --check
+bun run bin/build-fonts.ts --check
+bun run bin/build-icons.ts --check
+bun run bin/check-ui-strings.ts
+```
+
+转换器的最小用法：
+
+```sh
+bun run bin/gitbook2zola.ts \
+  --source ../FreeBSD-Ask \
+  --output ../site \
+  --base-url https://docs.bsdcn.org \
+  --preset presets/freebsd.json \
+  --theme-path .
+```
+
+`--output` 非空时必须显式加 `--force`；该操作会删除输出目录中除 `themes/` 外的内容。不要把 `--output` 指向仓库根目录或任何源码目录。
+
+多文档演示站（Pages 使用同一入口）：
+
+```sh
+bun run bin/build-multidoc-demo.ts \
+  --sources ../sources \
+  --output ../demo \
+  --base-url https://docs.bsdcn.org/zola-vitepress-theme \
+  --theme-path . \
+  --config docs.json
+```
+
+不传 `--config` 时使用脚本内置的 `DOCS`（`book`/`handbook`/`journal` 三本）。`--config` 接受数组或 `{ "docs": [...] }`；`slug` 必须是单段安全字符，`dir` 必须是 `--sources` 下的安全相对路径。每本书的侧栏写到 `toc.doc.<slug>.json`，主题按当前页面顶层目录读取；单文档站点仍使用 `toc.<lang>.json`/`toc.json`。
+
+该脚本会**先删除整个输出目录**再重建，并检查输出不能包含工作目录、主题目录或书稿源目录；新增目录参数时沿用 `isSameOrInside()` 保护。
+
+## 模板层（Tera 2）
+
+Zola 的模板引擎就是 Tera，本仓库的 `.html` 模板全部由 Tera 2.4.0 渲染。Zola 0.23 起：
+
+- **宏与 shortcode 已删除**：不要再写 `{% macro %}`、`{% import %}`、`templates/shortcodes/`。可复用标记一律写成全局组件：`{% component name(args) %}…{% endcomponent name %}`，调用 `{{<name args />}}` 或 `{% <name> %}body{% </name> %}`。
+- **组件是封闭且卫生的**：只能访问显式参数；需要 `config`、`lang` 时在参数表声明 `@config`、`@lang` 隐式参数。`min_version = "0.23.6"` 正是隐式参数（Tera 2.4.0）的下限，不要下调。
+- **组件没有返回值**：需要“取值”时用 `{% set value %}{{<component … />}}{% endset %}` 捕获；不要把可复用逻辑写成输出 `1` 再用 `is containing` 判断的字符串协议，除非确实无法用模板表达式表达，并在旁边注释原因。
+- **继承**：页面模板 `{% extends "base.html" %}`，只覆盖 `title`、`description`、`page`、`scripts` 等 block。主题模板内部只能写 `base.html` 这类相对模板名，不能写 `themes/<name>/templates/...`，否则站点无法覆盖。
+- **include 与组件**：`include` 共享调用方上下文，适合页面骨架（`partials/document.html`）；有参数边界的局部标记用组件。不要在 `include` 中依赖未声明的隐式变量，新增变量时优先改成组件参数。
+- **严格未定义**：访问未定义字段会直接构建失败。先 `is defined`，再用 `default(value=…)` 或 `get(key=…, default=…)`；不要用 `int`/`float` 过滤器传默认值（Tera 2 已移除该用法）。
+- **自动转义**：`.html`/`.htm`/`.xml` 默认转义。`| safe` 只允许用于：已经过 `escape_xml` 的 feed 值、Zola 渲染好的 `page.content`/`section.content`、模板作者控制的静态 SVG、或由 `get_url`/`get_page` 等函数返回并已确认安全的 URL。新增 `| safe` 必须在同一行或紧邻注释说明信任来源。
+- **JS/CSS 上下文**：Tera 不做上下文相关转义。不要把 `config` 或 `extra` 直接插进 `<script>` 字符串；必须嵌入时用 `json_encode`（Zola 注册的 Tera 过滤器），不要用裸 `{{ }}`。
+- **Tera 2 表达式**：优先使用 map 字面量、`...` 展开、切片、三元表达式、列表推导、带过滤器的 `{% set %}…{% endset %}`，而不是反复 `set_global`。`set_global` 只用于跨循环迭代累积状态；在组件内它只影响组件作用域，不会泄漏给调用方。
+- **不存在 `include ignore missing`**：可选数据文件用 `load_data(path=…, required=false)`；可选页面/分节用 `get_page`/`get_section` 的 `allow_missing=true`。
+
+## 配置与主题契约
+
+- `theme.toml` 的 `[extra]` 会与站点 `[extra]` **递归合并**，站点标量优先。主题默认值必须保持可被单键覆盖，不要把整张表写死。
+- 演示站 `zola.toml` 与转换器生成的配置要写出全部主题选项，作为可复制的完整参考；新增选项时三处（`theme.toml`、演示站 `zola.toml`、`bin/gitbook2zola.ts` 的 `uiStrings`/`extraLines`）与 `bin/check-ui-strings.ts` 必须同步。
+- 界面文案的查找顺序是 `extra.i18n.<lang>.<key>` → `extra.<key>` → 模板内置默认表。新增文案键必须同时更新 `templates/components/i18n.html` 的默认表，否则脱离 `theme.toml` 复制模板时会缺键。
+- 代码高亮约定：`[markdown.highlighting] style = "inline"`、`add_color_scheme = false`、`data_attr_position = "pre"`。代码块直接作用于 Zola 的 `pre.giallo`，语言标签读 `data-label`（转换器写入原始别名）并回退 `data-lang`，复制按钮由 `static/js/theme.js` 追加。不要改回需要包装 DOM 的方案。
+- 主题 Sass 由 Zola **无条件编译**（只要 `themes/<name>/sass` 存在）；站点的 `compile_sass` 只控制站点自己的 `sass/`。README 让使用者写 `false` 是正确的，不要“修正”成 `true`。
+- `feed_filenames` 同时是模板名，但 Zola 模板加载器只接受 `html/xml/md/txt/json/ics` 扩展名，无法直接输出 `feed.rss`；`build.ts` 负责把 `public/feed.xml` 复制成 `public/feed.rss`，不要删除这一步。
+- Pagefind 默认关闭。没有索引时渲染搜索框会产生“点不动的搜索”，演示站、转换器与 Pages 构建才显式开启。搜索索引由 `bun x pagefind --site public` 生成，`pagefind.yml` 的排除选择器不要删。
+- 字体、图标、vendor CSS 都是生成物：只改 `bin/` 脚本或 `sass/_custom.scss` 等适配层，然后重新生成；不要手改 `sass/vendor/*.scss`、`static/css/fonts.css`、`static/fonts/*`、`static/js/mathjax/*`。
+- MathJax 必须本地化：`static/js/mathjax/` 随主题分发，`loader.paths.fonts` 指向本地副本；不要引入 CDN。数学检测会先剔除 `<pre>`/`<code>`，避免 shell 提示符 `$` 误触发，这个逻辑不要简化。
+- 多语言使用 Zola 原生 `languages`：当前语言自己的 `[translations]` 不在模板上下文中，因此显示名放 `extra.language_names`，逐语言文案放 `extra.i18n.<lang>`；`hreflang` 只对真实译文输出，回退首页不算译文。`@/` 导航链接缺译文时回退默认语言，任何语言都不存在时隐藏。
+- 品牌中立：主题源码与注释不出现 VitePress、Vue 字样。例外仅限仓库/主题名 `zola-vitepress-theme`、npm 包坐标与 tarball URL、`theme.toml [original]`、README/CHANGELOG/content 文档、`licenses/` 与 `THIRD-PARTY-NOTICES.md`。提交前用 `rg -i "vitepress|vue"` 复核并说明剩余命中。
+
+## 安全约定
+
+- **信任边界**：站点配置、`toc.json`、`content/` Markdown 由站点作者控制，属于可信输入；但主题仍要避免把配置值直接拼进 HTML/JS 属性或 URL scheme 而不校验。页面 Markdown 允许原始 HTML 是 Zola 的既有能力，不要假装主题能消毒作者内容。
+- **输出转义**：默认依赖 Tera 自动转义；`innerHTML` 只允许出现在 Pagefind 摘要渲染处，并且必须先经过 `sanitizeExcerpt()` 的白名单清洗（只保留无属性的 `<mark>`）。其他 DOM 写入用 `textContent`/`createElement`。
+- **URL**：外部链接统一 `target="_blank" rel="noopener noreferrer"`；可点击的配置 URL 要限制为 `http(s):`、`mailto:`、根相对或协议相对路径，不要放行 `javascript:`/`data:`/`vbscript:`。转换器已有 `SAFE_EXTERNAL_RE`/`UNSAFE_SCHEME_RE`，新增入口沿用。
+- **路径**：转换器所有读写路径都要经过 `resolveInside()` 或等价的目录包含校验；`--force` 的输出目录保护不能删。构建脚本下载的 npm 包必须固定版本；若改动下载逻辑，优先校验 registry 提供的 `dist.integrity`。
+- **脚本完整性**：`main.css`、`fonts.css`、`theme.js`、`search.js`、medium-zoom 通过 `get_hash()` 输出 SRI，并用 `cachebust=true`；`extra.integrity = false` 只用于 CDN/代理会改写资源的部署。新增 `<script>`/`<link rel="stylesheet">` 时保持同样处理；不要引入运行时第三方 CDN。
+- **CI 权限**：`ci.yml` 只需 `contents: read`；`pages.yml` 需要 `pages: write` 与 `id-token: write`。Actions 一律固定到 commit SHA，checkout 设 `persist-credentials: false`。不要在 PR 工作流中暴露 secrets。
+
+## 修改流程
+
+1. 先读 `README.md`、`CHANGELOG.md` 与相关模板/脚本，再动手；涉及上游行为时，以 `vitepress-src/`（VitePress 2.0.0-alpha.21）与线上站为准，不凭记忆。
+2. 修改后至少运行 `zola check --skip-external-links` 与 `bun run build`；涉及生成资源时再跑三个 `--check` 脚本与 `bin/check-ui-strings.ts`。
+3. 一次改动只做一件事；新增选项、修复行为、重构分别提交。提交信息用中文一行简述，例如“修正导航根相对链接的回退”。
+4. 直接提交到 `main`；未经用户明确要求不要 push、不要 force。不要提交 `public/`、`demo/`、`.cache/`、日志、截图或临时文件。
+5. 行为或配置变化同步更新 `README.md` 与 `CHANGELOG.md`；涉及许可或第三方来源时同步 `THIRD-PARTY-NOTICES.md`。
+6. 不要为了“看起来像 VitePress”引入非必要 hack。Zola 没有的运行时能力（Vue 组件、客户端路由、按需编译）应通过静态 HTML/CSS/原生 JS 的等价实现解决；无法等价时在 README 的“与 VitePress 的差异”中明确记录。

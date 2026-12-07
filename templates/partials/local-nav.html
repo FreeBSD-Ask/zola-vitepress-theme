@@ -16,7 +16,7 @@
           <a class="top-link" href="#" data-return-top>{{<t key="return_to_top_label" />}}</a>
         </div>
         <div class="outline">
-          <ul class="VPDocOutlineItem nested">{{<toc.items items={doc_toc} min={outline_min} max={outline_max} />}}</ul>
+          <ul class="VPDocOutlineItem nested">{{ outline_html | safe }}</ul>
         </div>
       </div>
       {% else %}

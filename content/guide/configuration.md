@@ -86,9 +86,17 @@ edit_path = "guide/configuration.md"
 | `math` | 布尔 | `true` | 是否启用 MathJax；页面/分区 `[extra] math = false/true` 可覆盖，正文检测到公式分隔符才加载 |
 | `lightbox` | 布尔 | `true` | 是否启用图片缩放；页面/分区可覆盖；链接图片不接管，`data-no-zoom` 可单独关闭 |
 | `copy_code` | 布尔 | `true` | 是否为代码块追加复制按钮；页面/分区可覆盖 |
+| `integrity` | 布尔 | `true` | 为本地 CSS/JS 输出 SRI；CDN 或代理会改写资源时设为 `false` |
 | `pagefind` | 布尔 | `false` | 是否渲染搜索界面；启用后需在 `zola build` 之后运行 `pagefind --site public` |
 | `analytics_google` | 字符串 | 空 | Google Analytics 的 `G-` id；空则不加载 |
 | `analytics_google_loader` | 字符串 | 空 | gtag 加载脚本的 id；空则同 `analytics_google` |
+
+## 安全
+
+- 本地 `main.css`、`fonts.css`、`theme.js`、`search.js` 与 medium-zoom 默认带 `integrity`（sha384）与 `crossorigin`；`integrity = false` 仅用于 CDN/代理会改写资源的部署。
+- 主题不使用运行时第三方 CDN；MathJax、Pagefind 与 medium-zoom 均随主题分发。Google Analytics 仅在配置 `analytics_google` 后加载。
+- 转换器会拒绝逃出源目录/输出目录的路径，并过滤 `javascript:`、`data:`、`vbscript:`、`file:` 链接；导入的书稿仍应视为可信内容（Zola 会渲染 Markdown 中的原始 HTML）。
+- 主题不内置 CSP：内联脚本、MathJax 与 Pagefind 的动态导入使严格 CSP 需要按站点定制；需要时在托管层添加。
 
 ## 设置优先级
 

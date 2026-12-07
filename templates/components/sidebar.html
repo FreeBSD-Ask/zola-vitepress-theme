@@ -24,7 +24,7 @@
 {% elif is_external %}<div class="VPSidebarItem level-{{ depth }} collapsible is-link">
   <div class="item">
     <div class="indicator"></div>
-    <a class="VPLink link link vp-external-link-icon" href="{{ item.href | safe }}" target="_blank" rel="noreferrer">
+    <a class="VPLink link link vp-external-link-icon" href="{{ item.href | safe }}" target="_blank" rel="noopener noreferrer">
       <p class="text"><bdi>{{ title }}</bdi></p>
     </a>
   </div>

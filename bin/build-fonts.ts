@@ -13,6 +13,7 @@
  * sass/_custom.scss so they stay readable and overridable.
  */
 import { $ } from "bun";
+import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 
@@ -25,12 +26,23 @@ const SOURCES = {
   upstream: {
     spec: "vitepress@2.0.0-alpha.21",
     tarball: "https://registry.npmjs.org/vitepress/-/vitepress-2.0.0-alpha.21.tgz",
+    integrity: "sha512-b2PFPIw2mVfxDi490FhSq4AlkFi17b9lofLCqWfH4uPKz/dF4oy2C9vBpP2r7l7hl2hc5BG7OTRPvRFfRzF7MA==",
   },
   lxgw: {
     spec: "lxgw-wenkai-screen-web@1.530.0",
     tarball: "https://registry.npmjs.org/lxgw-wenkai-screen-web/-/lxgw-wenkai-screen-web-1.530.0.tgz",
+    integrity: "sha512-E7gsH4/TpQpUtoRmjjQpKcHwELOW7zwnsC2cR+g1kSofCLb1qNEzcLmQckMb44NCiwEubDG8UpYGham9qr8U+g==",
   },
 } as const;
+
+function verifyTarball(file: string, integrity: string) {
+  const [algorithm, expected] = integrity.split("-", 2);
+  const actual = createHash(algorithm).update(fs.readFileSync(file)).digest("base64");
+  if (actual !== expected) {
+    fs.rmSync(file, { force: true });
+    throw new Error(`${path.basename(file)}: integrity mismatch (expected ${integrity})`);
+  }
+}
 
 function arg(name: string) {
   const i = process.argv.indexOf(`--${name}`);
@@ -39,17 +51,19 @@ function arg(name: string) {
 const check = process.argv.includes("--check");
 
 async function fetchSource(key: keyof typeof SOURCES) {
-  const { spec, tarball } = SOURCES[key];
+  const { spec, tarball, integrity } = SOURCES[key];
   const dir = path.join(CACHE, key);
   const root = path.join(dir, "package");
+  const tgz = path.join(dir, "package.tgz");
+  if (fs.existsSync(tgz)) verifyTarball(tgz, integrity);
   if (fs.existsSync(path.join(dir, ".complete"))) return root;
   fs.mkdirSync(dir, { recursive: true });
-  const tgz = path.join(dir, "package.tgz");
   if (!fs.existsSync(tgz)) {
     console.log(`download ${spec}`);
     const res = await fetch(tarball);
     if (!res.ok) throw new Error(`${tarball}: HTTP ${res.status}`);
     await Bun.write(tgz, await res.arrayBuffer());
+    verifyTarball(tgz, integrity);
   }
   // run inside the cache dir: GNU tar reads `D:` in an absolute path as a remote host
   await $`tar -xzf package.tgz`.cwd(dir).quiet();

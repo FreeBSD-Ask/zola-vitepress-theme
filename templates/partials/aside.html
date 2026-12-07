@@ -9,7 +9,7 @@
           <div class="content">
             <div class="outline-marker"></div>
             <div class="outline-title" id="doc-outline-aria-label" role="heading" aria-level="2">{{<t key="outline_label" />}}</div>
-            <ul class="VPDocOutlineItem root">{{<toc.items items={doc_toc} min={outline_min} max={outline_max} />}}</ul>
+            <ul class="VPDocOutlineItem root">{{ outline_html | safe }}</ul>
           </div>
         </nav>
         <div class="spacer"></div>

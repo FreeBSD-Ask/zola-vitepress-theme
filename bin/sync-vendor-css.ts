@@ -18,6 +18,7 @@
  * byte-for-byte reproducible from the pinned package.
  */
 import { $ } from "bun";
+import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 
@@ -25,8 +26,20 @@ const root = path.dirname(path.dirname(Bun.fileURLToPath(import.meta.url)));
 const CACHE = path.join(root, ".cache", "vendor-css");
 const SPEC = "vitepress@2.0.0-alpha.21";
 const TARBALL = "https://registry.npmjs.org/vitepress/-/vitepress-2.0.0-alpha.21.tgz";
+// npm dist.integrity for the pinned tarball. Verified before extraction so a
+// tampered cache or registry response cannot inject files into sass/vendor.
+const INTEGRITY = "sha512-b2PFPIw2mVfxDi490FhSq4AlkFi17b9lofLCqWfH4uPKz/dF4oy2C9vBpP2r7l7hl2hc5BG7OTRPvRFfRzF7MA==";
 const STYLES = "dist/client/theme-default/styles";
 const OUT = path.join(root, "sass", "vendor");
+
+function verifyTarball(file: string, integrity: string) {
+  const [algorithm, expected] = integrity.split("-", 2);
+  const actual = createHash(algorithm).update(fs.readFileSync(file)).digest("base64");
+  if (actual !== expected) {
+    fs.rmSync(file, { force: true });
+    throw new Error(`${path.basename(file)}: integrity mismatch (expected ${integrity})`);
+  }
+}
 
 const FILES: Array<[string, string]> = [
   ["vars.css", "_vars.scss"],
@@ -41,14 +54,16 @@ const check = process.argv.includes("--check");
 
 async function packageRoot() {
   const marker = path.join(CACHE, ".complete");
+  const tgz = path.join(CACHE, "package.tgz");
+  if (fs.existsSync(tgz)) verifyTarball(tgz, INTEGRITY);
   if (fs.existsSync(marker)) return path.join(CACHE, "package");
   fs.mkdirSync(CACHE, { recursive: true });
-  const tgz = path.join(CACHE, "package.tgz");
   if (!fs.existsSync(tgz)) {
     console.log(`download ${SPEC}`);
     const res = await fetch(TARBALL);
     if (!res.ok) throw new Error(`${TARBALL}: HTTP ${res.status}`);
     await Bun.write(tgz, await res.arrayBuffer());
+    verifyTarball(tgz, INTEGRITY);
   }
   // run inside the cache dir: GNU tar reads `D:` in an absolute path as a remote host
   await $`tar -xzf package.tgz`.cwd(CACHE).quiet();

@@ -20,7 +20,7 @@
 {% set_global is_translation = false %}
 {% for t in translations %}{% set t_lang = t.lang | default(value=config.default_language) %}{% if t_lang == code %}{% set_global href = t.permalink %}{% set_global is_translation = true %}{% endif %}{% endfor %}
 {% if not href %}
-{% set_global home = get_section(path="_index.md", lang=code, allow_missing=true) %}
+{% set home = get_section(path="_index.md", lang=code, allow_missing=true) %}
 {% if home %}{% set_global href = home.permalink %}{% endif %}
 {% endif %}
 {% if href %}{% if place == "menu" %}<li class="VPMenuLink"><a class="VPLink link" href="{{ href | safe }}" lang="{{ code }}"{% if is_translation %} hreflang="{{ code }}" rel="alternate"{% endif %} dir="{{ text_direction(lang=code) }}"><span dir="auto">{{<lang.label code={code} />}}</span></a></li>{% else %}<li class="item"><a class="VPLink link" href="{{ href | safe }}" lang="{{ code }}"{% if is_translation %} hreflang="{{ code }}" rel="alternate"{% endif %} dir="{{ text_direction(lang=code) }}">{{<lang.label code={code} />}}</a></li>{% endif %}{% endif %}

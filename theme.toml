@@ -106,6 +106,8 @@ math = true
 lightbox = true
 # Add a copy button to fenced code blocks (page/section can override).
 copy_code = true
+# Add SRI (sha384) to local CSS/JS. Disable if a CDN/proxy rewrites assets.
+integrity = true
 # Pagefind needs a post-build `pagefind --site public` run. It is opt-in so a
 # plain `zola build` never shows a search box without an index behind it.
 pagefind = false

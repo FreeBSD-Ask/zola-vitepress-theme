@@ -12,9 +12,10 @@
 - 页面 → 最近 section → 站点的三级设置覆盖（MathJax、lightbox、复制按钮、目录层级）
 - Open Graph/Twitter 卡片、真实译文 `hreflang` 与 404 `noindex`
 - 可选 `image` 组件：同目录资源、宽高、懒加载与图注
+- 本地 CSS/JS 默认 SRI（可关闭）、外链 `noopener noreferrer`
 - 兼容 VitePress 的标题编号与锚点 ID
 
-演示站点：<https://docs.bsdcn.org/zola-vitepress-theme/>。`.github/workflows/pages.yml` 把《FreeBSD 从入门到跑路》、《FreeBSD 中文手册》与《FreeBSD 期刊》三个 GitBook 仓库分别转换，再合并成一个多文档 Zola 站点发布；顶部导航与 Pagefind 搜索覆盖全部文档，左侧栏按当前文档切换。
+演示站点：<https://docs.bsdcn.org/zola-vitepress-theme/>。`.github/workflows/pages.yml` 只把《FreeBSD 从入门到跑路》转换成 Zola 单书站点，用于主题渲染与交互测试；多文档正式聚合由 [FreeBSD-Ask.github.io](https://github.com/FreeBSD-Ask/FreeBSD-Ask.github.io) 构建并部署到 Vercel。
 
 ## 快速开始
 
@@ -150,17 +151,20 @@ bun run bin/gitbook2zola.ts \
 
 根 `content/_index.md` 和 `toc.json` 作为文档入口；导航里的 `@/<slug>/_index.md` 指向各书首页。主题优先读取 `toc.doc.<slug>.json`，没有时回退 `toc.<lang>.json` 或 `toc.json`，所以单文档站点不受影响。
 
-仓库里的 `bin/build-multidoc-demo.ts` 是演示站的现成实现：
+仓库里的 `bin/build-multidoc-demo.ts` 是现成实现，默认转换 `book/`、`handbook/`、`journal/` 三本，也可以用 `--config` 指定任意文档清单：
 
 ```sh
 bun run bin/build-multidoc-demo.ts \
   --sources sources \
   --output demo \
   --base-url https://example.com/docs \
-  --theme-path .
+  --theme-path . \
+  --config docs.json
 ```
 
-`--sources` 下按 `book/`、`handbook/`、`journal/` 放三个含 `SUMMARY.md` 的 GitBook 仓库。脚本会分别转换、合并 `content/` 与 `static/`、重写 `@/` 链接、生成每本书的 `toc.doc.<slug>.json`，并把旧书稿里的 GitBook 锚点（`#id-23.3.16.-…`、去点编号与少量拼音锚点）映射到转换器生成的标题 ID。随后 `bun run build` 执行 Zola 构建与 Pagefind 全站索引。
+`docs.json` 是文档数组，每项写 `slug`、`dir`（`--sources` 下的目录名）、`title`、`repo`，可选 `assets`（`all` 或 `referenced`）。脚本会分别转换、合并 `content/` 与 `static/`、重写 `@/` 链接、生成每本书的 `toc.doc.<slug>.json`，并把旧书稿里的 GitBook 锚点映射到转换器生成的标题 ID。随后 `bun run build` 执行 Zola 构建与 Pagefind 全站索引。
+
+正式的多文档聚合站使用 `FreeBSD-Ask.github.io` 仓库：`docs.json` 列出全部中文文档，CI 负责同步子模块与构建，Vercel 负责发布。主题仓库的 Pages 只保留单书测试，避免把全部文档的部署体积压到 GitHub Pages 上。
 
 ## 与 VitePress 的差异
 
@@ -170,7 +174,7 @@ bun run bin/build-multidoc-demo.ts \
 - 导航栏搜索框左缘与 H1 左缘（正文列左缘）重合，不随段落 2em 首行缩进右移。
 - 主题按 FreeBSD 中文社区的配置只渲染一个 RSS 入口，不复刻该站由插件叠加出的重复图标。
 - `feed_url` 只用于默认语言的自动发现地址（例如主机层的 `/feed.rss` 别名）；其他语言自动发现指向 Zola 为各自生成的 `/<lang>/feed.xml`。
-- `main.css`、`fonts.css`、`theme.js`、`search.js` 与 medium-zoom 通过 `get_url(cachebust=true)` 附加内容哈希，部署后无需手动清浏览器缓存。
+- `main.css`、`fonts.css`、`theme.js`、`search.js` 与 medium-zoom 通过 `get_url(cachebust=true)` 附加内容哈希，部署后无需手动清浏览器缓存；同时输出 sha384 SRI（`extra.integrity`，默认开启）。若 CDN/反向代理会改写资源，或站点会以与 `base_url` 不同的域名访问，请把 `integrity` 设为 `false`，否则浏览器会按 CORS 规则拒绝加载。
 - 不包含评论插件：FreeBSD 中文社区站点的 Giscus 评论按部署要求撤下，主题不加载任何第三方评论。
 - 演示站 `zola.toml` 的 `[extra]` 列出了全部主题选项；转换器生成的配置同样完整写出所有选项。
 

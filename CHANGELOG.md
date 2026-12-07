@@ -2,6 +2,11 @@
 
 ## 未发布
 
+- 安全审计：转换器所有读写路径经过目录包含校验，拒绝 `../` 逃逸；SUMMARY、正文链接、404 返回链接、编辑链接与导航统一过滤 `javascript:`、`data:`、`vbscript:`、`file:` 等危险协议。
+- 搜索结果片段改为白名单清理（仅保留 `<mark>` 并去除属性），结果 URL 限制为同源，避免异常索引通过 `innerHTML` 注入。
+- 本地 CSS/JS 默认输出 SRI（sha384）与 `crossorigin`，新增 `extra.integrity` 开关；CI 的 Actions 固定到提交 SHA、使用只读 token 并关闭 checkout 凭据持久化。
+- 外链统一 `rel="noopener noreferrer"`；多文档构建脚本补输出目录保护与 TOML 转义。
+- 移动端专项比对（320/390/667 横屏/768，明暗两套）：修复导航根相对链接被吞掉、搜索结果标题被首次 `scrollIntoView` 顶出视口、320px 下 CJK 字体导致标题截断；搜索框可见左缘与 H1 对齐。
 - 新增 section 树侧栏回退：没有 `toc.json`/`toc.<lang>.json` 时，从 `content/_index.md` 的 `subsections`/`pages` 自动生成侧栏，按 `weight` 排序并标出当前页；`toc.json` 仍优先。
 - 新增三级设置覆盖 `page.extra → 最近父 section.extra → config.extra`，接入 `math`、`lightbox`、`copy_code`、`outline_level`；修复 section 关闭 MathJax 后子页面仍加载的问题。
 - 新增 `templates/components/seo.html`：Open Graph/Twitter 卡片、`article:published_time`/`article:modified_time`、真实译文的 `hreflang`/`x-default`、404 `noindex`；语言切换器只在真实译文上输出 `hreflang`/`rel=alternate`，回退首页不再冒充译文。
@@ -34,9 +39,14 @@
 - 自定义 RSS 模板支持 section/taxonomy feed 的标题与链接，并容忍语言级 `description` 为空；演示站页面补上日期，RSS 不再为空。
 - 修正 `nav.href` 不处理根相对链接的问题：`link = "/feed.rss"` 这类写法会被解析成空串，社交链接模板据此整条丢弃，导航栏因此一直没有 RSS 入口；现在回退到 `get_url`。
 - 导航栏搜索框左缘改为与 H1 左缘（正文列左缘）重合，不再跟随段落 2em 首行缩进右移；导航溢出预算按计算后的外边距计入，无需改动脚本常量。
-- 新增多文档演示构建脚本 `bin/build-multidoc-demo.ts` 与对应的 Pages 工作流：把《FreeBSD 从入门到跑路》、《FreeBSD 中文手册》、《FreeBSD 期刊》分别转换后合并成一个 Zola 站点，顶部导航、全站 Pagefind 搜索与逐文档侧栏同时生效。
+- 新增多文档构建脚本 `bin/build-multidoc-demo.ts`（支持 `--config` 文档清单）：可把多个 GitBook 仓库转换、合并成一个 Zola 站点，顶部导航、全站 Pagefind 搜索与逐文档侧栏同时生效；主题仓库的 Pages 仍只部署《FreeBSD 从入门到跑路》单书测试，正式聚合由 `FreeBSD-Ask.github.io` 构建并部署到 Vercel。
 - 主题侧栏新增 `toc.doc.<doc_key>.json` 约定：按页面顶层目录选择侧栏，缺失时回退 `toc.<lang>.json`/`toc.json`；单文档站点行为不变。
 - 多文档构建补齐 GitBook 旧锚点映射（`id-23.3.16.-…`、去点编号与少量拼音别名）与空链接清洗，三书聚合的 `zola check --skip-external-links` 通过。
+- 安全加固：转换器拒绝符号链接、语言目录/输出路径逃逸与 `javascript:`/`vbscript:`/`file:` 链接；转换器与多文档脚本都拒绝会删除工作目录、主题或书稿源目录的输出路径；`--config` 的 `slug`/`dir` 限安全相对路径。
+- 构建脚本在解压前校验固定 npm tarball 的 sha512；Pagefind 固定到 1.6.0，转换器生成的 demo 也写精确版本。
+- 模板重构：大纲只渲染一次并同时按 `min`/`max` 判断，修复“页面只有范围外标题时渲染空大纲”；非循环场景的 `set_global` 改为 `set`；Sidebar 自动树用捕获值判断 active。
+- 安全加固：搜索摘要只保留无属性 `<mark>`，搜索跳转限制同源；大纲滚动高亮不再把 hash 拼进 CSS 选择器；MathJax 字体路径与 GA 配置改用 `json_encode`/`urlencode`。
+- 新增 `extra.integrity`（默认 `true`）：本地 CSS/JS 输出 sha384 SRI；CDN 或代理会改写资源时可在站点配置中关闭。
 
 ## 0.2.0 — 2026-12-05
 

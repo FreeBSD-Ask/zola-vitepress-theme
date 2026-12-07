@@ -5,13 +5,18 @@
 {% set updated = doc.extra.updated | default(value="") %}
 {% set prev = doc.extra.prev | default(value=false) %}
 {% set next = doc.extra.next | default(value=false) %}
-{% if (config.extra.edit_link_pattern and edit_path) or updated or prev or next %}
+{% set edit_href = "" %}
+{% if config.extra.edit_link_pattern and edit_path %}
+{% set edit_href = config.extra.edit_link_pattern | replace(from=':path', to=edit_path) %}
+{% if edit_href is matching(pat=`(?i)^(?:javascript|data|vbscript|file):`) %}{% set edit_href = "" %}{% endif %}
+{% endif %}
+{% if edit_href or updated or prev or next %}
 <footer class="VPDocFooter">
-  {% if (config.extra.edit_link_pattern and edit_path) or updated %}
+  {% if edit_href or updated %}
   <div class="edit-info">
-    {% if config.extra.edit_link_pattern and edit_path %}
+    {% if edit_href %}
     <div class="edit-link">
-      <a class="VPLink link vp-external-link-icon no-icon edit-link-button" href="{{ config.extra.edit_link_pattern | replace(from=':path', to=edit_path) | safe }}" target="_blank" rel="noreferrer"><span class="vpi-square-pen edit-link-icon"></span> {{<t key="edit_link_text" />}}</a>
+      <a class="VPLink link vp-external-link-icon no-icon edit-link-button" href="{{ edit_href }}" target="_blank" rel="noopener noreferrer"><span class="vpi-square-pen edit-link-icon"></span> {{<t key="edit_link_text" />}}</a>
     </div>
     {% endif %}
     {% if updated %}

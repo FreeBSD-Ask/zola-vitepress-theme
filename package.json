@@ -8,6 +8,6 @@
     "check": "zola check"
   },
   "devDependencies": {
-    "pagefind": "^1.4.0"
+    "pagefind": "1.6.0"
   }
 }
