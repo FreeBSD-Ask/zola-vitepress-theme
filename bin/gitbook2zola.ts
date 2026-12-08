@@ -1110,8 +1110,10 @@ class Converter {
       this.warn(`public path escapes the output directory: ${publicRel}`);
       return false;
     }
-    if (!realInside(publicRoot, src)) {
-      this.warn(`public asset resolves outside public/: ${publicRel}`);
+    // Check against the book root, not publicRoot: public/ itself may be a
+    // symlink, in which case comparing to its target would accept host files.
+    if (!realInside(this.source, src)) {
+      this.warn(`public asset resolves outside the source directory: ${publicRel}`);
       return false;
     }
     if (this.copiedAssets.has(dest)) return true;
