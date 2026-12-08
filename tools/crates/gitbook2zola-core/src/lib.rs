@@ -36,6 +36,9 @@ pub struct PageEntry {
     pub path: String,
     pub source_rel: String,
     pub anchor: Option<String>,
+    /// One-based SUMMARY line, used by P2b to interleave section indexes and
+    /// pages when building `prev`/`next`.
+    pub line: usize,
 }
 
 /// Result of parsing and resolving one SUMMARY.md.

@@ -7,7 +7,7 @@
 //! Pagefind belong to P2b.
 
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 
 use anyhow::{Context, Result};
 use clap::{Args, Parser, Subcommand, ValueEnum};
@@ -44,6 +44,9 @@ struct NavArgs {
     /// 多书 slug，写入 TocDocument.book，并用于默认输出文件名。
     #[arg(long)]
     book: Option<String>,
+    /// 人类可读标题，仅写入 TocDocument.title 供诊断使用。
+    #[arg(long)]
+    title: Option<String>,
     /// 语言码，仅用于默认输出文件名 toc.<lang>.json。
     #[arg(long)]
     lang: Option<String>,
@@ -100,10 +103,7 @@ fn run_nav(args: NavArgs) -> Result<i32> {
 
     let source = args.source.clone();
     if !source.is_dir() {
-        return Err(anyhow::anyhow!(
-            "源目录不存在或不是目录: {}",
-            source.display()
-        ));
+        return usage(format!("源目录不存在或不是目录: {}", source.display()));
     }
 
     let summary_path = if args.summary.is_absolute() {
@@ -113,6 +113,48 @@ fn run_nav(args: NavArgs) -> Result<i32> {
     };
     let summary_label = summary_label(&summary_path, &source);
     let output_path = args.output.clone().unwrap_or_else(|| default_output(&args));
+
+    // The book checkout is read-only: both the SUMMARY input and the TOC
+    // output must stay outside it (the output must never become a build input
+    // on the next run). `canonicalize_lenient` resolves the deepest existing
+    // ancestor, so a not-yet-created output file and symlinked/junctioned
+    // parents are compared by their real location.
+    let source_abs = fs::canonicalize(&source)
+        .with_context(|| format!("无法解析源目录: {}", source.display()))?;
+    let summary_abs = fs::canonicalize(&summary_path)
+        .with_context(|| format!("无法解析 SUMMARY 路径: {}", summary_path.display()))?;
+    if !summary_abs.starts_with(&source_abs) {
+        return unsafe_usage(format!(
+            "--summary 必须位于 --source 之内: {}",
+            summary_path.display()
+        ));
+    }
+    let output_abs = canonicalize_lenient(&output_path)
+        .with_context(|| format!("无法解析输出路径: {}", output_path.display()))?;
+    if output_abs
+        .components()
+        .any(|component| matches!(component, Component::ParentDir))
+    {
+        return unsafe_usage(format!(
+            "--output 无法安全归一化: {}",
+            output_path.display()
+        ));
+    }
+    if output_abs.starts_with(&source_abs) || source_abs.starts_with(&output_abs) {
+        return unsafe_usage(format!(
+            "--output 不能与 --source 重叠: {}",
+            output_path.display()
+        ));
+    }
+    if let Ok(metadata) = fs::symlink_metadata(&output_abs) {
+        if metadata.file_type().is_symlink() {
+            return unsafe_usage(format!(
+                "--output 不能是符号链接: {}",
+                output_path.display()
+            ));
+        }
+    }
+    let resolution_root = summary_path.parent().unwrap_or(&source);
 
     let summary_text = match fs::read_to_string(&summary_path) {
         Ok(text) => text,
@@ -135,14 +177,14 @@ fn run_nav(args: NavArgs) -> Result<i32> {
     let mut parsed = parse_summary_with_options(
         &summary_text,
         &ParseOptions {
-            source_root: &source,
+            source_root: resolution_root,
             summary_label: &summary_label,
         },
     );
 
     let mut document = TocDocument::new(parsed.groups.clone());
     document.book = args.book.clone();
-    document.title = args.book.clone();
+    document.title = args.title.clone();
 
     let valid = if parsed.groups.is_empty() {
         parsed.diagnostics.push(Diagnostic::error(
@@ -176,7 +218,7 @@ fn run_nav(args: NavArgs) -> Result<i32> {
 
     if valid {
         if args.check {
-            match fs::read(&output_path) {
+            match fs::read(&output_abs) {
                 Ok(existing) if existing == generated.as_bytes() => {
                     status = Some(format!("check: ok ({})", output_path.display()));
                 }
@@ -193,13 +235,23 @@ fn run_nav(args: NavArgs) -> Result<i32> {
                 }
             }
         } else {
-            if let Some(parent) = output_path.parent() {
+            if let Some(parent) = output_abs.parent() {
                 if !parent.as_os_str().is_empty() {
                     fs::create_dir_all(parent)
                         .with_context(|| format!("创建输出目录失败: {}", parent.display()))?;
                 }
             }
-            fs::write(&output_path, generated.as_bytes())
+            // Re-check after creating parents: a symlink/junction could have
+            // been swapped in between the first check and the write.
+            let final_output = canonicalize_lenient(&output_abs)
+                .with_context(|| format!("无法解析输出路径: {}", output_abs.display()))?;
+            if final_output.starts_with(&source_abs) || source_abs.starts_with(&final_output) {
+                return unsafe_usage(format!(
+                    "--output 不能与 --source 重叠: {}",
+                    output_path.display()
+                ));
+            }
+            fs::write(&final_output, generated.as_bytes())
                 .with_context(|| format!("写入输出文件失败: {}", output_path.display()))?;
             status = Some(format!("wrote: {}", output_path.display()));
         }
@@ -265,6 +317,45 @@ fn exit_code(diagnostics: &[Diagnostic]) -> i32 {
 fn usage(message: impl std::fmt::Display) -> Result<i32> {
     eprintln!("用法错误: {message}");
     Ok(2)
+}
+
+fn unsafe_usage(message: impl std::fmt::Display) -> Result<i32> {
+    eprintln!("不安全输入: {message}");
+    Ok(3)
+}
+
+/// Canonicalize the deepest existing ancestor and re-append the missing tail.
+///
+/// `fs::canonicalize` fails for a not-yet-created output file, and on Windows
+/// it returns a verbatim (`\\?\`) path, so comparing it with
+/// `std::path::absolute` would silently accept an output inside the book.
+fn canonicalize_lenient(path: &Path) -> Result<PathBuf> {
+    let mut current = if path.is_absolute() {
+        path.to_path_buf()
+    } else {
+        std::env::current_dir()?.join(path)
+    };
+    let mut suffix: Vec<std::ffi::OsString> = Vec::new();
+    loop {
+        if let Ok(mut base) = fs::canonicalize(&current) {
+            for part in suffix.iter().rev() {
+                base.push(part);
+            }
+            return Ok(base);
+        }
+        let Some(name) = current.file_name().map(|name| name.to_os_string()) else {
+            break;
+        };
+        suffix.push(name);
+        if !current.pop() {
+            break;
+        }
+    }
+    Ok(if path.is_absolute() {
+        path.to_path_buf()
+    } else {
+        std::env::current_dir()?.join(path)
+    })
 }
 
 fn is_identifier(value: &str) -> bool {

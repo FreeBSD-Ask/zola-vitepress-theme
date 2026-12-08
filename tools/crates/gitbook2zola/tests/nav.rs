@@ -9,6 +9,7 @@ use zola_toc::{TocDocument, TocItem};
 
 struct Book {
     dir: TempDir,
+    out: TempDir,
 }
 
 impl Book {
@@ -21,11 +22,20 @@ impl Book {
             }
             fs::write(path, content).expect("write fixture");
         }
-        Self { dir }
+        Self {
+            dir,
+            out: tempdir().expect("tempdir"),
+        }
     }
 
     fn path(&self) -> &Path {
         self.dir.path()
+    }
+
+    /// The CLI refuses to write its output inside the book, so tests keep a
+    /// separate output directory.
+    fn out(&self) -> &Path {
+        self.out.path()
     }
 }
 
@@ -100,7 +110,7 @@ fn nav_writes_valid_v1_document() {
         ("guide/_index.md", "# Guide\n"),
         ("guide/a.md", "# A\n"),
     ]);
-    let output = book.path().join("out/toc.doc.demo.json");
+    let output = book.out().join("out/toc.doc.demo.json");
     let result = run_nav(book.path(), "SUMMARY.md", &output, &["--book", "demo"]);
     assert_eq!(
         result.status.code(),
@@ -132,7 +142,7 @@ fn nested_group_titles_and_order_are_preserved() {
     fs::write(book.path().join("SUMMARY.md"), summary).expect("write summary");
     fs::write(book.path().join("README.md"), "# Home\n").expect("write readme");
 
-    let output = book.path().join("toc.json");
+    let output = book.out().join("toc.json");
     let result = run_nav(book.path(), "SUMMARY.md", &output, &[]);
     assert_eq!(result.status.code(), Some(0));
 
@@ -150,7 +160,7 @@ fn external_links_use_href_and_have_no_page_key() {
     let book = Book::new(&[("a.md", "# A\n")]);
     let summary = "* [Web](https://example.com)\n* [A](a.md)\n";
     fs::write(book.path().join("SUMMARY.md"), summary).expect("write summary");
-    let output = book.path().join("toc.json");
+    let output = book.out().join("toc.json");
 
     let result = run_nav(book.path(), "SUMMARY.md", &output, &[]);
     assert_eq!(result.status.code(), Some(0));
@@ -162,10 +172,60 @@ fn external_links_use_href_and_have_no_page_key() {
 }
 
 #[test]
+fn output_inside_source_is_rejected() {
+    let book = Book::new(&[("a.md", "# A\n")]);
+    fs::write(book.path().join("SUMMARY.md"), "* [A](a.md)\n").expect("write summary");
+    let output = book.path().join("inside.json");
+
+    let result = run_nav(book.path(), "SUMMARY.md", &output, &[]);
+    assert_eq!(
+        result.status.code(),
+        Some(3),
+        "stderr: {}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    assert!(
+        !output.exists(),
+        "output must not be created inside the book"
+    );
+}
+
+#[test]
+fn nested_summary_resolves_links_relative_to_its_directory() {
+    let book = Book::new(&[
+        ("zh/SUMMARY.md", "* [A](a.md)\n"),
+        ("zh/a.md", "# A\n"),
+        ("a.md", "# default\n"),
+    ]);
+    let output = book.out().join("toc.zh.json");
+    let result = run_nav(book.path(), "zh/SUMMARY.md", &output, &[]);
+    assert_eq!(
+        result.status.code(),
+        Some(0),
+        "stderr: {}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    let document = read_document(&output);
+    assert_eq!(document.groups[0].items[0].key.as_deref(), Some("a.md"));
+    assert_eq!(document.groups[0].items[0].path.as_deref(), Some("@/a.md"));
+}
+
+#[test]
+fn generated_toc_passes_v1_validation() {
+    let book = Book::new(&[("a.md", "# A\n"), ("b.md", "# B\n")]);
+    fs::write(book.path().join("SUMMARY.md"), "* [A](a.md)\n* [B](b.md)\n").expect("write summary");
+    let output = book.out().join("toc.json");
+    let result = run_nav(book.path(), "SUMMARY.md", &output, &[]);
+    assert_eq!(result.status.code(), Some(0));
+    let document = read_document(&output);
+    document.validate().expect("generated TOC must satisfy v1");
+}
+
+#[test]
 fn check_is_byte_stable_then_detects_changes() {
     let book = Book::new(&[("a.md", "# A\n")]);
     fs::write(book.path().join("SUMMARY.md"), "* [A](a.md)\n").expect("write summary");
-    let output = book.path().join("toc.json");
+    let output = book.out().join("toc.json");
 
     let write = run_nav(book.path(), "SUMMARY.md", &output, &[]);
     assert_eq!(write.status.code(), Some(0));
@@ -193,7 +253,7 @@ fn check_is_byte_stable_then_detects_changes() {
 fn check_reports_missing_output() {
     let book = Book::new(&[("a.md", "# A\n")]);
     fs::write(book.path().join("SUMMARY.md"), "* [A](a.md)\n").expect("write summary");
-    let output = book.path().join("missing.json");
+    let output = book.out().join("missing.json");
 
     let result = run_nav(book.path(), "SUMMARY.md", &output, &["--check"]);
     assert_eq!(result.status.code(), Some(1));
@@ -208,7 +268,7 @@ fn unsafe_scheme_exits_with_three() {
         "* [X](javascript:alert(1))\n* [A](a.md)\n",
     )
     .expect("write summary");
-    let output = book.path().join("toc.json");
+    let output = book.out().join("toc.json");
 
     let result = run_nav(book.path(), "SUMMARY.md", &output, &[]);
     assert_eq!(result.status.code(), Some(3));
@@ -220,7 +280,7 @@ fn unsafe_scheme_exits_with_three() {
 fn missing_file_exits_with_one() {
     let book = Book::new(&[]);
     fs::write(book.path().join("SUMMARY.md"), "* [A](missing.md)\n").expect("write summary");
-    let output = book.path().join("toc.json");
+    let output = book.out().join("toc.json");
 
     let result = run_nav(book.path(), "SUMMARY.md", &output, &[]);
     assert_eq!(result.status.code(), Some(1));
@@ -259,7 +319,7 @@ fn invalid_book_slug_exits_with_two() {
 fn json_format_emits_one_object_per_line() {
     let book = Book::new(&[("a.md", "# A\n")]);
     fs::write(book.path().join("SUMMARY.md"), "# Book\n* [A](a.md)\n***\n").expect("write summary");
-    let output = book.path().join("toc.json");
+    let output = book.out().join("toc.json");
 
     let result = run_nav(book.path(), "SUMMARY.md", &output, &["--format", "json"]);
     assert_eq!(result.status.code(), Some(0));
@@ -283,7 +343,7 @@ fn crlf_and_tabs_are_accepted() {
         "# Book\r\n* [A](a.md)\r\n\t* [B](b.md)\r\n",
     )
     .expect("write summary");
-    let output = book.path().join("toc.json");
+    let output = book.out().join("toc.json");
 
     let result = run_nav(book.path(), "SUMMARY.md", &output, &[]);
     assert_eq!(result.status.code(), Some(0));
@@ -306,11 +366,11 @@ fn default_output_name_uses_book_and_lang() {
         .arg("--lang")
         .arg("zh")
         .arg("--output")
-        .arg(book.path().join("toc.doc.demo.zh.json"))
+        .arg(book.out().join("toc.doc.demo.zh.json"))
         .output()
         .expect("run");
     assert_eq!(result.status.code(), Some(0));
-    assert!(book.path().join("toc.doc.demo.zh.json").is_file());
+    assert!(book.out().join("toc.doc.demo.zh.json").is_file());
 }
 
 #[test]

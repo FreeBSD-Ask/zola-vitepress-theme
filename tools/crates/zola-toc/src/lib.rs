@@ -76,11 +76,22 @@ impl TocDocument {
         if self.groups.is_empty() {
             return Err(ValidationError::EmptyGroups);
         }
+        if let Some(book) = &self.book {
+            if !is_identifier(book) {
+                return Err(ValidationError::InvalidBook(book.clone()));
+            }
+        }
         for group in &self.groups {
             if group.items.is_empty() {
                 return Err(ValidationError::EmptyGroupItems {
                     title: group.title.clone(),
                 });
+            }
+            validate_titles(group.titles.as_ref())?;
+            if let Some(keys) = &group.keys {
+                for key in keys {
+                    validate_key(key)?;
+                }
             }
             for item in &group.items {
                 validate_item(item)?;
@@ -90,10 +101,70 @@ impl TocDocument {
     }
 }
 
+fn validate_titles(titles: Option<&LocalizedTitles>) -> Result<(), ValidationError> {
+    if let Some(titles) = titles {
+        for (lang, title) in titles {
+            if lang.is_empty() || title.is_empty() {
+                return Err(ValidationError::EmptyLocalizedTitle);
+            }
+        }
+    }
+    Ok(())
+}
+
+fn is_identifier(value: &str) -> bool {
+    let mut chars = value.chars();
+    match chars.next() {
+        Some(first) if first.is_ascii_alphanumeric() => {}
+        _ => return false,
+    }
+    chars.all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
+}
+
+fn validate_key(key: &str) -> Result<(), ValidationError> {
+    if key.is_empty()
+        || key.contains('\\')
+        || key.contains('#')
+        || key.contains('?')
+        || !key.ends_with(".md")
+        || key
+            .split('/')
+            .any(|part| part.is_empty() || part == "." || part == "..")
+    {
+        return Err(ValidationError::InvalidKey(key.to_string()));
+    }
+    Ok(())
+}
+
+fn validate_href(href: &str) -> Result<(), ValidationError> {
+    let value = href.trim();
+    if value.is_empty() || value.chars().any(char::is_whitespace) {
+        return Err(ValidationError::InvalidHref(href.to_string()));
+    }
+    if value.starts_with("//") {
+        return Err(ValidationError::InvalidHref(href.to_string()));
+    }
+    if value.starts_with('/') {
+        return Ok(());
+    }
+    let Some((scheme, _)) = value.split_once(':') else {
+        return Err(ValidationError::InvalidHref(href.to_string()));
+    };
+    if matches!(
+        scheme.to_ascii_lowercase().as_str(),
+        "http" | "https" | "mailto" | "tel"
+    ) {
+        Ok(())
+    } else {
+        Err(ValidationError::InvalidHref(href.to_string()))
+    }
+}
+
 fn validate_item(item: &TocItem) -> Result<(), ValidationError> {
     if item.title.is_empty() {
         return Err(ValidationError::EmptyItemTitle);
     }
+    validate_titles(item.titles.as_ref())?;
     let has_path = item.path.is_some();
     let has_href = item.href.is_some();
     let has_children = item.children.is_some();
@@ -106,6 +177,24 @@ fn validate_item(item: &TocItem) -> Result<(), ValidationError> {
     }
     if !has_path && !has_href && !has_children {
         return Err(ValidationError::EmptyItem);
+    }
+    if let Some(path) = &item.path {
+        let key = item
+            .key
+            .as_deref()
+            .ok_or_else(|| ValidationError::InvalidPath(path.clone()))?;
+        validate_key(key)?;
+        if path != &format!("@/{key}") {
+            return Err(ValidationError::InvalidPath(path.clone()));
+        }
+    }
+    if let Some(href) = &item.href {
+        validate_href(href)?;
+    }
+    if let Some(keys) = &item.keys {
+        for key in keys {
+            validate_key(key)?;
+        }
     }
     if let Some(children) = &item.children {
         if children.is_empty() {
@@ -176,6 +265,16 @@ pub enum ValidationError {
     Version { version: u32, expected: u32 },
     #[error("TOC 必须至少包含一个分组")]
     EmptyGroups,
+    #[error("非法的 book slug：{0}")]
+    InvalidBook(String),
+    #[error("非法的页面 key：{0}")]
+    InvalidKey(String),
+    #[error("非法的页面 path：{0}")]
+    InvalidPath(String),
+    #[error("非法的外链 href：{0}")]
+    InvalidHref(String),
+    #[error("本地化标题不能为空")]
+    EmptyLocalizedTitle,
     #[error("分组「{title}」没有条目，v1 不允许空分组")]
     EmptyGroupItems { title: String },
     #[error("条目标题不能为空")]

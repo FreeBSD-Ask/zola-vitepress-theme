@@ -54,6 +54,9 @@ struct GroupBuilder {
 /// `diagnostic_path` is copied into diagnostics, normally the SUMMARY.md path
 /// as shown to the user.
 pub fn parse(summary: &str, diagnostic_path: &str) -> (RawSummary, Vec<Diagnostic>) {
+    // A UTF-8 BOM would otherwise hide the leading `#` and turn the first
+    // group into an unrecognized line.
+    let summary = summary.strip_prefix('\u{feff}').unwrap_or(summary);
     let mut diagnostics = Vec::new();
     let mut arena: Vec<ArenaNode> = Vec::new();
     let mut groups = vec![GroupBuilder {
@@ -177,6 +180,15 @@ pub fn parse(summary: &str, diagnostic_path: &str) -> (RawSummary, Vec<Diagnosti
             groups[current_group].roots.push(node_index);
         }
         stack.push((indent, node_index));
+    }
+
+    if in_fence {
+        diagnostics.push(Diagnostic::warning(
+            "GB008",
+            diagnostic_path,
+            Some(summary.lines().count().max(1)),
+            "SUMMARY 结束时围栏代码块仍未闭合，其后内容已跳过",
+        ));
     }
 
     let raw_groups: Vec<RawGroup> = groups
@@ -406,5 +418,23 @@ mod tests {
         let summary = "* [A](a.md)\n- [B](b.md)\n";
         let (raw, _) = parse(summary, "SUMMARY.md");
         assert_eq!(raw.groups[0].items.len(), 2);
+    }
+
+    #[test]
+    fn utf8_bom_does_not_hide_the_first_heading() {
+        let summary = "\u{feff}# Book\n* [A](a.md)\n";
+        let (raw, diagnostics) = parse(summary, "SUMMARY.md");
+        assert_eq!(raw.groups.len(), 1);
+        assert_eq!(raw.groups[0].title, "Book");
+        assert_eq!(raw.groups[0].items.len(), 1);
+        assert!(diagnostics.is_empty());
+    }
+
+    #[test]
+    fn unclosed_fence_is_reported() {
+        let summary = "* [A](a.md)\n```\n* [B](b.md)\n";
+        let (_, diagnostics) = parse(summary, "SUMMARY.md");
+        assert_eq!(diagnostics.len(), 1);
+        assert_eq!(diagnostics[0].code, "GB008");
     }
 }

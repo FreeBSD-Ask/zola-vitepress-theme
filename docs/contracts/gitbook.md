@@ -189,7 +189,7 @@ P1 起 `components/sidebar.html` 的站内 `path` 改走 `nav.href` 的 `get_pag
 | 2 | 用法错误 | 缺少 `--source`/`--output`、未知选项、非法取值 |
 | 3 | 不安全输入被拒绝 | 路径越界、危险 scheme、符号链接外指、输出目录重叠 |
 
-参考实现目前对所有失败统一 `exit 1`，`3` 类输入只打印 warning 后继续；`GB001`–`GB007`、默认行式格式、`--format json` 与“页数/section 数/分组数/按码计数/降级计数”的构建摘要**均未实现**，当前只打印 `Done: N pages, M sidebar groups`。这些不是“已支持”，而是 v1 的验收要求，全部列入 P1：实现诊断对象、稳定前缀、JSON Lines 与摘要计数，并把不安全输入默认改为退出码 3；降级必须显式开关且记录在摘要里。
+Rust `gitbook2zola nav`（P2a）已实现 `GB001`–`GB009`、行式/JSON Lines、按码摘要与退出码分层；现有 TS 转换器仍统一 `exit 1`、没有 `--format json`，两者不能混为一谈。v1 要求 Rust 导入器保持下列语义。
 
 **诊断码**（v1 建议集合，实现必须稳定输出这些前缀）：
 
@@ -199,9 +199,11 @@ P1 起 `components/sidebar.html` 的站内 `path` 改走 `nav.href` 的 `get_pag
 | `GB002` | error | 危险 scheme：`javascript:`、`data:`（非图片）、`vbscript:`、`file:` 等 |
 | `GB003` | warning | 缺失锚点：目标页面没有对应标题 ID，链接已降级 |
 | `GB004` | error | 重复 key：两个页面或两条条目映射到同一 `key` |
-| `GB005` | error | SUMMARY 引用了不存在的文件 |
+| `GB005` | error | SUMMARY 引用了不存在的文件，或目标不是小写 `.md` |
 | `GB006` | warning | 资源未解析：图片或附件找不到，保留原样 |
-| `GB007` | warning | 大小写冲突：同一目录存在仅大小写不同的文件 |
+| `GB007` | warning/error | 大小写冲突：同一目录存在仅大小写不同的文件；能精确匹配时 warning，无法唯一解析时 error |
+| `GB008` | warning | 未支持或无法识别的 SUMMARY 语法：`###`、无法识别的行、空标题、未闭合围栏、空分组等 |
+| `GB009` | warning | 分隔线已丢弃（TOC v1 不表达） |
 
 **输出格式**：默认行式输出（`错误码 级别 路径:行 说明`）；`--format json` 输出 JSON Lines，一行一个诊断对象：
 

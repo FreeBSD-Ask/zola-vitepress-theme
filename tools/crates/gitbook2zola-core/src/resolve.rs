@@ -160,6 +160,7 @@ impl Resolver<'_> {
                         path: path.clone(),
                         source_rel,
                         anchor,
+                        line: node.line,
                     };
                     if is_index_key(&key) {
                         self.indexes.push(page);
@@ -226,7 +227,7 @@ impl Resolver<'_> {
     fn classify_target(&mut self, raw: &str, line: usize) -> TargetKind {
         let raw = raw.trim();
         if raw.is_empty() {
-            self.error(line, "GB001", "SUMMARY 链接目标为空");
+            self.error(line, "GB005", "SUMMARY 链接目标为空");
             return TargetKind::Drop;
         }
         if raw.contains('\\') {
@@ -241,10 +242,17 @@ impl Resolver<'_> {
             );
             return TargetKind::Drop;
         }
+        if is_windows_drive(raw) {
+            self.error(line, "GB001", format!("SUMMARY 中不允许盘符路径: {raw}"));
+            return TargetKind::Drop;
+        }
         if let Some(scheme) = scheme_of(raw) {
             let lower = scheme.to_ascii_lowercase();
             if matches!(lower.as_str(), "http" | "https" | "mailto" | "tel") {
-                return TargetKind::External(raw.to_string());
+                // The schema requires a lowercase scheme; normalize instead of
+                // rejecting an otherwise valid external link.
+                let normalized = format!("{lower}{}", &raw[scheme.len()..]);
+                return TargetKind::External(normalized);
             }
             self.error(
                 line,
@@ -285,8 +293,8 @@ impl Resolver<'_> {
         if !is_markdown_path(&normalized) {
             self.error(
                 line,
-                "GB001",
-                format!("SUMMARY 目标必须是 .md 文件，已丢弃: {raw}"),
+                "GB005",
+                format!("SUMMARY 目标必须是 .md 文件，已跳过: {raw}"),
             );
             return TargetKind::Drop;
         }
@@ -295,6 +303,14 @@ impl Resolver<'_> {
             return TargetKind::Drop;
         };
         let key = content_path_for_source(&source_rel);
+        if key.contains(' ') || key.contains('#') || key.contains('?') || key.contains('\\') {
+            self.error(
+                line,
+                "GB001",
+                format!("页面路径包含不允许的字符（空白、#、? 或反斜杠）: {key}"),
+            );
+            return TargetKind::Drop;
+        }
         if !self.seen_keys.insert(key.clone()) {
             self.error(line, "GB004", format!("重复 key: {key}"));
             return TargetKind::Drop;
@@ -316,20 +332,20 @@ impl Resolver<'_> {
             }
         };
 
-        if candidates.len() > 1 {
-            self.warn(
-                line,
-                "GB007",
-                format!(
-                    "大小写冲突：存在多个仅大小写不同的文件（{}）: {target}",
-                    candidates.join(", ")
-                ),
-            );
-        }
-
         let exact = candidates
             .iter()
             .find(|candidate| candidate.as_str() == target);
+        if candidates.len() > 1 {
+            let message = format!(
+                "大小写冲突：存在多个仅大小写不同的文件（{}）: {target}",
+                candidates.join(", ")
+            );
+            if exact.is_none() {
+                self.error(line, "GB007", message);
+            } else {
+                self.warn(line, "GB007", message);
+            }
+        }
         match (exact, candidates.len()) {
             (Some(candidate), _) => Some(candidate.clone()),
             (None, 1) => Some(candidates[0].clone()),
@@ -497,7 +513,17 @@ fn file_stem(path: &str) -> String {
 
 fn is_markdown_path(path: &str) -> bool {
     let file = path.rsplit('/').next().unwrap_or(path);
-    file.to_ascii_lowercase().ends_with(".md") && file.len() > 3
+    file.ends_with(".md") && file.len() > 3
+}
+
+/// `C:/book/a.md` is not a URL scheme; classify it as a path before the
+/// generic scheme check so it reports `GB001` instead of `GB002`.
+fn is_windows_drive(target: &str) -> bool {
+    let bytes = target.as_bytes();
+    bytes.len() >= 2
+        && bytes[0].is_ascii_alphabetic()
+        && bytes[1] == b':'
+        && (bytes.len() == 2 || bytes[2] == b'/' || bytes[2] == b'\\')
 }
 
 fn scheme_of(target: &str) -> Option<&str> {
@@ -750,7 +776,8 @@ mod tests {
         );
         assert!(parsed.groups.is_empty());
         assert_eq!(parsed.diagnostics.len(), 5);
-        assert!(parsed.diagnostics.iter().all(|d| d.code == "GB001"));
+        assert!(parsed.diagnostics[..4].iter().all(|d| d.code == "GB001"));
+        assert_eq!(parsed.diagnostics[4].code, "GB005");
     }
 
     #[test]
@@ -847,10 +874,18 @@ mod tests {
 
     #[test]
     fn percent_encoded_paths_are_decoded() {
+        let dir = book(&[("a-b.md", "# A")]);
+        let parsed = resolve_text("* [A](a%2Db.md)\n", dir.path());
+        assert!(parsed.diagnostics.is_empty());
+        assert_eq!(parsed.pages[0].key, "a-b.md");
+    }
+
+    #[test]
+    fn paths_with_spaces_are_rejected() {
         let dir = book(&[("has space.md", "# A")]);
         let parsed = resolve_text("* [A](has%20space.md)\n", dir.path());
-        assert!(parsed.diagnostics.is_empty());
-        assert_eq!(parsed.pages[0].key, "has space.md");
+        assert!(parsed.pages.is_empty());
+        assert_eq!(parsed.diagnostics[0].code, "GB001");
     }
 
     #[test]

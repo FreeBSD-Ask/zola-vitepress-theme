@@ -29,6 +29,7 @@
 | `presets/` | 站点预设，例如 `presets/freebsd.json` |
 | `schema/` | TOC v1 与站点配置 v1 的 JSON Schema；导入器与主题的数据契约 |
 | `docs/contracts/` | GitBook 导入契约与无 Node/Bun 工具链契约；实现与测试的验收依据 |
+| `tools/` | Rust workspace：`zola-toc` 类型、`gitbook2zola-core` SUMMARY 解析、`gitbook2zola` CLI；P2a 只实现 `nav` 子命令 |
 
 `public/`、`demo/`、`.cache/`、`node_modules/` 都是构建产物或缓存，已忽略，不要提交。
 
@@ -59,6 +60,20 @@ bun run audit   # 审计 public/：外联、缺失资源、alt、SRI、锚点
 ```
 
 `bin/test-theme.ts` 会生成临时 fixture 站点（`.cache/theme-tests/`），覆盖导航下拉/activeMatch、`outline=false`、侧栏折叠、页脚、首页布局、Badge、SRI 以及转换器的路径/协议防护，并对 fixture 产物运行 `bin/audit-build.ts`。
+
+Rust 工具链（`tools/`，P2a）：
+
+```sh
+cd tools
+cargo fmt --all --check
+cargo clippy --workspace --all-targets --locked -- -D warnings
+cargo test --workspace --locked
+cargo run -p gitbook2zola -- nav \
+  --source ../freebsd-ask-src --summary SUMMARY.md \
+  --book freebsd --output ../tmp/toc.freebsd.json
+```
+
+`nav` 只解析 SUMMARY 并写 TOC v1，不物化 content/static；输出不得位于 `--source` 内，`--check` 用于逐字节比对。
 
 转换器的最小用法：
 
