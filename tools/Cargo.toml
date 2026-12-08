@@ -1,0 +1,29 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/zola-toc",
+    "crates/gitbook2zola-core",
+    "crates/gitbook2zola",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.100"
+license = "BSD-2-Clause"
+repository = "https://github.com/FreeBSD-Ask/zola-vitepress-theme"
+
+[workspace.dependencies]
+anyhow = "1"
+clap = { version = "4", features = ["derive"] }
+gitbook2zola-core = { path = "crates/gitbook2zola-core" }
+regex = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tempfile = "3"
+thiserror = "2"
+walkdir = "2"
+zola-toc = { path = "crates/zola-toc" }
+
+[workspace.lints.rust]
+unsafe_code = "forbid"

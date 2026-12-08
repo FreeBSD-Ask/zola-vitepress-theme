@@ -1,0 +1,339 @@
+#![forbid(unsafe_code)]
+
+//! TOC v1 data types shared by the GitBook importer and the theme validator.
+//!
+//! The shape is frozen by `schema/toc.schema.json`. Field order follows the
+//! schema, optional values are omitted instead of serialized as `null`, and
+//! deserialization rejects unknown keys so a typo cannot silently become a
+//! new field.
+
+use std::collections::BTreeMap;
+
+use serde::{Deserialize, Serialize};
+use thiserror::Error;
+
+/// Contract version written by every v1 document.
+pub const TOC_VERSION: u32 = 1;
+
+/// Language code → localized text. Kept ordered so serialization is stable.
+pub type LocalizedTitles = BTreeMap<String, String>;
+
+/// A sidebar document (`toc.json`, `toc.<lang>.json`, `toc.doc.<slug>.json`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct TocDocument {
+    /// Contract version. v1 is always `1`.
+    pub version: u32,
+    /// Book slug for multi-book sites; omitted for single-book files.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub book: Option<String>,
+    /// Human-readable title used by diagnostics only.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
+    /// Sidebar groups in SUMMARY.md order. Must contain at least one group.
+    pub groups: Vec<TocGroup>,
+}
+
+impl TocDocument {
+    /// Build a v1 document with the fixed version and no book slug.
+    pub fn new(groups: Vec<TocGroup>) -> Self {
+        Self {
+            version: TOC_VERSION,
+            book: None,
+            title: None,
+            groups,
+        }
+    }
+
+    /// Attach the multi-book slug.
+    pub fn with_book(mut self, book: impl Into<String>) -> Self {
+        self.book = Some(book.into());
+        self
+    }
+
+    /// Serialize as pretty JSON with two-space indentation and a trailing
+    /// newline, matching the repository convention for committed `toc.json`.
+    pub fn to_json_pretty(&self) -> Result<String, serde_json::Error> {
+        let mut out = serde_json::to_string_pretty(self)?;
+        out.push('\n');
+        Ok(out)
+    }
+
+    /// Parse a document. Unknown fields are rejected by serde.
+    pub fn from_json_str(input: &str) -> Result<Self, serde_json::Error> {
+        serde_json::from_str(input)
+    }
+
+    /// Validate the invariants that JSON Schema expresses but serde cannot:
+    /// version, non-empty groups/items, and item shape exclusivity.
+    pub fn validate(&self) -> Result<(), ValidationError> {
+        if self.version != TOC_VERSION {
+            return Err(ValidationError::Version {
+                version: self.version,
+                expected: TOC_VERSION,
+            });
+        }
+        if self.groups.is_empty() {
+            return Err(ValidationError::EmptyGroups);
+        }
+        for group in &self.groups {
+            if group.items.is_empty() {
+                return Err(ValidationError::EmptyGroupItems {
+                    title: group.title.clone(),
+                });
+            }
+            for item in &group.items {
+                validate_item(item)?;
+            }
+        }
+        Ok(())
+    }
+}
+
+fn validate_item(item: &TocItem) -> Result<(), ValidationError> {
+    if item.title.is_empty() {
+        return Err(ValidationError::EmptyItemTitle);
+    }
+    let has_path = item.path.is_some();
+    let has_href = item.href.is_some();
+    let has_children = item.children.is_some();
+
+    if has_path && has_href {
+        return Err(ValidationError::PathAndHref);
+    }
+    if has_href && has_children {
+        return Err(ValidationError::HrefWithChildren);
+    }
+    if !has_path && !has_href && !has_children {
+        return Err(ValidationError::EmptyItem);
+    }
+    if let Some(children) = &item.children {
+        if children.is_empty() {
+            return Err(ValidationError::EmptyChildren);
+        }
+        for child in children {
+            validate_item(child)?;
+        }
+    }
+    Ok(())
+}
+
+/// A sidebar group (`## Part` or the leading `# Title`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct TocGroup {
+    /// Plain-text group title. An empty string means the theme renders no
+    /// title row.
+    pub title: String,
+    /// Localized group titles keyed by Zola language code.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub titles: Option<LocalizedTitles>,
+    /// Whether the group starts collapsed. The theme force-expands the group
+    /// containing the current page.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub collapsed: Option<bool>,
+    /// Union of every descendant key, for branch highlighting.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub keys: Option<Vec<String>>,
+    /// Sidebar entries in SUMMARY.md order. Must not be empty.
+    pub items: Vec<TocItem>,
+}
+
+/// A sidebar entry: an internal page, an external link, a group header, or a
+/// page with children.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct TocItem {
+    /// Display text. Must be non-empty.
+    pub title: String,
+    /// Localized display text keyed by Zola language code.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub titles: Option<LocalizedTitles>,
+    /// Internal page path (`@/…` with a `.md` suffix).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub path: Option<String>,
+    /// External or root-relative URL. Mutually exclusive with `path`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub href: Option<String>,
+    /// Page key identical to Zola's `doc.relative_path` (with `.md`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub key: Option<String>,
+    /// This item plus every descendant key.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub keys: Option<Vec<String>>,
+    /// Whether the branch starts collapsed.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub collapsed: Option<bool>,
+    /// Child entries. When present the array must not be empty.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub children: Option<Vec<TocItem>>,
+}
+
+/// Structural errors that JSON Schema would report but serde does not.
+#[derive(Debug, Error, PartialEq, Eq)]
+pub enum ValidationError {
+    #[error("不支持的 TOC 版本 {version}，v1 必须是 {expected}")]
+    Version { version: u32, expected: u32 },
+    #[error("TOC 必须至少包含一个分组")]
+    EmptyGroups,
+    #[error("分组「{title}」没有条目，v1 不允许空分组")]
+    EmptyGroupItems { title: String },
+    #[error("条目标题不能为空")]
+    EmptyItemTitle,
+    #[error("条目不能同时设置 path 与 href")]
+    PathAndHref,
+    #[error("外链条目不能带 children")]
+    HrefWithChildren,
+    #[error("条目必须至少有 path、href 或 children 之一")]
+    EmptyItem,
+    #[error("children 出现时不能为空数组")]
+    EmptyChildren,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn sample_item() -> TocItem {
+        TocItem {
+            title: "简介".to_string(),
+            titles: None,
+            path: Some("@/_index.md".to_string()),
+            href: None,
+            key: Some("_index.md".to_string()),
+            keys: Some(vec!["_index.md".to_string()]),
+            collapsed: None,
+            children: None,
+        }
+    }
+
+    fn sample_doc() -> TocDocument {
+        TocDocument::new(vec![TocGroup {
+            title: "Table of contents".to_string(),
+            titles: None,
+            collapsed: None,
+            keys: Some(vec!["_index.md".to_string()]),
+            items: vec![sample_item()],
+        }])
+    }
+
+    #[test]
+    fn serializes_v1_shape_and_omits_empty_optionals() {
+        let json = sample_doc().to_json_pretty().expect("serialize");
+        assert!(json.starts_with("{\n  \"version\": 1,\n  \"groups\": ["));
+        assert!(!json.contains("null"));
+        assert!(!json.contains("\"book\""));
+        assert!(!json.contains("\"collapsed\""));
+        assert!(!json.contains("\"children\""));
+        assert!(json.ends_with("}\n"));
+        assert!(json.contains("\"path\": \"@/_index.md\""));
+        assert!(json.contains("\"key\": \"_index.md\""));
+    }
+
+    #[test]
+    fn serializes_book_when_present() {
+        let json = sample_doc()
+            .with_book("freebsd")
+            .to_json_pretty()
+            .expect("serialize");
+        assert!(json.contains("\"book\": \"freebsd\""));
+    }
+
+    #[test]
+    fn rejects_unknown_fields_on_deserialize() {
+        let json = r#"{"version":1,"groups":[],"unexpected":true}"#;
+        assert!(TocDocument::from_json_str(json).is_err());
+
+        let item_json =
+            r#"{"version":1,"groups":[{"title":"x","items":[{"title":"a","noIcon":true}]}]}"#;
+        assert!(TocDocument::from_json_str(item_json).is_err());
+    }
+
+    #[test]
+    fn accepts_camel_case_field_names() {
+        let json = r#"{"version":1,"groups":[{"title":"x","collapsed":true,"items":[{"title":"a","href":"https://example.com","noIcon":false}]}]}"#;
+        // noIcon is not part of v1, so it must be rejected.
+        assert!(TocDocument::from_json_str(json).is_err());
+
+        let json = r#"{"version":1,"groups":[{"title":"x","collapsed":true,"items":[{"title":"a","href":"https://example.com"}]}]}"#;
+        let doc = TocDocument::from_json_str(json).expect("parse");
+        assert_eq!(doc.groups[0].collapsed, Some(true));
+    }
+
+    #[test]
+    fn rejects_empty_groups() {
+        let doc = TocDocument::new(Vec::new());
+        assert_eq!(doc.validate(), Err(ValidationError::EmptyGroups));
+    }
+
+    #[test]
+    fn rejects_empty_group_items() {
+        let doc = TocDocument::new(vec![TocGroup {
+            title: "x".to_string(),
+            titles: None,
+            collapsed: None,
+            keys: None,
+            items: Vec::new(),
+        }]);
+        assert_eq!(
+            doc.validate(),
+            Err(ValidationError::EmptyGroupItems {
+                title: "x".to_string()
+            })
+        );
+    }
+
+    #[test]
+    fn accepts_valid_document() {
+        sample_doc().validate().expect("valid");
+    }
+
+    #[test]
+    fn rejects_path_and_href_together() {
+        let mut doc = sample_doc();
+        doc.groups[0].items[0].href = Some("https://example.com".to_string());
+        assert_eq!(doc.validate(), Err(ValidationError::PathAndHref));
+    }
+
+    #[test]
+    fn rejects_href_with_children() {
+        let mut doc = sample_doc();
+        let item = &mut doc.groups[0].items[0];
+        item.path = None;
+        item.key = None;
+        item.keys = None;
+        item.href = Some("https://example.com".to_string());
+        item.children = Some(vec![sample_item()]);
+        assert_eq!(doc.validate(), Err(ValidationError::HrefWithChildren));
+    }
+
+    #[test]
+    fn rejects_empty_item() {
+        let mut doc = sample_doc();
+        let item = &mut doc.groups[0].items[0];
+        item.path = None;
+        item.key = None;
+        item.keys = None;
+        assert_eq!(doc.validate(), Err(ValidationError::EmptyItem));
+    }
+
+    #[test]
+    fn rejects_empty_title() {
+        let mut doc = sample_doc();
+        doc.groups[0].items[0].title.clear();
+        assert_eq!(doc.validate(), Err(ValidationError::EmptyItemTitle));
+    }
+
+    #[test]
+    fn rejects_wrong_version() {
+        let mut doc = sample_doc();
+        doc.version = 2;
+        assert_eq!(
+            doc.validate(),
+            Err(ValidationError::Version {
+                version: 2,
+                expected: 1
+            })
+        );
+    }
+}
