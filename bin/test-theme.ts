@@ -334,6 +334,29 @@ try {
   console.log("skip file symlink asset fixture (platform does not allow creating symlinks)");
 }
 
+try {
+  const outside = path.join(work, conv, "outside-public");
+  fs.mkdirSync(outside, { recursive: true });
+  fs.writeFileSync(path.join(outside, "secret.txt"), "TOP SECRET PUBLIC\n");
+  fs.symlinkSync(outside, path.join(work, conv, "src", "public"), process.platform === "win32" ? "junction" : "dir");
+  write(conv, "src/README.md", "# Test\n\n[leak](/secret.txt)\n");
+  const publicOut = path.join(work, conv, "public-out");
+  run([
+    process.execPath,
+    path.join(root, "bin", "gitbook2zola.ts"),
+    "--source", path.join(work, conv, "src"),
+    "--output", publicOut,
+    "--base-url", "https://example.com",
+    "--no-git"
+  ], root);
+  check(
+    "converter does not copy a symlinked public/ root",
+    !fs.existsSync(path.join(publicOut, "static", "secret.txt")),
+  );
+} catch {
+  console.log("skip public symlink fixture (platform does not allow creating links)");
+}
+
 if (failures) {
   console.error(`\n${failures} test(s) failed`);
   process.exit(1);
