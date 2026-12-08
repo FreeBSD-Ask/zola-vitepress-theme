@@ -2,6 +2,7 @@
 
 ## 未发布
 
+- 冻结 GitBook 导入 v1 契约：新增 `schema/toc.schema.json`、`schema/site.schema.json` 与 `docs/contracts/gitbook.md`、`docs/contracts/no-node.md`，明确 stock Zola 构建期导入、侧栏文件选择顺序、路径与 scheme 安全边界、诊断码及去 Bun/Node 的迁移门；现有 TS 转换器与 v1 的主要差异在契约中标注，Rust 导入器列入 P1。
 - 安全审计第二轮：转换器不再跟随正文引用的符号链接/目录联接资源。`ensureAsset`/`ensureStaticFile`/`ensurePublic` 用 `realpath` 校验真实路径必须位于书稿（或 `public/`）内，`.gitbook/assets/` 与 `public/` 根目录也会先校验；否则恶意书稿可把宿主机文件复制进 `static/` 并随站点发布。多文档脚本的 `walkFiles` 同样跳过符号链接，避免改写外部文件。
 - 模板上下文转义补强：`analytics_google` 与 MathJax 字体路径经 `json_encode` 后把 `<` 转成 `\u003c`，配置值含 `</script>` 时不能再闭合内联脚本；`feed_url`、侧栏 `toc.json` 的 `href`、404 返回链接与编辑链接统一做危险协议检查（含空白/控制字符绕过），侧栏外链复用 `nav.href`。
 - 搜索结果摘要不再把解析后的 DOM 序列化回 `innerHTML`，而是逐节点输出转义文本与无属性 `<mark>`，消除自定义清洗器的 mutation-XSS 理论面。

@@ -1,0 +1,175 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://docs.bsdcn.org/schema/toc.schema.json",
+  "title": "zola-vitepress-theme 侧栏数据（TOC）v1",
+  "description": "GitBook/HonKit 的 SUMMARY.md 导入 Zola 后生成的侧栏数据文件（toc.json、toc.<lang>.json、toc.doc.<slug>.json）的 v1 契约。主题按 doc.relative_path 的顶层目录选择 toc.doc.<slug>.json，缺失时回退 toc.<lang>.json，再回退 toc.json；单书默认语言可以只有 toc.json，多语言单书还会写 toc.<lang>.json。本契约只冻结数据形状与语义，不规定导入器的实现语言。1.x 时代的 toc.json 没有 version 与 book 字段，且 key 不带 .md 后缀，不属于 v1；迁移步骤见 docs/contracts/gitbook.md。",
+  "type": "object",
+  "properties": {
+    "version": {
+      "const": 1,
+      "description": "契约版本，v1 固定为整数 1。缺少该字段的文件按 1.x 旧形状处理，必须先迁移再校验。"
+    },
+    "book": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]*$",
+      "description": "多书站点中的书 slug，必须与文件名 toc.doc.<slug>.json 里的 <slug> 逐字符一致，同时也是 content/<slug>/ 与 static/<slug>/ 的顶层目录名。单书站点的 toc.json 与 toc.<lang>.json 省略该字段。"
+    },
+    "title": {
+      "type": "string",
+      "description": "侧栏数据的标题，仅用于诊断、日志与人工阅读，不参与渲染。可省略。"
+    },
+    "groups": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "$ref": "#/$defs/group"
+      },
+      "description": "侧栏分组，顺序与 SUMMARY.md 中的分组顺序一致。主题把每个分组渲染成可折叠的 group，当前页所在分组默认展开。"
+    }
+  },
+  "required": [
+    "version",
+    "groups"
+  ],
+  "additionalProperties": false,
+  "$defs": {
+    "titles": {
+      "type": "object",
+      "description": "语言码 → 文案的本地化表。键为 Zola 语言代码（单段 ASCII 标识）。渲染时当前语言在表中缺键则回退 title，因此译文可以不完整。",
+      "propertyNames": {
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]*$"
+      },
+      "additionalProperties": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "key": {
+      "type": "string",
+      "pattern": "^(?!.*(?:^|/)\\.\\.?(?:/|$))[^/\\\\][^\\\\]*\\.md$",
+      "description": "页面或 section 的 key，与 Zola 的 doc.relative_path 完全一致：相对 content/ 根目录、带 .md 后缀，例如 guide/gitbook.md、guide/_index.md、_index.md。禁止 .. 路径段与反斜杠。多语言站一律写默认语言的逻辑路径，不写 page.<lang>.md 这类物理文件名。模板用它与页面 front matter 的 [extra] nav_key 比较来决定 active 状态，两边必须逐字符相同（含大小写）。"
+    },
+    "keys": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/key"
+      },
+      "description": "本条目及其所有后代条目的 key 集合（含自身）。模板据此判断当前页是否位于本分支：命中时分组保持展开并渲染 has-active 高亮，即使当前页在更深层级。"
+    },
+    "group": {
+      "type": "object",
+      "description": "侧栏分组，对应 SUMMARY.md 里的 ## 分节（或 # 标题）。渲染为顶层的 group 容器，标题是纯文本而不是链接，可折叠。",
+      "properties": {
+        "title": {
+          "type": "string",
+          "description": "分组标题，纯文本。为空字符串时主题不渲染标题行，只渲染条目列表。"
+        },
+        "titles": {
+          "$ref": "#/$defs/titles",
+          "description": "分组标题的本地化表；当前语言缺键时回退 title。"
+        },
+        "collapsed": {
+          "type": "boolean",
+          "default": false,
+          "description": "分组初始是否折叠。默认 false（展开）；当前页位于该分组内时忽略该值并强制展开。"
+        },
+        "keys": {
+          "$ref": "#/$defs/keys",
+          "description": "分组内全部条目（含所有层级）的 key 并集，供模板判断当前页是否位于该分组。"
+        },
+        "items": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/item"
+          },
+          "description": "分组内的条目，顺序即 SUMMARY.md 中的出现顺序。空分组没有意义，必须至少有一个条目。"
+        }
+      },
+      "required": [
+        "items"
+      ],
+      "additionalProperties": false
+    },
+    "item": {
+      "type": "object",
+      "description": "侧栏条目，三种形态互斥：链接条目（path 指向站内页面）、外链条目（href 打开新窗口）、分组条目（children 非空，只显示标题与折叠按钮）。每个条目都必须有 title；path 与 children 可以同时出现，表示既有落地页又可展开；path 与 href 互斥；外链条目不得带 children。",
+      "properties": {
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "description": "条目显示文案（纯文本，至少一个字符）。渲染时当前语言在 titles 中缺键则用本字段。"
+        },
+        "titles": {
+          "$ref": "#/$defs/titles",
+          "description": "条目文案的本地化表；当前语言缺键时回退 title。"
+        },
+        "path": {
+          "type": "string",
+          "pattern": "^(?!.*//)@/(?!\\.\\.?(?:/|$))(?!.*/\\.\\.?(?:/|$))[^#?\\s\\\\]+\\.md$",
+          "description": "站内页面路径，必须是 @/ 开头的内容根相对路径并带 .md 后缀（例如 @/guide/gitbook.md），由主题按当前语言解析；当前语言无译文时回退默认语言，任何语言都不存在时条目隐藏。禁止 .. 路径段、空路径段、`#`、`?` 与空白；路径本身不做 URL 编码，转义由 Zola 负责。"
+        },
+        "href": {
+          "type": "string",
+          "pattern": "^(?:(?:https?|mailto|tel):|/(?!/))",
+          "description": "站外地址或站内根相对地址。只允许 http、https、mailto、tel 四种 scheme，或 / 开头的站内根相对路径；禁止 javascript:、data:、vbscript:、file:、协议相对 // 与任何其他 scheme。模板渲染前还会剔除空白与控制字符后再判一次，防止 java\\tscript: 这类绕过。外链统一以新窗口打开，target 取 _blank，rel 取 noopener noreferrer。"
+        },
+        "key": {
+          "$ref": "#/$defs/key",
+          "description": "本条目对应页面（或 section）的 key，语义见 key 定义；与当前页 [extra] nav_key 相等时渲染 aria-current 属性，值为 page。"
+        },
+        "keys": {
+          "$ref": "#/$defs/keys",
+          "description": "本条目及全部后代的 key 并集，用于 has-active 高亮。"
+        },
+        "collapsed": {
+          "type": "boolean",
+          "default": false,
+          "description": "条目初始是否折叠（仅对有 children 的条目有意义）；当前页位于该分支时忽略。"
+        },
+        "children": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/item"
+          },
+          "description": "子条目。SUMMARY.md 里缩进更深的条目落在这里；出现该字段时数组不得为空。"
+        }
+      },
+      "required": [
+        "title"
+      ],
+      "additionalProperties": false,
+      "not": {
+        "required": [
+          "path",
+          "href"
+        ]
+      },
+      "anyOf": [
+        {
+          "required": [
+            "path"
+          ]
+        },
+        {
+          "required": [
+            "href"
+          ],
+          "properties": {
+            "children": false
+          }
+        },
+        {
+          "required": [
+            "children"
+          ],
+          "properties": {
+            "path": false,
+            "href": false
+          }
+        }
+      ]
+    }
+  }
+}

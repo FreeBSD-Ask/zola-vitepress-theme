@@ -1,0 +1,157 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://docs.bsdcn.org/schema/site.schema.json",
+  "title": "zola-vitepress-theme 站点配置 v1",
+  "description": "站点级配置（站点作者维护、导入器读取）的 v1 契约，覆盖品牌、许可、社交预览、编辑链接与顶层导航。它描述的是归一化后的站点描述文件，不是 Zola 的 zola.toml 全量配置；导入器负责把本文件与书稿内容编译成 zola.toml、toc.*.json 与页面 front matter。除 brand 与 nav 外均可省略；省略 brand 时回退 zola.toml 的 title，省略 nav 时不生成顶层导航。v1 是封闭契约：出现未列出的键即校验失败，扩展字段必须先升版本。",
+  "type": "object",
+  "properties": {
+    "github": {
+      "type": "string",
+      "pattern": "^(?:https?://[^\\s]+|[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)$",
+      "description": "书稿的 GitHub 仓库，写完整地址（https://github.com/<owner>/<repo>）或 <owner>/<repo> 简写。用于派生“在 GitHub 上编辑”链接的默认基址与社交图标入口。"
+    },
+    "license": {
+      "type": "string",
+      "description": "站点内容许可，推荐写 SPDX 表达式（例如 BSD-2-Clause）；也接受许可名称。渲染在站点页脚，不参与链接重写。"
+    },
+    "logo": {
+      "type": "string",
+      "pattern": "^(?!//)(?!.*(?:^|/)\\.\\.?(?:/|$))[^\\s:\\\\]+$",
+      "description": "浅色模式 logo，写 static/ 相对路径（例如 logo.svg）或站内根相对路径（例如 /logo.svg）。只允许站内静态资源，禁止 data:、外链、协议相对 //、反斜杠与 .. 路径段，避免构建产物把站点绑定到第三方主机。"
+    },
+    "logo_dark": {
+      "type": "string",
+      "pattern": "^(?!//)(?!.*(?:^|/)\\.\\.?(?:/|$))[^\\s:\\\\]+$",
+      "description": "深色模式 logo，规则与 logo 相同。省略时深色模式不显示 logo；需要复用浅色 logo 时由导入器显式复制。"
+    },
+    "og_image": {
+      "type": "string",
+      "pattern": "^(?:https://[^\\s\\\\]+|/(?!/)(?!\\.\\.?(?:/|$))(?!.*/\\.\\.?(?:/|$))[^\\s\\\\]+)$",
+      "description": "社交卡片预览图（Open Graph/Twitter），写站内根相对路径或 https 绝对地址。禁止 http、协议相对 //、反斜杠与 .. 路径段。需要绝对 URL 时由导入器结合 base_url 补全，不能依赖客户端拼装。"
+    },
+    "edit_base": {
+      "type": "string",
+      "pattern": "^https?://[^\\s]+$",
+      "description": "编辑链接基址，例如 https://github.com/org/repo/edit/main/。导入器把页面在书稿中的相对路径直接拼在末尾，因此基址必须以 / 结尾或以支持路径拼接的形式书写；只允许 http/https scheme。"
+    },
+    "brand": {
+      "$ref": "#/$defs/localizedText",
+      "description": "品牌名（语言码 → 文案），至少一个键。渲染在导航栏标题与页面标题后缀，是站点的主名称。"
+    },
+    "tagline": {
+      "$ref": "#/$defs/localizedText",
+      "description": "副标题或一句话简介（语言码 → 文案），至少一个键。用于首页与社交卡片的补充描述。"
+    },
+    "nav": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/navEntry"
+      },
+      "description": "顶层导航条目，按数组顺序渲染。每个条目是链接或分组；分组在桌面端渲染为下拉浮层、移动端渲染为手风琴，空间不足时整组收进溢出菜单。"
+    }
+  },
+  "additionalProperties": false,
+  "$defs": {
+    "localizedText": {
+      "type": "object",
+      "description": "语言码 → 文案的本地化表。键为 Zola 语言代码（单段 ASCII 标识），至少一个键。当前语言缺键时回退默认语言，默认语言也缺失时该文案不渲染。",
+      "propertyNames": {
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]*$"
+      },
+      "additionalProperties": {
+        "type": "string",
+        "minLength": 1
+      },
+      "minProperties": 1
+    },
+    "navEntry": {
+      "type": "object",
+      "description": "顶层导航条目。链接条目用 path 指向站内页面，或用 url 指向站外或根相对地址；纯分组条目只写 items，在桌面端渲染为下拉、移动端渲染为手风琴。path、url、items 三者互斥：v1 不支持“链接同时带下拉”，需要该形态时拆成两个条目。",
+      "properties": {
+        "key": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*$",
+          "description": "条目的稳定标识，用于诊断输出与去重。v1 不参与渲染，也不影响 active 判定。"
+        },
+        "path": {
+          "type": "string",
+          "pattern": "^(?!.*//)@/(?!\\.\\.?(?:/|$))(?!.*/\\.\\.?(?:/|$))[^#?\\s\\\\]+\\.md$",
+          "description": "站内页面路径，@/ 开头、带 .md 后缀（例如 @/mu-lu.md）。禁止 .. 路径段、空路径段、#、? 与空白。主题按当前语言解析，缺译文回退默认语言，任何语言都不存在时整条隐藏，而不是生成死链。"
+        },
+        "url": {
+          "type": "string",
+          "pattern": "^(?:(?:https?|mailto|tel):|/(?!/))",
+          "description": "站外地址或站内根相对地址。scheme 白名单与 toc.schema.json 的 href 一致：只允许 http、https、mailto、tel，或 / 开头的站内根相对路径；禁止 javascript:、data:、vbscript:、file:、协议相对 // 与其他 scheme。"
+        },
+        "labels": {
+          "$ref": "#/$defs/localizedText",
+          "description": "条目显示文案的本地化表，至少一个键。回退顺序：当前语言 → 默认语言 → 整条隐藏。"
+        },
+        "items": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/navEntry"
+          },
+          "description": "子条目（下拉/手风琴内容），可继续嵌套；纯分组条目必须至少有一个子条目。"
+        },
+        "target": {
+          "type": "string",
+          "enum": [
+            "_blank",
+            "_self",
+            "_parent",
+            "_top"
+          ],
+          "description": "覆盖 <a target>。省略时外链自动取 _blank，站内链接不加 target。"
+        },
+        "rel": {
+          "type": "string",
+          "description": "覆盖 <a rel>。省略时外链自动取 noopener noreferrer。"
+        },
+        "noIcon": {
+          "type": "boolean",
+          "default": false,
+          "description": "隐藏外链图标（主题为站外链接自动追加的小箭头）。"
+        },
+        "activeMatch": {
+          "type": "string",
+          "description": "active 判定用的正则，按 Rust regex 语法对当前页面的站内路径测试；省略时回退到精确路径比较。无效正则会让模板渲染失败，导入器必须在写出配置前编译校验一次。"
+        }
+      },
+      "required": [
+        "labels"
+      ],
+      "anyOf": [
+        {
+          "required": [
+            "path"
+          ],
+          "properties": {
+            "url": false,
+            "items": false
+          }
+        },
+        {
+          "required": [
+            "url"
+          ],
+          "properties": {
+            "path": false,
+            "items": false
+          }
+        },
+        {
+          "required": [
+            "items"
+          ],
+          "properties": {
+            "path": false,
+            "url": false
+          }
+        }
+      ],
+      "additionalProperties": false
+    }
+  }
+}

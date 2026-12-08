@@ -27,6 +27,8 @@
 | `bin/check-ui-strings.ts` | 校验 `theme.toml`、`zola.toml`、转换器与模板默认表的界面文案键集一致 |
 | `content/`、`zola.toml`、`build.ts` | 演示站点（主题仓库本身即可构建） |
 | `presets/` | 站点预设，例如 `presets/freebsd.json` |
+| `schema/` | TOC v1 与站点配置 v1 的 JSON Schema；导入器与主题的数据契约 |
+| `docs/contracts/` | GitBook 导入契约与无 Node/Bun 工具链契约；实现与测试的验收依据 |
 
 `public/`、`demo/`、`.cache/`、`node_modules/` 都是构建产物或缓存，已忽略，不要提交。
 
@@ -119,7 +121,7 @@ Zola 的模板引擎就是 Tera，本仓库的 `.html` 模板全部由 Tera 2.4.
 - 字体、图标、vendor CSS 都是生成物：只改 `bin/` 脚本或 `sass/_custom.scss` 等适配层，然后重新生成；不要手改 `sass/vendor/*.scss`、`static/css/fonts.css`、`static/fonts/*`、`static/js/mathjax/*`。
 - MathJax 必须本地化：`static/js/mathjax/` 随主题分发，`loader.paths.fonts` 指向本地副本；不要引入 CDN。数学检测会先剔除 `<pre>`/`<code>`，避免 shell 提示符 `$` 误触发，这个逻辑不要简化。
 - 多语言使用 Zola 原生 `languages`：当前语言自己的 `[translations]` 不在模板上下文中，因此显示名放 `extra.language_names`，逐语言文案放 `extra.i18n.<lang>`；`hreflang` 只对真实译文输出，回退首页不算译文。`@/` 导航链接缺译文时回退默认语言，任何语言都不存在时隐藏。
-- 品牌中立：主题源码与注释不出现 VitePress、Vue 字样。例外仅限仓库/主题名 `zola-vitepress-theme`、npm 包坐标与 tarball URL、`theme.toml [original]`、README/CHANGELOG/content 文档、`licenses/` 与 `THIRD-PARTY-NOTICES.md`。提交前用 `rg -i "vitepress|vue"` 复核并说明剩余命中。
+- 品牌中立：主题源码与注释不出现 VitePress、Vue 字样。例外仅限仓库/主题名 `zola-vitepress-theme`、npm 包坐标与 tarball URL、`theme.toml [original]`、README/CHANGELOG/content 文档、`docs/contracts/`、`licenses/` 与 `THIRD-PARTY-NOTICES.md`。提交前用 `rg -i "vitepress|vue"` 复核并说明剩余命中。
 
 ## 安全约定
 

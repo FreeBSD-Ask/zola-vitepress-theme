@@ -1,0 +1,313 @@
+# GitBook 导入契约 v1
+
+本文件冻结 GitBook/HonKit 书稿导入 Zola 的数据契约与行为边界，供后续 Rust 导入器实现与测试逐条对照。契约本身不依赖实现语言：参考实现是 [bin/gitbook2zola.ts](../../bin/gitbook2zola.ts) 与 [bin/build-multidoc-demo.ts](../../bin/build-multidoc-demo.ts)，P1 起由 Rust CLI 取代（见 [no-node.md](no-node.md)）。
+
+数据形状由两份 JSON Schema 定义：
+
+- [schema/toc.schema.json](../../schema/toc.schema.json)：侧栏数据（`toc.json`、`toc.<lang>.json`、`toc.doc.<slug>.json`）。
+- [schema/site.schema.json](../../schema/site.schema.json)：归一化站点配置（品牌、许可、预览图、编辑链接、顶层导航）。
+
+## 目的与范围
+
+目标是把 GitBook 用 `SUMMARY.md` 描述目录、用平铺 Markdown 描述正文的仓库，在**构建期**导入成 **stock Zola**（官方发布版，未打补丁）站点：
+
+- **不改 Zola 核心，不 fork**。导入器只生成标准输入：`content/*.md`（含 TOML front matter）、`toc.*.json`、`zola.toml`、`static/` 资源与一个 POSIX `build.sh`。Zola 版本以主题的 `min_version`（0.23.6）为下限。
+- **不新增 Zola 扩展点**。不用 shortcode 模拟 GitBook 语法，不在模板里解析 SUMMARY，不在浏览器里改写 DOM。
+- **导入器只读书稿**。构建产物写在 `target/` 或 `build/` 之类的输出目录，不得回写源仓库（参考实现有一处例外，见“确定性与 `--check`”）。
+
+范围之外：GitBook 的在线编辑体验、GitBook 插件、客户端路由、运行时脚本转换，以及下文“明确不做”列出的语法。
+
+状态说明：本文同时记录**契约要求**与**参考实现现状**。两者冲突处明确标注“差异”或“待实现”，冲突以契约为准，参考实现列入 P1 的修复清单；未标注的条目表示参考实现已经满足。
+
+## 支持子集
+
+导入器只承诺下表列出的 SUMMARY 语法；表外语法按“明确不做”处理。无法识别的行必须产生诊断，不得静默吞掉整段目录。差异：参考实现 `parseSummary` 对未匹配的行直接 `continue`，当前没有任何“未支持语法”诊断；P1 补诊断码并给出行号。
+
+| 语法 | 含义 | 契约行为 | 参考实现 |
+| ---- | ---- | -------- | -------- |
+| `# Title` | 全书标题 | 开启一个分组；多个分组时把后续分组嵌套进首个带标题的分组，形成参考站的“一层标题 + 多层章节”结构 | 支持 |
+| `## Part` | 分节 | 开启一个分组，嵌套在标题分组内 | 支持 |
+| `###` 及更深 | GitBook 的三级分节 | 契约只把 `#` 与 `##` 定义为分组；`###` 行必须被识别为“未支持语法”并给出诊断 | 差异/P1：当前整行忽略，不产生诊断 |
+| `*` / `-` | 列表项 | 生成条目；两种标记等价 | 支持 |
+| 缩进嵌套 | 子条目 | 缩进更深的条目成为上一层的 `children`；制表符按 2 个空格计 | 支持 |
+| `---`、`***`、`___` | 分隔线 | 容忍出现；v1 不表达分隔线，导入器丢弃并给出一条低级别诊断（P2 再评估 `item.separator` 扩展） | 差异/P1：直接忽略，不生成诊断 |
+| 无链接分组项 | `* 分组名` | 生成无 `path`/`href` 的纯标题条目，必须带子项；没有子项时诊断并丢弃（v1 不生成空分组） | 差异：当前保留为 title-only 条目，不产生诊断；P1 改为丢弃并诊断 |
+| 外链 | `* [文字](https://…)` | 生成 `item.href`；只允许 `http`、`https`、`mailto`、`tel`（v1）；不安全 scheme 告警并丢弃 | 差异：允许 `http`、`https`、`mailto` 与协议相对 `//`，不含 `tel` |
+| 锚点 | `* [文字](page.md#anchor)` | 条目只表达页面，锚点不进入 `toc`；SUMMARY 锚点可用性在构建期检查并报告 | 部分支持/差异：锚点被丢弃且未检查，P1 补 `GB003` |
+| `README.md`、`index.md` | 目录首页 | 映射为 `_index.md`（Zola section） | 支持 |
+| `LANGS.md` | 多语言清单 | 每个语言目录各有一份 SUMMARY，分别生成 `toc.<lang>.json` | 支持 |
+| 围栏代码块 | 三反引号围住的行 | SUMMARY 中出现时整块跳过，防止示例语法进入侧栏 | 支持 |
+
+补充约束：
+
+- 条目的链接必须占满整行（`* [文字](链接)`），不能写成 `* [文字](链接) 补充说明`；后者 v1 按“带方括号的纯文本”处理并给出诊断。参考实现当前保留为 title-only 条目，不产生诊断（差异，P1）。
+- 条目文字中的行内 Markdown 会被剥离，只保留纯文本标题；图片、裸 URL 不作为标题内容。
+- SUMMARY 中引用不存在的文件（或非 `.md` 目标）v1 必须告警并跳过，不得生成死链。参考实现只对缺失文件产生 warning，非 `.md` 目标静默保留为 title-only 条目（差异，P1）。
+
+## 内容映射
+
+| 源 | 目标 | 说明 |
+| -- | ---- | ---- |
+| `SUMMARY.md` | `toc.doc.<book>.json`（v1 形状）或 `toc.json` / `toc.<lang>.json` | 侧栏数据；顺序即 SUMMARY 顺序。同时决定页面 `weight` 与 `[extra] nav_key` |
+| `README.md`、`index.md` | `_index.md` | 目录首页映射为 Zola section 索引；根目录的 README 映射为 `content/_index.md`（`template = "index.html"`） |
+| 没有 README 的章节目录 | `_index.md`（`render = false`） | 只为维持 section 层级，不产生路由；标题取分组标题，weight 取分组顺序 |
+| 其余 `.md` | 同名 `content/**/*.md` | 未列入 SUMMARY 的页面同样渲染，标题取首个 H1 |
+| 页面 front matter | `title`、`template`、`sort_by`、`weight`、`date`、`[extra] nav_key`、`edit_path`、`updated`、`prev`、`next` | `date`/`updated` 来自 Git 提交时间；`weight` 来自 SUMMARY 顺序（section 取分组序号） |
+| 相对 `.md` 链接 | `@/book/path.md#anchor` | 只在目标文件存在时改写；`README.md`/`index.md` 目标改写为 `_index.md`；锚点原样保留 |
+| `.gitbook/assets/**` | `static/assets/**` | 页面里的引用改写为相对 URL（按页面深度补 `../`），文件名做 URL 编码 |
+| 书稿内其他附件 | `static/<原相对路径>` | 只复制被引用的文件；`--assets=all` 时整棵 `.gitbook/assets` 树全量复制 |
+| 根相对链接 `/x` | 按书稿根解析 | 先按书稿根解析，仍不存在时再按 `public/x` 解析；两者都不存在时保留原样并诊断 |
+| `public/**` | `static/**` | 整树复制；供根相对链接兜底 |
+| 书稿根的 `logo.svg`、`favicon.ico` | `static/logo.svg`、`static/favicon.ico` | 站点级品牌资源，供预设引用 |
+| 危险 scheme | 丢弃 | `javascript:`、`vbscript:`、`file:` 及非图片 `data:` 的链接替换为 `#`（图片保留原样并告警） |
+| 原始 HTML | 按清洗策略输出 | 见“HTML 清洗” |
+| 旧锚点 | 重映射到显式标题 ID | 见“锚点策略” |
+| 许可文件（`LICENSE`、`COPYING.*`） | 站点元数据 | v1 视为站点元数据（写入 `site.schema.json` 的 `license` 与页脚），不作为内容页导入 |
+
+差异：参考实现会把书稿根目录下除 `SUMMARY.md` 外的所有 `.md` 都当作普通页面导入，`LICENSE.md` 也会出现在站点里；v1 要求显式排除许可文件，并在诊断中说明“未导入”。
+
+## 侧栏文件选择顺序
+
+主题按以下顺序读取侧栏数据。写入方必须保证被选中的文件 `groups` 非空、条目全部可解析；参考实现只判断文件是否存在，不跳过空 `groups` 的文件，也没有 `doc_key`/`book` 一致性校验（差异，P1 修复）：
+
+1. `toc.doc.<book>.<lang>.json`：多书 + 多语言同时存在时使用，按书与语言双重隔离。
+2. `toc.doc.<book>.json`：多书单语言，或该书所有语言共用的侧栏。
+3. `toc.<lang>.json`：单书多语言，或全局语言侧栏。
+4. `toc.json`：单书默认语言或全局回退。
+5. 同语言 section 树：没有任何侧栏数据时的自动回退。
+
+`doc_key` 取当前页面 `doc.relative_path` 的首段，必须匹配 `^[A-Za-z0-9][A-Za-z0-9_-]*$`；`book` 字段必须与该段逐字符一致，不允许路径拼接。单书站点不写 `toc.doc.*`，直接使用第 3–5 项。
+
+差异：当前 `templates/partials/sidebar.html` 只实现了第 2–5 项；第 1 项是 P1 的主题改动，用于多书 + 多语言同时存在时避免不同书的同语言侧栏互相覆盖。`book` 在 `toc.json` / `toc.<lang>.json` 中可省略，在 `toc.doc.*` 中必须由校验器按文件名校验，JSON Schema 本身不感知文件名。
+
+差异：`components/sidebar.html` 的 `path` 当前直接调用 `get_url`，当前语言缺译文时会让整个构建失败，没有“回退默认语言、任何语言都不存在时隐藏”的行为；v1 要求复用 `nav.href` 的 `get_page`/`get_section(allow_missing=true)` 回退逻辑，并补多语言缺译文测试。`document.html` 的 `has_sidebar` 也还没有读取 `toc.doc.*`，P1 要与 sidebar 共用同一 resolver，不能只改一处。
+
+## 链接与资产规则
+
+**只处理 Markdown 链接**。导入器改写以下位置，其余一律不动：
+
+- 行内链接与图片：`[文字](目标)`、`![说明](目标)`，以及带标题的 `[文字](目标 "标题")`。
+- 引用式链接定义：`[id]: 目标`。
+- 原始 HTML 中的 `src=`、`href=` 属性（同时支持双引号、单引号与无引号写法）。
+
+以下位置**跳过**：
+
+- 围栏代码块（三反引号或三波浪号围住的内容）与缩进代码块（行首 4 个及以上空格）。
+- 行内代码：反引号包裹的片段先被替换为占位符，改写后还原，因此 `` `[x](y)` `` 不会被误改。
+- 已经是外链的目标（任意 scheme 或 `//` 开头）、`@/` 内部链接、纯锚点 `#…`。
+- 行内代码之外的 HTML 片段不解析，仅按属性正则处理 `src`/`href`。
+
+**路径归一化**：
+
+- 目标先做 URL 解码、拆分锚点，再按 POSIX 规则与当前页面目录拼接，`..` 逐段消解。正文改写 v1 只处理锚点，不处理查询串；带 `?query` 的页面链接按“原样保留并诊断”处理，避免把查询串当文件名去 `existsSync`（参考实现当前未拆查询串，列入 P1）。
+- 根相对目标（`/x`）按书稿根解析；解析后仍不存在时，再按 `public/x` 解析。
+- 所有读写路径必须落在允许根内：源文件必须在书稿根内，输出必须在 `content/` 或 `static/` 内；越界一律拒绝并报 `GB001`，不得“归一化到安全位置”后继续。
+- **Windows 大小写**：书稿里的链接大小写可能与磁盘文件名不一致（Windows 不区分，Linux 部署直接 404）。导入器必须在构建前按磁盘真实文件名归一化大小写；大小写冲突（同一目录下存在仅大小写不同的两个文件）按 `GB007` 报告并跳过改写。差异：单书转换器当前完全没有大小写归一化，只有多文档脚本的 `normalizeSourceCase` 实现了部分逻辑；v1 要求两者共用只读实现，P1 修复。
+- **符号链接**：遍历与复制不得跟随到书稿之外；目标经 `realpath` 后仍须位于书稿（或 `public/`）之内，否则拒绝并报 `GB001`。整树复制（`copyTreeSafe`）完全跳过符号链接与目录联接；单文件复制可以跟随书稿内部的链接，但必须先做真实路径校验。恶意书稿不能借符号链接把宿主机文件复制进站点。
+
+**资产模式**：
+
+| 模式 | 行为 | 取舍 |
+| ---- | ---- | ---- |
+| `referenced`（v1 目标默认） | 只复制正文实际引用的 `.gitbook/assets` 文件 | 产物最小；误删或动态拼接的资源可能漏拷，需靠诊断兜底。当前单书转换器未传 `--assets` 时仍是 `all`；多文档 `docs[].assets` 可显式写 `referenced`，P1 统一默认值 |
+| `all`（当前单书默认） | 整棵 `.gitbook/assets` 树复制到 `static/assets/` | 行为最稳，但体积不可控：FreeBSD 书稿实测复制 233 MB；v1 降为显式选项 |
+
+`public/` 与站点品牌文件始终整树复制；切换模式不改变这部分行为。
+
+差异：参考实现的相对资源前缀只按 `content/` 内的页面深度计算，没有把 Zola 的非默认语言前缀算进去。多语言书里 `content/page.en.md` 的页面 URL 是 `/en/page/`，生成的 `../assets/pic.png` 会解析到 `/en/assets/pic.png`，而文件实际在 `/assets/pic.png`，导致 404。v1 要求导入器在计算深度时加上语言前缀，或统一输出站点绝对路径；该项列入 P1，并必须有 LANGS 资源解析回归测试。
+
+## 锚点策略
+
+- **以显式 ID 为准**。生成配置固定 `[slugify] anchors = "on"`、`paths = "safe"`；标题未写显式 ID 时，锚点由 Zola 生成，导入器不得二次猜测。参考站的历史深层链接由 VitePress 规则产生，因此导入器按同一规则计算一遍并写成显式 ID（`{#id}`），让 Zola 原样采用；显式 ID 必须与参考站规则一致，并用固定语料对照 Zola 的实际渲染结果。规则：NFKD 归一化并去掉组合符与控制字符，空白与标点替换为 `-`，连续 `-` 折叠，首尾 `-` 去掉，首字符为数字时加 `_` 前缀，最后转小写；重名时追加 `-1`、`-2`。
+- **GitBook 旧锚点兼容语料**（跨页链接 `other.md#旧锚点`）：
+  - `#id-23.3.16.-kuo-zhan-chi`：`id-` 前缀 + 编号 + 拼音，按编号匹配目标页标题；
+  - `#a.2.6.-…`：字母编号；
+  - `#35511-…`：把编号中的点省掉的紧凑形式；
+  - `#4-故障排除`：生成 ID 去掉前导下划线的形式。
+- **例外登记**：没有编号可对照的旧锚点只能显式登记别名表（参考实现是 `build-multidoc-demo.ts` 里的 `ANCHOR_ALIASES`，目前只有 `diao-shi-pxe-wen-ti` → `35.10.3` 一条）。别名表随仓库维护，新增条目必须写清来源页面。
+- **不得静默跳过缺失锚点**：无法映射的锚点必须计入诊断（`GB003`），并给出页面、行号与目标锚点；跨页链接保留页面链接并去掉锚点，同页链接退化为页顶，这是降级行为而不是成功。构建摘要必须打印“已修复 / 已降级 / 未匹配”三个计数，样本最多列 10 条。
+
+## HTML 清洗
+
+- **默认严格模式**：导入器默认使用**自定义白名单**清洗正文原始 HTML，未列入白名单的标签被剥离（保留文本），未列入白名单的属性被删除。不要把它等同于 `ammonia` 的默认配置：`ammonia` 默认允许 `article`、`aside`、`figure`、`var` 等标签，也允许 `ftp`、`bitcoin` 等 scheme，默认属性集与下面的清单不同。白名单必须由本项目逐项维护并配测试。
+- **允许的标签（默认）**：`a`、`abbr`、`b`、`blockquote`、`br`、`code`、`dd`、`del`、`details`、`div`、`dl`、`dt`、`em`、`h1`–`h6`、`hr`、`i`、`img`、`kbd`、`li`、`mark`、`ol`、`p`、`pre`、`s`、`small`、`span`、`strong`、`sub`、`summary`、`sup`、`table`、`tbody`、`td`、`tfoot`、`th`、`thead`、`tr`、`u`、`ul`。
+- **允许的属性（默认）**：`title`、`lang`、`dir`、`href`、`src`、`alt`、`width`、`height`、`colspan`、`rowspan`、`start`、`align`（仅表格）。`href`/`src` 的 scheme 白名单与链接规则相同（`http`、`https`、`mailto`、`tel`、站内根相对）。`class`、`id`、`data-*`、`style`、`on*`、`srcset` 默认不放行：`class`/`id`/`data-*` 会与主题的 `VPSidebar`、`data-pagefind-*`、`data-sidebar` 等选择器和脚本交互，不能把不可信书稿的原始属性直接带进页面。
+- **放行开关**：只有显式 `--html=allow` 才按原样输出原始 HTML。该开关必须写进构建日志与诊断摘要，让部署方知道站点内容不再经过清洗。
+- **fail-closed**：配置值非法（未知的 `--html` 取值、无法解析的白名单文件）直接失败，不得回退到“全部放行”。清洗器自身的解析错误同样按失败处理。
+- 主题不重复清洗正文：Zola 渲染后的 `page.content` 是可信内容，模板不做二次过滤；因此清洗责任完全在导入器这一层，一旦 `--html=allow` 就等于放弃这层保护。
+- 差异：参考实现当前**没有接入 HTML 清洗**，原始 HTML 原样进入生成页面；本节是 v1 的强制要求，白名单实现与测试列入 P1。接收不可信书稿前不得宣称已满足本节。
+
+## prev/next 与 nav_key
+
+- **翻页按 SUMMARY 顺序**，不是目录顺序（目录顺序受文件名与 `weight` 影响）。多语言站按语言各自分桶，译文页只与同语言的相邻页配对。
+- **目录索引也参与翻页**：列在 SUMMARY 里的 `README.md`/`index.md`（映射为 section 索引）与普通页一样进入序列，生成 `prev`/`next`；未列入 SUMMARY、仅为维持层级生成的 `_index.md` 不参与。
+- 每页写 `[extra] prev = { title, path }` 与 `[extra] next = { title, path }`，`path` 是 `@/…` 内部路径；主题的页脚模板直接读取这两个字段，锚点与标题不参与。
+- **`nav_key`**：页面写 `[extra] nav_key`，值与 toc 条目的 `key` 逐字符相同，模板据此渲染 `aria-current` 与分组展开。根 section 的 `nav_key` 可以省略，模板回退到 `doc.relative_path`，其值为 `_index.md`；如果写入，也必须是 `_index.md`，不能写 1.x 的 `_index`。`README.md`/`index.md` 映射出的根 section 与 toc 根条目是同一个 `_index.md`，因此根 README 条目可以在首页正确高亮。
+  差异：参考实现只给自动创建、没有 README 的根 section 写 `nav_key = "_index"`；由根 README 映射出的 `_index.md` 不写该字段。1.x 的 `_index` 值在 v1 中必须迁移为 `_index.md`，否则根页高亮失效。
+- 字段对应关系：
+
+| 主题字段 | 来源 | 消费位置 |
+| -------- | ---- | -------- |
+| `[extra] nav_key` | toc `key`（v1 带 `.md`） | `partials/sidebar.html`、`components/sidebar.html` |
+| `[extra] prev` / `[extra] next` | SUMMARY 相邻页 | `partials/doc-footer.html` |
+| `[extra] edit_path` | 书稿相对路径 | `partials/doc-footer.html` 拼接 `edit_link_pattern` |
+| `[extra] updated` | Git 提交时间 | `partials/doc-footer.html`、Pagefind 日期元数据 |
+
+## 多书与多语言
+
+- **一书一 SUMMARY**：多书站点的每本书仍只有一份顶层 `SUMMARY.md`（多语言时每个语言目录各一份）。书与书之间不共享 SUMMARY 条目。
+- **顶层目录前缀**：多书站点把每本书放在 `content/<slug>/` 与 `static/<slug>/`，页面 URL 带 `/<slug>/` 前缀；toc 里的 `path`、`key`、`keys` 统一加上 `slug/` 前缀，正文里的 `@/` 链接同步加前缀。
+- **`nav_key` 必须同前缀**：页面 front matter 的 `[extra] nav_key` 与 toc 条目的 `key` 必须同时带 `slug/` 前缀。只在 toc 侧加前缀、页面侧保留裸路径会让 active 高亮全部失效。参考实现当前正是后者（`content/book/page.md` 写 `nav_key = "page"`，`toc.doc.book.json` 写 `key = "book/page"`），属于 blocker 级 P1 修复项；合并阶段要么同步前缀化 `nav_key`，要么让主题统一按 `doc.relative_path` 推导，二者必须选一个并加多书 active 回归测试。
+- **每书一份侧栏**：多书站点写 `toc.doc.<slug>.json`（v1 顶层 `book = <slug>`）；主题按当前页面 `doc.relative_path` 的首段选择侧栏，找不到时回退 `toc.<lang>.json`，再回退 `toc.json`，因此单书站点不受影响。
+- **重复 key 报错**：同一站点内 `content/` 的页面路径（即 `key`）必须唯一；两本书的 slug 重复、SUMMARY 中同一文件重复出现、多条条目指向同一 key，都属于内容错误，按 `GB004` 失败而不是后者覆盖前者。
+  差异：参考实现用 `this.pages.set(record.sourceRel, record)` 静默覆盖重复条目，`orderedPages` 仍会追加；`LANGS.md` 的默认语言不存在时静默取第一条，非法目录直接 `continue`。v1 要求分别报 `GB004`、用法错误与稳定诊断，P1 修复并补重复条目/坏语言目录测试。
+- **多语言（`LANGS.md`）**：`* [简体中文](zh/)` 这类条目定义语言目录与显示名；语言码必须匹配 `^[A-Za-z0-9][A-Za-z0-9_-]*$` 且不是 `.`/`..`。默认语言取预设的 `default_language`（必须与某个目录一致），未配置时取第一条。默认语言落在无后缀路径，其余语言写成 Zola 译文文件（`page.<lang>.md`、`_index.<lang>.md`）。
+- 每种语言生成自己的侧栏：`toc.<lang>.json` 只含该语言 SUMMARY 里的条目，缺译文的条目不出现，避免链接到未翻译页面；全局 `toc.json` 的 `titles` 保留各语言标题并回退默认语言。
+- 每种语言生成自己的 `feed.xml`；`feed.rss` 别名只服务默认语言。
+
+## 确定性与 `--check`
+
+- **逐字节可复现**：同一书稿、同一配置、同一 Git 历史下，连续两次构建的产物必须逐字节一致。已知的不确定来源必须显式处理：
+  - Git 提交时间：浅克隆会让所有页面落到同一时间；需要日期时要求完整历史，或显式 `--no-git` 关闭日期。关闭后 `date`/`updated` 不写出，而不是写“当前时间”。
+  - 符号链接主题目录：链接目标必须记录在诊断里，产物内容本身不依赖绝对路径。
+  - 遍历顺序：目录遍历与 JSON 序列化顺序固定（字典序或 SUMMARY 顺序），不依赖文件系统返回顺序。
+  - 机器相关字段：产物里不得出现绝对路径、主机名、用户名或时间戳（构建时间不写入产物）。
+- **`--check`**：CI 重新生成一遍，与仓库中的已提交产物做 diff；有差异即失败，并打印差异文件列表。该模式同时校验生成物与 `SUMMARY.md` 同步，防止“改了目录忘了重生成”。
+- **输出目录纪律**：输出必须落在 `target/` 或 `build/` 等生成目录；输出不得包含书稿、主题目录或当前工作目录，也不得位于它们之内（双向检查）。覆盖非空输出目录必须显式 `--force`，且 `--force` 只清理生成目录，不删 `themes/`。
+  差异：单书转换器当前只检查“输出包含工作目录/主题/书稿”和“输出与书稿互相包含”，没有拒绝“输出位于主题目录或工作目录之内”；多文档脚本的输出保护更完整。v1 要求双向检查，P1 统一实现并补边界测试。
+- 差异：参考实现的 `walkMarkdown` 直接遍历 `fs.readdirSync`，未排序；未列入 SUMMARY 的页面 `weight` 依赖 `orderedPages.indexOf(record)`，会随文件系统返回顺序变化；转换器也还没有 `--check` 选项。v1 要求先对目录项排序或按 SUMMARY 分配稳定 weight，并实现 `--check` 逐字节比较；该项列入 P1，并补“同一输入两次构建逐字节一致”的测试。
+- 参考实现的已知偏差：多文档脚本的 `normalizeSourceCase` 会把大小写修正**写回书稿**。v1 要求导入器全程只读，大小写修正只作用于生成产物里的链接文本；该项列入 P1 修复清单。
+
+## 诊断与退出码
+
+**退出码**：
+
+| 码 | 含义 | 典型场景 |
+| -- | ---- | -------- |
+| 0 | 成功（允许存在 warning） | 正常构建 |
+| 1 | 内容或契约错误 | SUMMARY 缺失、条目全部失效、重复 key、生成物校验失败 |
+| 2 | 用法错误 | 缺少 `--source`/`--output`、未知选项、非法取值 |
+| 3 | 不安全输入被拒绝 | 路径越界、危险 scheme、符号链接外指、输出目录重叠 |
+
+参考实现目前对所有失败统一 `exit 1`，`3` 类输入只打印 warning 后继续；`GB001`–`GB007`、默认行式格式、`--format json` 与“页数/section 数/分组数/按码计数/降级计数”的构建摘要**均未实现**，当前只打印 `Done: N pages, M sidebar groups`。这些不是“已支持”，而是 v1 的验收要求，全部列入 P1：实现诊断对象、稳定前缀、JSON Lines 与摘要计数，并把不安全输入默认改为退出码 3；降级必须显式开关且记录在摘要里。
+
+**诊断码**（v1 建议集合，实现必须稳定输出这些前缀）：
+
+| 码 | 级别 | 含义 |
+| -- | ---- | ---- |
+| `GB001` | error | 路径越界：源文件或输出路径逃出允许根，或符号链接指向书稿之外 |
+| `GB002` | error | 危险 scheme：`javascript:`、`data:`（非图片）、`vbscript:`、`file:` 等 |
+| `GB003` | warning | 缺失锚点：目标页面没有对应标题 ID，链接已降级 |
+| `GB004` | error | 重复 key：两个页面或两条条目映射到同一 `key` |
+| `GB005` | error | SUMMARY 引用了不存在的文件 |
+| `GB006` | warning | 资源未解析：图片或附件找不到，保留原样 |
+| `GB007` | warning | 大小写冲突：同一目录存在仅大小写不同的文件 |
+
+**输出格式**：默认行式输出（`错误码 级别 路径:行 说明`）；`--format json` 输出 JSON Lines，一行一个诊断对象：
+
+```json
+{"code":"GB003","severity":"warning","path":"content/guide/a.md","line":42,"message":"锚点 #old-id 在目标页面不存在，链接已降级为页面链接"}
+```
+
+构建结束打印摘要：页数、section 数、分组数、诊断计数（按码统计）、是否发生降级。摘要不得只打印“Done”而不给出计数。
+
+## 明确不做
+
+- **GitBook 专属语法**：`{% hint %}`、`{% tabs %}`、`{% content-ref %}`、`{% include %}`、变量替换（`{{ book.foo }}`）、`page.history`、GitBook 插件钩子。遇到这些语法只报告 `未支持语法`，不尝试等价转换；需要等价效果的作者改写成标准 Markdown、GitHub 提示块（`> [!TIP]`）或主题提供的静态组件。
+- **客户端路由**：不生成 SPA 路由、不做前沿导航（prefetch）、不拦截点击。
+- **运行时 JS 转换**：不在浏览器里改写链接、注入目录或修复锚点；所有转换在构建期完成。
+- **GitBook 在线编辑/评论**：不迁移 GitBook 的编辑入口与评论组件。
+- **Zola 核心补丁**：不修改、不 fork Zola，不依赖未发布的 Zola 特性。
+
+## 与 toc.schema.json 的对应关系
+
+| 契约字段 | 主题消费点 | 语义 |
+| -------- | ---------- | ---- |
+| `version` | 校验与迁移 | 固定 `1` |
+| `book` | 文件名/校验器约定 | 与 `toc.doc.<slug>.json` 的 `<slug>` 一致；主题本身不读取该字段，一致性由导入器/校验器保证 |
+| `groups[].title` / `titles` | 分组标题 | 当前语言缺键回退 `title` |
+| `groups[].collapsed` | 初始折叠 | 当前页所在分组强制展开 |
+| `groups[].keys` | 分组高亮 | 后代命中即 `has-active` |
+| `items[].path` | `get_url`/`get_page` | `@/` 内部路径，按语言解析 |
+| `items[].href` | 外链 | scheme 白名单，新窗口打开 |
+| `items[].key` / `keys` | `aria-current`、分支高亮 | 与 `[extra] nav_key` 比较 |
+| `items[].collapsed` | 条目折叠 | 当前分支强制展开 |
+| `items[].children` | 递归渲染 | 子条目，出现时数组不得为空 |
+| `items[].title` | 必填 | 非空纯文本；缺标题的条目直接校验失败 |
+
+`site.schema.json` 的字段不是主题的直接输入，导入器要把它编译成 Zola 配置。映射如下：
+
+| `site.schema.json` | 生成配置 | 说明 |
+| ------------------ | -------- | ---- |
+| `brand` | `title` / `[languages.<lang>].title` | 默认语言写顶层 `title`，其他语言写语言表。v1 不写 `[extra] site_title`：主题当前把空串也当作已设置，会遮住 `config.title`；P1 要求主题把空串视为未设置，导入器只在需要字符串覆盖时写它。当前转换器总是写非空的 `extra.site_title`，会遮住语言标题，属于 P1 修复 |
+| `tagline` | `description` / `[languages.<lang>].description` | 写 Zola 原生字段；主题 `base.html` 读 `config.description` |
+| `license` | `[extra.footer] copyright` | 原样渲染，不参与链接重写 |
+| `github` | `[extra] edit_link_pattern` 的默认基址 | 与 `edit_base` 同时存在时 `edit_base` 优先 |
+| `logo` / `logo_dark` | `[extra] logo` / `logo_dark` | 站内静态路径 |
+| `og_image` | `[extra] og_image` | 根相对或 https |
+| `nav[].path` | `[extra].nav[].link = "@/..."` | 站内链接 |
+| `nav[].url` | `[extra].nav[].link = "https://..."` | 外链 |
+| `nav[].labels` | `[extra].nav[].text` / `texts` | 默认语言写 `text`，多语言写 `texts` |
+| `nav[].items` | `[extra].nav[].items` | 纯分组，v1 不允许链接与分组同时存在 |
+| `nav[].target` / `rel` / `noIcon` / `activeMatch` | 同名 | 语义与主题组件一致 |
+
+差异：参考转换器当前把预设标题写进 `[extra] site_title`，导航栏只读该字段，因此 `[languages.<lang>].title` 不会显示在导航栏；`theme.toml` 的 `site_title = ""` 又会让 `default(value=config.title)` 不回退。P1 要求主题把空串视为未设置，并让导入器在本地化品牌场景停止写 `[extra] site_title`。在修复前，`brand` 只能在 `<title>`、SEO 与 feed 中本地化，导航栏仍显示默认语言，不能宣称已支持。
+
+1.x 旧数据与 v1 的差异：
+
+| 项 | 1.x 现状 | v1 契约 |
+| -- | -------- | ------- |
+| 顶层字段 | 只有 `groups` | 必须有 `version: 1`；多书文件加 `book` |
+| `key`/`keys` | 不带 `.md`（`guide/gitbook`） | 与 `doc.relative_path` 一致，带 `.md`（`guide/gitbook.md`） |
+| 空数组 | 每个条目都写 `children: []`、`keys: []` | 纯链接条目省略空数组；`children` 出现时必须非空 |
+| 分隔线 | 忽略，不生成条目 | v1 仍不表达，导入器丢弃并给低级别诊断；`separator` 不是 v1 字段 |
+| `href` scheme | 允许协议相对 `//`，不支持 `tel:` | 只允许 `http`/`https`/`mailto`/`tel` 或站内根相对 |
+| 空分组 | 无约束 | 每组必须非空；条目必须带 `title`，并至少有 `path`/`href`/`children` 之一 |
+
+迁移步骤（逐个手动执行，禁止批量脚本替换后直接上线）：
+
+1. 顶层补 `"version": 1`；`toc.doc.<slug>.json` 还要补 `"book": "<slug>"`。
+2. 给所有页面的 `[extra] nav_key` 与 toc 的 `key`/`keys` 追加 `.md` 后缀；`README.md`/`index.md` 映射为 `_index.md`，不要写成 `README.md`；根 section 的 `nav_key` 同步改成 `_index.md`（或直接省略，让模板回退）；多语言站写默认语言的逻辑路径，不写 `.<lang>.md`。参考实现当前给所有页面写的是裸 key（例如 `sub/README`），不能只改根 section，否则非根页面的 active 高亮会失效。
+3. 删除纯链接条目的空 `children: []` 与空 `keys: []`；保留有子项条目的数组。
+4. 删除 SUMMARY 分隔线（v1 不表达 `separator`）；导入器只报告低级别诊断，不生成条目。
+5. 把 `//host/path` 形式的 `href` 改成 `https://host/path`。
+6. 用 `toc.schema.json` 校验：`python -m jsonschema -i toc.json schema/toc.schema.json`（或任意支持 draft 2020-12 的校验器）。
+7. 重新构建站点，逐项比对侧栏高亮、分组展开与翻页，确认导航行为与迁移前一致。
+
+`toc.json`、`toc.<lang>.json` 与 `toc.doc.<slug>.json` 使用同一份 schema，区别只在 `book` 是否出现。
+
+## 参考实现与实测
+
+现有实现：
+
+- [bin/gitbook2zola.ts](../../bin/gitbook2zola.ts)：单书转换器。解析 SUMMARY、生成 toc 与 front matter、改写链接与资源、按 VitePress 规则编号标题并写显式锚点、生成 `zola.toml`/`pagefind.yml`/`build.sh`。
+- [bin/build-multidoc-demo.ts](../../bin/build-multidoc-demo.ts)：多书合并。逐本调用转换器，前缀化 `@/` 链接与 toc，重映射 GitBook 旧锚点，修补围栏代码块与空链接，生成聚合站配置与 `toc.doc.<slug>.json`。
+- 预设：[presets/freebsd.json](../../presets/freebsd.json) 提供标题、导航、社交链接、统计与编辑链接。
+
+2026-12-08 对 FreeBSD 书稿（`freebsd-ask-src` commit `b388562`）实测，Windows，Bun 1.4.5，Zola 0.23.6：
+
+| 阶段 | 指标 | 数值 |
+| ---- | ---- | ---- |
+| 转换器 | 页面 / 侧栏分组 | 257 / 48 |
+| 转换器 | 耗时 | 16.7 s |
+| `zola build` | 页面 / section | 256 / 47 |
+| `zola build` | 耗时 | 2.9 s（文件系统缓存已热） |
+| 产物 | `public/` 体积 | 320 MB |
+| 产物 | 唯一图片 URL | 855 |
+| 资产 | `.gitbook/assets` | 233 MB，全量复制 |
+
+口径说明：转换器统计的“页面”包含未列入 SUMMARY 的 Markdown，因此比 `zola build` 的页面数多；`zola build` 的 section 数不含根 section。两者不能混用。转换耗时受文件系统缓存影响，CI 只把它当相对回归指标，不作硬阈值。
+
+实测结论：
+
+- 全量复制是体积主因，`referenced` 模式列为 P1 默认值；切换后需复核 855 个图片 URL 全部可解析。
+- 单书转换器不做锚点校验，缺失锚点目前只在多文档脚本的汇总里出现；v1 要求两者统一走 `GB003`。
+- 转换器的失败一律 `exit 1`，与 v1 的 `2`/`3` 分层不符，属于 P1 修复项。
+- 源仓库在本次构建期间保持只读，`normalizeSourceCase` 未触发写回；但该函数本身会写源仓库，P1 必须移除这条写路径。
+
+## 相关
+
+- [站点配置契约（schema/site.schema.json）](../../schema/site.schema.json)
+- [无 Node 工具链契约（no-node.md）](no-node.md)
+- [主题说明与已知差异](../../README.md)
+- [仓库规则](../../AGENTS.md)

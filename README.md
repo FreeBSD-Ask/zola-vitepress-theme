@@ -143,6 +143,17 @@ bun run bin/gitbook2zola.ts \
 
 详细说明与已知差异见演示站的 `content/guide/gitbook.md`。
 
+### 契约与迁移路线
+
+2026-12-08 冻结了 GitBook 导入的 v1 契约，目标是 stock Zola 加构建期 Rust 导入器，不 fork Zola：
+
+- [TOC v1 Schema](schema/toc.schema.json)
+- [站点配置 Schema](schema/site.schema.json)
+- [GitBook 导入契约](docs/contracts/gitbook.md)
+- [无 Node 工具链契约](docs/contracts/no-node.md)
+
+v1 与当前 TS 转换器的**主要差异**（`key` 带 `.md`、`referenced` 资产默认、HTML 清洗、退出码分层、根 section 的 `nav_key`、多书 `nav_key` 前缀、多语言资源深度等）在 `docs/contracts/gitbook.md` 各节的“差异”段落中逐项标注。Rust 导入器落地前，现有 `bun run bin/gitbook2zola.ts` 仍按 1.x 行为工作；不要提前把 v1 字段写进生成配置。
+
 ## 多文档站点
 
 一个 Zola 站点可以同时承载多本书。每本书放在自己的顶层目录下，页面 URL 带 `/<slug>/` 前缀：
