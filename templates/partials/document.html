@@ -1,10 +1,31 @@
 {# Document page shell: nav + local nav + sidebar + VPContent/VPDoc.
-   `doc` is a Zola page or section (same fields). The caller sets it. #}
-{% set toc_localized = load_data(path="toc." ~ lang ~ ".json", required=false) %}
-{% set toc_data = toc_localized | default(value=false) %}
-{% if not toc_data %}{% set toc_data = load_data(path="toc.json", required=false) %}{% endif %}
+   `doc` is a Zola page or section (same fields). The caller sets it.
+
+   Sidebar data is resolved here once, so `partials/sidebar.html` and the
+   `has-sidebar` layout classes cannot disagree. Selection order (first file
+   that exists and has a non-empty `groups` array):
+     toc.doc.<doc_key>.<lang>.json → toc.doc.<doc_key>.json
+     → toc.<lang>.json → toc.json → the section tree of this language. #}
+{% set doc_key = doc.relative_path | split(pat="/") | first %}
+{% set toc = false %}
+{% set toc_candidate = load_data(path="toc.doc." ~ doc_key ~ "." ~ lang ~ ".json", required=false) %}
+{% if toc_candidate and toc_candidate.groups is defined and (toc_candidate.groups | length) > 0 %}{% set toc = toc_candidate %}{% endif %}
+{% if not toc %}
+{% set toc_candidate = load_data(path="toc.doc." ~ doc_key ~ ".json", required=false) %}
+{% if toc_candidate and toc_candidate.groups is defined and (toc_candidate.groups | length) > 0 %}{% set toc = toc_candidate %}{% endif %}
+{% endif %}
+{% if not toc %}
+{% set toc_candidate = load_data(path="toc." ~ lang ~ ".json", required=false) %}
+{% if toc_candidate and toc_candidate.groups is defined and (toc_candidate.groups | length) > 0 %}{% set toc = toc_candidate %}{% endif %}
+{% endif %}
+{% if not toc %}
+{% set toc_candidate = load_data(path="toc.json", required=false) %}
+{% if toc_candidate and toc_candidate.groups is defined and (toc_candidate.groups | length) > 0 %}{% set toc = toc_candidate %}{% endif %}
+{% endif %}
 {% set root_section = get_section(path="_index.md", lang=lang, allow_missing=true) %}
-{% set has_sidebar = (toc_data and toc_data.groups) or (root_section and (root_section.pages or root_section.subsections)) %}
+{% set has_toc = toc and toc.groups is defined and (toc.groups | length) > 0 %}
+{% set has_auto = root_section and (root_section.pages or root_section.subsections) %}
+{% set has_sidebar = has_toc or has_auto %}
 {% set setting_page = page | default(value={}) %}
 {% set setting_section = section | default(value={}) %}
 {# outline_level keeps its TOML type: "deep", an integer, or [min, max].
@@ -42,6 +63,9 @@
 {% set outline_html = outline_html | trim %}
 {% set has_outline = outline_html != "" %}
 {% set nav_key = doc.extra.nav_key | default(value=doc.relative_path) %}
+{# 1.x toc keys have no `.md` suffix; keep the bare form next to the v1 key so
+   both shapes can match in the sidebar components. #}
+{% set nav_key_bare = nav_key | replace(from=".md", to="") %}
 {% set doc_toc = doc.toc %}
 {% set doc_translations = doc.translations %}
 {% set page_name = "_" ~ doc.relative_path | replace(from=".md", to="") | replace(from=".", to="_") | replace(from="/", to="_") %}

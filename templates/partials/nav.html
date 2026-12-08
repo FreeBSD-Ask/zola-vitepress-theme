@@ -7,11 +7,13 @@
 {% set social_links = config.extra.social_links | default(value=[]) %}
 {% set show_has_sidebar = has_sidebar is defined and has_sidebar %}
 {% set show_has_outline = has_outline is defined and has_outline %}
-{% set raw_site_title = config.extra.site_title | default(value=config.title) %}
+{% set raw_site_title = config.extra.site_title | default(value="") %}
 {# `show_site_title = false` hides the text next to the logo. `site_title`
    itself stays a string because Zola refuses to merge a string theme default
-   with a boolean site value. #}
+   with a boolean site value. An explicitly empty `site_title` must fall back
+   to `config.title`; `default` alone only covers an absent key. #}
 {% set site_title = raw_site_title %}
+{% if not site_title %}{% set site_title = config.title %}{% endif %}
 {% set show_site_title = config.extra.show_site_title is not defined or config.extra.show_site_title %}
 {% set logo_light = config.extra.logo | default(value="") %}
 {% set logo_dark = config.extra.logo_dark | default(value="") %}

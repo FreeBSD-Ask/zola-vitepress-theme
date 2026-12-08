@@ -202,6 +202,196 @@ const notFound = page(site, "404.html");
 check("404 tab-bypass link is dropped", notFound.includes("返回首页") && !notFound.includes("java\tscript:") && !notFound.includes("javascript:"));
 
 /* -------------------------------------------------------------------------
+ * Fixture: TOC v1 multi-book (`toc.doc.<slug>.<lang>.json`) with `.md` keys.
+ * The per-book file must beat toc.json, only the current book's sidebar must
+ * render, and both v1 `.md` keys and 1.x bare keys must mark the active item.
+ * ----------------------------------------------------------------------- */
+const v1 = "v1";
+write(v1, "zola.toml", `base_url = "http://example.com/"
+title = "V1"
+compile_sass = false
+theme = "${themeName}"
+generate_feeds = false
+
+[extra]
+site_title = ""
+pagefind = false
+`);
+write(v1, "content/_index.md", `+++
+title = "V1"
+template = "index.html"
++++
+# V1
+`);
+write(v1, "content/book/_index.md", `+++
+title = "Book"
+template = "section.html"
+sort_by = "weight"
+weight = 1
+[extra]
+nav_key = "book/_index.md"
++++
+# Book
+`);
+write(v1, "content/book/page.md", `+++
+title = "Book Page"
+template = "page.html"
+weight = 1
+[extra]
+nav_key = "book/page.md"
++++
+# Book Page
+`);
+write(v1, "content/book/legacy.md", `+++
+title = "Book Legacy"
+template = "page.html"
+weight = 2
+[extra]
+nav_key = "book/legacy.md"
++++
+# Book Legacy
+`);
+write(v1, "content/other/_index.md", `+++
+title = "Other"
+template = "section.html"
+sort_by = "weight"
+weight = 2
+[extra]
+nav_key = "other/_index.md"
++++
+# Other
+`);
+write(v1, "content/other/page.md", `+++
+title = "Other Page"
+template = "page.html"
+weight = 1
+[extra]
+nav_key = "other/page.md"
++++
+# Other Page
+`);
+write(v1, "toc.doc.book.en.json", JSON.stringify({
+  version: 1,
+  book: "book",
+  groups: [{
+    title: "Book Sidebar",
+    keys: ["book/_index.md", "book/page.md", "book/legacy.md"],
+    items: [
+      { title: "Book Page", path: "@/book/page.md", key: "book/page.md", keys: ["book/page.md"] },
+      { title: "Book Legacy", path: "@/book/legacy.md", key: "book/legacy", keys: ["book/legacy"] }
+    ]
+  }]
+}, null, 2) + "\n");
+write(v1, "toc.doc.other.en.json", JSON.stringify({
+  version: 1,
+  book: "other",
+  groups: [{
+    title: "Other Sidebar",
+    keys: ["other/page.md"],
+    items: [
+      { title: "Other Page", path: "@/other/page.md", key: "other/page.md", keys: ["other/page.md"] }
+    ]
+  }]
+}, null, 2) + "\n");
+write(v1, "toc.json", JSON.stringify({
+  groups: [{
+    title: "Global",
+    keys: ["_index.md"],
+    items: [{ title: "Global Home", path: "@/_index.md", key: "_index.md", keys: ["_index.md"] }]
+  }]
+}, null, 2) + "\n");
+linkTheme(v1);
+build(v1);
+const v1Root = page(v1, "index.html");
+const v1Book = page(v1, "book/page/index.html");
+const v1Legacy = page(v1, "book/legacy/index.html");
+const v1Other = page(v1, "other/page/index.html");
+check("v1 multi-book picks the book sidebar over toc.json", v1Book.includes("Book Sidebar") && !v1Book.includes("Global Home"));
+check("v1 multi-book only renders the current book", v1Book.includes("Book Page") && !v1Book.includes("Other Page"));
+check("v1 .md key marks the active sidebar item", v1Book.includes("VPSidebarItem level-1 collapsible is-link is-active") && v1Book.includes('aria-current="page"'));
+check("v1 .md key expands the active group", v1Book.includes("VPSidebarItem level-0 collapsible has-active"));
+check("bare toc key still matches a .md nav_key", v1Legacy.includes('aria-current="page"') && v1Legacy.includes("Book Legacy"));
+check("other book shows only its own sidebar", v1Other.includes("Other Page") && !v1Other.includes("Book Page"));
+check("root falls back to toc.json", v1Root.includes("Global Home"));
+check("empty site_title falls back to config.title", v1Root.includes('<span dir="auto">V1</span>'));
+
+/* -------------------------------------------------------------------------
+ * Fixture: multilingual sidebar with missing translations. `toc.fr.json`
+ * points at a default-language-only page (must fall back, not fail) and at a
+ * page that exists in no language (must disappear, not become a dead link).
+ * ----------------------------------------------------------------------- */
+const ml = "ml";
+write(ml, "zola.toml", `base_url = "http://example.com/"
+default_language = "en"
+compile_sass = false
+theme = "${themeName}"
+generate_feeds = false
+
+[languages.en]
+title = "ML En"
+
+[languages.fr]
+title = "ML Fr"
+
+[extra]
+pagefind = false
+`);
+write(ml, "content/_index.md", `+++
+title = "Home"
+template = "index.html"
++++
+# Home
+`);
+write(ml, "content/_index.fr.md", `+++
+title = "Accueil"
+template = "index.html"
++++
+# Accueil
+`);
+write(ml, "content/guide/_index.md", `+++
+title = "Guide"
+template = "section.html"
+sort_by = "weight"
++++
+# Guide
+`);
+write(ml, "content/guide/_index.fr.md", `+++
+title = "Guide FR"
+template = "section.html"
+sort_by = "weight"
++++
+# Guide FR
+`);
+write(ml, "content/guide/page.md", `+++
+title = "Guide Page"
+template = "page.html"
+weight = 1
+[extra]
+nav_key = "guide/page.md"
++++
+# Guide Page
+`);
+write(ml, "toc.fr.json", JSON.stringify({
+  groups: [{
+    title: "FR",
+    keys: ["guide/page.md", "guide/ghost.md"],
+    items: [
+      { title: "Page traduite", path: "@/guide/page.md", key: "guide/page.md", keys: ["guide/page.md"] },
+      { title: "Fantome", path: "@/guide/ghost.md", key: "guide/ghost.md", keys: ["guide/ghost.md"] }
+    ]
+  }]
+}, null, 2) + "\n");
+linkTheme(ml);
+build(ml);
+const mlFr = page(ml, "fr/index.html");
+const mlEn = page(ml, "index.html");
+const mlPage = page(ml, "guide/page/index.html");
+check("missing translation falls back to the default language", mlFr.includes("Page traduite") && mlFr.includes('href="http://example.com/guide/page/"'));
+check("entry missing in every language is hidden", !mlFr.includes("Fantome") && !mlFr.includes("guide/ghost"));
+check("default-language pages still build", mlEn.includes("Home") && mlPage.includes("Guide Page"));
+check("auto sidebar marks the active page", mlPage.includes('aria-current="page"'));
+
+/* -------------------------------------------------------------------------
  * Fixture: converter path/scheme guards.
  * ----------------------------------------------------------------------- */
 const conv = "conv";

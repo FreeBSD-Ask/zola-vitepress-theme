@@ -4,24 +4,33 @@
    single `<li>`, matching the upstream component markup. `nav_key` is the
    page key of the current page (`extra.nav_key`), so the active trail renders
    in the static HTML instead of waiting for JS. #}
-{% component sidebar.item(item: map, depth: integer, nav_key: string, @config, @lang) %}
+{% component sidebar.item(item: map, depth: integer, nav_key: string, nav_key_bare: string = "", @config, @lang) %}
 {% set title = item.title %}{% if item.titles is defined and item.titles[lang] is defined %}{% set title = item.titles[lang] %}{% endif %}
 {% set is_link = item.path is defined %}{% set is_external = item.href is defined %}
-{% set is_active = item.key is defined and item.key == nav_key %}
-{% set has_active = item.keys is defined and nav_key in item.keys %}
+{# v1 keys carry `.md`; 1.x keys are bare. Accept both so an unmigrated site
+   keeps its active trail. #}
+{% set is_active = item.key is defined and (item.key == nav_key or item.key == nav_key_bare) %}
+{% set has_active = item.keys is defined and (nav_key in item.keys or nav_key_bare in item.keys) %}
 {% set has_children = item.children is defined and item.children | length > 0 %}
 {% set is_collapsed = item.collapsed | default(value=false) and not is_active and not has_active %}
 {% set heading_tag = "h" ~ ([depth + 2, 6] | sort | first) %}
-{% if is_link %}<div class="VPSidebarItem level-{{ depth }} collapsible is-link{% if is_active %} is-active{% endif %}{% if has_active %} has-active{% endif %}{% if is_collapsed %} collapsed{% endif %}">
+{% if is_link %}
+{# Resolve through nav.href: it falls back to the default language and returns
+   empty when the target exists in no language, so a missing translation hides
+   the entry instead of emitting a dead link. #}
+{% set item_href %}{{<nav.href link={item.path} />}}{% endset %}
+{% if item_href | trim %}
+<div class="VPSidebarItem level-{{ depth }} collapsible is-link{% if is_active %} is-active{% endif %}{% if has_active %} has-active{% endif %}{% if is_collapsed %} collapsed{% endif %}">
   <div class="item">
     <div class="indicator"></div>
-    <a class="VPLink link link" href="{{ get_url(path=item.path, trailing_slash=true, lang=lang) }}"{% if is_active %} aria-current="page"{% endif %}>
+    <a class="VPLink link link" href="{{ item_href | trim | safe }}"{% if is_active %} aria-current="page"{% endif %}>
       <p class="text"><bdi>{{ title }}</bdi></p>
     </a>
     {% if has_children %}<button type="button" class="caret" aria-label="{{<t key="toggle_section_label" />}}" aria-expanded="{% if is_collapsed %}false{% else %}true{% endif %}"><span class="vpi-chevron-right caret-icon"></span></button>{% endif %}
   </div>
-  {% if has_children %}<ul class="items"><li>{{<sidebar.items items={item.children} depth={depth + 1} nav_key={nav_key} />}}</li></ul>{% endif %}
+  {% if has_children %}<ul class="items"><li>{{<sidebar.items items={item.children} depth={depth + 1} nav_key={nav_key} nav_key_bare={nav_key_bare} />}}</li></ul>{% endif %}
 </div>
+{% endif %}
 {% elif is_external %}
 {% set external_href %}{{<nav.href link={item.href} />}}{% endset %}
 {% if external_href | trim %}
@@ -45,15 +54,15 @@
 {% endif %}
 {% endcomponent %}
 
-{% component sidebar.items(items: array, depth: integer, nav_key: string, @config, @lang) %}
-{% for item in items %}{{<sidebar.item item={item} depth={depth} nav_key={nav_key} />}}{% endfor %}
+{% component sidebar.items(items: array, depth: integer, nav_key: string, nav_key_bare: string = "", @config, @lang) %}
+{% for item in items %}{{<sidebar.item item={item} depth={depth} nav_key={nav_key} nav_key_bare={nav_key_bare} />}}{% endfor %}
 {% endcomponent %}
 
 {# A `group` wrapper matching the upstream sidebar group markup. `no-transition`
    keeps the initial collapse state from animating; static/js/theme.js lifts it. #}
-{% component sidebar.group(group: map, nav_key: string, @config, @lang) %}
+{% component sidebar.group(group: map, nav_key: string, nav_key_bare: string = "", @config, @lang) %}
 {% set title = group.title %}{% if group.titles is defined and group.titles[lang] is defined %}{% set title = group.titles[lang] %}{% endif %}
-{% set has_active = group.keys is defined and nav_key in group.keys %}
+{% set has_active = group.keys is defined and (nav_key in group.keys or nav_key_bare in group.keys) %}
 {% set has_items = group.items is defined and group.items | length > 0 %}
 {% set is_collapsed = group.collapsed | default(value=false) and not has_active %}
 <div class="group no-transition">
@@ -63,7 +72,7 @@
       {% if title %}<h2 class="text"><bdi>{{ title }}</bdi></h2>{% endif %}
       {% if has_items %}<button type="button" class="caret" aria-label="{{<t key="toggle_section_label" />}}" aria-expanded="{% if is_collapsed %}false{% else %}true{% endif %}"><span class="vpi-chevron-right caret-icon"></span></button>{% endif %}
     </div>
-    {% if has_items %}<ul class="items"><li>{{<sidebar.items items={group.items} depth={1} nav_key={nav_key} />}}</li></ul>{% endif %}
+    {% if has_items %}<ul class="items"><li>{{<sidebar.items items={group.items} depth={1} nav_key={nav_key} nav_key_bare={nav_key_bare} />}}</li></ul>{% endif %}
   </section>
 </div>
 {% endcomponent %}
