@@ -9,8 +9,11 @@
 {% set is_link = item.path is defined %}{% set is_external = item.href is defined %}
 {# v1 keys carry `.md`; 1.x keys are bare. Accept both so an unmigrated site
    keeps its active trail. #}
-{% set is_active = item.key is defined and (item.key == nav_key or item.key == nav_key_bare) %}
-{% set has_active = item.keys is defined and (nav_key in item.keys or nav_key_bare in item.keys) %}
+{% set item_key = item.key | default(value="") %}
+{% set item_key_bare = item_key | replace(from=".md", to="") %}
+{% set nav_key_md = nav_key_bare ~ ".md" %}
+{% set is_active = item.key is defined and (item_key in [nav_key, nav_key_bare, nav_key_md] or item_key_bare in [nav_key, nav_key_bare, nav_key_md]) %}
+{% set has_active = item.keys is defined and (nav_key in item.keys or nav_key_bare in item.keys or nav_key_md in item.keys) %}
 {% set has_children = item.children is defined and item.children | length > 0 %}
 {% set is_collapsed = item.collapsed | default(value=false) and not is_active and not has_active %}
 {% set heading_tag = "h" ~ ([depth + 2, 6] | sort | first) %}
@@ -62,7 +65,8 @@
    keeps the initial collapse state from animating; static/js/theme.js lifts it. #}
 {% component sidebar.group(group: map, nav_key: string, nav_key_bare: string = "", @config, @lang) %}
 {% set title = group.title %}{% if group.titles is defined and group.titles[lang] is defined %}{% set title = group.titles[lang] %}{% endif %}
-{% set has_active = group.keys is defined and (nav_key in group.keys or nav_key_bare in group.keys) %}
+{% set nav_key_md = nav_key_bare ~ ".md" %}
+{% set has_active = group.keys is defined and (nav_key in group.keys or nav_key_bare in group.keys or nav_key_md in group.keys) %}
 {% set has_items = group.items is defined and group.items | length > 0 %}
 {% set is_collapsed = group.collapsed | default(value=false) and not has_active %}
 <div class="group no-transition">

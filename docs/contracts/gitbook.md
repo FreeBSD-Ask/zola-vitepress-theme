@@ -76,11 +76,11 @@
 4. `toc.json`：单书默认语言或全局回退。
 5. 同语言 section 树：没有任何侧栏数据时的自动回退。
 
-`doc_key` 取当前页面 `doc.relative_path` 的首段，必须匹配 `^[A-Za-z0-9][A-Za-z0-9_-]*$`；`book` 字段必须与该段逐字符一致，不允许路径拼接。单书站点不写 `toc.doc.*`，直接使用第 3–5 项。
+`doc_key` 取当前页面 `doc.relative_path` 的首段并去掉 `.md` 与语言后缀，必须匹配 `^[A-Za-z0-9_][A-Za-z0-9_-]*$`（根页面得到 `_index`）；`book` 字段必须与该段逐字符一致，不允许路径拼接。单书站点不写 `toc.doc.*`，直接使用第 3–5 项。
 
 P1 已实现第 1 项与空 `groups` 回退；`book` 在 `toc.json` / `toc.<lang>.json` 中可省略，在 `toc.doc.*` 中必须由校验器按文件名校验，JSON Schema 本身不感知文件名。
 
-P1 起 `components/sidebar.html` 的站内 `path` 改走 `nav.href` 的 `get_page`/`get_section(allow_missing=true)` 回退：当前语言缺译文回退默认语言，任何语言都不存在时整条隐藏；`document.html` 的 `has_sidebar` 与 sidebar 共用同一 resolver。多语言缺译文与空 `groups` 回退已有 fixture 回归。
+P1 起 `components/sidebar.html` 的站内 `path` 改走 `nav.href` 的 `get_page`/`get_section(allow_missing=true)` 回退：当前语言缺译文回退默认语言，任何语言都不存在时整条隐藏；`document.html` 的 `has_sidebar` 与 sidebar 共用同一 resolver。多语言缺译文已有 fixture 回归；空 `groups` 回退由主题的候选筛选逻辑保证，独立 fixture 列入 P2。
 
 ## 链接与资产规则
 

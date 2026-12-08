@@ -428,6 +428,16 @@ check(
     fs.readFileSync(path.join(multiOut, "toc.doc.alpha.json"), "utf8").includes('"alpha/one"'),
   "expected nav_key and toc key to share the slug prefix",
 );
+const multiBuild = run([zola, "build", "--force"], multiOut);
+check("multi-doc site builds", multiBuild.code === 0, multiBuild.err.trim());
+const alphaHtml = fs.existsSync(path.join(multiOut, "public", "alpha", "one", "index.html"))
+  ? fs.readFileSync(path.join(multiOut, "public", "alpha", "one", "index.html"), "utf8")
+  : "";
+check(
+  "multi-doc active highlight matches prefixed nav_key",
+  (alphaHtml.match(/aria-current="page"/g) || []).length === 1,
+  "expected exactly one active sidebar item",
+);
 
 /* -------------------------------------------------------------------------
  * Fixture: converter path/scheme guards.
