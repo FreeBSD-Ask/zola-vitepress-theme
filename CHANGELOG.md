@@ -7,7 +7,7 @@
 - 搜索结果摘要不再把解析后的 DOM 序列化回 `innerHTML`，而是逐节点输出转义文本与无属性 `<mark>`，消除自定义清洗器的 mutation-XSS 理论面。
 - 构建链加固：字体、图标、vendor CSS 生成脚本不再信任 `.cache` 的 `.complete` 标记，每次校验 tarball 并重新解压；CI 的 Bun 固定到 1.4.5；Pages 手动触发可用 `book_ref` / `site_assets_ref` 复现书稿与站点资源版本。
 - 本地脚本完整性补齐：MathJax 入口 `tex-svg.js` 也输出 SRI 与 `crossorigin`；`integrity` 配置同时把布尔 `false` 与字符串 `"false"` 识别为关闭；产物审计的危险协议检测先归一化空白/控制字符，不再漏报 `java\tscript:`。
-- 回归测试补充：符号链接目录/文件资源不得进入 `static/`、`toc.json` 危险协议不渲染、`feed_url` 危险协议被丢弃、GA id 不能闭合内联脚本、404 的 `java\tscript:` 返回链接被丢弃。
+- 回归测试补充：符号链接目录/文件资源与 `public/` 根链接不得进入 `static/`、`toc.json` 危险协议不渲染、`feed_url` 危险协议被丢弃、GA id 不能闭合内联脚本、404 的 `java\tscript:` 返回链接被丢弃。
 - 顶栏的外观开关与社交链接（含 RSS 入口）改为常驻：桌面端空间不足时只折叠菜单项与语言切换，夜间模式和 RSS 不再被收进 `⋯` 菜单；移动端保持原有布局。
 - 使用者侧不再依赖 bun：转换器与多文档构建改为生成 POSIX `build.sh`（`zola build` → `feed.rss` 别名 → `pagefind`），不再生成 `package.json` 与 `build.ts`；文档改用 Pagefind 独立二进制，主题使用者只需要 Zola 与可选的 Pagefind。仓库自身的字体、图标、测试与审计脚本仍用 bun，仅作开发工具链。
 - 多文档构建把预设中的 `analytics_google` 与 `analytics_google_loader` 写入聚合站配置，单书与多文档部署共用同一套 Google Analytics 设置，不再只在单书生成结果里出现。
