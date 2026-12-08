@@ -93,6 +93,7 @@ nav = [
   { text = "Home", link = "@/_index.md" }
 ]
 pagefind = false
+social_links = [{ icon = "rss", link = "/", label = "RSS" }]
 `);
 write(site, "static/logo.svg", '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1 1"></svg>\n');
 write(site, "content/_index.md", `+++
@@ -180,6 +181,9 @@ check("home renders light + dark logo", home.includes("VPImage logo light") && h
 check("nav group drops down", home.includes("VPNavBarMenuGroup") && home.includes("vp-nav-menu-0"));
 check("nav group activeMatch marks the group", a.includes("VPNavBarMenuGroup active"));
 check("nav group renders mobile accordion", a.includes("VPNavScreenMenuGroup"));
+check("bar pins the appearance switch", home.includes("VPNavBarAppearance"));
+check("bar social links include RSS", home.includes("VPNavBarSocialLinks") && home.includes('aria-label="RSS"'));
+check("nav overflow flyout has no appearance/social groups", !home.includes("data-nav-overflow-appearance") && !home.includes("data-nav-overflow-social"));
 check("outline=false hides the aside", !a.includes("VPDocAside"));
 check("default outline still renders", b.includes("VPDocAside"));
 check("collapsed group is closed on an unrelated page", other.includes("VPSidebarItem level-0 collapsible collapsed"));

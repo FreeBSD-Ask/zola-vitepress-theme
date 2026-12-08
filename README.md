@@ -3,7 +3,7 @@
 把 [FreeBSD 中文社区](https://bsdcn.org) 使用的 VitePress 2 默认主题迁移到 [Zola](https://www.getzola.org/) 的主题。版式、字体、配色、数学公式、代码块与移动端交互按该站的 VitePress 配置逐项复刻，并提供从 GitBook（`SUMMARY.md`）项目导入内容的转换器。
 
 - 固定导航栏、左侧栏、右侧页内目录、文档页脚与 404 页面
-- VitePress 2 的优先级溢出导航（`⋯` 菜单）、导航下拉/手风琴、`activeMatch`、语言切换浮层与移动端抽屉
+- 优先级溢出导航（`⋯` 菜单；外观开关与社交链接常驻顶栏）、导航下拉/手风琴、`activeMatch`、语言切换浮层与移动端抽屉
 - `outline_level = false`、侧栏初始折叠、站点页脚、明暗双 Logo、`show_site_title`
 - 首页 hero/features 布局、Badge 组件、Intl 可配置的“最后更新于”格式
 - 标题渐变、品牌色、OLED 纯黑夜间模式、首行缩进与引用块样式
@@ -176,6 +176,7 @@ bun run bin/build-multidoc-demo.ts \
 - VitePress 的 `::: tip` 容器语法不在 Zola 的 Markdown 解析范围内，请使用 GitHub 提示块（`> [!TIP]`）或普通引用块。
 - 代码块的包装元素由 CSS 直接作用在 `pre.giallo` 上（Zola 不提供包装钩子），复制按钮由脚本追加；行号由 CSS 计数器生成，滚动时固定。
 - 导航栏搜索框左缘与 H1 左缘（正文列左缘）重合，不随段落 2em 首行缩进右移。
+- 桌面端空间不足时，只把菜单项与语言切换收进 `⋯` 菜单；外观开关与社交链接（含 RSS 入口）常驻顶栏，不会随其他内容折叠。
 - 主题按 FreeBSD 中文社区的配置只渲染一个 RSS 入口，不复刻该站由插件叠加出的重复图标。
 - `feed_url` 只用于默认语言的自动发现地址（例如主机层的 `/feed.rss` 别名）；其他语言自动发现指向 Zola 为各自生成的 `/<lang>/feed.xml`。
 - `main.css`、`fonts.css`、`theme.js`、`search.js` 与 medium-zoom 通过 `get_url(cachebust=true)` 附加内容哈希，部署后无需手动清浏览器缓存；同时输出 sha384 SRI（`extra.integrity`，默认开启）。若 CDN/反向代理会改写资源，或站点会以与 `base_url` 不同的域名访问，请把 `integrity` 设为 `false`，否则浏览器会按 CORS 规则拒绝加载。
