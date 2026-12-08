@@ -43,21 +43,20 @@ const check = process.argv.includes("--check");
 
 async function collection() {
   const dir = CACHE;
-  const marker = path.join(dir, ".complete");
   const tgz = path.join(dir, "package.tgz");
-  if (fs.existsSync(tgz)) verifyTarball(tgz, INTEGRITY);
-  if (fs.existsSync(marker)) return JSON.parse(fs.readFileSync(path.join(dir, "package", "icons.json"), "utf8"));
   fs.mkdirSync(dir, { recursive: true });
   if (!fs.existsSync(tgz)) {
     console.log(`download ${SPEC}`);
     const res = await fetch(TARBALL);
     if (!res.ok) throw new Error(`${TARBALL}: HTTP ${res.status}`);
     await Bun.write(tgz, await res.arrayBuffer());
-    verifyTarball(tgz, INTEGRITY);
   }
+  // Verify and re-extract every run: a `.complete` marker in a writable cache
+  // directory cannot prove the extracted icons.json was not replaced.
+  verifyTarball(tgz, INTEGRITY);
   // run inside the cache dir: GNU tar reads `D:` in an absolute path as a remote host
+  fs.rmSync(path.join(dir, "package"), { recursive: true, force: true });
   await $`tar -xzf package.tgz package/icons.json package/info.json`.cwd(dir).quiet();
-  fs.writeFileSync(marker, SPEC + "\n");
   return JSON.parse(fs.readFileSync(path.join(dir, "package", "icons.json"), "utf8"));
 }
 

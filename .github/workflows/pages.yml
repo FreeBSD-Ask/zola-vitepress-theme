@@ -4,6 +4,15 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      book_ref:
+        description: "FreeBSD-Ask/FreeBSD-Ask ref (branch, tag or commit SHA)"
+        required: false
+        default: main
+      site_assets_ref:
+        description: "FreeBSD-Ask/FreeBSD-Ask.github.io ref"
+        required: false
+        default: main
 
 permissions:
   contents: read
@@ -27,6 +36,7 @@ jobs:
         with:
           repository: FreeBSD-Ask/FreeBSD-Ask
           path: book
+          ref: ${{ github.event.inputs.book_ref || 'main' }}
           fetch-depth: 0
           persist-credentials: false
 
@@ -35,6 +45,7 @@ jobs:
         with:
           repository: FreeBSD-Ask/FreeBSD-Ask.github.io
           path: site-assets
+          ref: ${{ github.event.inputs.site_assets_ref || 'main' }}
           sparse-checkout: static
           persist-credentials: false
 
@@ -52,7 +63,7 @@ jobs:
 
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
-          bun-version: latest
+          bun-version: 1.4.5
 
       - name: Install theme dependencies
         run: bun install --frozen-lockfile

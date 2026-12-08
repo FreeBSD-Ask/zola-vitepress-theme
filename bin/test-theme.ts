@@ -85,6 +85,9 @@ show_site_title = false
 logo = "logo.svg"
 logo_dark = "logo.svg"
 footer = { message = "Footer message", copyright = "Copyright 2026" }
+feed_url = "javascript:alert('feed')"
+analytics_google = "</script><script>alert('ga')</script>"
+not_found = { code = "404 - 页面未找到", title = "页面未找到", quote = "哎呀", link_text = "返回首页", link = "java\tscript:alert('tab-bypass')", link_label = "go to home" }
 nav = [
   { text = "Guide", activeMatch = "^/guide/", items = [
     { text = "A", link = "@/guide/a.md" },
@@ -154,7 +157,8 @@ write(site, "toc.json", JSON.stringify({
     keys: ["guide/a", "guide/b"],
     items: [
       { title: "A", path: "@/guide/a.md", key: "guide/a" },
-      { title: "B", path: "@/guide/b.md", key: "guide/b" }
+      { title: "B", path: "@/guide/b.md", key: "guide/b" },
+      { title: "Injected", href: "javascript:alert(document.domain)" }
     ]
   }]
 }, null, 2) + "\n");
@@ -191,6 +195,11 @@ check("active page expands the sidebar group", a.includes("VPSidebarItem level-0
 check("doc pages with a sidebar skip the site footer", !a.includes("VPFooter"));
 check("badge component renders", b.includes("VPBadge tip"));
 check("SRI is emitted by default", home.includes('integrity="sha384-'));
+check("unsafe feed_url is dropped", !home.includes("javascript:alert('feed')"));
+check("GA id cannot close the inline script", !home.includes("</script><script>alert('ga')") && home.includes("\\u003c/script"));
+check("unsafe sidebar href is dropped", !a.includes("javascript:alert(document.domain)"));
+const notFound = page(site, "404.html");
+check("404 tab-bypass link is dropped", notFound.includes("返回首页") && !notFound.includes("java\tscript:") && !notFound.includes("javascript:"));
 
 /* -------------------------------------------------------------------------
  * Fixture: converter path/scheme guards.
@@ -276,6 +285,53 @@ try {
   check("converter does not follow symlinked pages", !fs.existsSync(path.join(symOut, "content", "secret.md")));
 } catch {
   console.log("skip symlink fixture (platform does not allow creating symlinks)");
+}
+
+// A referenced asset that is (or goes through) a symlink/junction must not be
+// copied: otherwise a malicious book can publish a host file through static/.
+try {
+  const outside = path.join(work, conv, "outside");
+  fs.mkdirSync(outside, { recursive: true });
+  fs.writeFileSync(path.join(outside, "secret.txt"), "TOP SECRET ASSET\n");
+  fs.symlinkSync(outside, path.join(work, conv, "src", "leak"), process.platform === "win32" ? "junction" : "dir");
+  write(conv, "src/README.md", "# Test\n\n![leak](leak/secret.txt)\n");
+  write(conv, "src/SUMMARY.md", "# Test\n\n* [Home](README.md)\n");
+  const linkOut = path.join(work, conv, "link-out");
+  run([
+    process.execPath,
+    path.join(root, "bin", "gitbook2zola.ts"),
+    "--source", path.join(work, conv, "src"),
+    "--output", linkOut,
+    "--base-url", "https://example.com",
+    "--no-git"
+  ], root);
+  check(
+    "converter does not copy assets through symlinked directories",
+    !fs.existsSync(path.join(linkOut, "static", "leak", "secret.txt")),
+  );
+} catch {
+  console.log("skip directory symlink asset fixture (platform does not allow creating links)");
+}
+
+try {
+  fs.writeFileSync(path.join(work, conv, "secret.png"), "TOP SECRET IMAGE\n");
+  fs.symlinkSync(path.join(work, conv, "secret.png"), path.join(work, conv, "src", "secret.png"));
+  write(conv, "src/README.md", "# Test\n\n![leak](secret.png)\n");
+  const fileOut = path.join(work, conv, "file-out");
+  run([
+    process.execPath,
+    path.join(root, "bin", "gitbook2zola.ts"),
+    "--source", path.join(work, conv, "src"),
+    "--output", fileOut,
+    "--base-url", "https://example.com",
+    "--no-git"
+  ], root);
+  check(
+    "converter does not copy symlinked asset files",
+    !fs.existsSync(path.join(fileOut, "static", "secret.png")),
+  );
+} catch {
+  console.log("skip file symlink asset fixture (platform does not allow creating symlinks)");
 }
 
 if (failures) {

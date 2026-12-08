@@ -53,21 +53,22 @@ const FILES: Array<[string, string]> = [
 const check = process.argv.includes("--check");
 
 async function packageRoot() {
-  const marker = path.join(CACHE, ".complete");
   const tgz = path.join(CACHE, "package.tgz");
-  if (fs.existsSync(tgz)) verifyTarball(tgz, INTEGRITY);
-  if (fs.existsSync(marker)) return path.join(CACHE, "package");
   fs.mkdirSync(CACHE, { recursive: true });
   if (!fs.existsSync(tgz)) {
     console.log(`download ${SPEC}`);
     const res = await fetch(TARBALL);
     if (!res.ok) throw new Error(`${TARBALL}: HTTP ${res.status}`);
     await Bun.write(tgz, await res.arrayBuffer());
-    verifyTarball(tgz, INTEGRITY);
   }
+  // Always verify the tarball before extraction and always re-extract from it.
+  // A `.complete` marker in an extracted tree is not sufficient: anyone who can
+  // write to .cache can replace the extracted files without touching the
+  // marker or the (already downloaded) tarball.
+  verifyTarball(tgz, INTEGRITY);
   // run inside the cache dir: GNU tar reads `D:` in an absolute path as a remote host
+  fs.rmSync(path.join(CACHE, "package"), { recursive: true, force: true });
   await $`tar -xzf package.tgz`.cwd(CACHE).quiet();
-  fs.writeFileSync(marker, SPEC + "\n");
   return path.join(CACHE, "package");
 }
 

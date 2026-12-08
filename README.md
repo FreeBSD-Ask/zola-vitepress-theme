@@ -17,7 +17,7 @@
 - 本地 CSS/JS 默认 SRI（可关闭）、外链 `noopener noreferrer`
 - 兼容 VitePress 的标题编号与锚点 ID
 
-演示站点：<https://docs.bsdcn.org/zola-vitepress-theme/>。`.github/workflows/pages.yml` 只把《FreeBSD 从入门到跑路》转换成 Zola 单书站点，用于主题渲染与交互测试；多文档正式聚合由 [FreeBSD-Ask.github.io](https://github.com/FreeBSD-Ask/FreeBSD-Ask.github.io) 构建并部署到 Vercel。
+演示站点：<https://docs.bsdcn.org/zola-vitepress-theme/>。`.github/workflows/pages.yml` 只把《FreeBSD 从入门到跑路》转换成 Zola 单书站点，用于主题渲染与交互测试；多文档正式聚合由 [FreeBSD-Ask.github.io](https://github.com/FreeBSD-Ask/FreeBSD-Ask.github.io) 构建并部署到 Vercel。手动触发 Pages 时可传 `book_ref` / `site_assets_ref`，用分支、tag 或 commit SHA 复现某次构建。
 
 ## 快速开始
 

@@ -78,6 +78,29 @@ function isSameOrInside(child: string, parent: string) {
 }
 
 /**
+ * True when `candidate` really lives under `root` after resolving symlinks and
+ * junctions. `resolveInside()` is lexical only: a book can ship an asset
+ * symlink that passes that check but points at a host file, and copyFileSync()
+ * would publish it. Every source read that ends up in static/ must use this.
+ */
+function realInside(root: string, candidate: string) {
+  try {
+    return isSameOrInside(fs.realpathSync(candidate), fs.realpathSync(root));
+  } catch {
+    return false;
+  }
+}
+
+/** True for a real directory (following links) that stays under `root`. */
+function realDirectoryInside(root: string, candidate: string) {
+  try {
+    return fs.statSync(candidate).isDirectory() && realInside(root, candidate);
+  } catch {
+    return false;
+  }
+}
+
+/**
  * Language directories come from the book's LANGS.md. They become Zola
  * language codes, translation-file suffixes and output file names, so only a
  * single path segment is accepted; `../`, absolute paths and empty segments
@@ -905,7 +928,10 @@ class Converter {
 
       // Check dangerous schemes before treating the target as an external URL:
       // "javascript:" also matches EXTERNAL_RE, so the old order let it pass.
-      if (UNSAFE_SCHEME_RE.test(clean) || (clean.toLowerCase().startsWith("data:") && !(isImage && DATA_IMAGE_RE.test(clean)))) {
+      // Browsers strip ASCII tab/newline characters from URLs, so test the
+      // scheme after removing them ("java\tscript:" still executes).
+      const probe = clean.replace(/[\u0000-\u0020]+/g, "");
+      if (UNSAFE_SCHEME_RE.test(probe) || (probe.toLowerCase().startsWith("data:") && !(isImage && DATA_IMAGE_RE.test(probe)))) {
         this.warn(`unsafe link skipped: ${clean} (in ${sourceRel})`);
         return isImage ? rawTarget : "#";
       }
@@ -932,19 +958,25 @@ class Converter {
       if (fs.existsSync(resolvedAbs) && fs.statSync(resolvedAbs).isFile()) {
         if (assetSource.startsWith(".gitbook/assets/")) {
           const rel = assetSource.slice(".gitbook/assets/".length);
-          this.ensureAsset(assetSource);
-          return `${relativePrefix(depth)}assets/${encodePath(rel)}${fragment}`;
+          if (this.ensureAsset(assetSource)) {
+            return `${relativePrefix(depth)}assets/${encodePath(rel)}${fragment}`;
+          }
+          return rawTarget;
         }
-        this.ensureStaticFile(assetSource);
-        return `${relativePrefix(depth)}${encodePath(assetSource)}${fragment}`;
+        if (this.ensureStaticFile(assetSource)) {
+          return `${relativePrefix(depth)}${encodePath(assetSource)}${fragment}`;
+        }
+        return rawTarget;
       }
 
       if (clean.startsWith("/")) {
         const publicRel = clean.replace(/^\/+/, "");
         const publicAbs = resolveInside(path.join(this.source, "public"), publicRel);
         if (publicAbs && fs.existsSync(publicAbs)) {
-          this.ensurePublic(publicRel);
-          return `${relativePrefix(depth)}${encodePath(publicRel)}${fragment}`;
+          if (this.ensurePublic(publicRel)) {
+            return `${relativePrefix(depth)}${encodePath(publicRel)}${fragment}`;
+          }
+          return rawTarget;
         }
       }
 
@@ -971,12 +1003,18 @@ class Converter {
         return `${prefix}${rewriteTarget(target, false)}${rest}`;
       });
 
-      protectedLine = protectedLine.replace(/\b(src|href)="([^"]+)"/g, (all, attr, target) => {
-        if (target.startsWith("http") || target.startsWith("//") || target.startsWith("#") || target.startsWith("mailto:")) {
-          return all;
+      protectedLine = protectedLine.replace(
+        /\b(src|href)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/gi,
+        (all, attr, dq, sq, uq) => {
+          const target = String(dq ?? sq ?? uq ?? "").trim();
+          if (!target || target.startsWith("http") || target.startsWith("//") || target.startsWith("#") || target.startsWith("mailto:") || target.startsWith("@/")) {
+            return all;
+          }
+          const rewritten = rewriteTarget(target, attr.toLowerCase() === "src");
+          const quote = dq !== undefined ? '"' : sq !== undefined ? "'" : '"';
+          return `${attr}=${quote}${rewritten}${quote}`;
         }
-        return `${attr}="${rewriteTarget(target, attr === "src")}"`;
-      });
+      );
 
       return protectedLine.replace(/\u0000CODE(\d+)\u0000/g, (_, index) => inlineCode[Number(index)]);
     };
@@ -1033,12 +1071,17 @@ class Converter {
     const dest = resolveInside(this.staticDir, path.join("assets", rel));
     if (!src || !dest) {
       this.warn(`asset path escapes the output directory: ${sourceRel}`);
-      return;
+      return false;
     }
-    if (this.copiedAssets.has(dest)) return;
+    if (!realInside(this.source, src)) {
+      this.warn(`asset resolves outside the source directory: ${sourceRel}`);
+      return false;
+    }
+    if (this.copiedAssets.has(dest)) return true;
     ensureDir(path.dirname(dest));
     fs.copyFileSync(src, dest);
     this.copiedAssets.add(dest);
+    return true;
   }
 
   ensureStaticFile(sourceRel: string) {
@@ -1046,25 +1089,36 @@ class Converter {
     const dest = resolveInside(this.staticDir, sourceRel);
     if (!src || !dest) {
       this.warn(`static path escapes the output directory: ${sourceRel}`);
-      return;
+      return false;
     }
-    if (this.copiedAssets.has(dest)) return;
+    if (!realInside(this.source, src)) {
+      this.warn(`static asset resolves outside the source directory: ${sourceRel}`);
+      return false;
+    }
+    if (this.copiedAssets.has(dest)) return true;
     ensureDir(path.dirname(dest));
     fs.copyFileSync(src, dest);
     this.copiedAssets.add(dest);
+    return true;
   }
 
   ensurePublic(publicRel: string) {
-    const src = resolveInside(path.join(this.source, "public"), publicRel);
+    const publicRoot = path.join(this.source, "public");
+    const src = resolveInside(publicRoot, publicRel);
     const dest = resolveInside(this.staticDir, publicRel);
     if (!src || !dest) {
       this.warn(`public path escapes the output directory: ${publicRel}`);
-      return;
+      return false;
     }
-    if (this.copiedAssets.has(dest)) return;
+    if (!realInside(publicRoot, src)) {
+      this.warn(`public asset resolves outside public/: ${publicRel}`);
+      return false;
+    }
+    if (this.copiedAssets.has(dest)) return true;
     ensureDir(path.dirname(dest));
     fs.copyFileSync(src, dest);
     this.copiedAssets.add(dest);
+    return true;
   }
 
   writeSections() {
@@ -1204,13 +1258,23 @@ class Converter {
   copyStaticAssets() {
     const assetsDir = path.join(this.source, ".gitbook", "assets");
     if (this.assetMode === "all" && fs.existsSync(assetsDir)) {
-      this.log("Copying .gitbook/assets ...");
-      this.copyTreeSafe(assetsDir, path.join(this.staticDir, "assets"));
+      // The directory itself can be a symlink/junction; copyTreeSafe only
+      // inspects its entries, so check the root before following it.
+      if (realDirectoryInside(this.source, assetsDir)) {
+        this.log("Copying .gitbook/assets ...");
+        this.copyTreeSafe(assetsDir, path.join(this.staticDir, "assets"));
+      } else {
+        this.warn("skipping .gitbook/assets: it is not a directory inside the source");
+      }
     }
     const publicDir = path.join(this.source, "public");
     if (fs.existsSync(publicDir)) {
-      this.log("Copying public/ ...");
-      this.copyTreeSafe(publicDir, this.staticDir);
+      if (realDirectoryInside(this.source, publicDir)) {
+        this.log("Copying public/ ...");
+        this.copyTreeSafe(publicDir, this.staticDir);
+      } else {
+        this.warn("skipping public/: it is not a directory inside the source");
+      }
     }
     // Site-level brand assets may live at the book root instead of public/
     // (VitePress projects keep them in public/, plain GitBook repos at the top

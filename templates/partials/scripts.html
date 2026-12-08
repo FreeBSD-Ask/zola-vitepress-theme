@@ -1,7 +1,8 @@
 {# Runtime scripts. theme.js covers everything the reference site hydrates:
    appearance, drawers, flyouts, the nav overflow engine, the outline scroll
    spy, the code copy buttons and image zoom. #}
-{% set integrity_enabled = config.extra.integrity is not defined or config.extra.integrity %}
+{% set integrity_value = config.extra.integrity | default(value=true) %}
+{% set integrity_enabled = integrity_value != false and integrity_value != "false" %}
 {% set setting_page = page | default(value={}) %}
 {% set setting_section = section | default(value={}) %}
 {% set lightbox_raw %}{{<setting key="lightbox" fallback="true" page={setting_page} section={setting_section} />}}{% endset %}
@@ -20,7 +21,9 @@
     window.MathJax = {
       // MathJax 4 loads rarely used font ranges on demand; point them at the
       // copy shipped with the theme instead of the default jsDelivr URL.
-      loader: { paths: { fonts: {{ get_url(path='js/mathjax/fonts') | json_encode | safe }} } },
+      // json_encode() does not escape "<": an id containing </script> would
+      // close the inline script. Escape it as a JS unicode sequence.
+      loader: { paths: { fonts: {{ get_url(path='js/mathjax/fonts') | json_encode | replace(from="<", to="\\u003c") | safe }} } },
       tex: {
         inlineMath: [['$', '$'], ['\\(', '\\)']],
         displayMath: [['$$', '$$'], ['\\[', '\\]']],
@@ -39,7 +42,7 @@
       svg: { fontCache: 'global' }
     };
   </script>
-  <script defer src="{{ get_url(path='js/mathjax/tex-svg.js') }}"></script>
+  <script defer src="{{ get_url(path='js/mathjax/tex-svg.js') }}" {% if integrity_enabled %}integrity="sha384-{{ get_hash(path='js/mathjax/tex-svg.js', sha_type=384, base64=true) }}" crossorigin="anonymous"{% endif %}></script>
   {% endif %}
 {% endif %}
 {% if config.extra.analytics_google %}
@@ -48,6 +51,8 @@
   window.dataLayer = window.dataLayer || [];
   function gtag(){dataLayer.push(arguments);}
   gtag('js', new Date());
-  gtag('config', {{ config.extra.analytics_google | json_encode | safe }});
+  // See the MathJax loader above: escape "<" so a value containing
+  // </script> cannot terminate this inline script.
+  gtag('config', {{ config.extra.analytics_google | json_encode | replace(from="<", to="\\u003c") | safe }});
 </script>
 {% endif %}

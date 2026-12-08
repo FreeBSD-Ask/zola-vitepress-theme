@@ -48,6 +48,13 @@ const ASSET_TAGS = new Set(["script", "link", "img", "source", "iframe", "video"
 const MEDIA_TAGS = new Set(["img", "source", "iframe", "video", "audio", "embed"]);
 const UNSAFE_SCHEME = /^(?:javascript|vbscript|file):/i;
 
+// Browsers strip ASCII whitespace/control characters from URLs, so a raw
+// "java\tscript:" would execute even though the prefix is not literal. Mirror
+// the template/converter check instead of matching the raw attribute only.
+function isUnsafeScheme(value: string) {
+  return UNSAFE_SCHEME.test(value.replace(/[\u0000-\u0020]+/g, ""));
+}
+
 function isAllowedExternal(url: URL): boolean {
   return (
     allowGa &&
@@ -202,7 +209,7 @@ for (const file of htmlFiles) {
       const href = attr(tag, "href");
       if (!href) continue;
       const value = href.trim();
-      if (UNSAFE_SCHEME.test(value)) {
+      if (isUnsafeScheme(value)) {
         fail(file, `危险链接：${value}`);
         continue;
       }
@@ -243,7 +250,7 @@ for (const file of htmlFiles) {
         continue;
       }
     }
-    if (UNSAFE_SCHEME.test(value)) {
+    if (isUnsafeScheme(value)) {
       fail(file, `<${name}> 使用危险协议：${value}`);
       continue;
     }

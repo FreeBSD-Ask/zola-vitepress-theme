@@ -123,6 +123,10 @@ function walkFiles(root: string, predicate: (file: string) => boolean) {
   while (stack.length) {
     const dir = stack.pop()!;
     for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      // Book checkouts can contain symlinks. The post-processing helpers below
+      // write back into these paths, so a symlinked .md would write through to
+      // a host file; skip links entirely, as the converter does.
+      if (entry.isSymbolicLink()) continue;
       const full = path.join(dir, entry.name);
       if (entry.isDirectory()) stack.push(full);
       else if (predicate(full)) out.push(full);

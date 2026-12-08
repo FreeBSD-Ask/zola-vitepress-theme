@@ -55,19 +55,19 @@ async function fetchSource(key: keyof typeof SOURCES) {
   const dir = path.join(CACHE, key);
   const root = path.join(dir, "package");
   const tgz = path.join(dir, "package.tgz");
-  if (fs.existsSync(tgz)) verifyTarball(tgz, integrity);
-  if (fs.existsSync(path.join(dir, ".complete"))) return root;
   fs.mkdirSync(dir, { recursive: true });
   if (!fs.existsSync(tgz)) {
     console.log(`download ${spec}`);
     const res = await fetch(tarball);
     if (!res.ok) throw new Error(`${tarball}: HTTP ${res.status}`);
     await Bun.write(tgz, await res.arrayBuffer());
-    verifyTarball(tgz, integrity);
   }
+  // Verify the tarball and re-extract from it on every run; the extracted tree
+  // is the only thing a poisoned cache can replace, so never trust a marker.
+  verifyTarball(tgz, integrity);
   // run inside the cache dir: GNU tar reads `D:` in an absolute path as a remote host
+  fs.rmSync(root, { recursive: true, force: true });
   await $`tar -xzf package.tgz`.cwd(dir).quiet();
-  fs.writeFileSync(path.join(dir, ".complete"), spec + "\n");
   return root;
 }
 
