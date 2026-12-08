@@ -30,6 +30,21 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
+      - name: Checkout site assets
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          repository: FreeBSD-Ask/FreeBSD-Ask.github.io
+          path: site-assets
+          sparse-checkout: static
+          persist-credentials: false
+
+      - name: Install site icons
+        run: |
+          # 站点图标已从书稿仓库移到聚合站仓库统一维护；
+          # 转换器只识别书稿根目录的图标，这里先取回再转换。
+          cp site-assets/static/logo.svg book/logo.svg
+          cp site-assets/static/favicon.ico book/favicon.ico
+
       - name: Install Zola
         uses: taiki-e/install-action@ba5e746c23a7afe3397118297613968c6e2d46e6 # v2
         with:
