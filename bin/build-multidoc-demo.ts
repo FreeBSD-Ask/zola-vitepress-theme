@@ -161,6 +161,22 @@ function prefixMarkdownLinks(root: string, slug: string, allSlugs: string[]) {
   }
 }
 
+/**
+ * 页面 front matter 的 `[extra] nav_key` 必须与 toc 的 `key` 同步加 `slug/`
+ * 前缀，否则主题的严格比较会让多书站点的 active 高亮全部失效。
+ */
+function prefixNavKeys(root: string, slug: string, allSlugs: string[]) {
+  const re = /^(\s*nav_key\s*=\s*")([^"]*)(")/gm;
+  for (const file of walkFiles(root, (f) => f.endsWith(".md"))) {
+    const text = fs.readFileSync(file, "utf8");
+    const next = text.replace(re, (whole, prefix: string, key: string, suffix: string) => {
+      if (!key || allSlugs.some((s) => key.startsWith(`${s}/`))) return whole;
+      return `${prefix}${slug}/${key}${suffix}`;
+    });
+    if (next !== text) fs.writeFileSync(file, next);
+  }
+}
+
 type HeadingMap = Map<string, string>;
 
 /** 少见的旧锚点没有编号可对照，这里登记演示书稿里的已知别名。 */
@@ -604,6 +620,7 @@ async function main() {
         fs.cpSync(staticDir, path.join(output, "static", doc.slug), { recursive: true });
       }
       prefixMarkdownLinks(path.join(output, "content", doc.slug), doc.slug, allSlugs);
+      prefixNavKeys(path.join(output, "content", doc.slug), doc.slug, allSlugs);
 
       const toc = JSON.parse(fs.readFileSync(path.join(work, "toc.json"), "utf8"));
       for (const group of toc.groups ?? []) prefixToc(group, doc.slug, allSlugs);

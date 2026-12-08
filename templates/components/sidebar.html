@@ -49,7 +49,7 @@
     <{{ heading_tag }} class="text"><bdi>{{ title }}</bdi></{{ heading_tag }}>
     {% if has_children %}<button type="button" class="caret" aria-label="{{<t key="toggle_section_label" />}}" aria-expanded="{% if is_collapsed %}false{% else %}true{% endif %}"><span class="vpi-chevron-right caret-icon"></span></button>{% endif %}
   </div>
-  {% if has_children %}<ul class="items"><li>{{<sidebar.items items={item.children} depth={depth + 1} nav_key={nav_key} />}}</li></ul>{% endif %}
+  {% if has_children %}<ul class="items"><li>{{<sidebar.items items={item.children} depth={depth + 1} nav_key={nav_key} nav_key_bare={nav_key_bare} />}}</li></ul>{% endif %}
 </section>
 {% endif %}
 {% endcomponent %}

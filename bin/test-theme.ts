@@ -392,6 +392,44 @@ check("default-language pages still build", mlEn.includes("Home") && mlPage.incl
 check("auto sidebar marks the active page", mlPage.includes('aria-current="page"'));
 
 /* -------------------------------------------------------------------------
+ * Fixture: multi-book merge keeps nav_key in sync with toc keys.
+ * ----------------------------------------------------------------------- */
+const multi = "multi";
+write(multi, "sources/alpha/SUMMARY.md", "# Alpha\n\n* [One](one.md)\n* [Two](two.md)\n");
+write(multi, "sources/alpha/one.md", "# One\n");
+write(multi, "sources/alpha/two.md", "# Two\n");
+write(multi, "sources/beta/SUMMARY.md", "# Beta\n\n* [Three](three.md)\n");
+write(multi, "sources/beta/three.md", "# Three\n");
+fs.writeFileSync(
+  path.join(work, multi, "docs.json"),
+  JSON.stringify([
+    { slug: "alpha", dir: "alpha", title: "Alpha", repo: "x/alpha" },
+    { slug: "beta", dir: "beta", title: "Beta", repo: "x/beta" }
+  ]),
+  null, 2,
+);
+const multiOut = path.join(work, multi, "out");
+const multiResult = run([
+  process.execPath,
+  path.join(root, "bin", "build-multidoc-demo.ts"),
+  "--sources", path.join(work, multi, "sources"),
+  "--output", multiOut,
+  "--theme-path", root,
+  "--config", path.join(work, multi, "docs.json"),
+  "--base-url", "https://example.com"
+], root);
+check("multi-doc merge succeeds", multiResult.code === 0, multiResult.err.trim());
+const alphaPage = fs.existsSync(path.join(multiOut, "content", "alpha", "one.md"))
+  ? fs.readFileSync(path.join(multiOut, "content", "alpha", "one.md"), "utf8")
+  : "";
+check(
+  "multi-doc prefixes nav_key like toc keys",
+  alphaPage.includes('nav_key = "alpha/one"') &&
+    fs.readFileSync(path.join(multiOut, "toc.doc.alpha.json"), "utf8").includes('"alpha/one"'),
+  "expected nav_key and toc key to share the slug prefix",
+);
+
+/* -------------------------------------------------------------------------
  * Fixture: converter path/scheme guards.
  * ----------------------------------------------------------------------- */
 const conv = "conv";

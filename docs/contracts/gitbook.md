@@ -68,7 +68,7 @@
 
 ## 侧栏文件选择顺序
 
-主题按以下顺序读取侧栏数据。写入方必须保证被选中的文件 `groups` 非空、条目全部可解析；参考实现只判断文件是否存在，不跳过空 `groups` 的文件，也没有 `doc_key`/`book` 一致性校验（差异，P1 修复）：
+主题按以下顺序读取侧栏数据。主题自 P1 起会跳过不存在或 `groups` 为空的候选文件；写入方仍必须保证条目全部可解析，`doc_key`/`book` 一致性由导入器/校验器负责（主题不感知文件名）：
 
 1. `toc.doc.<book>.<lang>.json`：多书 + 多语言同时存在时使用，按书与语言双重隔离。
 2. `toc.doc.<book>.json`：多书单语言，或该书所有语言共用的侧栏。
@@ -78,9 +78,9 @@
 
 `doc_key` 取当前页面 `doc.relative_path` 的首段，必须匹配 `^[A-Za-z0-9][A-Za-z0-9_-]*$`；`book` 字段必须与该段逐字符一致，不允许路径拼接。单书站点不写 `toc.doc.*`，直接使用第 3–5 项。
 
-差异：当前 `templates/partials/sidebar.html` 只实现了第 2–5 项；第 1 项是 P1 的主题改动，用于多书 + 多语言同时存在时避免不同书的同语言侧栏互相覆盖。`book` 在 `toc.json` / `toc.<lang>.json` 中可省略，在 `toc.doc.*` 中必须由校验器按文件名校验，JSON Schema 本身不感知文件名。
+P1 已实现第 1 项与空 `groups` 回退；`book` 在 `toc.json` / `toc.<lang>.json` 中可省略，在 `toc.doc.*` 中必须由校验器按文件名校验，JSON Schema 本身不感知文件名。
 
-差异：`components/sidebar.html` 的 `path` 当前直接调用 `get_url`，当前语言缺译文时会让整个构建失败，没有“回退默认语言、任何语言都不存在时隐藏”的行为；v1 要求复用 `nav.href` 的 `get_page`/`get_section(allow_missing=true)` 回退逻辑，并补多语言缺译文测试。`document.html` 的 `has_sidebar` 也还没有读取 `toc.doc.*`，P1 要与 sidebar 共用同一 resolver，不能只改一处。
+P1 起 `components/sidebar.html` 的站内 `path` 改走 `nav.href` 的 `get_page`/`get_section(allow_missing=true)` 回退：当前语言缺译文回退默认语言，任何语言都不存在时整条隐藏；`document.html` 的 `has_sidebar` 与 sidebar 共用同一 resolver。多语言缺译文与空 `groups` 回退已有 fixture 回归。
 
 ## 链接与资产规则
 
@@ -142,8 +142,8 @@
 - **翻页按 SUMMARY 顺序**，不是目录顺序（目录顺序受文件名与 `weight` 影响）。多语言站按语言各自分桶，译文页只与同语言的相邻页配对。
 - **目录索引也参与翻页**：列在 SUMMARY 里的 `README.md`/`index.md`（映射为 section 索引）与普通页一样进入序列，生成 `prev`/`next`；未列入 SUMMARY、仅为维持层级生成的 `_index.md` 不参与。
 - 每页写 `[extra] prev = { title, path }` 与 `[extra] next = { title, path }`，`path` 是 `@/…` 内部路径；主题的页脚模板直接读取这两个字段，锚点与标题不参与。
-- **`nav_key`**：页面写 `[extra] nav_key`，值与 toc 条目的 `key` 逐字符相同，模板据此渲染 `aria-current` 与分组展开。根 section 的 `nav_key` 可以省略，模板回退到 `doc.relative_path`，其值为 `_index.md`；如果写入，也必须是 `_index.md`，不能写 1.x 的 `_index`。`README.md`/`index.md` 映射出的根 section 与 toc 根条目是同一个 `_index.md`，因此根 README 条目可以在首页正确高亮。
-  差异：参考实现只给自动创建、没有 README 的根 section 写 `nav_key = "_index"`；由根 README 映射出的 `_index.md` 不写该字段。1.x 的 `_index` 值在 v1 中必须迁移为 `_index.md`，否则根页高亮失效。
+- **`nav_key`**：页面写 `[extra] nav_key`，值与 toc 条目的 `key` 逐字符相同，模板据此渲染 `aria-current` 与分组展开。根 section 的 `nav_key` 可以省略，模板回退到 `doc.relative_path`：默认语言为 `_index.md`，译文根页的物理相对路径是 `_index.<lang>.md`，主题会归一化为 `_index.md` 后再匹配；如果写入，默认语言写 `_index.md`，不能写 1.x 的 `_index`。`README.md`/`index.md` 映射出的根 section 与 toc 根条目是同一个 `_index.md`，因此根 README 条目可以在首页正确高亮。
+  差异：参考实现只给自动创建、没有 README 的根 section 写 `nav_key = "_index"`；由根 README 映射出的 `_index.md` 不写该字段。P1 主题已对 `doc.relative_path` 做语言归一化，`_index.<lang>.md` 会按 `_index.md` 匹配；1.x 的 `_index` 值在 v1 中仍必须迁移为 `_index.md`（或省略），否则默认语言根页高亮失效。
 - 字段对应关系：
 
 | 主题字段 | 来源 | 消费位置 |
@@ -157,7 +157,7 @@
 
 - **一书一 SUMMARY**：多书站点的每本书仍只有一份顶层 `SUMMARY.md`（多语言时每个语言目录各一份）。书与书之间不共享 SUMMARY 条目。
 - **顶层目录前缀**：多书站点把每本书放在 `content/<slug>/` 与 `static/<slug>/`，页面 URL 带 `/<slug>/` 前缀；toc 里的 `path`、`key`、`keys` 统一加上 `slug/` 前缀，正文里的 `@/` 链接同步加前缀。
-- **`nav_key` 必须同前缀**：页面 front matter 的 `[extra] nav_key` 与 toc 条目的 `key` 必须同时带 `slug/` 前缀。只在 toc 侧加前缀、页面侧保留裸路径会让 active 高亮全部失效。参考实现当前正是后者（`content/book/page.md` 写 `nav_key = "page"`，`toc.doc.book.json` 写 `key = "book/page"`），属于 blocker 级 P1 修复项；合并阶段要么同步前缀化 `nav_key`，要么让主题统一按 `doc.relative_path` 推导，二者必须选一个并加多书 active 回归测试。
+- **`nav_key` 必须同前缀**：页面 front matter 的 `[extra] nav_key` 与 toc 条目的 `key` 必须同时带 `slug/` 前缀。只在 toc 侧加前缀、页面侧保留裸路径会让 active 高亮全部失效。P1 已在 `build-multidoc-demo.ts` 的合并阶段同步前缀化 `[extra] nav_key`，并用双书站点验证 `alpha/one` 与 `beta/three` 各有一个 `aria-current`；Rust 导入器在 P2 必须保持同一规则，不能只前缀化 toc。
 - **每书一份侧栏**：多书站点写 `toc.doc.<slug>.json`（v1 顶层 `book = <slug>`）；主题按当前页面 `doc.relative_path` 的首段选择侧栏，找不到时回退 `toc.<lang>.json`，再回退 `toc.json`，因此单书站点不受影响。
 - **重复 key 报错**：同一站点内 `content/` 的页面路径（即 `key`）必须唯一；两本书的 slug 重复、SUMMARY 中同一文件重复出现、多条条目指向同一 key，都属于内容错误，按 `GB004` 失败而不是后者覆盖前者。
   差异：参考实现用 `this.pages.set(record.sourceRel, record)` 静默覆盖重复条目，`orderedPages` 仍会追加；`LANGS.md` 的默认语言不存在时静默取第一条，非法目录直接 `continue`。v1 要求分别报 `GB004`、用法错误与稳定诊断，P1 修复并补重复条目/坏语言目录测试。
@@ -239,7 +239,7 @@
 
 | `site.schema.json` | 生成配置 | 说明 |
 | ------------------ | -------- | ---- |
-| `brand` | `title` / `[languages.<lang>].title` | 默认语言写顶层 `title`，其他语言写语言表。v1 不写 `[extra] site_title`：主题当前把空串也当作已设置，会遮住 `config.title`；P1 要求主题把空串视为未设置，导入器只在需要字符串覆盖时写它。当前转换器总是写非空的 `extra.site_title`，会遮住语言标题，属于 P1 修复 |
+| `brand` | `title` / `[languages.<lang>].title` | 默认语言写顶层 `title`，其他语言写语言表。v1 不写 `[extra] site_title`：P1 主题已把空串视为未设置并回退 `config.title`；导入器只在需要字符串覆盖时写它。当前转换器仍总是写非空的 `extra.site_title`，会遮住语言标题，属于导入器 P2 修复 |
 | `tagline` | `description` / `[languages.<lang>].description` | 写 Zola 原生字段；主题 `base.html` 读 `config.description` |
 | `license` | `[extra.footer] copyright` | 原样渲染，不参与链接重写 |
 | `github` | `[extra] edit_link_pattern` 的默认基址 | 与 `edit_base` 同时存在时 `edit_base` 优先 |
@@ -251,7 +251,7 @@
 | `nav[].items` | `[extra].nav[].items` | 纯分组，v1 不允许链接与分组同时存在 |
 | `nav[].target` / `rel` / `noIcon` / `activeMatch` | 同名 | 语义与主题组件一致 |
 
-差异：参考转换器当前把预设标题写进 `[extra] site_title`，导航栏只读该字段，因此 `[languages.<lang>].title` 不会显示在导航栏；`theme.toml` 的 `site_title = ""` 又会让 `default(value=config.title)` 不回退。P1 要求主题把空串视为未设置，并让导入器在本地化品牌场景停止写 `[extra] site_title`。在修复前，`brand` 只能在 `<title>`、SEO 与 feed 中本地化，导航栏仍显示默认语言，不能宣称已支持。
+差异：P1 主题已把空 `site_title` 视为未设置，但参考转换器仍把预设标题写进 `[extra] site_title`，导航栏会优先读它，因此 `[languages.<lang>].title` 目前不会显示在导航栏。P2 要求导入器在本地化品牌场景停止写 `[extra] site_title`；在导入器修复前，`brand` 只能在 `<title>`、SEO 与 feed 中本地化，导航栏仍显示默认语言，不能宣称已支持。
 
 1.x 旧数据与 v1 的差异：
 

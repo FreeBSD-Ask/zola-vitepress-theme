@@ -6,14 +6,22 @@
 {% component sidebar.auto_has(section_path: string, nav_key: string, nav_key_bare: string = "", @lang) %}
 {%- set section = get_section(path=section_path, lang=lang, allow_missing=true) -%}
 {%- if section -%}
-{%- for p in section.pages %}{% if p.relative_path == nav_key or p.relative_path == nav_key_bare %}1{% endif %}{% endfor -%}
+{%- for p in section.pages -%}
+{%- set p_key = p.relative_path | replace(from="." ~ lang ~ ".md", to=".md") -%}
+{%- set p_key_bare = p_key | replace(from=".md", to="") -%}
+{%- set p_keys = [p.relative_path, p_key, p_key_bare] -%}
+{%- if nav_key in p_keys or nav_key_bare in p_keys %}1{% endif -%}
+{%- endfor -%}
 {%- for s in section.subsections %}{{<sidebar.auto_has section_path={s} nav_key={nav_key} nav_key_bare={nav_key_bare} />}}{% endfor -%}
 {%- endif -%}
 {% endcomponent %}
 
-{% component sidebar.auto_page(page: map, depth: integer, nav_key: string, nav_key_bare: string = "") %}
+{% component sidebar.auto_page(page: map, depth: integer, nav_key: string, nav_key_bare: string = "", @lang) %}
 {%- set title = page.title | default(value=page.relative_path) -%}
-{%- set is_active = page.relative_path == nav_key or page.relative_path == nav_key_bare -%}
+{%- set page_key = page.relative_path | replace(from="." ~ lang ~ ".md", to=".md") -%}
+{%- set page_key_bare = page_key | replace(from=".md", to="") -%}
+{%- set page_keys = [page.relative_path, page_key, page_key_bare] -%}
+{%- set is_active = nav_key in page_keys or nav_key_bare in page_keys -%}
 <div class="VPSidebarItem level-{{ depth }} collapsible is-link{% if is_active %} is-active{% endif %}">
   <div class="item">
     <div class="indicator"></div>
@@ -27,7 +35,10 @@
 {% component sidebar.auto_section(section_path: string, depth: integer, nav_key: string, nav_key_bare: string = "", @config, @lang) %}
 {%- set section = get_section(path=section_path, lang=lang, allow_missing=true) -%}
 {%- if section -%}
-{%- set has_active = nav_key == section.relative_path or nav_key_bare == section.relative_path -%}
+{%- set section_key = section.relative_path | replace(from="." ~ lang ~ ".md", to=".md") -%}
+{%- set section_key_bare = section_key | replace(from=".md", to="") -%}
+{%- set section_keys = [section.relative_path, section_key, section_key_bare] -%}
+{%- set has_active = nav_key in section_keys or nav_key_bare in section_keys -%}
 {%- if not has_active -%}
 {%- set active_marker %}{{<sidebar.auto_has section_path={section_path} nav_key={nav_key} nav_key_bare={nav_key_bare} />}}{% endset -%}
 {%- set has_active = active_marker | trim != "" -%}
@@ -52,7 +63,10 @@
 {% component sidebar.auto_group(section_path: string, nav_key: string, nav_key_bare: string = "", @config, @lang) %}
 {%- set section = get_section(path=section_path, lang=lang, allow_missing=true) -%}
 {%- if section -%}
-{%- set has_active = nav_key == section.relative_path or nav_key_bare == section.relative_path -%}
+{%- set section_key = section.relative_path | replace(from="." ~ lang ~ ".md", to=".md") -%}
+{%- set section_key_bare = section_key | replace(from=".md", to="") -%}
+{%- set section_keys = [section.relative_path, section_key, section_key_bare] -%}
+{%- set has_active = nav_key in section_keys or nav_key_bare in section_keys -%}
 {%- if not has_active -%}
 {%- set active_marker %}{{<sidebar.auto_has section_path={section_path} nav_key={nav_key} nav_key_bare={nav_key_bare} />}}{% endset -%}
 {%- set has_active = active_marker | trim != "" -%}
@@ -72,7 +86,12 @@
 
 {% component sidebar.auto_root(root: map, nav_key: string, nav_key_bare: string = "", @config, @lang) %}
 {%- set_global root_has_active = false -%}
-{%- for p in root.pages %}{% if p.relative_path == nav_key or p.relative_path == nav_key_bare %}{% set_global root_has_active = true %}{% endif %}{% endfor -%}
+{%- for p in root.pages -%}
+{%- set p_key = p.relative_path | replace(from="." ~ lang ~ ".md", to=".md") -%}
+{%- set p_key_bare = p_key | replace(from=".md", to="") -%}
+{%- set p_keys = [p.relative_path, p_key, p_key_bare] -%}
+{%- if nav_key in p_keys or nav_key_bare in p_keys %}{% set_global root_has_active = true %}{% endif -%}
+{%- endfor -%}
 {%- if root.pages %}
 <div class="group no-transition">
   <section class="VPSidebarItem level-0 collapsible{% if root_has_active %} has-active{% endif %}">

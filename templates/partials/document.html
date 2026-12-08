@@ -6,7 +6,11 @@
    that exists and has a non-empty `groups` array):
      toc.doc.<doc_key>.<lang>.json → toc.doc.<doc_key>.json
      → toc.<lang>.json → toc.json → the section tree of this language. #}
-{% set doc_key = doc.relative_path | split(pat="/") | first %}
+{% set doc_key_raw = doc.relative_path | split(pat="/") | first %}
+{# `doc_key` is a book slug, not a filename: strip `.md` and the current
+   language suffix so root pages (`_index.md` / `_index.<lang>.md`) never
+   produce `toc.doc._index.md.<lang>.json`. #}
+{% set doc_key = doc_key_raw | replace(from="." ~ lang ~ ".md", to="") | replace(from=".md", to="") %}
 {% set toc = false %}
 {% set toc_candidate = load_data(path="toc.doc." ~ doc_key ~ "." ~ lang ~ ".json", required=false) %}
 {% if toc_candidate and toc_candidate.groups is defined and (toc_candidate.groups | length) > 0 %}{% set toc = toc_candidate %}{% endif %}
