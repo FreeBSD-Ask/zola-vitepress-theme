@@ -40,9 +40,10 @@
 }
 
 @media (min-width: 90rem) {
+  // 左右 TOC 各自距屏幕边缘 7.5vw，正文列在两条 TOC 之间居中。
   .VPContent.has-sidebar {
-    padding-inline-end: calc((100% - var(--vp-layout-max-width)) / 2);
-    padding-inline-start: calc((100% - var(--vp-layout-max-width)) / 2 + var(--vp-sidebar-width));
+    padding-inline-end: var(--toc-gutter);
+    padding-inline-start: calc(var(--toc-gutter) + var(--vp-sidebar-width));
   }
 }
 
@@ -122,7 +123,9 @@
 .VPDoc .aside-container {
   position: fixed;
   top: 0;
-  padding-top: calc(var(--vp-nav-height) + var(--vp-layout-top-height, 0px) + var(--vp-doc-top-height, 0px) + 3rem);
+  // 与正文列基准对齐：导航栏高度 + 正文上留白（3rem），再让目录标题
+  // 下移 2rem，得到参考站“正文顶边下 32px 起排”的关系。
+  padding-top: calc(var(--vp-nav-height) + var(--vp-layout-top-height, 0px) + var(--vp-doc-top-height, 0px) + 3rem + 2rem);
   width: 14rem;
   height: 100vh;
   overflow-x: hidden;
@@ -204,29 +207,26 @@
 
 .VPDocAsideOutline .content {
   position: relative;
-  border-inline-start: 1px solid var(--vp-c-divider);
-  padding-inline-start: 1rem;
-  font-size: 0.8125rem;
-  font-weight: 500;
+  border-inline-start: 0;
+  padding-inline-start: 0;
+  font-size: 0.875rem;
+  font-weight: 400;
 }
 
+// 参考站没有左侧竖线与滚动标记，当前项只通过胶囊底色与文字色区分。
 .VPDocAsideOutline .outline-marker {
-  position: absolute;
-  top: 2rem;
-  inset-inline-start: -1px;
-  z-index: 0;
-  opacity: 0;
-  width: 2px;
-  border-radius: 2px;
-  height: 1.125rem;
-  background-color: var(--vp-c-brand-1);
-  transition: top 0.25s cubic-bezier(0, 1, 0.5, 1), background-color 0.5s, opacity 0.25s;
+  display: none;
 }
 
 .VPDocAsideOutline .outline-title {
-  line-height: 2.2857143;
-  font-size: 0.875rem;
+  line-height: 1rem;
+  font-size: 0.75rem;
   font-weight: 600;
+  letter-spacing: normal;
+  text-transform: uppercase;
+  color: var(--vp-c-text-2);
+  padding-inline: 0.75rem;
+  margin-bottom: 0.75rem;
 }
 
 // VPDocOutlineItem -----------------------------------------------------------------
@@ -237,12 +237,14 @@
 }
 
 .VPDocOutlineItem.nested {
-  padding-inline: 1rem;
+  padding-inline-start: 0.75rem;
 }
 
 .outline-link {
   display: block;
-  line-height: 2.2857143;
+  padding: 0.25rem 0.75rem;
+  border-radius: 0.375rem;
+  line-height: 1.25rem;
   font-size: 0.875rem;
   font-weight: 400;
   color: var(--vp-c-text-2);
@@ -251,13 +253,14 @@
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  transition: color 0.5s;
+  transition: background-color 0.15s, color 0.15s;
 }
 
 .outline-link:hover,
 .outline-link.active {
+  background-color: var(--vp-c-bg-soft);
   color: var(--vp-c-text-1);
-  transition: color 0.25s;
+  transition: background-color 0.15s, color 0.15s;
 }
 
 // VPDocFooter ------------------------------------------------------------------------

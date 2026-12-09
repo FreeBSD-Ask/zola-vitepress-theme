@@ -161,7 +161,9 @@
     if (navBar) navBar.classList.toggle('top', window.scrollY <= 0);
   }
   window.addEventListener('scroll', setScrollState, { passive: true });
-  setScrollState();
+  // The server renders the bar with `top`; reading scrollY here would force a
+  // synchronous layout of the whole nav before first paint. Scroll events
+  // (including the one fired after scroll restoration) keep the state in sync.
 
   var inertTargets = document.querySelectorAll('.VPSkipLink, .VPLocalNav, .VPSidebar, .VPContent, .VPBackdrop');
 

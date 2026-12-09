@@ -2,6 +2,8 @@
 
 ## 未发布
 
+- 首屏性能：删除 `static/js/theme.js` 初始化时的 `setScrollState()` 调用。导航栏由模板渲染 `top` 类，该函数在首屏读取 `window.scrollY` 会强制整页样式与布局同步完成（实测 130ms）；滚动监听在滚动与回滚时仍正确切换 `top`。同步删除 `sass/_sidebar.scss` 中没有标记引用的 `.VPBackdropClose` 死样式。
+- 新增《运行时性能分析（2026-12-10）》：对主题站（本地同构构建）与实际部署（`doc.bsdcn.org`）做冷加载、搜索与滚动采样，给出核心指标、网络负载、主线程热点与优化建议，并附 5 张可交互 SVG 火焰图（`docs/performance/`）。
 - Rust `gitbook2zola build --book <slug>` 现在按契约做完整多书前缀：页面与 section 落到 `content/<slug>/`，资源落到 `static/<slug>/`，页面 `nav_key`、TOC 的 `path`/`key`/`keys`、`prev`/`next` 与正文 `@/` 链接统一带 `slug/`，侧栏写到 `toc.doc.<slug>.json` 且不再生成站点级 `toc.json`；单书输出保持不变。
 - 修复移动端搜索无法返回：≤560px 时对话框铺满视口，遮罩被完全覆盖，此前只能点顶部返回箭头或按 Esc。现在点击输入框、按钮与结果项以外的任意空白处都会关闭对话框，拖动滚动结果列表不会误触；同时把遮罩关闭判定改为 `pointerdown` 配合同目标点击，触屏上更可靠。关闭时恢复打开前的 `body` overflow，不再覆盖移动端抽屉的滚动锁。
 - 恢复标题与首段的间距：`sass/_custom.scss` 的 `p:first-of-type { margin-top: 0 }` 会命中紧跟 H1 的那一段，导致首页标题与正文贴在一起（间距 0）。改为只压掉“正文以段落开头”的段前距，H1 后首段恢复 1.25rem（实测 20px）。

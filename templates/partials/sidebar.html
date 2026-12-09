@@ -6,8 +6,32 @@
    Without toc data, the section tree of `_index.md` is used instead, so a
    plain Zola documentation site gets a sidebar without running the converter. #}
 {% if has_sidebar %}
+{% set sidebar_logo_light = config.extra.logo | default(value="") %}
+{% set sidebar_logo_dark = config.extra.logo_dark | default(value="") %}
+{% set sidebar_logo_alt = config.extra.logo_alt | default(value="") %}
+{% set sidebar_site_title = config.extra.site_title | default(value="") %}
+{% if not sidebar_site_title %}{% set sidebar_site_title = config.title %}{% endif %}
+{% set sidebar_show_title = config.extra.show_site_title is not defined or config.extra.show_site_title %}
+{% set sidebar_logo_link = config.extra.logo_link | default(value="/") %}
+{% set sidebar_logo_href %}{{<nav.href link={sidebar_logo_link} />}}{% endset %}
+{% if not sidebar_logo_href %}{% set sidebar_logo_href = get_url(path="/") %}{% endif %}
 <aside class="VPSidebar" data-sidebar>
   <div class="curtain"></div>
+  {% if sidebar_logo_light or sidebar_logo_dark or sidebar_show_title %}
+  <div class="VPSidebarHeader">
+    <a class="title" href="{{ sidebar_logo_href | trim | safe }}">
+      {% if sidebar_logo_light and sidebar_logo_dark %}
+      <img class="logo light" src="{{ get_url(path=sidebar_logo_light) }}" width="32" height="32" alt="{{ sidebar_logo_alt }}">
+      <img class="logo dark" src="{{ get_url(path=sidebar_logo_dark) }}" width="32" height="32" alt="{{ sidebar_logo_alt }}">
+      {% elif sidebar_logo_light %}
+      <img class="logo" src="{{ get_url(path=sidebar_logo_light) }}" width="32" height="32" alt="{{ sidebar_logo_alt }}">
+      {% elif sidebar_logo_dark %}
+      <img class="logo" src="{{ get_url(path=sidebar_logo_dark) }}" width="32" height="32" alt="{{ sidebar_logo_alt }}">
+      {% endif %}
+      {% if sidebar_show_title %}<span>{{ sidebar_site_title }}</span>{% endif %}
+    </a>
+  </div>
+  {% endif %}
   <nav class="nav" id="VPSidebarNav" aria-labelledby="sidebar-aria-label" tabindex="-1">
     <span class="visually-hidden" id="sidebar-aria-label">{{<t key="sidebar_nav_label" />}}</span>
     {% if has_toc %}{% for group in toc.groups %}{{<sidebar.group group={group} nav_key={nav_key} nav_key_bare={nav_key_bare} />}}{% endfor %}{% else %}{{<sidebar.auto_root root={root_section} nav_key={nav_key} nav_key_bare={nav_key_bare} />}}{% endif %}

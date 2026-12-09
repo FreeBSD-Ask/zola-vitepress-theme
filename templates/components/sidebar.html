@@ -65,12 +65,17 @@
    keeps the initial collapse state from animating; static/js/theme.js lifts it. #}
 {% component sidebar.group(group: map, nav_key: string, nav_key_bare: string = "", @config, @lang) %}
 {% set title = group.title %}{% if group.titles is defined and group.titles[lang] is defined %}{% set title = group.titles[lang] %}{% endif %}
+{# A single top-level group titled `Table of contents` is the SUMMARY <h1>
+   wrapper emitted by the converter, not a navigation group. GitBook renders
+   its entries directly without printing that title; keep the wrapper for
+   the active/collapse classes but hide its row in the stylesheet. #}
+{% set is_root = title == "Table of contents" %}
 {% set nav_key_md = nav_key_bare ~ ".md" %}
 {% set has_active = group.keys is defined and (nav_key in group.keys or nav_key_bare in group.keys or nav_key_md in group.keys) %}
 {% set has_items = group.items is defined and group.items | length > 0 %}
-{% set is_collapsed = group.collapsed | default(value=false) and not has_active %}
+{% set is_collapsed = group.collapsed | default(value=false) and not has_active and not is_root %}
 <div class="group no-transition">
-  <section class="VPSidebarItem level-0 collapsible{% if has_active %} has-active{% endif %}{% if is_collapsed %} collapsed{% endif %}">
+  <section class="VPSidebarItem level-0 collapsible{% if is_root %} is-root{% endif %}{% if has_active %} has-active{% endif %}{% if is_collapsed %} collapsed{% endif %}">
     <div class="item">
       <div class="indicator"></div>
       {% if title %}<h2 class="text"><bdi>{{ title }}</bdi></h2>{% endif %}

@@ -18,6 +18,9 @@
 
 :root {
   --vp-sidebar-width: 17rem;
+  // 桌面（≥90rem）左右 TOC 距屏幕边缘的对称外边距，单位随视口宽度变化：
+  // 7.5% 视口宽，见下方断点。
+  --toc-gutter: 0px;
   // 正文文字列最大宽度（rem 为绝对单位，不随视口百分比漂移）
   --doc-text-max: 68rem;
   // 导航链接组与右侧动作组之间的间距
@@ -64,10 +67,12 @@ b {
   }
 }
 
-// 2K 及以上：左栏随视口线性变宽，但设上下限，避免 4K 上被拉成空白条
+// 大桌面：左右 TOC 对称地各距屏幕边缘 7.5% 视口宽。左栏保持参考站的
+// 18rem（288px），正文列在两条 TOC 之间居中；更宽时正文列仍限宽。
 @media (min-width: 90rem) {
   :root {
-    --vp-sidebar-width: clamp(18rem, 15vw, 22rem);
+    --vp-sidebar-width: 18rem;
+    --toc-gutter: 7.5vw;
   }
 }
 
@@ -334,25 +339,10 @@ html:not(.dark) .blog-search > .nav-search-btn-wait:hover {
   white-space: normal !important;
 }
 
-// 侧栏条目间距
-.VPSidebarItem {
-  padding: 0.25rem 0;
-  word-break: break-word;
-}
-
-// 正文文字列宽度：带侧栏的文档页统一限宽（有无右目录都生效）。
-// margin-inline 归零（主题是 0 auto）只用于「有右目录」的页面：
-// 此时文字列从列左侧固定 4rem 处起排，导航栏搜索框（同样 4rem）才能在
-// 2K/4K/带鱼屏上也与正文首字严格对齐；无右目录的页面文字列仍居中，
-// 因为那种版式下不存在需要对齐的左侧基准。
+// 正文文字列宽度：与参考站一致，最多 48rem（768px）。两条 TOC 之间
+// 的剩余空间由正文列居中，宽度不参与 1:1 对齐（用户裁定）。
 .VPDoc.has-sidebar .content-container {
-  max-width: min(var(--doc-text-max), 100%) !important;
-}
-
-@media (min-width: 80rem) {
-  .VPDoc.has-aside .content-container {
-    margin-inline: 0 !important;
-  }
+  max-width: 48rem;
 }
 
 @media (min-width: 60rem) {
@@ -408,6 +398,38 @@ html:not(.dark) .blog-search > .nav-search-btn-wait:hover {
 
   .VPNavBar .content-body > .extra {
     order: 3;
+  }
+}
+
+@media (min-width: 90rem) {
+  // 7.5% 布局下正文列左缘 = 7.5vw + 18rem。导航标题预留区补上
+  // 这段左移量，搜索框（wrapper 2rem + 标题 + margin 2rem）的可见
+  // 左缘才能仍落在正文 H1 左缘。
+  .VPNavBar.has-sidebar > .wrapper > .container > .title {
+    min-width: calc(var(--toc-gutter) + var(--vp-sidebar-width) - 4rem);
+    max-width: calc(var(--toc-gutter) + var(--vp-sidebar-width) - 4rem);
+  }
+
+  .VPNavBarTitle .title {
+    justify-content: flex-start;
+  }
+
+  // 正文列与两条 TOC 的间距：左侧留 2rem 呼吸位，右侧由右栏自身的
+  // 2rem 左内边距提供。去掉组件默认的水平内边距，TOC 外缘才正好
+  // 停在 7.5vw。
+  .VPDoc {
+    padding-inline: 2rem 0;
+  }
+
+  .VPDoc > .container > .content {
+    padding-inline: 0;
+    min-width: 0;
+  }
+
+  // 右栏固定 16rem（可见 14rem），不再参与 flex 收缩。
+  .VPDoc .aside {
+    flex: 0 0 16rem;
+    max-width: 16rem;
   }
 }
 
@@ -468,29 +490,40 @@ mjx-container[jax="SVG"] {
     margin-top: 0;
   }
 
+  // 参考站列表：1.625em 缩进、条目上下 .5em、嵌套列表 .75em。
   ul,
   ol {
     margin: 1.25rem 0 0;
+    padding-inline-start: 1.625em;
   }
 
+  li {
+    margin: 0.5em 0;
+  }
+
+  li > ul,
+  li > ol {
+    margin: 0.75em 0 0;
+  }
+
+  // 字距与参考站一致：H1 -0.025em，H2–H6 -0.0125em。
   h1 {
+    letter-spacing: -0.025em;
     font-size: 2.25rem;
     line-height: 1.25;
   }
 
   h2 {
     border-top: 0;
+    letter-spacing: -0.0125em;
     font-size: 1.875rem;
     line-height: 1.2;
     margin: 1.25rem 0 0;
     padding-top: 1.875rem;
   }
 
-  h2:first-of-type {
-    margin-top: 0;
-  }
-
   h3 {
+    letter-spacing: -0.0125em;
     font-size: 1.5rem;
     line-height: 1.3333;
     margin: 1.25rem 0 0;
@@ -498,24 +531,29 @@ mjx-container[jax="SVG"] {
   }
 
   h4 {
+    letter-spacing: -0.0125em;
     font-size: 1.25rem;
     line-height: 1.4;
     margin: 1.25rem 0 0;
   }
 
   h5 {
+    letter-spacing: -0.0125em;
     font-size: 1.125rem;
     line-height: 1.4444;
     margin: 1.25rem 0 0;
   }
 
   h6 {
+    letter-spacing: -0.0125em;
     font-size: 1rem;
     line-height: 1.5;
     margin: 1.25rem 0 0;
   }
 
+  // 参考站引用块：4px 左侧竖线、上下 12px、左 24px。
   blockquote {
+    border-inline-start-width: 0.25rem;
     line-height: 1.625;
     margin: 1.25rem 0 0;
     padding: 0.75rem 0 0.75rem 1.5rem;
@@ -525,14 +563,101 @@ mjx-container[jax="SVG"] {
     margin: 0;
   }
 
+  // 参考站正文链接为常规字重（主题默认 500）。
+  a {
+    font-weight: 400;
+  }
+
+  // 行内代码：14px/20px、1px 6px 内边距、4px 圆角、tint-2 底。
   code:not(pre code) {
+    font-size: 0.875em;
     line-height: 1.4286;
     padding: 1px 6px;
+    border-radius: 0.25rem;
+  }
+
+  // 表格：14px/24px、上下 2em、仅表头与行分隔线，无斑马纹与单元格边框。
+  table {
+    width: 100%;
+    margin: 2em 0;
+    font-size: 0.875em;
+    line-height: 1.71429;
+    border-collapse: collapse;
+  }
+
+  thead {
+    border-bottom: 1px solid var(--vp-c-divider);
+  }
+
+  tbody tr {
+    background-color: transparent;
+    border: 0;
+    border-bottom: 1px solid var(--vp-c-divider);
+  }
+
+  tbody tr:last-child {
+    border-bottom: 0;
+  }
+
+  tr:nth-child(2n) {
+    background-color: transparent;
+  }
+
+  th,
+  td {
+    border: 0;
+    padding: 0.571429em;
+  }
+
+  th {
+    text-align: start;
+    font-size: inherit;
+    font-weight: 600;
+    color: var(--vp-c-text-1);
+    background-color: transparent;
+  }
+
+  td {
+    font-size: inherit;
+  }
+
+  th:first-child,
+  td:first-child {
+    padding-inline-start: 0;
+  }
+
+  th:last-child,
+  td:last-child {
+    padding-inline-end: 0;
+  }
+
+  hr {
+    margin: 1.25rem 0 0;
   }
 
   strong {
     font-weight: 700;
   }
+}
+
+html:not(.dark) .vp-doc :not(pre) > code {
+  background-color: #faf7f3;
+}
+
+// 代码块：与参考站一致的 14px/20px、12px 圆角与 tint-6 描边。行号槽
+// （2rem + 1.5rem）是主题保留的功能，内部留白随行高一起收紧。
+.vp-doc pre.giallo {
+  margin: 1.25rem 0;
+  padding: 0.625rem 0;
+  border: 1px solid var(--vp-c-divider);
+  border-radius: 0.75rem;
+  box-shadow: none;
+}
+
+.vp-doc pre.giallo > code {
+  padding-inline-end: 1rem;
+  font-size: 0.875rem;
+  line-height: 1.4286;
 }
 
 // GitBook 的正文标题在窄屏降一级；桌面 1280 下为 36/30/24。
@@ -556,7 +681,4 @@ mjx-container[jax="SVG"] {
   }
 }
 
-// 代码块行高也对齐参考站的 26px，同时保留主题的 LXGW 等宽字体。
-.vp-doc pre.giallo > code {
-  line-height: 1.625;
-}
+// 代码块行高见上方 14px/20px 的规则；这里不再重复覆盖，避免源序反转。

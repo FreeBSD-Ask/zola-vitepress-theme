@@ -1,0 +1,233 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="660" viewBox="0 0 1600 660" font-family="system-ui,sans-serif">
+<rect width="100%" height="100%" fill="#fbfbfc"/>
+<text x="12" y="21" font-size="14" font-weight="600" fill="#111">主题站滚动交互 CPU 火焰图（80 次滚轮）</text>
+<text x="1588" y="21" text-anchor="end" font-size="11" fill="#666">5614 samples · 3.33s wall · 111 frames</text>
+<g transform="translate(0,4)"><g><rect x="210.00" y="34" width="1380.00" height="17" fill="#9aa0a6" fill-opacity="0.9" stroke="#fff" stroke-width="0.4"><title>(root)  —  self 0.0ms / total 3.33s</title></rect>
+<text x="213.00" y="46" font-family="Consolas,monospace" font-size="10.5" fill="#1b1b1b" pointer-events="none">(root)</text>
+</g>
+<g><rect x="210.00" y="52" width="1331.33" height="17" fill="#9aa0a6" fill-opacity="0.9" stroke="#fff" stroke-width="0.4"><title>(idle)  —  self 3.21s / total 3.21s</title></rect>
+<text x="213.00" y="64" font-family="Consolas,monospace" font-size="10.5" fill="#1b1b1b" pointer-events="none">(idle)</text>
+</g>
+<g><rect x="1541.33" y="52" width="42.03" height="17" fill="#9aa0a6" fill-opacity="0.9" stroke="#fff" stroke-width="0.4"><title>(program)  —  self 101.3ms / total 101.3ms</title></rect>
+</g>
+<g><rect x="1583.36" y="52" width="4.42" height="17" fill="hsl(9 62% 58%)" fill-opacity="0.9" stroke="#fff" stroke-width="0.4"><title>c  —  self 0.0ms / total 10.7ms  /gtag/js:970</title></rect>
+</g>
+<g><rect x="1583.36" y="70" width="4.42" height="17" fill="hsl(9 62% 58%)" fill-opacity="0.9" stroke="#fff" stroke-width="0.4"><title>ZM  —  self 0.0ms / total 10.7ms  /gtag/js:971</title></rect>
+</g>
+<g><rect x="1583.36" y="88" width="3.69" height="17" fill="hsl(9 62% 58%)" fill-opacity="0.9" stroke="#fff" stroke-width="0.4"><title>dN  —  self 0.0ms / total 8.9ms  /gtag/js:971</title></rect>
+</g>
+<g><rect x="1583.36" y="106" width="3.69" height="17" fill="hsl(9 62% 58%)" fill-opacity="0.9" stroke="#fff" stroke-width="0.4"><title>mF  —  self 0.0ms / total 8.9ms  /gtag/js:819</title></rect>
+</g>
+<g><rect x="1583.36" y="124" width="3.69" height="17" fill="hsl(9 62% 58%)" fill-opacity="0.9" stroke="#fff" stroke-width="0.4"><title>ZE.push  —  self 0.0ms / total 8.9ms  /gtag/js:818</title></rect>
+</g>
+<g><rect x="1583.36" y="142" width="3.69" height="17" fill="hsl(110 62% 58%)" fill-opacity="0.9" stroke="#fff" stroke-width="0.4"><title>c.push  —  self 0.0ms / total 8.9ms  /gtag/js:840</title></rect>
+</g>
+<g><rect x="1583.36" y="160" width="1.97" height="17" fill="hsl(110 62% 58%)" fill-opacity="0.9" stroke="#fff" stroke-width="0.4"><title>gF  —  self 0.0ms / total 4.7ms  /gtag/js:834</title></rect>
+</g>
+<g><rect x="1583.36" y="178" width="1.23" height="17" fill="hsl(110 62% 58%)" fill-opacity="0.9" stroke="#fff" stroke-width="0.4"><title>rE.event  —  self 0.6ms / total 3.0ms  /gtag/js:821</title></rect>
+</g>
+<g><rect x="1583.36" y="196" width="0.98" height="17" fill="hsl(110 62% 58%)" fill-opacity="0.9" stroke="#fff" stroke-width="0.4"><title>ND  —  self 0.0ms / total 2.4ms  /gtag/js:806</title></rect>
+</g>
+<g><rect x="1583.36" y="214" width="0.98" height="17" fill="hsl(110 62% 58%)" fill-opacity="0.9" stroke="#fff" stroke-width="0.4"><title>ED.push  —  self 0.0ms / total 2.4ms  /gtag/js:801</title></rect>
+</g>
+<g><rect x="1583.36" y="232" width="0.98" height="17" fill="hsl(110 62% 58%)" fill-opacity="0.9" stroke="#fff" stroke-width="0.4"><title>ED.flush  —  self 0.0ms / total 2.4ms  /gtag/js:802</title></rect>
+</g>
+<g><rect x="1583.36" y="250" width="0.98" height="17" fill="hsl(110 62% 58%)" fill-opacity="0.9" stroke="#fff" stroke-width="0.4"><title>HD  —  self 0.0ms / total 2.4ms  /gtag/js:796</title></rect>
+</g>
+<g><rect x="1583.36" y="268" width="0.98" height="17" fill="hsl(110 62% 58%)" fill-opacity="0.9" stroke="#fff" stroke-width="0.4"><title>x  —  self 0.0ms / total 2.4ms  /gtag/js:799</title></rect>
+</g>
+<g><rect x="1583.36" y="286" width="0.98" height="17" fill="hsl(110 62% 58%)" fill-opacity="0.9" stroke="#fff" stroke-width="0.4"><title>Vm  —  self 0.0ms / total 2.4ms  /gtag/js:537</title></rect>
+</g>
+<g><rect x="1583.36" y="304" width="0.98" height="17" fill="hsl(110 62% 58%)" fill-opacity="0.9" stroke="#fff" stroke-width="0.4"><title>v  —  self 0.0ms / total 2.4ms  /gtag/js:798</title></rect>
+</g>
+<g><rect x="1583.36" y="322" width="0.98" height="17" fill="hsl(110 62% 58%)" fill-opacity="0.9" stroke="#fff" stroke-width="0.4"><title>b  —  self 0.0ms / total 2.4ms  /gtag/js:1118</title></rect>
+</g>
+<g><rect x="1583.36" y="340" width="0.98" height="17" fill="hsl(110 62% 58%)" fill-opacity="0.9" stroke="#fff" stroke-width="0.4"><title>l.Gc  —  self 0.0ms / total 2.4ms  /gtag/js:1113</title></rect>
+</g>
+<g><rect x="1583.36" y="358" width="0.98" height="17" fill="hsl(110 62% 58%)" fill-opacity="0.9" stroke="#fff" stroke-width="0.4"><title>pH.X  —  self 0.0ms / total 2.4ms  /gtag/js:874</title></rect>
+</g>
+<g><rect x="1583.36" y="376" width="0.98" height="17" fill="hsl(110 62% 58%)" fill-opacity="0.9" stroke="#fff" stroke-width="0.4"><title>d  —  self 0.0ms / total 2.4ms  /gtag/js:874</title></rect>
+</g>
+<g><rect x="1583.36" y="394" width="0.98" height="17" fill="hsl(110 62% 58%)" fill-opacity="0.9" stroke="#fff" stroke-width="0.4"><title>(anonymous)  —  self 0.0ms / total 2.4ms  /gtag/js:1114</title></rect>
+</g>
+<g><rect x="1583.36" y="412" width="0.98" height="17" fill="hsl(110 62% 58%)" fill-opacity="0.9" stroke="#fff" stroke-width="0.4"><title>jp  —  self 0.0ms / total 2.4ms  /gtag/js:553</title></rect>
+</g>
+<g><rect x="1583.36" y="430" width="0.98" height="17" fill="hsl(110 62% 58%)" fill-opacity="0.9" stroke="#fff" stroke-width="0.4"><title>Pm  —  self 0.0ms / total 2.4ms  /gtag/js:535</title></rect>
+</g>
+<g><rect x="1583.36" y="448" width="0.98" height="17" fill="hsl(110 62% 58%)" fill-opacity="0.9" stroke="#fff" stroke-width="0.4"><title>(anonymous)  —  self 0.0ms / total 2.4ms  /gtag/js:1114</title></rect>
+</g>
+<g><rect x="1583.36" y="466" width="0.98" height="17" fill="hsl(110 62% 58%)" fill-opacity="0.9" stroke="#fff" stroke-width="0.4"><title>l.Rd  —  self 0.0ms / total 2.4ms  /gtag/js:1114</title></rect>
+</g>
+<g><rect x="1583.36" y="484" width="0.60" height="17" fill="hsl(110 62% 58%)" fill-opacity="0.9" stroke="#fff" stroke-width="0.4"><title>vV  —  self 0.0ms / total 1.2ms  /gtag/js:1098</title></rect>
+</g>
+<g><rect x="1583.36" y="502" width="0.60" height="17" fill="hsl(110 62% 58%)" fill-opacity="0.9" stroke="#fff" stroke-width="0.4"><title>KT  —  self 0.0ms / total 1.2ms  /gtag/js:1054</title></rect>
+</g>
+<g><rect x="1583.36" y="520" width="0.60" height="17" fill="hsl(110 62% 58%)" fill-opacity="0.9" stroke="#fff" stroke-width="0.4"><title>Uq  —  self 0.6ms / total 0.6ms  /gtag/js:581</title></rect>
+</g>
+<g><rect x="1583.61" y="520" width="0.60" height="17" fill="hsl(110 62% 58%)" fill-opacity="0.9" stroke="#fff" stroke-width="0.4"><title>$q  —  self 0.0ms / total 0.6ms  /gtag/js:582</title></rect>
+</g>
+<g><rect x="1583.61" y="538" width="0.60" height="17" fill="hsl(110 62% 58%)" fill-opacity="0.9" stroke="#fff" stroke-width="0.4"><title>Oq  —  self 0.0ms / total 0.6ms  /gtag/js:577</title></rect>
+</g>
+<g><rect x="1583.61" y="556" width="0.60" height="17" fill="hsl(110 62% 58%)" fill-opacity="0.9" stroke="#fff" stroke-width="0.4"><title>Kq  —  self 0.0ms / total 0.6ms  /gtag/js:576</title></rect>
+</g>
+<g><rect x="1583.61" y="574" width="0.60" height="17" fill="hsl(110 62% 58%)" fill-opacity="0.9" stroke="#fff" stroke-width="0.4"><title>Jq  —  self 0.0ms / total 0.6ms  /gtag/js:575</title></rect>
+</g>
+<g><rect x="1583.61" y="592" width="0.60" height="17" fill="hsl(110 62% 58%)" fill-opacity="0.9" stroke="#fff" stroke-width="0.4"><title>Fq  —  self 0.0ms / total 0.6ms  /gtag/js:581</title></rect>
+</g>
+<g><rect x="1583.61" y="610" width="0.60" height="17" fill="#9aa0a6" fill-opacity="0.9" stroke="#fff" stroke-width="0.4"><title>get cookie  —  self 0.6ms / total 0.6ms</title></rect>
+</g>
+<g><rect x="1583.85" y="484" width="0.60" height="17" fill="hsl(110 62% 58%)" fill-opacity="0.9" stroke="#fff" stroke-width="0.4"><title>wV  —  self 0.0ms / total 0.6ms  /gtag/js:1098</title></rect>
+</g>
+<g><rect x="1583.85" y="502" width="0.60" height="17" fill="hsl(110 62% 58%)" fill-opacity="0.9" stroke="#fff" stroke-width="0.4"><title>LT  —  self 0.0ms / total 0.6ms  /gtag/js:1054</title></rect>
+</g>
+<g><rect x="1583.85" y="520" width="0.60" height="17" fill="hsl(110 62% 58%)" fill-opacity="0.9" stroke="#fff" stroke-width="0.4"><title>Gq  —  self 0.0ms / total 0.6ms  /gtag/js:575</title></rect>
+</g>
+<g><rect x="1583.85" y="538" width="0.60" height="17" fill="hsl(110 62% 58%)" fill-opacity="0.9" stroke="#fff" stroke-width="0.4"><title>Hq  —  self 0.0ms / total 0.6ms  /gtag/js:578</title></rect>
+</g>
+<g><rect x="1583.85" y="556" width="0.60" height="17" fill="hsl(110 62% 58%)" fill-opacity="0.9" stroke="#fff" stroke-width="0.4"><title>Cq  —  self 0.0ms / total 0.6ms  /gtag/js:574</title></rect>
+</g>
+<g><rect x="1583.85" y="574" width="0.60" height="17" fill="hsl(110 62% 58%)" fill-opacity="0.9" stroke="#fff" stroke-width="0.4"><title>Dq  —  self 0.0ms / total 0.6ms  /gtag/js:574</title></rect>
+</g>
+<g><rect x="1583.85" y="592" width="0.60" height="17" fill="hsl(110 62% 58%)" fill-opacity="0.9" stroke="#fff" stroke-width="0.4"><title>Fq  —  self 0.0ms / total 0.6ms  /gtag/js:581</title></rect>
+</g>
+<g><rect x="1583.85" y="610" width="0.60" height="17" fill="#9aa0a6" fill-opacity="0.9" stroke="#fff" stroke-width="0.4"><title>get cookie  —  self 0.6ms / total 0.6ms</title></rect>
+</g>
+<g><rect x="1584.10" y="484" width="0.60" height="17" fill="hsl(110 62% 58%)" fill-opacity="0.9" stroke="#fff" stroke-width="0.4"><title>SO  —  self 0.0ms / total 0.6ms  /gtag/js:1006</title></rect>
+</g>
+<g><rect x="1584.10" y="502" width="0.60" height="17" fill="hsl(110 62% 58%)" fill-opacity="0.9" stroke="#fff" stroke-width="0.4"><title>RO.K  —  self 0.0ms / total 0.6ms  /gtag/js:1006</title></rect>
+</g>
+<g><rect x="1584.10" y="520" width="0.60" height="17" fill="hsl(110 62% 58%)" fill-opacity="0.9" stroke="#fff" stroke-width="0.4"><title>iL  —  self 0.6ms / total 0.6ms  /gtag/js:912</title></rect>
+</g>
+<g><rect x="1584.59" y="178" width="0.74" height="17" fill="hsl(110 62% 58%)" fill-opacity="0.9" stroke="#fff" stroke-width="0.4"><title>qC  —  self 0.0ms / total 1.8ms  /gtag/js:776</title></rect>
+</g>
+<g><rect x="1584.59" y="196" width="0.60" height="17" fill="hsl(110 62% 58%)" fill-opacity="0.9" stroke="#fff" stroke-width="0.4"><title>kB  —  self 0.0ms / total 1.2ms  /gtag/js:764</title></rect>
+</g>
+<g><rect x="1584.59" y="214" width="0.60" height="17" fill="hsl(110 62% 58%)" fill-opacity="0.9" stroke="#fff" stroke-width="0.4"><title>IA.evaluate  —  self 0.0ms / total 1.2ms  /gtag/js:753</title></rect>
+</g>
+<g><rect x="1584.59" y="232" width="0.60" height="17" fill="hsl(110 62% 58%)" fill-opacity="0.9" stroke="#fff" stroke-width="0.4"><title>JA  —  self 0.0ms / total 1.2ms  /gtag/js:754</title></rect>
+</g>
+<g><rect x="1584.59" y="250" width="0.60" height="17" fill="hsl(110 62% 58%)" fill-opacity="0.9" stroke="#fff" stroke-width="0.4"><title>(anonymous)  —  self 0.0ms / total 1.2ms  /gtag/js:764</title></rect>
+</g>
+<g><rect x="1584.59" y="268" width="0.60" height="17" fill="hsl(110 62% 58%)" fill-opacity="0.9" stroke="#fff" stroke-width="0.4"><title>HA.evaluate  —  self 0.0ms / total 1.2ms  /gtag/js:752</title></rect>
+</g>
+<g><rect x="1584.59" y="286" width="0.60" height="17" fill="hsl(110 62% 58%)" fill-opacity="0.9" stroke="#fff" stroke-width="0.4"><title>wo  —  self 0.0ms / total 1.2ms  /gtag/js:545</title></rect>
+</g>
+<g><rect x="1584.59" y="304" width="0.60" height="17" fill="hsl(110 62% 58%)" fill-opacity="0.9" stroke="#fff" stroke-width="0.4"><title>GA.evaluate  —  self 0.0ms / total 1.2ms  /gtag/js:750</title></rect>
+</g>
+<g><rect x="1584.59" y="322" width="0.60" height="17" fill="hsl(110 62% 58%)" fill-opacity="0.9" stroke="#fff" stroke-width="0.4"><title>Vz  —  self 0.0ms / total 1.2ms  /gtag/js:738</title></rect>
+</g>
+<g><rect x="1584.59" y="340" width="0.60" height="17" fill="hsl(110 62% 58%)" fill-opacity="0.9" stroke="#fff" stroke-width="0.4"><title>(anonymous)  —  self 0.6ms / total 1.2ms  /gtag/js:860</title></rect>
+</g>
+<g><rect x="1584.59" y="358" width="0.60" height="17" fill="hsl(110 62% 58%)" fill-opacity="0.9" stroke="#fff" stroke-width="0.4"><title>l.P  —  self 0.0ms / total 0.6ms  /gtag/js:333</title></rect>
+</g>
+<g><rect x="1584.59" y="376" width="0.60" height="17" fill="hsl(110 62% 58%)" fill-opacity="0.9" stroke="#fff" stroke-width="0.4"><title>l.rb  —  self 0.6ms / total 0.6ms  /gtag/js:331</title></rect>
+</g>
+<g><rect x="1585.08" y="196" width="0.60" height="17" fill="hsl(110 62% 58%)" fill-opacity="0.9" stroke="#fff" stroke-width="0.4"><title>uC  —  self 0.6ms / total 0.6ms  /gtag/js:780</title></rect>
+</g>
+<g><rect x="1585.33" y="160" width="1.47" height="17" fill="hsl(9 62% 58%)" fill-opacity="0.9" stroke="#fff" stroke-width="0.4"><title>c.push  —  self 0.0ms / total 3.6ms  /gtag/js:816</title></rect>
+</g>
+<g><rect x="1585.33" y="178" width="1.47" height="17" fill="hsl(9 62% 58%)" fill-opacity="0.9" stroke="#fff" stroke-width="0.4"><title>gF  —  self 0.0ms / total 3.6ms  /gtag/js:810</title></rect>
+</g>
+<g><rect x="1585.33" y="196" width="1.23" height="17" fill="hsl(9 62% 58%)" fill-opacity="0.9" stroke="#fff" stroke-width="0.4"><title>qC  —  self 0.0ms / total 3.0ms  /gtag/js:752</title></rect>
+</g>
+<g><rect x="1585.33" y="214" width="0.60" height="17" fill="hsl(9 62% 58%)" fill-opacity="0.9" stroke="#fff" stroke-width="0.4"><title>kB  —  self 0.0ms / total 1.2ms  /gtag/js:740</title></rect>
+</g>
+<g><rect x="1585.33" y="232" width="0.60" height="17" fill="hsl(9 62% 58%)" fill-opacity="0.9" stroke="#fff" stroke-width="0.4"><title>IA.evaluate  —  self 0.0ms / total 1.2ms  /gtag/js:729</title></rect>
+</g>
+<g><rect x="1585.33" y="250" width="0.60" height="17" fill="hsl(9 62% 58%)" fill-opacity="0.9" stroke="#fff" stroke-width="0.4"><title>JA  —  self 0.0ms / total 1.2ms  /gtag/js:730</title></rect>
+</g>
+<g><rect x="1585.33" y="268" width="0.60" height="17" fill="hsl(9 62% 58%)" fill-opacity="0.9" stroke="#fff" stroke-width="0.4"><title>(anonymous)  —  self 0.0ms / total 1.2ms  /gtag/js:740</title></rect>
+</g>
+<g><rect x="1585.33" y="286" width="0.60" height="17" fill="hsl(9 62% 58%)" fill-opacity="0.9" stroke="#fff" stroke-width="0.4"><title>HA.evaluate  —  self 0.0ms / total 1.2ms  /gtag/js:728</title></rect>
+</g>
+<g><rect x="1585.33" y="304" width="0.60" height="17" fill="hsl(9 62% 58%)" fill-opacity="0.9" stroke="#fff" stroke-width="0.4"><title>uo  —  self 0.0ms / total 0.6ms  /gtag/js:519</title></rect>
+</g>
+<g><rect x="1585.33" y="322" width="0.60" height="17" fill="hsl(9 62% 58%)" fill-opacity="0.9" stroke="#fff" stroke-width="0.4"><title>vo  —  self 0.6ms / total 0.6ms  /gtag/js:520</title></rect>
+</g>
+<g><rect x="1585.58" y="304" width="0.60" height="17" fill="hsl(9 62% 58%)" fill-opacity="0.9" stroke="#fff" stroke-width="0.4"><title>wo  —  self 0.0ms / total 0.6ms  /gtag/js:521</title></rect>
+</g>
+<g><rect x="1585.58" y="322" width="0.60" height="17" fill="hsl(9 62% 58%)" fill-opacity="0.9" stroke="#fff" stroke-width="0.4"><title>GA.evaluate  —  self 0.6ms / total 0.6ms  /gtag/js:726</title></rect>
+</g>
+<g><rect x="1585.82" y="214" width="0.60" height="17" fill="hsl(9 62% 58%)" fill-opacity="0.9" stroke="#fff" stroke-width="0.4"><title>nC  —  self 0.0ms / total 1.2ms  /gtag/js:750</title></rect>
+</g>
+<g><rect x="1585.82" y="232" width="0.60" height="17" fill="hsl(9 62% 58%)" fill-opacity="0.9" stroke="#fff" stroke-width="0.4"><title>r  —  self 0.0ms / total 1.2ms  /gtag/js:352</title></rect>
+</g>
+<g><rect x="1585.82" y="250" width="0.60" height="17" fill="hsl(9 62% 58%)" fill-opacity="0.9" stroke="#fff" stroke-width="0.4"><title>l.apply  —  self 0.6ms / total 1.2ms  /gtag/js:349</title></rect>
+</g>
+<g><rect x="1585.82" y="268" width="0.60" height="17" fill="hsl(9 62% 58%)" fill-opacity="0.9" stroke="#fff" stroke-width="0.4"><title>(anonymous)  —  self 0.0ms / total 0.6ms  /gtag/js:375</title></rect>
+</g>
+<g><rect x="1585.82" y="286" width="0.60" height="17" fill="hsl(9 62% 58%)" fill-opacity="0.9" stroke="#fff" stroke-width="0.4"><title>db  —  self 0.0ms / total 0.6ms  /gtag/js:308</title></rect>
+</g>
+<g><rect x="1585.82" y="304" width="0.60" height="17" fill="hsl(9 62% 58%)" fill-opacity="0.9" stroke="#fff" stroke-width="0.4"><title>eb  —  self 0.0ms / total 0.6ms  /gtag/js:308</title></rect>
+</g>
+<g><rect x="1585.82" y="322" width="0.60" height="17" fill="hsl(9 62% 58%)" fill-opacity="0.9" stroke="#fff" stroke-width="0.4"><title>l.apply  —  self 0.0ms / total 0.6ms  /gtag/js:349</title></rect>
+</g>
+<g><rect x="1585.82" y="340" width="0.60" height="17" fill="hsl(9 62% 58%)" fill-opacity="0.9" stroke="#fff" stroke-width="0.4"><title>(anonymous)  —  self 0.6ms / total 0.6ms  /gtag/js:433</title></rect>
+</g>
+<g><rect x="1586.31" y="214" width="0.60" height="17" fill="hsl(9 62% 58%)" fill-opacity="0.9" stroke="#fff" stroke-width="0.4"><title>xB  —  self 0.0ms / total 0.6ms  /gtag/js:742</title></rect>
+</g>
+<g><rect x="1586.31" y="232" width="0.60" height="17" fill="hsl(9 62% 58%)" fill-opacity="0.9" stroke="#fff" stroke-width="0.4"><title>yB  —  self 0.0ms / total 0.6ms  /gtag/js:742</title></rect>
+</g>
+<g><rect x="1586.31" y="250" width="0.60" height="17" fill="hsl(9 62% 58%)" fill-opacity="0.9" stroke="#fff" stroke-width="0.4"><title>Db  —  self 0.0ms / total 0.6ms  /gtag/js:315</title></rect>
+</g>
+<g><rect x="1586.31" y="268" width="0.60" height="17" fill="hsl(9 62% 58%)" fill-opacity="0.9" stroke="#fff" stroke-width="0.4"><title>Cb  —  self 0.6ms / total 0.6ms  /gtag/js:314</title></rect>
+</g>
+<g><rect x="1586.56" y="196" width="0.60" height="17" fill="hsl(9 62% 58%)" fill-opacity="0.9" stroke="#fff" stroke-width="0.4"><title>pA.set  —  self 0.0ms / total 0.6ms  /gtag/js:719</title></rect>
+</g>
+<g><rect x="1586.56" y="214" width="0.60" height="17" fill="hsl(9 62% 58%)" fill-opacity="0.9" stroke="#fff" stroke-width="0.4"><title>oA  —  self 0.0ms / total 0.6ms  /gtag/js:720</title></rect>
+</g>
+<g><rect x="1586.56" y="232" width="0.60" height="17" fill="hsl(9 62% 58%)" fill-opacity="0.9" stroke="#fff" stroke-width="0.4"><title>Db  —  self 0.0ms / total 0.6ms  /gtag/js:315</title></rect>
+</g>
+<g><rect x="1586.56" y="250" width="0.60" height="17" fill="hsl(9 62% 58%)" fill-opacity="0.9" stroke="#fff" stroke-width="0.4"><title>Cb  —  self 0.0ms / total 0.6ms  /gtag/js:314</title></rect>
+</g>
+<g><rect x="1586.56" y="268" width="0.60" height="17" fill="hsl(9 62% 58%)" fill-opacity="0.9" stroke="#fff" stroke-width="0.4"><title>Bb  —  self 0.6ms / total 0.6ms  /gtag/js:314</title></rect>
+</g>
+<g><rect x="1586.80" y="160" width="0.60" height="17" fill="hsl(110 62% 58%)" fill-opacity="0.9" stroke="#fff" stroke-width="0.4"><title>(anonymous)  —  self 0.0ms / total 0.6ms  /gtag/js:841</title></rect>
+</g>
+<g><rect x="1586.80" y="178" width="0.60" height="17" fill="hsl(110 62% 58%)" fill-opacity="0.9" stroke="#fff" stroke-width="0.4"><title>a  —  self 0.6ms / total 0.6ms  /gtag/js:840</title></rect>
+</g>
+<g><rect x="1587.05" y="88" width="0.74" height="17" fill="hsl(9 62% 58%)" fill-opacity="0.9" stroke="#fff" stroke-width="0.4"><title>(anonymous)  —  self 0.6ms / total 1.8ms  /gtag/js:973</title></rect>
+</g>
+<g><rect x="1587.05" y="106" width="0.60" height="17" fill="hsl(9 62% 58%)" fill-opacity="0.9" stroke="#fff" stroke-width="0.4"><title>MG  —  self 1.2ms / total 1.2ms  /gtag/js:839</title></rect>
+</g>
+<g><rect x="1587.79" y="52" width="1.47" height="17" fill="hsl(158 62% 58%)" fill-opacity="0.9" stroke="#fff" stroke-width="0.4"><title>(anonymous)  —  self 0.0ms / total 3.6ms  /js/theme.js:635</title></rect>
+</g>
+<g><rect x="1587.79" y="70" width="1.47" height="17" fill="hsl(158 62% 58%)" fill-opacity="0.9" stroke="#fff" stroke-width="0.4"><title>updateOutline  —  self 0.0ms / total 3.6ms  /js/theme.js:608</title></rect>
+</g>
+<g><rect x="1587.79" y="88" width="1.47" height="17" fill="hsl(158 62% 58%)" fill-opacity="0.9" stroke="#fff" stroke-width="0.4"><title>activateOutlineLink  —  self 3.0ms / total 3.6ms  /js/theme.js:579</title></rect>
+</g>
+<g><rect x="1587.79" y="106" width="0.60" height="17" fill="#9aa0a6" fill-opacity="0.9" stroke="#fff" stroke-width="0.4"><title>scrollIntoView  —  self 0.6ms / total 0.6ms</title></rect>
+</g>
+<g><rect x="1589.26" y="52" width="0.60" height="17" fill="hsl(158 62% 58%)" fill-opacity="0.9" stroke="#fff" stroke-width="0.4"><title>setScrollState  —  self 1.2ms / total 1.2ms  /js/theme.js:160</title></rect>
+</g>
+<g><rect x="1589.75" y="52" width="0.60" height="17" fill="hsl(9 62% 58%)" fill-opacity="0.9" stroke="#fff" stroke-width="0.4"><title>(anonymous)  —  self 0.0ms / total 0.6ms  /gtag/js:815</title></rect>
+</g>
+<g><rect x="1589.75" y="70" width="0.60" height="17" fill="hsl(9 62% 58%)" fill-opacity="0.9" stroke="#fff" stroke-width="0.4"><title>gF  —  self 0.0ms / total 0.6ms  /gtag/js:810</title></rect>
+</g>
+<g><rect x="1589.75" y="88" width="0.60" height="17" fill="hsl(9 62% 58%)" fill-opacity="0.9" stroke="#fff" stroke-width="0.4"><title>qC  —  self 0.0ms / total 0.6ms  /gtag/js:752</title></rect>
+</g>
+<g><rect x="1589.75" y="106" width="0.60" height="17" fill="hsl(9 62% 58%)" fill-opacity="0.9" stroke="#fff" stroke-width="0.4"><title>kB  —  self 0.0ms / total 0.6ms  /gtag/js:740</title></rect>
+</g>
+<g><rect x="1589.75" y="124" width="0.60" height="17" fill="hsl(9 62% 58%)" fill-opacity="0.9" stroke="#fff" stroke-width="0.4"><title>IA.evaluate  —  self 0.0ms / total 0.6ms  /gtag/js:729</title></rect>
+</g>
+<g><rect x="1589.75" y="142" width="0.60" height="17" fill="hsl(9 62% 58%)" fill-opacity="0.9" stroke="#fff" stroke-width="0.4"><title>JA  —  self 0.0ms / total 0.6ms  /gtag/js:730</title></rect>
+</g>
+<g><rect x="1589.75" y="160" width="0.60" height="17" fill="hsl(9 62% 58%)" fill-opacity="0.9" stroke="#fff" stroke-width="0.4"><title>(anonymous)  —  self 0.0ms / total 0.6ms  /gtag/js:740</title></rect>
+</g>
+<g><rect x="1589.75" y="178" width="0.60" height="17" fill="hsl(9 62% 58%)" fill-opacity="0.9" stroke="#fff" stroke-width="0.4"><title>HA.evaluate  —  self 0.0ms / total 0.6ms  /gtag/js:728</title></rect>
+</g>
+<g><rect x="1589.75" y="196" width="0.60" height="17" fill="hsl(9 62% 58%)" fill-opacity="0.9" stroke="#fff" stroke-width="0.4"><title>wo  —  self 0.0ms / total 0.6ms  /gtag/js:521</title></rect>
+</g>
+<g><rect x="1589.75" y="214" width="0.60" height="17" fill="hsl(9 62% 58%)" fill-opacity="0.9" stroke="#fff" stroke-width="0.4"><title>GA.evaluate  —  self 0.0ms / total 0.6ms  /gtag/js:726</title></rect>
+</g>
+<g><rect x="1589.75" y="232" width="0.60" height="17" fill="hsl(9 62% 58%)" fill-opacity="0.9" stroke="#fff" stroke-width="0.4"><title>Vz  —  self 0.0ms / total 0.6ms  /gtag/js:714</title></rect>
+</g>
+<g><rect x="1589.75" y="250" width="0.60" height="17" fill="hsl(9 62% 58%)" fill-opacity="0.9" stroke="#fff" stroke-width="0.4"><title>(anonymous)  —  self 0.0ms / total 0.6ms  /gtag/js:836</title></rect>
+</g>
+<g><rect x="1589.75" y="268" width="0.60" height="17" fill="hsl(9 62% 58%)" fill-opacity="0.9" stroke="#fff" stroke-width="0.4"><title>tG  —  self 0.6ms / total 0.6ms  /gtag/js:835</title></rect>
+</g></g>
+<g transform="translate(0,638)"><g><rect x="0" y="0" width="10" height="10" rx="1" fill="#9aa0a6"/><text x="14" y="9" font-family="system-ui,sans-serif" font-size="11" fill="#333">(browser/native) — 3.31s</text></g>
+<g><rect x="0" y="0" width="10" height="10" rx="1" fill="hsl(9 62% 58%)"/><text x="14" y="9" font-family="system-ui,sans-serif" font-size="11" fill="#333">/gtag/js — 5.9ms</text></g>
+<g><rect x="0" y="0" width="10" height="10" rx="1" fill="hsl(110 62% 58%)"/><text x="14" y="9" font-family="system-ui,sans-serif" font-size="11" fill="#333">/gtag/js — 4.1ms</text></g>
+<g><rect x="0" y="0" width="10" height="10" rx="1" fill="hsl(158 62% 58%)"/><text x="14" y="9" font-family="system-ui,sans-serif" font-size="11" fill="#333">/js/theme.js — 4.1ms</text></g></g>
+</svg>

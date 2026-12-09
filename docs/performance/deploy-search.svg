@@ -1,0 +1,114 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="408" viewBox="0 0 1600 408" font-family="system-ui,sans-serif">
+<rect width="100%" height="100%" fill="#fbfbfc"/>
+<text x="12" y="21" font-size="14" font-weight="600" fill="#111">实际部署首次搜索 CPU 火焰图（Pagefind 懒加载）</text>
+<text x="1588" y="21" text-anchor="end" font-size="11" fill="#666">17683 samples · 10.01s wall · 52 frames</text>
+<g transform="translate(0,4)"><g><rect x="210.00" y="34" width="1380.00" height="17" fill="#9aa0a6" fill-opacity="0.9" stroke="#fff" stroke-width="0.4"><title>(root)  —  self 0.0ms / total 10.01s</title></rect>
+<text x="213.00" y="46" font-family="Consolas,monospace" font-size="10.5" fill="#1b1b1b" pointer-events="none">(root)</text>
+</g>
+<g><rect x="210.00" y="52" width="1359.63" height="17" fill="#9aa0a6" fill-opacity="0.9" stroke="#fff" stroke-width="0.4"><title>(idle)  —  self 9.86s / total 9.86s</title></rect>
+<text x="213.00" y="64" font-family="Consolas,monospace" font-size="10.5" fill="#1b1b1b" pointer-events="none">(idle)</text>
+</g>
+<g><rect x="1569.63" y="52" width="14.05" height="17" fill="#9aa0a6" fill-opacity="0.9" stroke="#fff" stroke-width="0.4"><title>(program)  —  self 101.9ms / total 101.9ms</title></rect>
+</g>
+<g><rect x="1583.68" y="52" width="1.25" height="17" fill="#9aa0a6" fill-opacity="0.9" stroke="#fff" stroke-width="0.4"><title>(garbage collector)  —  self 9.1ms / total 9.1ms</title></rect>
+</g>
+<g><rect x="1584.93" y="52" width="1.17" height="17" fill="hsl(0 62% 58%)" fill-opacity="0.9" stroke="#fff" stroke-width="0.4"><title>(anonymous)  —  self 8.5ms / total 8.5ms  /pagefind/pagefind.js:6</title></rect>
+</g>
+<g><rect x="1586.10" y="52" width="0.94" height="17" fill="hsl(356 62% 58%)" fill-opacity="0.9" stroke="#fff" stroke-width="0.4"><title>open  —  self 0.6ms / total 6.8ms  /js/search.js:296</title></rect>
+</g>
+<g><rect x="1586.10" y="70" width="0.86" height="17" fill="#9aa0a6" fill-opacity="0.9" stroke="#fff" stroke-width="0.4"><title>focus  —  self 6.2ms / total 6.2ms</title></rect>
+</g>
+<g><rect x="1587.03" y="52" width="0.78" height="17" fill="hsl(0 62% 58%)" fill-opacity="0.9" stroke="#fff" stroke-width="0.4"><title>(anonymous)  —  self 0.0ms / total 5.7ms  /pagefind/pagefind.js:6</title></rect>
+</g>
+<g><rect x="1587.03" y="70" width="0.78" height="17" fill="hsl(0 62% 58%)" fill-opacity="0.9" stroke="#fff" stroke-width="0.4"><title>sendWorkerMessage  —  self 0.0ms / total 5.7ms  /pagefind/pagefind.js:6</title></rect>
+</g>
+<g><rect x="1587.03" y="88" width="0.78" height="17" fill="hsl(0 62% 58%)" fill-opacity="0.9" stroke="#fff" stroke-width="0.4"><title>(anonymous)  —  self 5.7ms / total 5.7ms  /pagefind/pagefind.js:6</title></rect>
+</g>
+<g><rect x="1587.81" y="52" width="0.78" height="17" fill="hsl(356 62% 58%)" fill-opacity="0.9" stroke="#fff" stroke-width="0.4"><title>(anonymous)  —  self 0.0ms / total 5.7ms  /js/search.js:276</title></rect>
+</g>
+<g><rect x="1587.81" y="70" width="0.78" height="17" fill="hsl(356 62% 58%)" fill-opacity="0.9" stroke="#fff" stroke-width="0.4"><title>render  —  self 4.5ms / total 5.7ms  /js/search.js:209</title></rect>
+</g>
+<g><rect x="1587.81" y="88" width="0.60" height="17" fill="hsl(356 62% 58%)" fill-opacity="0.9" stroke="#fff" stroke-width="0.4"><title>(anonymous)  —  self 0.0ms / total 1.1ms  /js/search.js:219</title></rect>
+</g>
+<g><rect x="1587.81" y="106" width="0.60" height="17" fill="hsl(356 62% 58%)" fill-opacity="0.9" stroke="#fff" stroke-width="0.4"><title>sanitizeExcerpt  —  self 0.6ms / total 1.1ms  /js/search.js:152</title></rect>
+</g>
+<g><rect x="1587.81" y="124" width="0.60" height="17" fill="hsl(356 62% 58%)" fill-opacity="0.9" stroke="#fff" stroke-width="0.4"><title>walk  —  self 0.6ms / total 0.6ms  /js/search.js:156</title></rect>
+</g>
+<g><rect x="1588.60" y="52" width="0.62" height="17" fill="hsl(0 62% 58%)" fill-opacity="0.9" stroke="#fff" stroke-width="0.4"><title>(anonymous)  —  self 1.7ms / total 4.5ms  /pagefind/pagefind.js:1</title></rect>
+</g>
+<g><rect x="1588.60" y="70" width="0.60" height="17" fill="hsl(0 62% 58%)" fill-opacity="0.9" stroke="#fff" stroke-width="0.4"><title>freb  —  self 2.8ms / total 2.8ms  /pagefind/pagefind.js:1</title></rect>
+</g>
+<g><rect x="1589.22" y="52" width="0.60" height="17" fill="#9aa0a6" fill-opacity="0.9" stroke="#fff" stroke-width="0.4"><title>(native)  —  self 0.0ms / total 1.7ms</title></rect>
+</g>
+<g><rect x="1589.22" y="70" width="0.60" height="17" fill="#9aa0a6" fill-opacity="0.9" stroke="#fff" stroke-width="0.4"><title>evaluate  —  self 0.6ms / total 1.7ms</title></rect>
+</g>
+<g><rect x="1589.22" y="88" width="0.60" height="17" fill="#9aa0a6" fill-opacity="0.9" stroke="#fff" stroke-width="0.4"><title>(native)  —  self 0.0ms / total 0.6ms</title></rect>
+</g>
+<g><rect x="1589.22" y="106" width="0.60" height="17" fill="#9aa0a6" fill-opacity="0.9" stroke="#fff" stroke-width="0.4"><title>querySelectorAll  —  self 0.0ms / total 0.6ms</title></rect>
+</g>
+<g><rect x="1589.22" y="124" width="0.60" height="17" fill="#9aa0a6" fill-opacity="0.9" stroke="#fff" stroke-width="0.4"><title>_queryEngineAll  —  self 0.0ms / total 0.6ms</title></rect>
+</g>
+<g><rect x="1589.22" y="142" width="0.60" height="17" fill="#9aa0a6" fill-opacity="0.9" stroke="#fff" stroke-width="0.4"><title>queryAll  —  self 0.0ms / total 0.6ms</title></rect>
+</g>
+<g><rect x="1589.22" y="160" width="0.60" height="17" fill="#9aa0a6" fill-opacity="0.9" stroke="#fff" stroke-width="0.4"><title>query  —  self 0.0ms / total 0.6ms</title></rect>
+</g>
+<g><rect x="1589.22" y="178" width="0.60" height="17" fill="#9aa0a6" fill-opacity="0.9" stroke="#fff" stroke-width="0.4"><title>_cached  —  self 0.0ms / total 0.6ms</title></rect>
+</g>
+<g><rect x="1589.22" y="196" width="0.60" height="17" fill="#9aa0a6" fill-opacity="0.9" stroke="#fff" stroke-width="0.4"><title>(native)  —  self 0.0ms / total 0.6ms</title></rect>
+</g>
+<g><rect x="1589.22" y="214" width="0.60" height="17" fill="#9aa0a6" fill-opacity="0.9" stroke="#fff" stroke-width="0.4"><title>_queryEngine  —  self 0.0ms / total 0.6ms</title></rect>
+</g>
+<g><rect x="1589.22" y="232" width="0.60" height="17" fill="#9aa0a6" fill-opacity="0.9" stroke="#fff" stroke-width="0.4"><title>_callQuery  —  self 0.0ms / total 0.6ms</title></rect>
+</g>
+<g><rect x="1589.22" y="250" width="0.60" height="17" fill="#9aa0a6" fill-opacity="0.9" stroke="#fff" stroke-width="0.4"><title>_cached  —  self 0.0ms / total 0.6ms</title></rect>
+</g>
+<g><rect x="1589.22" y="268" width="0.60" height="17" fill="#9aa0a6" fill-opacity="0.9" stroke="#fff" stroke-width="0.4"><title>(native)  —  self 0.0ms / total 0.6ms</title></rect>
+</g>
+<g><rect x="1589.22" y="286" width="0.60" height="17" fill="#9aa0a6" fill-opacity="0.9" stroke="#fff" stroke-width="0.4"><title>query  —  self 0.0ms / total 0.6ms</title></rect>
+</g>
+<g><rect x="1589.22" y="304" width="0.60" height="17" fill="#9aa0a6" fill-opacity="0.9" stroke="#fff" stroke-width="0.4"><title>query  —  self 0.0ms / total 0.6ms</title></rect>
+</g>
+<g><rect x="1589.22" y="322" width="0.60" height="17" fill="#9aa0a6" fill-opacity="0.9" stroke="#fff" stroke-width="0.4"><title>_cached  —  self 0.0ms / total 0.6ms</title></rect>
+</g>
+<g><rect x="1589.22" y="340" width="0.60" height="17" fill="#9aa0a6" fill-opacity="0.9" stroke="#fff" stroke-width="0.4"><title>(native)  —  self 0.0ms / total 0.6ms</title></rect>
+</g>
+<g><rect x="1589.22" y="358" width="0.60" height="17" fill="#9aa0a6" fill-opacity="0.9" stroke="#fff" stroke-width="0.4"><title>(native)  —  self 0.6ms / total 0.6ms</title></rect>
+</g>
+<g><rect x="1589.30" y="88" width="0.60" height="17" fill="#9aa0a6" fill-opacity="0.9" stroke="#fff" stroke-width="0.4"><title>(native)  —  self 0.0ms / total 0.6ms</title></rect>
+</g>
+<g><rect x="1589.30" y="106" width="0.60" height="17" fill="#9aa0a6" fill-opacity="0.9" stroke="#fff" stroke-width="0.4"><title>querySelectorAll  —  self 0.6ms / total 0.6ms</title></rect>
+</g>
+<g><rect x="1589.45" y="52" width="0.60" height="17" fill="#9aa0a6" fill-opacity="0.9" stroke="#fff" stroke-width="0.4"><title>(native)  —  self 1.1ms / total 1.1ms</title></rect>
+</g>
+<g><rect x="1589.61" y="52" width="0.60" height="17" fill="#9aa0a6" fill-opacity="0.9" stroke="#fff" stroke-width="0.4"><title>checkElementStates  —  self 0.0ms / total 0.6ms</title></rect>
+</g>
+<g><rect x="1589.61" y="70" width="0.60" height="17" fill="#9aa0a6" fill-opacity="0.9" stroke="#fff" stroke-width="0.4"><title>elementState  —  self 0.0ms / total 0.6ms</title></rect>
+</g>
+<g><rect x="1589.61" y="88" width="0.60" height="17" fill="#9aa0a6" fill-opacity="0.9" stroke="#fff" stroke-width="0.4"><title>isElementVisible  —  self 0.0ms / total 0.6ms</title></rect>
+</g>
+<g><rect x="1589.61" y="106" width="0.60" height="17" fill="#9aa0a6" fill-opacity="0.9" stroke="#fff" stroke-width="0.4"><title>computeBox  —  self 0.6ms / total 0.6ms</title></rect>
+</g>
+<g><rect x="1589.69" y="52" width="0.60" height="17" fill="#9aa0a6" fill-opacity="0.9" stroke="#fff" stroke-width="0.4"><title>(native)  —  self 0.6ms / total 0.6ms</title></rect>
+</g>
+<g><rect x="1589.77" y="52" width="0.60" height="17" fill="hsl(356 62% 58%)" fill-opacity="0.9" stroke="#fff" stroke-width="0.4"><title>(anonymous)  —  self 0.0ms / total 0.6ms  /js/search.js:186</title></rect>
+</g>
+<g><rect x="1589.77" y="70" width="0.60" height="17" fill="hsl(0 62% 58%)" fill-opacity="0.9" stroke="#fff" stroke-width="0.4"><title>init  —  self 0.0ms / total 0.6ms  /pagefind/pagefind.js:6</title></rect>
+</g>
+<g><rect x="1589.77" y="88" width="0.60" height="17" fill="hsl(0 62% 58%)" fill-opacity="0.9" stroke="#fff" stroke-width="0.4"><title>init_pagefind  —  self 0.0ms / total 0.6ms  /pagefind/pagefind.js:6</title></rect>
+</g>
+<g><rect x="1589.77" y="106" width="0.60" height="17" fill="hsl(0 62% 58%)" fill-opacity="0.9" stroke="#fff" stroke-width="0.4"><title>PagefindWrapper  —  self 0.6ms / total 0.6ms  /pagefind/pagefind.js:6</title></rect>
+</g>
+<g><rect x="1589.84" y="52" width="0.60" height="17" fill="hsl(356 62% 58%)" fill-opacity="0.9" stroke="#fff" stroke-width="0.4"><title>(anonymous)  —  self 0.6ms / total 0.6ms  /js/search.js:342</title></rect>
+</g>
+<g><rect x="1589.92" y="52" width="0.60" height="17" fill="hsl(356 62% 58%)" fill-opacity="0.9" stroke="#fff" stroke-width="0.4"><title>(anonymous)  —  self 0.0ms / total 0.6ms  /js/search.js:274</title></rect>
+</g>
+<g><rect x="1589.92" y="70" width="0.60" height="17" fill="hsl(356 62% 58%)" fill-opacity="0.9" stroke="#fff" stroke-width="0.4"><title>formatPagefindResult  —  self 0.0ms / total 0.6ms  /js/search.js:103</title></rect>
+</g>
+<g><rect x="1589.92" y="88" width="0.60" height="17" fill="hsl(356 62% 58%)" fill-opacity="0.9" stroke="#fff" stroke-width="0.4"><title>(anonymous)  —  self 0.0ms / total 0.6ms  /js/search.js:132</title></rect>
+</g>
+<g><rect x="1589.92" y="106" width="0.60" height="17" fill="hsl(356 62% 58%)" fill-opacity="0.9" stroke="#fff" stroke-width="0.4"><title>parseSubResult  —  self 0.6ms / total 0.6ms  /js/search.js:72</title></rect>
+</g></g>
+<g transform="translate(0,386)"><g><rect x="0" y="0" width="10" height="10" rx="1" fill="#9aa0a6"/><text x="14" y="9" font-family="system-ui,sans-serif" font-size="11" fill="#333">(browser/native) — 9.98s</text></g>
+<g><rect x="0" y="0" width="10" height="10" rx="1" fill="hsl(0 62% 58%)"/><text x="14" y="9" font-family="system-ui,sans-serif" font-size="11" fill="#333">/pagefind/pagefind.js — 19.2ms</text></g>
+<g><rect x="0" y="0" width="10" height="10" rx="1" fill="hsl(356 62% 58%)"/><text x="14" y="9" font-family="system-ui,sans-serif" font-size="11" fill="#333">/js/search.js — 7.4ms</text></g></g>
+</svg>

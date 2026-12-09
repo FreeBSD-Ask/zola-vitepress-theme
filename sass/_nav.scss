@@ -80,9 +80,7 @@
 
 @media (min-width: 90rem) {
   .VPNavBar.has-sidebar {
-    --vp-nav-col-offset: calc(
-      (100% - var(--vp-layout-max-width)) / 2 + var(--vp-sidebar-width)
-    );
+    --vp-nav-col-offset: calc(var(--toc-gutter) + var(--vp-sidebar-width));
   }
 }
 
