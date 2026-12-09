@@ -38,9 +38,7 @@
     }
   ],
   "edit_link_pattern": "https://github.com/FreeBSD-Ask/FreeBSD-Ask/edit/main/:path",
-  "analytics_google": "G-31WQ8W3FF6",
   "default_language": "zh-CN",
-  "analytics_google_loader": "G-GKTJ5MJJ58",
   "language_names": {
     "zh-CN": "简体中文"
   }

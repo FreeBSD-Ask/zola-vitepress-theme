@@ -100,10 +100,11 @@ bun run bin/build-multidoc-demo.ts \
   --output ../demo \
   --base-url https://docs.bsdcn.org/zola-vitepress-theme \
   --theme-path . \
-  --config docs.json
+  --config docs.json \
+  --site-config ../theme.toml
 ```
 
-不传 `--config` 时使用脚本内置的 `DOCS`（`book`/`handbook`/`journal` 三本）。`--config` 接受数组或 `{ "docs": [...] }`；`slug` 必须是单段安全字符，`dir` 必须是 `--sources` 下的安全相对路径。每本书的侧栏写到 `toc.doc.<slug>.json`，主题按当前页面顶层目录读取；单文档站点仍使用 `toc.<lang>.json`/`toc.json`。
+不传 `--config` 时使用脚本内置的 `DOCS`（`book`/`handbook`/`journal` 三本）。`--config` 接受数组或 `{ "docs": [...] }`；`slug` 必须是单段安全字符，`dir` 必须是 `--sources` 下的安全相对路径。`--site-config` 是部署方的 TOML 站点配置（标题、导航、社交链接、统计与带 `{{docs}}` 的首页正文），主题仓库不保存站点值。每本书的侧栏写到 `toc.doc.<slug>.json`，主题按当前页面顶层目录读取；单文档站点仍使用 `toc.<lang>.json`/`toc.json`。
 
 该脚本会**先删除整个输出目录**再重建，并检查输出不能包含工作目录、主题目录或书稿源目录；新增目录参数时沿用 `isSameOrInside()` 保护。
 

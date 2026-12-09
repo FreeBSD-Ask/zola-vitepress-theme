@@ -9,7 +9,11 @@
  *
  * 用法：
  *   bun run bin/build-multidoc-demo.ts --sources sources --output demo \
- *     --base-url https://example.com/docs --theme-path .
+ *     --base-url https://example.com/docs --theme-path . \
+ *     --site-config path/to/theme.toml
+ *
+ * 站点标题、导航、统计与首页正文全部来自 `--site-config`（TOML）；
+ * 主题仓库不保存任何部署方的站点值。未提供时使用通用占位内容。
  */
 import fs from "node:fs";
 import path from "node:path";
@@ -393,23 +397,84 @@ function normalizeSourceCase(sourceDir: string) {
   return fixed;
 }
 
-type SiteAnalytics = { google: string; loader: string };
+type SiteNavItem = { text: string; link: string };
+type SiteSocialLink = { icon: string; link: string; label: string };
 
-// 单书转换器会把预设里的统计配置写进每本书的 zola.toml；聚合站只有一份
-// 站点配置，所以这里直接沿用同一个预设，避免多文档部署漏掉 GA。
-function readPresetAnalytics(presetPath: string): SiteAnalytics {
-  try {
-    const preset = JSON.parse(fs.readFileSync(presetPath, "utf8"));
-    return {
-      google: typeof preset.analytics_google === "string" ? preset.analytics_google : "",
-      loader:
-        typeof preset.analytics_google_loader === "string"
-          ? preset.analytics_google_loader
-          : "",
-    };
-  } catch {
-    return { google: "", loader: "" };
-  }
+/** 站点级配置（`--site-config`，TOML）。主题仓库不保存任何站点专属值：
+ *  标题、导航、统计与首页正文都由部署它的仓库提供。 */
+type SiteConfig = {
+  title: string;
+  description: string;
+  site_title: string;
+  default_language: string;
+  logo: string;
+  logo_width: number;
+  logo_height: number;
+  favicon: string;
+  analytics_google: string;
+  analytics_google_loader: string;
+  /** 首页 Markdown；`{{docs}}` 会替换成文档列表。 */
+  home: string;
+  /** 文档列表之后追加的顶部导航项。 */
+  nav_extra: SiteNavItem[];
+  social_links: SiteSocialLink[];
+};
+
+const DEFAULT_SITE: SiteConfig = {
+  title: "多文档站点",
+  description: "",
+  site_title: "",
+  default_language: "zh-CN",
+  logo: "logo.svg",
+  logo_width: 24,
+  logo_height: 24,
+  favicon: "favicon.ico",
+  analytics_google: "",
+  analytics_google_loader: "",
+  home: "",
+  nav_extra: [],
+  social_links: [{ icon: "rss", link: "/feed.rss", label: "RSS" }],
+};
+
+function loadSiteConfig(configPath?: string): SiteConfig {
+  if (!configPath) return DEFAULT_SITE;
+  const raw = Bun.TOML.parse(fs.readFileSync(path.resolve(configPath), "utf8")) as Record<
+    string,
+    unknown
+  >;
+  const text = (key: string, fallback: string) =>
+    typeof raw[key] === "string" ? (raw[key] as string) : fallback;
+  const size = (key: string, fallback: number) =>
+    typeof raw[key] === "number" ? (raw[key] as number) : fallback;
+  const navExtra = Array.isArray(raw.nav_extra)
+    ? (raw.nav_extra as Record<string, unknown>[])
+        .filter((item) => typeof item?.text === "string" && typeof item?.link === "string")
+        .map((item) => ({ text: String(item.text), link: String(item.link) }))
+    : DEFAULT_SITE.nav_extra;
+  const socialLinks = Array.isArray(raw.social_links)
+    ? (raw.social_links as Record<string, unknown>[])
+        .filter((item) => typeof item?.icon === "string" && typeof item?.link === "string")
+        .map((item) => ({
+          icon: String(item.icon),
+          link: String(item.link),
+          label: typeof item.label === "string" ? item.label : "",
+        }))
+    : DEFAULT_SITE.social_links;
+  return {
+    title: text("title", DEFAULT_SITE.title),
+    description: text("description", DEFAULT_SITE.description),
+    site_title: text("site_title", DEFAULT_SITE.site_title),
+    default_language: text("default_language", DEFAULT_SITE.default_language),
+    logo: text("logo", DEFAULT_SITE.logo),
+    logo_width: size("logo_width", DEFAULT_SITE.logo_width),
+    logo_height: size("logo_height", DEFAULT_SITE.logo_height),
+    favicon: text("favicon", DEFAULT_SITE.favicon),
+    analytics_google: text("analytics_google", ""),
+    analytics_google_loader: text("analytics_google_loader", ""),
+    home: text("home", ""),
+    nav_extra: navExtra,
+    social_links: socialLinks,
+  };
 }
 
 function writeSiteFiles(options: {
@@ -417,48 +482,48 @@ function writeSiteFiles(options: {
   baseUrl: string;
   themeRoot: string;
   docs: DocSpec[];
-  analytics: SiteAnalytics;
+  site: SiteConfig;
 }) {
-  const { output, baseUrl, themeRoot, docs, analytics } = options;
+  const { output, baseUrl, themeRoot, docs, site } = options;
   const feedUrl = baseUrl ? `${baseUrl}/feed.rss` : "";
   const analyticsToml = [
-    analytics.google ? `analytics_google = ${escapeToml(analytics.google)}` : "",
-    analytics.loader ? `analytics_google_loader = ${escapeToml(analytics.loader)}` : "",
+    site.analytics_google ? `analytics_google = ${escapeToml(site.analytics_google)}` : "",
+    site.analytics_google_loader
+      ? `analytics_google_loader = ${escapeToml(site.analytics_google_loader)}`
+      : "",
   ]
     .filter(Boolean)
+    .join("\n");
+  const docList = docs
+    .map((doc) => `- [《${doc.title}》](@/${doc.slug}/_index.md)`)
+    .join("\n");
+  const home = (
+    site.home || `# ${site.title}\n\n这里汇总以下文档：\n\n{{docs}}\n`
+  ).replace("{{docs}}", docList);
+  const navLines = [
+    ...docs.map(
+      (doc) =>
+        `  { text = ${escapeToml(doc.title)}, link = ${escapeToml(`@/${doc.slug}/_index.md`)} },`,
+    ),
+    ...site.nav_extra.map(
+      (item) => `  { text = ${escapeToml(item.text)}, link = ${escapeToml(item.link)} },`,
+    ),
+  ].join("\n");
+  const socialLines = site.social_links
+    .map(
+      (item) =>
+        `  { icon = ${escapeToml(item.icon)}, link = ${escapeToml(item.link)}, label = ${escapeToml(item.label)} },`,
+    )
     .join("\n");
 
   fs.writeFileSync(
     path.join(output, "content", "_index.md"),
     `+++
-title = "FreeBSD 中文文档"
+title = ${escapeToml(site.title)}
 sort_by = "weight"
 template = "index.html"
 +++
-# FreeBSD 中文文档
-
-🎉 欢迎来到 BSD（Berkeley Software Distribution，伯克利软件发行版）的世界！
-
-FreeBSD 赓续了计算机系统研究小组（Computer Systems Research Group, CSRG）的未竟事业；它是真正自由（Liberty）的操作系统，在这波谲云诡的世界中仍然坚守 BSD UNIX 哲学——恪守古老的法则，追寻真正的自由。
-
-这里汇总 FreeBSD 中文社区维护的中文文档：
-
-${docs.map((doc) => `- [《${doc.title}》](@/${doc.slug}/_index.md)`).join("\n")}
-
-每本书都有独立的目录树；顶部导航可以在文档之间切换，搜索框会检索全部文档。
-
-## 关于 FreeBSD 中文社区
-
-FreeBSD 中文社区（Chinese FreeBSD Community，CFC）由志愿者共同维护，负责中文文档的翻译、整理与站点运营。欢迎通过以下方式联系我们：
-
-- 社区网站：<https://bsdcn.org>
-- 文档站：<https://book.bsdcn.org>
-- GitHub：<https://github.com/FreeBSD-Ask>
-- 微信公众号：bsdcn2018
-- QQ 群：[787969044](https://qm.qq.com/q/cX5mpJ36gg)
-- 微信群：受微信平台限制，需先加入 QQ 群，再联系群主获取入群二维码。
-- Discord：<https://discord.gg/j7VhWrhp3e>（需代理）
-- Telegram 群组：<https://t.me/oh_my_BSD>（需代理）
+${home.trim()}
 `,
   );
 
@@ -483,9 +548,9 @@ FreeBSD 中文社区（Chinese FreeBSD Community，CFC）由志愿者共同维�
 
   const zola = `# 由 bin/build-multidoc-demo.ts 生成，请勿手工修改。
 base_url = ${escapeToml(baseUrl)}
-title = "FreeBSD 中文文档"
-description = "FreeBSD 中文社区维护的中文文档"
-default_language = "zh-CN"
+title = ${escapeToml(site.title)}
+description = ${escapeToml(site.description)}
+default_language = ${escapeToml(site.default_language)}
 theme = "zola-vitepress-theme"
 compile_sass = false
 minify_html = false
@@ -523,11 +588,11 @@ data_attr_position = "pre"
 internal_level = "error"
 
 [extra]
-site_title = "FreeBSD 中文社区"
-logo = "logo.svg"
-logo_width = 24
-logo_height = 24
-favicon = "favicon.ico"
+site_title = ${escapeToml(site.site_title)}
+logo = ${escapeToml(site.logo)}
+logo_width = ${site.logo_width}
+logo_height = ${site.logo_height}
+favicon = ${escapeToml(site.favicon)}
 feed_url = ${escapeToml(feedUrl)}
 outline_level = "deep"
 pagefind = true
@@ -535,12 +600,10 @@ math = true
 lightbox = true
 copy_code = true
 ${analyticsToml ? `${analyticsToml}\n` : ""}nav = [
-${docs.map((doc) => `  { text = ${escapeToml(doc.title)}, link = "@/${doc.slug}/_index.md" },`).join("\n")}
-  { text = "FreeBSD 中文社区", link = "https://bsdcn.org" },
-  { text = "视频教程Ⅰ", link = "https://www.bilibili.com/video/BV1Qji2YLEgS/" },
+${navLines}
 ]
 social_links = [
-  { icon = "rss", link = "/feed.rss", label = "RSS" }
+${socialLines}
 ]
 `;
   fs.writeFileSync(path.join(output, "zola.toml"), zola);
@@ -567,7 +630,7 @@ async function main() {
   const output = path.resolve(args.output || "demo");
   const baseUrl = (args["base-url"] || "").replace(/\/$/, "");
   const preset = path.resolve(args.preset || path.join(themeRoot, "presets", "freebsd.json"));
-  const analytics = readPresetAnalytics(preset);
+  const site = loadSiteConfig(args["site-config"]);
   const docs = loadDocs(args.config);
 
   // The script deletes the output tree before rebuilding it. Refuse outputs
@@ -665,7 +728,7 @@ async function main() {
       for (const sample of anchors.samples) console.log(`  - ${sample}`);
     }
 
-    writeSiteFiles({ output, baseUrl, themeRoot, docs, analytics });
+    writeSiteFiles({ output, baseUrl, themeRoot, docs, site });
     console.log(`\nMulti-document site generated at ${output}`);
   } finally {
     fs.rmSync(workRoot, { recursive: true, force: true });

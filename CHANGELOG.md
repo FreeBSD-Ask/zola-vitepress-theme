@@ -2,6 +2,7 @@
 
 ## 未发布
 
+- 多文档构建与部署解耦：`bin/build-multidoc-demo.ts` 新增 `--site-config`（TOML），站点标题、描述、导航、社交链接、站点图标、统计与带 `{{docs}}` 占位符的首页正文全部由部署方提供；主题仓库不再写死 FreeBSD 站点值，未提供时只生成通用占位内容。`presets/freebsd.json` 移除 `analytics_google`/`analytics_google_loader`，单书演示站不再携带统计代码；聚合站的 `theme.toml` 成为统计配置的唯一来源。
 - 修复内联脚本被注释提前闭合：`partials/scripts.html` 的 MathJax 与 gtag 注释里写了 `</script>` 字面量，浏览器在注释处就结束 `<script>`，页尾因此渲染出 “cannot terminate this inline script.” 与 `gtag('config', …)` 文本。注释改为不含闭合标签的措辞，并新增两条回归检查（渲染结果里 `gtag('config'` 必须位于 script 元素内；模板行注释不得出现 `</script>`）。
 - 修复搜索大结果集无结果：Pagefind 对 “FreeBSD” 这类高频词会返回上千页结果，原实现为每一页都调用 `data()`（逐页取 fragment），任一请求失败即让整批 `Promise.all` 拒绝，搜索框只剩空状态。现在只取前 50 页并用 `Promise.allSettled` 忽略单页失败，既降低请求量又避免整批失败；新增 `RESULT_PAGE_LIMIT` 常量。
 - 修复深色模式下 logo 消失：`partials/nav.html` 只配一个 `logo` 时也输出 `light` 类，而 CSS 会在 `html.dark` 下隐藏 `.VPImage.light`，导航栏只剩标题文字。现在只有一个 logo 时输出不带主题类的图片，明暗两套主题共用；同时配 `logo`/`logo_dark` 时才按主题切换，并新增单 logo 回归测试。
