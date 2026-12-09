@@ -589,12 +589,20 @@ fn build_records_book_slug_in_toc() {
     let fixture = sample_book();
     let result = run_build(fixture.book(), fixture.site(), &["--book", "demo"]);
     assert_eq!(result.status.code(), Some(0));
-    let document =
-        TocDocument::from_json_str(&read(&fixture.site().join("toc.json"))).expect("parse toc");
+    assert!(
+        !fixture.site().join("toc.json").exists(),
+        "multi-book mode must not write the site-wide toc.json"
+    );
+    let document = TocDocument::from_json_str(&read(&fixture.site().join("toc.doc.demo.json")))
+        .expect("parse toc");
     document.validate().expect("valid toc");
     assert_eq!(document.book.as_deref(), Some("demo"));
-    // P2b1 does not prefix content paths; the slug only labels the TOC.
-    assert!(fixture.site().join("content/guide/a.md").is_file());
+    assert!(fixture.site().join("content/demo/guide/a.md").is_file());
+    let a = read(&fixture.site().join("content/demo/guide/a.md"));
+    assert!(a.contains("nav_key = \"demo/guide/a.md\"\n"));
+    let first = &document.groups[0].items[0];
+    assert_eq!(first.path.as_deref(), Some("@/demo/_index.md"));
+    assert_eq!(first.key.as_deref(), Some("demo/_index.md"));
 }
 
 fn repo_root() -> PathBuf {

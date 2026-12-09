@@ -128,19 +128,27 @@ pub fn materialize(
 ) -> Result<BuildReport, BuildError> {
     prepare_output(options.output_dir, options.force)?;
 
+    let prefix = options
+        .book
+        .map(|book| format!("{book}/"))
+        .unwrap_or_default();
     let content_dir = options.output_dir.join("content");
     fs::create_dir_all(&content_dir).map_err(|source| BuildError::Write {
         path: content_dir.display().to_string(),
         source,
     })?;
-    let static_dir = options.output_dir.join("static");
+    let static_dir = if let Some(book) = options.book {
+        options.output_dir.join("static").join(book)
+    } else {
+        options.output_dir.join("static")
+    };
     fs::create_dir_all(&static_dir).map_err(|source| BuildError::Write {
         path: static_dir.display().to_string(),
         source,
     })?;
 
     let mut diagnostics: Vec<Diagnostic> = Vec::new();
-    let dir_meta = directory_metadata(&parsed.groups);
+    let dir_meta = prefix_dir_meta(directory_metadata(&parsed.groups), &prefix);
     let ordered = ordered_entries(parsed);
 
     // Imported pages, keyed by lowercase content path so the same page cannot
@@ -150,25 +158,23 @@ pub fn materialize(
     let mut tasks: Vec<PageTask> = Vec::new();
 
     for entry in &ordered {
-        if let Some(existing) = used_keys.get(&entry.key.to_lowercase()) {
+        let key = format!("{prefix}{}", entry.key);
+        if let Some(existing) = used_keys.get(&key.to_lowercase()) {
             diagnostics.push(Diagnostic::error(
                 "GB007",
                 &entry.source_rel,
                 None,
-                format!(
-                    "内容路径大小写冲突（{existing} 与 {}），已跳过后者",
-                    entry.key
-                ),
+                format!("内容路径大小写冲突（{existing} 与 {key}），已跳过后者"),
             ));
             continue;
         }
-        used_keys.insert(entry.key.to_lowercase(), entry.key.clone());
+        used_keys.insert(key.to_lowercase(), key.clone());
         tasks.push(PageTask {
             title: entry.title.clone(),
-            key: entry.key.clone(),
+            key: key.clone(),
             source_rel: entry.source_rel.clone(),
             weight: tasks.len() + 1,
-            is_index: is_index_key(&entry.key),
+            is_index: is_index_key(&key),
             listed: true,
             prev: None,
             next: None,
@@ -213,7 +219,7 @@ pub fn materialize(
             ));
             continue;
         }
-        let content_key = content_path_for_source(source_rel);
+        let content_key = format!("{prefix}{}", content_path_for_source(source_rel));
         if let Some(existing) = used_keys.get(&content_key.to_lowercase()) {
             diagnostics.push(Diagnostic::error(
                 "GB004",
@@ -349,8 +355,9 @@ pub fn materialize(
 
     // Zola renders the site root with `index.html`; keep an explicit root
     // section even when the book has no root README so the theme's home route
-    // always exists.
-    if !used_keys.contains_key("_index.md") {
+    // always exists. In multi-book mode the site root belongs to the
+    // aggregator, so the book root lives at `content/<slug>/_index.md`.
+    if options.book.is_none() && !used_keys.contains_key("_index.md") {
         let target = content_path(&content_dir, "_index.md")?;
         create_parent(&target)?;
         let front_matter = root_section_front_matter(options.title);
@@ -428,6 +435,15 @@ fn directory_metadata(groups: &[TocGroup]) -> BTreeMap<String, DirMeta> {
         }
     }
     map
+}
+
+fn prefix_dir_meta(map: BTreeMap<String, DirMeta>, prefix: &str) -> BTreeMap<String, DirMeta> {
+    if prefix.is_empty() {
+        return map;
+    }
+    map.into_iter()
+        .map(|(dir, meta)| (format!("{prefix}{dir}"), meta))
+        .collect()
 }
 
 fn collect_dir_meta(
@@ -605,7 +621,11 @@ fn push_prev_next(
 }
 
 fn write_toc(parsed: &ParsedSummary, options: &BuildOptions<'_>) -> Result<(), BuildError> {
-    let mut document = TocDocument::new(parsed.groups.clone());
+    let mut groups = parsed.groups.clone();
+    if let Some(book) = options.book {
+        prefix_toc(&mut groups, book);
+    }
+    let mut document = TocDocument::new(groups);
     document.book = options.book.map(str::to_string);
     document.title = Some(options.title.to_string());
     document
@@ -614,11 +634,49 @@ fn write_toc(parsed: &ParsedSummary, options: &BuildOptions<'_>) -> Result<(), B
     let json = document
         .to_json_pretty()
         .map_err(|error| BuildError::InvalidToc(error.to_string()))?;
-    let path = options.output_dir.join("toc.json");
+    let filename = match options.book {
+        Some(book) => format!("toc.doc.{book}.json"),
+        None => "toc.json".to_string(),
+    };
+    let path = options.output_dir.join(filename);
     fs::write(&path, json.as_bytes()).map_err(|source| BuildError::Write {
         path: path.display().to_string(),
         source,
     })
+}
+
+fn prefix_toc(groups: &mut [TocGroup], book: &str) {
+    for group in groups {
+        if let Some(keys) = &mut group.keys {
+            for key in keys {
+                key.insert_str(0, &format!("{book}/"));
+            }
+        }
+        for item in &mut group.items {
+            prefix_item(item, book);
+        }
+    }
+}
+
+fn prefix_item(item: &mut TocItem, book: &str) {
+    if let Some(path) = &mut item.path {
+        if let Some(rest) = path.strip_prefix("@/") {
+            *path = format!("@/{book}/{rest}");
+        }
+    }
+    if let Some(key) = &mut item.key {
+        key.insert_str(0, &format!("{book}/"));
+    }
+    if let Some(keys) = &mut item.keys {
+        for key in keys {
+            key.insert_str(0, &format!("{book}/"));
+        }
+    }
+    if let Some(children) = &mut item.children {
+        for child in children {
+            prefix_item(child, book);
+        }
+    }
 }
 
 fn write_zola_config(options: &BuildOptions<'_>) -> Result<(), BuildError> {
