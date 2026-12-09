@@ -107,9 +107,10 @@ b {
 
 // 站点背景与顶栏 ---------------------------------------------------------------
 //
-// 复刻 book.bsdcn.org 的 `theme-gradient`：背景从右上（tint-4）沿左下方向
-// 渐变到 60% 处的 tint-1，`fixed` 让页面滚动时渐变本身不动。顶栏沿用同一
-// 渐变并叠 16px 模糊，得到半透明的毛玻璃效果。
+// 浅色复刻 book.bsdcn.org 的 `theme-gradient`：背景从右上（tint-4）沿左下
+// 方向渐变到 60% 处的 tint-1，`fixed` 让页面滚动时渐变本身不动。顶栏沿用
+// 同一渐变并叠 16px 模糊，得到半透明的毛玻璃效果。
+// 夜间按用户要求不做渐变，整页与顶栏都是纯黑（见下方 `.dark` 覆盖）。
 :root {
   --site-bg-from: #f6f2ec;
   --site-bg-to: #ffffff;
@@ -157,9 +158,8 @@ b {
 }
 
 .dark {
-  --site-bg-from: #162127;
-  --site-bg-to: #000407;
-  --site-bg: #000407;
+  // 夜间纯黑，不用青绿渐变；页面与顶栏都取这个值。
+  --site-bg: #000000;
   --site-nav-pill-bg: #a8e6cf;
   --site-nav-pill-bg-hover: #639f89;
   --site-nav-pill-fg: #1d1d1d;
@@ -189,6 +189,17 @@ body {
     var(--site-bg-to) 60%
   );
   background-color: transparent;
+}
+
+// 夜间纯黑：页面背景不再套渐变；顶栏改成不透明黑，滚动时正文不会从顶栏
+// 底下透出来（原先靠渐变的实色层遮挡）。
+.dark body {
+  background-image: none;
+}
+
+.dark .VPNavBar::before {
+  background-image: none;
+  background-color: #000000;
 }
 
 // 搜索框右侧的导航项：粉色 / 夜间墨绿的胶囊。分组按钮（点击展开的文档菜单）
