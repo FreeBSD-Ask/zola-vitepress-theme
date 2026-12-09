@@ -22,6 +22,12 @@
 import fs from "node:fs";
 import path from "node:path";
 import { GENERATED_BUILD_SH } from "./lib/build-script";
+import {
+  fixFencedCodeBlocks,
+  fixSummaryLinks,
+  normalizeAnchors,
+  softenEmptyLinks,
+} from "./lib/content-fixes";
 
 type NavItem = {
   title: string;
@@ -1619,6 +1625,21 @@ async function main() {
     preset
   });
   converter.run();
+
+  // 单书转换也要做旧书稿修复：GitBook 的 `#id-2.8.6.-…` 锚点、空链接、
+  // SUMMARY.md 链接和列表内围栏缩进都会让 `zola build` 的链接检查失败。
+  const contentRoot = path.join(output, "content");
+  const fences = fixFencedCodeBlocks(contentRoot);
+  const summaryLinks = fixSummaryLinks(contentRoot);
+  const anchors = normalizeAnchors(contentRoot);
+  const empty = softenEmptyLinks(contentRoot);
+  console.log(
+    `\nPost-process: fences ${fences}; anchors fixed ${anchors.fixed}, stripped ${anchors.stripped}, unmatched ${anchors.unmatched}; SUMMARY links ${summaryLinks}; empty links ${empty}`,
+  );
+  if (anchors.samples.length) {
+    console.log("Unmatched anchor samples:");
+    for (const sample of anchors.samples) console.log(`  - ${sample}`);
+  }
 }
 
 main();

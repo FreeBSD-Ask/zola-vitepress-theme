@@ -90,6 +90,9 @@ struct BuildArgs {
     /// 默认语言码，写入生成的 zola.toml；省略时保持 Zola 的 en。
     #[arg(long)]
     lang: Option<String>,
+    /// 站点级品牌资源目录（logo.svg、favicon.ico）；覆盖书稿根的同名文件。
+    #[arg(long)]
+    site_assets: Option<PathBuf>,
     /// 输出目录非空时清掉本命令生成的条目（不删 themes/ 等其它内容）。
     #[arg(long)]
     force: bool,
@@ -319,6 +322,14 @@ fn run_build(args: BuildArgs) -> Result<i32> {
             ));
         }
     }
+    if let Some(site_assets) = &args.site_assets {
+        if !site_assets.is_dir() {
+            return usage(format!(
+                "--site-assets 必须是目录: {}",
+                site_assets.display()
+            ));
+        }
+    }
     let base_url = args.base_url.trim();
     if base_url.is_empty() || !(base_url.starts_with("http://") || base_url.starts_with("https://"))
     {
@@ -459,6 +470,7 @@ fn run_build(args: BuildArgs) -> Result<i32> {
             title: &title,
             book: args.book.as_deref(),
             language: args.lang.as_deref(),
+            site_assets: args.site_assets.as_deref(),
             force: args.force,
         };
         match materialize(&parsed, &options) {

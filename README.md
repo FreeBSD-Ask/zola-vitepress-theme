@@ -6,7 +6,7 @@
 - 优先级溢出导航（`⋯` 菜单；外观开关与社交链接常驻顶栏）、导航下拉/手风琴、`activeMatch`、语言切换浮层与移动端抽屉
 - `outline_level = false`、侧栏初始折叠、站点页脚、明暗双 Logo、`show_site_title`
 - 首页 hero/features 布局、Badge 组件、Intl 可配置的“最后更新于”格式
-- 标题渐变、品牌色、OLED 纯黑夜间模式、首行缩进与引用块样式
+- 品牌色、`book.bsdcn.org` 同款右上角背景渐变、粉色/夜间墨绿导航胶囊与 H1–H4 标题配色
 - MathJax 数学公式、行号、语言标签与复制按钮、medium-zoom 图片缩放
 - Pagefind 中文搜索、`Ctrl K` 快捷键与模态结果面板
 - 原生 Zola 多语言：`config.languages`、`page.translations` 与逐语言字体栈
@@ -17,37 +17,172 @@
 - 本地 CSS/JS 默认 SRI（可关闭）、外链 `noopener noreferrer`
 - 兼容 VitePress 的标题编号与锚点 ID
 
-演示站点：<https://docs.bsdcn.org/zola-vitepress-theme/>。`.github/workflows/pages.yml` 只把《FreeBSD 从入门到跑路》转换成 Zola 单书站点，用于主题渲染与交互测试；多文档正式聚合由 [FreeBSD-Ask.github.io](https://github.com/FreeBSD-Ask/FreeBSD-Ask.github.io) 构建并部署到 Vercel。手动触发 Pages 时可传 `book_ref` / `site_assets_ref`，用分支、tag 或 commit SHA 复现某次构建。
+演示站点：<https://docs.bsdcn.org/zola-vitepress-theme/>。`.github/workflows/pages.yml` 只把《FreeBSD 从入门到跑路》转换成 Zola 单书站点，用于主题渲染与交互测试；多文档正式聚合由 [FreeBSD-Ask.github.io](https://github.com/FreeBSD-Ask/FreeBSD-Ask.github.io) 构建并部署到 Vercel。
 
-## 快速开始
+## 快速开始：以 FreeBSD 中文手册为例
 
-要求 Zola 0.23.6 或更高版本（Tera 2 的组件隐式参数）。
+下面用 [FreeBSD-Ask/Handbook](https://github.com/FreeBSD-Ask/Handbook)（《FreeBSD 中文手册》，314 页）走一遍完整流程：克隆书稿、转换、本地预览。命令在 Linux、macOS 与 Git Bash 下均可直接执行。
+
+### 1. 准备工具
+
+| 工具 | 版本 | 用途 |
+| ---- | ---- | ---- |
+| [Zola](https://github.com/getzola/zola/releases) | 0.23.6 或更高 | 构建站点 |
+| [Bun](https://bun.sh/) | 1.2 或更高 | 运行转换器 |
+| [Pagefind](https://github.com/Pagefind/pagefind/releases) | 1.5 或更高 | 生成搜索索引（需要搜索时） |
+
+Zola 与 Pagefind 都提供独立二进制，解压后放进 `PATH` 即可；Bun 只在转换阶段使用，转换生成的站点不需要它。Windows 上请把 `zola.exe` 与 `pagefind.exe` 所在目录加入 `PATH`。
+
+### 2. 克隆书稿与主题
 
 ```sh
-git submodule add https://github.com/FreeBSD-Ask/zola-vitepress-theme themes/zola-vitepress-theme
+git clone https://github.com/FreeBSD-Ask/Handbook.git handbook
+git clone https://github.com/FreeBSD-Ask/zola-vitepress-theme.git theme
 ```
 
-在站点 `zola.toml` 中启用主题：
+### 3. 转换成 Zola 站点
 
-```toml
-base_url = "https://example.com"
-title = "我的文档"
-theme = "zola-vitepress-theme"
-compile_sass = false
-default_language = "zh-CN"
-
-# 代码块：主题的明暗开关依赖这两项
-[markdown.highlighting]
-style = "inline"
-light_theme = "github-light"
-dark_theme = "github-dark"
-add_color_scheme = false
-data_attr_position = "pre"
+```sh
+cd theme
+bun run bin/gitbook2zola.ts \
+  --source ../handbook \
+  --output ../handbook-site \
+  --base-url http://127.0.0.1:1111 \
+  --preset presets/handbook.json \
+  --theme-path .
 ```
 
-主题的 Sass、字体与脚本位于 `sass/` 与 `static/`，由 Zola 从 `themes/` 自动加载，无需复制。随后运行 `zola serve`。
+`presets/handbook.json` 是该书的站点预设：标题、顶部导航、社交链接与“编辑此页”地址。换一本书时复制一份 JSON，改掉这些值即可。转换器会：
 
-## 目录结构
+- 解析 `SUMMARY.md`，生成 `toc.json` 与页面 `weight`；
+- 把 `README.md` 映射为 `_index.md`，保留章节与页面顺序；
+- 把相对 `.md` 链接改写为 `@/` 内部链接，把 `.gitbook/assets` 与 `public/` 复制到 `static/`；
+- 按 VitePress 规则为 H2–H6 编号，并写入与 VitePress 一致的锚点 ID；
+- 修复旧书稿里的 `#id-2.8.6.-…` 锚点、空链接、`SUMMARY.md` 链接与列表内围栏缩进，避免 `zola build` 的链接检查失败；
+- 从 Git 提交时间生成“最后更新于”；
+- 生成可直接运行的 `build.sh`（Zola → `feed.rss` 别名 → Pagefind）。
+
+### 4. 本地预览
+
+```sh
+cd ../handbook-site
+sh build.sh
+python3 -m http.server 1111 --directory public
+```
+
+打开 <http://127.0.0.1:1111>，应看到《FreeBSD 中文手册》首页；左侧栏、页内目录、搜索与夜间模式都可用。`build.sh` 先执行 `zola build`，再把 `public/feed.xml` 复制为历史地址 `public/feed.rss`，最后运行 `pagefind --site public` 生成索引。
+
+需要只检查链接、不生成完整站点时：
+
+```sh
+cd handbook-site
+zola check --skip-external-links
+```
+
+### 5. 生成物结构
+
+```text
+handbook-site/
+├── content/                      # 转换后的 Markdown 页面（_index.md 为 section）
+├── static/                       # 图片与附件
+├── themes/zola-vitepress-theme/  # 指向主题仓库的符号链接（Windows 为 junction）
+├── toc.json                      # 侧栏
+├── zola.toml                     # 站点配置（由预设生成）
+├── build.sh                      # zola build → feed.rss → pagefind
+└── public/                       # 构建产物，部署时上传这个目录
+```
+
+## 部署
+
+### GitHub Pages
+
+把下面两个仓库换成自己的书稿与主题地址；`configure-pages` 会提供 `base_url`，转换时写进站点，子目录部署也不需要手改。
+
+```yaml
+name: Deploy
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: FreeBSD-Ask/Handbook
+          path: handbook
+          fetch-depth: 0
+
+      - uses: actions/checkout@v4
+        with:
+          repository: FreeBSD-Ask/zola-vitepress-theme
+          path: theme
+
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: zola@0.23.6
+
+      - uses: oven-sh/setup-bun@v2
+
+      - name: Install Pagefind
+        run: bun install -g pagefind@1.6.0
+
+      - name: Configure Pages
+        id: pages
+        uses: actions/configure-pages@v5
+
+      - name: Convert
+        working-directory: theme
+        run: |
+          bun run bin/gitbook2zola.ts \
+            --source ../handbook \
+            --output ../site \
+            --base-url "${{ steps.pages.outputs.base_url }}" \
+            --preset presets/handbook.json \
+            --theme-path .
+
+      - name: Build
+        working-directory: site
+        run: sh build.sh
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site/public
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4
+```
+
+### Vercel / Cloudflare Pages
+
+构建设置：
+
+| 项 | 值 |
+| ---- | ---- |
+| 构建命令 | `sh build.sh` |
+| 输出目录 | `public` |
+| 环境 | 预装 Zola 0.23.6 与 Pagefind 1.6.0，或先执行安装脚本 |
+
+若平台镜像自带旧版 Zola，请像聚合站那样在构建脚本里下载固定版本并校验 `zola --version`，不要依赖镜像预装的 `zola`。完整示例见 [FreeBSD-Ask.github.io](https://github.com/FreeBSD-Ask/FreeBSD-Ask.github.io) 的 `bin/install-zola.sh`、`bin/install-pagefind.sh` 与 `bin/vercel-build.sh`。
+
+部署到子路径（例如 `https://example.com/docs/`）时，把 `--base-url` 设成完整前缀即可，页面内所有资源与 `@/` 链接都会跟着走。
+
+## 主题结构
 
 | 路径 | 说明 |
 | ---- | ---- |
@@ -56,13 +191,15 @@ data_attr_position = "pre"
 | `sass/` | 主题样式；`sass/vendor/` 是上游默认主题样式表的副本（注释已中性化） |
 | `static/fonts/` | Inter、Inter Core、霞鹜文楷屏幕阅读版与等宽版字体子集 |
 | `static/js/` | 主题交互、Pagefind 搜索、medium-zoom 与 MathJax |
-| `bin/gitbook2zola.ts` | GitBook → Zola 内容转换器 |
+| `bin/gitbook2zola.ts` | GitBook → Zola 内容转换器（单书） |
 | `bin/build-multidoc-demo.ts` | 把多个 GitBook 仓库转换、合并成多文档演示站 |
+| `bin/lib/content-fixes.ts` | 两条转换流水线共用的旧书稿修复（锚点、空链接、围栏） |
 | `bin/build-fonts.ts` | 从 npm 包重建 `static/css/fonts.css` 与字体文件 |
 | `bin/build-icons.ts` | 从 Simple Icons 生成 `vpi-simple-icons-*` 图标样式 |
 | `bin/sync-vendor-css.ts` | 同步上游默认主题的无作用域样式表 |
 | `bin/check-ui-strings.ts` | 校验主题、演示站、转换器与模板默认表的界面文案键集一致 |
-| `presets/freebsd.json` | FreeBSD 中文社区站点预设 |
+| `presets/freebsd.json` | 《FreeBSD 从入门到跑路》站点预设 |
+| `presets/handbook.json` | 《FreeBSD 中文手册》站点预设（快速开始所用） |
 | `content/`、`zola.toml` | 可直接运行的演示站点 |
 
 ## 字体
@@ -130,18 +267,7 @@ bun run bin/gitbook2zola.ts \
   --theme-path ../zola-vitepress-theme
 ```
 
-转换器会：
-
-1. 解析 `SUMMARY.md`，生成 `toc.json` 与页面 `weight`；
-2. 把 `README.md` 映射为 `_index.md`，保留章节与页面顺序；
-3. 把相对 `.md` 链接改写为 `@/` 内部链接，把 `.gitbook/assets` 与 `public/` 复制到 `static/`；
-4. 按 VitePress 规则为 H2–H6 编号，并写入与 VitePress 一致的锚点 ID；
-5. 给代码块追加 `label=` 标注，保留作者书写时的语言别名（`sh` 不会显示为 `shellscript`）；
-6. 从 Git 提交时间生成“最后更新于”；
-7. 遇到多语言书（`LANGS.md`）时，把各语言目录转换为 Zola 译文文件，按语言记录侧栏标题，并为每种语言生成自己的 `feed.xml`；
-8. 生成可直接运行的 `build.sh`（Zola → `feed.rss` 别名 → Pagefind，不需要 Node.js 或 bun）。
-
-详细说明与已知差异见演示站的 `content/guide/gitbook.md`。
+转换器的处理步骤见“快速开始”第 3 节。详细说明与已知差异见演示站的 `content/guide/gitbook.md`。
 
 ### 契约与迁移路线
 
@@ -164,7 +290,7 @@ v1 与当前 TS 转换器的**主要差异**（`key` 带 `.md`、`referenced` �
 | `static/<slug>/` | 该书的图片与附件；页面里的相对路径随 URL 前缀自然生效 |
 | `toc.doc.<slug>.json` | 该书独立的侧栏；主题按当前页面的顶层目录选择 |
 
-根 `content/_index.md` 和 `toc.json` 作为文档入口；导航里的 `@/<slug>/_index.md` 指向各书首页。主题优先读取 `toc.doc.<slug>.json`，没有时回退 `toc.<lang>.json` 或 `toc.json`，所以单文档站点不受影响。
+根 `content/_index.md` 和 `toc.json` 作为文档入口；导航里的 `@/<slug>/_index.md` 指向各书首页。主题优先读取 `toc.doc.<slug>.json`，没有时回退 `toc.<lang>.json` 或 `toc.json`，所以单文档站点不受影响。所有文档默认收进顶栏的“文档”点击菜单，避免十几本书把导航栏挤成一排。
 
 仓库里的 `bin/build-multidoc-demo.ts` 是现成实现，默认转换 `book/`、`handbook/`、`journal/` 三本，也可以用 `--config` 指定任意文档清单，用 `--site-config` 提供站点级配置：
 
@@ -178,7 +304,7 @@ bun run bin/build-multidoc-demo.ts \
   --site-config theme.toml
 ```
 
-`docs.json` 是文档数组，每项写 `slug`、`dir`（`--sources` 下的目录名）、`title`、`repo`，可选 `assets`（`all` 或 `referenced`）。`theme.toml` 保存部署方自己的站点信息：`title`、`description`、`site_title`、`default_language`、`logo`/`logo_width`/`logo_height`/`favicon`、`analytics_google` 与 `analytics_google_loader`、`nav_extra`、`social_links`，以及带 `{{docs}}` 占位符的首页 Markdown。主题仓库不内置任何站点值；不传 `--site-config` 时只生成通用占位内容。脚本会分别转换、合并 `content/` 与 `static/`、重写 `@/` 链接、生成每本书的 `toc.doc.<slug>.json`，并把旧书稿里的 GitBook 锚点映射到转换器生成的标题 ID；随后 `sh build.sh` 执行 Zola 构建与 Pagefind 全站索引。
+`docs.json` 是文档数组，每项写 `slug`、`dir`（`--sources` 下的目录名）、`title`、`repo`，可选 `assets`（`all` 或 `referenced`）。`theme.toml` 保存部署方自己的站点信息：`title`、`description`、`site_title`、`default_language`、`logo`/`logo_width`/`logo_height`/`favicon`、`analytics_google` 与 `analytics_google_loader`、`nav_docs_title`、`nav_extra`、`social_links`，以及可选的首页 Markdown。主题仓库不内置任何站点值；不传 `--site-config` 时只生成通用占位内容。脚本会分别转换、合并 `content/` 与 `static/`、重写 `@/` 链接、生成每本书的 `toc.doc.<slug>.json`，并把旧书稿里的 GitBook 锚点映射到转换器生成的标题 ID；随后 `sh build.sh` 执行 Zola 构建与 Pagefind 全站索引。
 
 正式的多文档聚合站使用 `FreeBSD-Ask.github.io` 仓库：`docs.json` 列出全部中文文档，CI 负责同步子模块与构建，Vercel 负责发布。主题仓库的 Pages 只保留单书测试，避免把全部文档的部署体积压到 GitHub Pages 上。
 

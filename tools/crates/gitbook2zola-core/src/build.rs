@@ -49,6 +49,8 @@ pub struct BuildOptions<'a> {
     pub book: Option<&'a str>,
     /// Default language written to `zola.toml`. `None` keeps Zola's `en`.
     pub language: Option<&'a str>,
+    /// Optional directory with site-level `logo.svg` and `favicon.ico`.
+    pub site_assets: Option<&'a Path>,
     pub force: bool,
 }
 
@@ -230,6 +232,9 @@ pub fn materialize(
     assets.copy_book_assets()?;
     assets.copy_public()?;
     assets.copy_brand_files()?;
+    if let Some(site_assets) = options.site_assets {
+        copy_site_assets(site_assets, &static_dir)?;
+    }
 
     let mut page_index = CaseIndex::default();
     for task in &tasks {
@@ -617,6 +622,18 @@ fn write_zola_config(options: &BuildOptions<'_>) -> Result<(), BuildError> {
     // The theme hides the search UI unless the site opts in. `build.sh` runs
     // Pagefind after `zola build`, so the two settings stay in lockstep.
     config.push_str("\n[extra]\npagefind = true\n");
+    if options
+        .site_assets
+        .is_some_and(|dir| dir.join("logo.svg").is_file())
+    {
+        config.push_str("logo = \"logo.svg\"\n");
+    }
+    if options
+        .site_assets
+        .is_some_and(|dir| dir.join("favicon.ico").is_file())
+    {
+        config.push_str("favicon = \"favicon.ico\"\n");
+    }
 
     let path = options.output_dir.join("zola.toml");
     fs::write(&path, config.as_bytes()).map_err(|source| BuildError::Write {
@@ -788,6 +805,23 @@ fn create_parent(path: &Path) -> Result<(), BuildError> {
         path: parent.display().to_string(),
         source,
     })
+}
+
+/// Copy the deployment owner's brand files over any book-root files. The
+/// directory is an explicit CLI input, not part of the (untrusted) book.
+fn copy_site_assets(source: &Path, static_dir: &Path) -> Result<(), BuildError> {
+    for name in ["logo.svg", "favicon.ico"] {
+        let from = source.join(name);
+        if !from.is_file() {
+            continue;
+        }
+        let to = static_dir.join(name);
+        fs::copy(&from, &to).map_err(|source| BuildError::Read {
+            path: from.display().to_string(),
+            source,
+        })?;
+    }
+    Ok(())
 }
 
 fn write_generated(path: &Path, front_matter: &str, body: &str) -> Result<(), BuildError> {

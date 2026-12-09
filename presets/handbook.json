@@ -1,0 +1,27 @@
+{
+  "title": "FreeBSD 中文手册",
+  "description": "FreeBSD 官方手册的中文译本",
+  "site_title": "FreeBSD 中文社区",
+  "nav": [
+    {
+      "text": "FreeBSD 中文社区",
+      "link": "https://bsdcn.org"
+    },
+    {
+      "text": "全部文档",
+      "link": "https://doc.bsdcn.org"
+    }
+  ],
+  "social_links": [
+    {
+      "icon": "rss",
+      "link": "/feed.rss",
+      "label": "RSS"
+    }
+  ],
+  "edit_link_pattern": "https://github.com/FreeBSD-Ask/Handbook/edit/main/:path",
+  "default_language": "zh-CN",
+  "language_names": {
+    "zh-CN": "简体中文"
+  }
+}

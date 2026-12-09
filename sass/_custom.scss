@@ -97,12 +97,105 @@ b {
   --vp-c-brand-2: #30a46c;
   --vp-c-brand-3: #298459;
 
-  // OLED 纯黑：所有背景层统一为 #000（正文 / 侧栏 / 导航栏 / 浮层 / 代码块），
-  // 文字与描边维持原亮度，层级改由 --vp-c-divider 等描边表达
-  --vp-c-bg: #000000;
-  --vp-c-bg-alt: #000000;
-  --vp-c-bg-elv: #000000;
-  --vp-c-bg-soft: #000000;
+  // 夜间背景不再是纯黑，而是带青绿色的深色层次（与 book.bsdcn.org 夜间
+  // 渐变同色）：正文、浮层与代码块都在同一色系里，靠明度差与描边分层。
+  --vp-c-bg: #000407;
+  --vp-c-bg-alt: #0a1216;
+  --vp-c-bg-elv: #101a1e;
+  --vp-c-bg-soft: #0d1519;
+}
+
+// 站点背景与顶栏 ---------------------------------------------------------------
+//
+// 复刻 book.bsdcn.org 的 `theme-gradient`：背景从右上（tint-4）沿左下方向
+// 渐变到 60% 处的 tint-1，`fixed` 让页面滚动时渐变本身不动。顶栏沿用同一
+// 渐变并叠 16px 模糊，得到半透明的毛玻璃效果。
+:root {
+  --site-bg-from: #f6f2ec;
+  --site-bg-to: #ffffff;
+  --site-bg: #ffffff;
+  // 导航项（搜索框右侧的文档菜单）用主色 4 号：浅色粉、夜间墨绿
+  --site-nav-pill-bg: #ffe8ee;
+  --site-nav-pill-bg-hover: #ffe0e7;
+  --site-nav-pill-fg: #1f1d1a;
+  --site-nav-pill-active-bg: #ff0072;
+  --site-nav-pill-active-fg: #ffffff;
+  // 正文标题（H1–H4）与 book.bsdcn.org 一致，使用 tint-12
+  --vp-c-heading: #1f1d1a;
+  --vp-sidebar-bg-color: transparent;
+  --vp-nav-backdrop-filter: blur(16px);
+}
+
+.dark {
+  --site-bg-from: #162127;
+  --site-bg-to: #000407;
+  --site-bg: #000407;
+  --site-nav-pill-bg: #2b322f;
+  --site-nav-pill-bg-hover: #2f3834;
+  --site-nav-pill-fg: #feffff;
+  --site-nav-pill-active-bg: #a8e6cf;
+  --site-nav-pill-active-fg: #1d1d1d;
+  --vp-c-heading: #feffff;
+}
+
+html,
+body {
+  background-color: var(--site-bg);
+}
+
+body {
+  background-image: linear-gradient(
+    to bottom left in oklab,
+    var(--site-bg-from) 0px,
+    var(--site-bg-to) 60%
+  );
+  background-attachment: fixed;
+}
+
+.VPNavBar::before {
+  background-image: linear-gradient(
+    to bottom left in oklab,
+    var(--site-bg-from) 0px,
+    var(--site-bg-to) 60%
+  );
+  background-color: transparent;
+}
+
+// 搜索框右侧的导航项：粉色 / 夜间墨绿的胶囊。分组按钮（点击展开的文档菜单）
+// 与普通链接共用同一套外观，悬停加深，当前页用主色高亮。
+.VPNavBarMenu .list {
+  align-items: center;
+  gap: 0.375rem;
+}
+
+.VPNavBarMenuLink,
+.VPNavBarMenuGroup > .button {
+  min-height: 0;
+  height: 2.25rem;
+  padding: 0 0.75rem;
+  border-radius: 0.75rem;
+  background-color: var(--site-nav-pill-bg);
+  color: var(--site-nav-pill-fg);
+  transition:
+    background-color 0.2s,
+    color 0.2s;
+}
+
+.VPNavBarMenuLink:hover,
+.VPNavBarMenuGroup > .button:hover {
+  background-color: var(--site-nav-pill-bg-hover);
+  color: var(--site-nav-pill-fg);
+}
+
+.VPNavBarMenuLink.active,
+.VPNavBarMenuGroup.active > .button {
+  background-color: var(--site-nav-pill-active-bg);
+  color: var(--site-nav-pill-active-fg);
+}
+
+.VPNavBarMenuGroup > .button .text,
+.VPNavBarMenuGroup > .button .text-icon {
+  color: inherit;
 }
 
 // 正文链接：去掉下划线，使用季节配色
@@ -121,21 +214,38 @@ b {
   margin-block-start: 1em;
 }
 
-// 标题渐变
+// 标题颜色：与 book.bsdcn.org 一致使用 tint-12 实色（浅色近黑、夜间近白），
+// 不再做橙色渐变，避免不同层级标题在同一页面里出现两套配色。
 .vp-doc h1,
 .vp-doc h2,
 .vp-doc h3,
 .vp-doc h4,
 .vp-doc h5,
-.vp-doc h6,
-.vp-doc .header-anchor:before {
-  background: linear-gradient(90deg, #f3714b 0%, #f5a67a 50%, #f8c27b 100%);
-  background-clip: text;
-  -webkit-background-clip: text;
-  -webkit-text-fill-color: transparent;
+.vp-doc h6 {
+  color: var(--vp-c-heading);
+  background: none;
+  -webkit-text-fill-color: currentColor;
 }
 
-// 纯黑底上代码块与正文同色，补一圈极淡内描边维持边界
+.vp-doc h1 {
+  font-weight: 700;
+}
+
+.vp-doc h2,
+.vp-doc h3,
+.vp-doc h4,
+.vp-doc h5,
+.vp-doc h6 {
+  font-weight: 600;
+}
+
+.vp-doc .header-anchor:before {
+  color: var(--vp-c-heading);
+  background: none;
+  -webkit-text-fill-color: currentColor;
+}
+
+// 深色底上代码块与正文同色，补一圈极淡内描边维持边界
 .dark .vp-doc div[class*="language-"],
 .dark .vp-doc pre.giallo {
   box-shadow: inset 0 0 0 1px var(--vp-c-divider);
