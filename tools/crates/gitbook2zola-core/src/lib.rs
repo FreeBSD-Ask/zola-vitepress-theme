@@ -12,6 +12,7 @@
 //! [`parse_summary`] composes both. Missing and ambiguous files are reported
 //! with the stable `GB00x` codes from `docs/contracts/gitbook.md`.
 
+pub mod build;
 pub mod diagnostic;
 pub mod parse;
 pub mod resolve;

@@ -2,15 +2,18 @@
 
 //! `gitbook2zola` — GitBook importer CLI.
 //!
-//! P2a implements only `nav`: parse `SUMMARY.md`, validate link targets, and
-//! write a TOC v1 document. Content materialization, asset copying, and
-//! Pagefind belong to P2b.
+//! P2a implements `nav`: parse `SUMMARY.md`, validate link targets, and write
+//! a TOC v1 document. P2b1 adds `build`: materialize the smallest stock-Zola
+//! site (content, section indexes, `toc.json`, `zola.toml`, `build.sh`).
+//! Link rewriting, assets, anchors, HTML sanitizing, `LANGS`, multi-book
+//! prefixes and Pagefind belong to P2b2.
 
 use std::fs;
 use std::path::{Component, Path, PathBuf};
 
 use anyhow::{Context, Result};
 use clap::{Args, Parser, Subcommand, ValueEnum};
+use gitbook2zola_core::build::{materialize, BuildError, BuildOptions, BuildReport};
 use gitbook2zola_core::{
     parse_summary_with_options, Diagnostic, ParseOptions, ParsedSummary, Severity,
 };
@@ -20,7 +23,7 @@ use zola_toc::TocDocument;
 #[command(
     name = "gitbook2zola",
     version,
-    about = "GitBook 书稿导入工具（P2a：SUMMARY 解析与 TOC v1 输出）"
+    about = "GitBook 书稿导入工具（SUMMARY 解析、TOC v1 与最小站点物化）"
 )]
 struct Cli {
     #[command(subcommand)]
@@ -31,6 +34,8 @@ struct Cli {
 enum Command {
     /// 解析 SUMMARY.md 并写出 TOC v1 文档。
     Nav(NavArgs),
+    /// 把 SUMMARY.md 书稿物化成 stock Zola 能构建的最小站点。
+    Build(BuildArgs),
 }
 
 #[derive(Args)]
@@ -61,6 +66,34 @@ struct NavArgs {
     check: bool,
 }
 
+#[derive(Args)]
+struct BuildArgs {
+    /// 书稿根目录（只读）。
+    #[arg(long)]
+    source: PathBuf,
+    /// SUMMARY.md 路径；相对路径按 --source 解析。
+    #[arg(long, default_value = "SUMMARY.md")]
+    summary: PathBuf,
+    /// 站点输出目录；必须位于 --source 之外。
+    #[arg(long)]
+    output: PathBuf,
+    /// 站点 base_url，写入生成的 zola.toml。
+    #[arg(long)]
+    base_url: String,
+    /// 多书 slug，写入 toc.json 的 book 字段（P2b2 再做路径前缀）。
+    #[arg(long)]
+    book: Option<String>,
+    /// 站点标题；省略时取根 README 的首个 H1，再回退首个分组标题。
+    #[arg(long)]
+    title: Option<String>,
+    /// 输出目录非空时清掉本命令生成的条目（不删 themes/ 等其它内容）。
+    #[arg(long)]
+    force: bool,
+    /// 已预留：P2b2 用它跳过来自 Git 提交时间的 date/updated。
+    #[arg(long)]
+    no_git: bool,
+}
+
 #[derive(Clone, Copy, Debug, ValueEnum)]
 enum OutputFormat {
     Text,
@@ -82,6 +115,7 @@ fn main() {
 fn run(cli: Cli) -> Result<i32> {
     match cli.command {
         Command::Nav(args) => run_nav(args),
+        Command::Build(args) => run_build(args),
     }
 }
 
@@ -264,6 +298,215 @@ fn run_nav(args: NavArgs) -> Result<i32> {
     }
 
     Ok(exit_code(&parsed.diagnostics).max(status_code))
+}
+
+fn run_build(args: BuildArgs) -> Result<i32> {
+    if let Some(book) = &args.book {
+        if !is_identifier(book) {
+            return usage(format!(
+                "--book 必须匹配 ^[A-Za-z0-9][A-Za-z0-9_-]*$：{book}"
+            ));
+        }
+    }
+    let base_url = args.base_url.trim();
+    if base_url.is_empty() || !(base_url.starts_with("http://") || base_url.starts_with("https://"))
+    {
+        return usage(format!(
+            "--base-url 必须是 http:// 或 https:// URL：{}",
+            args.base_url
+        ));
+    }
+
+    let source = args.source.clone();
+    if !source.is_dir() {
+        return usage(format!("源目录不存在或不是目录: {}", source.display()));
+    }
+    let summary_path = if args.summary.is_absolute() {
+        args.summary.clone()
+    } else {
+        source.join(&args.summary)
+    };
+    let summary_label = summary_label(&summary_path, &source);
+
+    // Same read-only boundary as `nav`: the book directory must not become a
+    // parent or child of the generated site.
+    let source_abs = fs::canonicalize(&source)
+        .with_context(|| format!("无法解析源目录: {}", source.display()))?;
+    let summary_abs = fs::canonicalize(&summary_path)
+        .with_context(|| format!("无法解析 SUMMARY 路径: {}", summary_path.display()))?;
+    if !summary_abs.starts_with(&source_abs) {
+        return unsafe_usage(format!(
+            "--summary 必须位于 --source 之内: {}",
+            summary_path.display()
+        ));
+    }
+    let output_abs = canonicalize_lenient(&args.output)
+        .with_context(|| format!("无法解析输出路径: {}", args.output.display()))?;
+    if output_abs
+        .components()
+        .any(|component| matches!(component, Component::ParentDir))
+    {
+        return unsafe_usage(format!(
+            "--output 无法安全归一化: {}",
+            args.output.display()
+        ));
+    }
+    if output_abs.starts_with(&source_abs) || source_abs.starts_with(&output_abs) {
+        return unsafe_usage(format!(
+            "--output 不能与 --source 重叠: {}",
+            args.output.display()
+        ));
+    }
+    if let Ok(metadata) = fs::symlink_metadata(&output_abs) {
+        if metadata.file_type().is_symlink() {
+            return unsafe_usage(format!(
+                "--output 不能是符号链接: {}",
+                args.output.display()
+            ));
+        }
+        if !metadata.is_dir() {
+            return usage(format!("--output 必须是目录: {}", args.output.display()));
+        }
+    }
+    let resolution_root = summary_path.parent().unwrap_or(&source);
+
+    let summary_text = match fs::read_to_string(&summary_path) {
+        Ok(text) => text,
+        Err(error) => {
+            let diagnostic = Diagnostic::error(
+                "GB005",
+                &summary_label,
+                None,
+                format!("无法读取 SUMMARY: {error}"),
+            );
+            print_diagnostics(std::slice::from_ref(&diagnostic), OutputFormat::Text);
+            println!("source: {}", source.display());
+            println!("summary: {summary_label}");
+            println!("diagnostics: 1 errors, 0 warnings");
+            println!("by code: GB005=1");
+            return Ok(1);
+        }
+    };
+
+    let mut parsed = parse_summary_with_options(
+        &summary_text,
+        &ParseOptions {
+            source_root: resolution_root,
+            summary_label: &summary_label,
+        },
+    );
+
+    if parsed.groups.is_empty() {
+        parsed.diagnostics.push(Diagnostic::error(
+            "GB008",
+            &summary_label,
+            None,
+            "SUMMARY 未产生任何有效分组",
+        ));
+    }
+
+    let title = site_title(args.title.as_deref(), &source_abs, &parsed);
+    let mut document = TocDocument::new(parsed.groups.clone());
+    document.book = args.book.clone();
+    document.title = Some(title.clone());
+    if !parsed.groups.is_empty() {
+        if let Err(error) = document.validate() {
+            parsed.diagnostics.push(Diagnostic::error(
+                "GB008",
+                &summary_label,
+                None,
+                format!("生成的 TOC 未通过 v1 校验: {error}"),
+            ));
+        }
+    }
+
+    let mut report: Option<BuildReport> = None;
+    let mut status_code = 0;
+
+    if parsed.error_count() == 0 {
+        fs::create_dir_all(&output_abs)
+            .with_context(|| format!("创建输出目录失败: {}", output_abs.display()))?;
+        // Re-check after creating the output directory: a symlink/junction
+        // could have been swapped in between the first check and the write.
+        let final_output = canonicalize_lenient(&output_abs)
+            .with_context(|| format!("无法解析输出路径: {}", output_abs.display()))?;
+        if final_output.starts_with(&source_abs) || source_abs.starts_with(&final_output) {
+            return unsafe_usage(format!(
+                "--output 不能与 --source 重叠: {}",
+                args.output.display()
+            ));
+        }
+
+        // P2b1 emits no Git-derived `date`/`updated`; keep accepting the flag
+        // so build scripts written for P2b2 do not change.
+        let _ = args.no_git;
+
+        let options = BuildOptions {
+            source_root: &source_abs,
+            output_dir: &final_output,
+            base_url,
+            title: &title,
+            book: args.book.as_deref(),
+            force: args.force,
+        };
+        match materialize(&parsed, &options) {
+            Ok(built) => report = Some(built),
+            Err(BuildError::OutputNotEmpty(_)) => {
+                return usage(format!(
+                    "输出目录非空，必须显式 --force: {}",
+                    args.output.display()
+                ));
+            }
+            Err(BuildError::OutputNotDirectory(_)) => {
+                return usage(format!("--output 必须是目录: {}", args.output.display()));
+            }
+            Err(error) => {
+                eprintln!("error: {error:#}");
+                status_code = 1;
+            }
+        }
+    }
+
+    print_diagnostics(&parsed.diagnostics, OutputFormat::Text);
+    print_summary(&source, &summary_label, &parsed);
+    if let Some(report) = &report {
+        println!("generated sections: {}", report.generated_sections);
+        println!("wrote: {}", args.output.display());
+    }
+
+    Ok(exit_code(&parsed.diagnostics).max(status_code))
+}
+
+/// Resolve the site title: explicit `--title`, then the root README's first
+/// H1, then the first non-empty SUMMARY group, then a neutral fallback.
+fn site_title(explicit: Option<&str>, source: &Path, parsed: &ParsedSummary) -> String {
+    if let Some(title) = explicit.map(str::trim).filter(|title| !title.is_empty()) {
+        return title.to_string();
+    }
+    if let Some(index) = parsed.indexes.iter().find(|entry| entry.key == "_index.md") {
+        if let Some(title) = first_h1(&source.join(&index.source_rel)) {
+            return title;
+        }
+    }
+    parsed
+        .groups
+        .iter()
+        .find(|group| !group.title.is_empty())
+        .map(|group| group.title.clone())
+        .unwrap_or_else(|| "GitBook".to_string())
+}
+
+fn first_h1(path: &Path) -> Option<String> {
+    let text = fs::read_to_string(path).ok()?;
+    for line in text.lines() {
+        if let Some(title) = line.trim_end().strip_prefix("# ") {
+            let title = title.trim();
+            if !title.is_empty() {
+                return Some(title.to_string());
+            }
+        }
+    }
+    None
 }
 
 fn print_diagnostics(diagnostics: &[Diagnostic], format: OutputFormat) {
