@@ -19,7 +19,10 @@ use zola_toc::{TocDocument, TocGroup, TocItem};
 
 use crate::assets::{encode_path, relative_prefix, url_depth, AssetCopier};
 use crate::diagnostic::Diagnostic;
-use crate::markdown::{first_heading, rewrite_headings, rewrite_markdown, TargetRewriter};
+use crate::markdown::{
+    first_heading, heading_ids, internal_link_anchors, rewrite_headings, rewrite_markdown,
+    TargetRewriter,
+};
 use crate::resolve::{content_path_for_source, scheme_of};
 use crate::{PageEntry, ParsedSummary};
 
@@ -264,6 +267,8 @@ pub fn materialize(
 
     let mut pages = 0usize;
     let mut section_indexes = 0usize;
+    let mut heading_map: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+    let mut anchor_links: Vec<(String, String, Option<String>, String)> = Vec::new();
     for task in &tasks {
         if task.listed {
             if task.is_index {
@@ -285,6 +290,10 @@ pub fn materialize(
         );
         let rewritten = rewrite_markdown(body.text, &mut rewriter);
         let numbered = rewrite_headings(&rewritten);
+        heading_map.insert(task.key.clone(), heading_ids(&numbered));
+        for (target, anchor) in internal_link_anchors(&numbered) {
+            anchor_links.push((task.source_rel.clone(), task.key.clone(), target, anchor));
+        }
         let (mut page_diagnostics, error) = rewriter.finish();
         diagnostics.append(&mut page_diagnostics);
         if let Some(error) = error {
@@ -295,6 +304,23 @@ pub fn materialize(
         create_parent(&target)?;
         let front_matter = task_front_matter(task, &dir_meta);
         write_generated(&target, &front_matter, numbered.trim_start())?;
+    }
+
+    // Cross-page anchor validation (GB003). The anchor is kept in the body;
+    // the diagnostic tells the author to fix the heading/link rather than
+    // silently emitting a dead fragment.
+    for (source, current_key, target, anchor) in anchor_links {
+        let key = target.as_deref().unwrap_or(&current_key);
+        if let Some(ids) = heading_map.get(key) {
+            if !ids.contains(&anchor) {
+                diagnostics.push(Diagnostic::warning(
+                    "GB003",
+                    &source,
+                    None,
+                    format!("锚点 #{anchor} 在 {key} 中不存在"),
+                ));
+            }
+        }
     }
 
     let mut asset_diagnostics = std::mem::take(&mut assets.diagnostics);

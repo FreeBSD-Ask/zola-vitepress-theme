@@ -823,3 +823,27 @@ fn referenced_assets_copy_only_referenced_files() {
     assert!(all.site().join("static/assets/pic.png").is_file());
     assert!(all.site().join("static/assets/orphan.png").is_file());
 }
+
+#[test]
+fn missing_cross_page_anchors_are_gb003_warnings() {
+    let fixture = Fixture::new(&[
+        ("SUMMARY.md", "* [A](a.md)\n* [B](b.md)\n"),
+        (
+            "a.md",
+            "# A\n\n[good](b.md#b)\n[bad](b.md#missing)\n[self](#missing-self)\n",
+        ),
+        ("b.md", "# B\n"),
+    ]);
+    let result = run_build(fixture.book(), fixture.site(), &[]);
+    assert_eq!(
+        result.status.code(),
+        Some(0),
+        "GB003 must stay a warning: {}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    let stderr = String::from_utf8_lossy(&result.stderr);
+    assert!(stderr.contains("GB003"), "stderr: {stderr}");
+    assert!(stderr.contains("#missing"), "stderr: {stderr}");
+    assert!(stderr.contains("#missing-self"), "stderr: {stderr}");
+    assert!(!stderr.contains("#b 在 b.md 中不存在"), "stderr: {stderr}");
+}

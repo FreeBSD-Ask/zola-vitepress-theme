@@ -15,7 +15,7 @@
 //!
 //! Nothing here touches the filesystem, so the transforms are cheap to test.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::OnceLock;
 
 use regex::{Captures, Regex};
@@ -549,6 +549,106 @@ fn html_attribute_regex() -> &'static Regex {
     RE.get_or_init(|| {
         Regex::new(r#"(?i)\b(src|href)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))"#)
             .expect("html attribute regex is valid")
+    })
+}
+
+/// Explicit heading IDs written by [`rewrite_headings`].
+///
+/// Used by the build stage to validate cross-page `page.md#anchor` links
+/// (`GB003`) without re-parsing Markdown with a full AST.
+pub fn heading_ids(markdown: &str) -> BTreeSet<String> {
+    let mut ids = BTreeSet::new();
+    let mut in_fence = false;
+    let mut fence_char = ' ';
+    let mut fence_len = 0usize;
+
+    for line in markdown.lines() {
+        if in_fence {
+            let trimmed = line.trim_start();
+            let len = trimmed.chars().take_while(|&c| c == fence_char).count();
+            if len >= fence_len && trimmed.chars().skip(len).all(char::is_whitespace) {
+                in_fence = false;
+            }
+            continue;
+        }
+        let trimmed = line.trim_start();
+        let marker = trimmed.chars().next().unwrap_or(' ');
+        let len = trimmed.chars().take_while(|&c| c == marker).count();
+        if (marker == '`' || marker == '~') && len >= 3 {
+            in_fence = true;
+            fence_char = marker;
+            fence_len = len;
+            continue;
+        }
+        let Some(captures) = heading_regex().captures(line) else {
+            continue;
+        };
+        let text = captures.get(2).map_or("", |m| m.as_str());
+        if let Some(id) = explicit_id_regex().captures(text) {
+            if let Some(id) = id.get(2) {
+                ids.insert(id.as_str().to_string());
+            }
+        }
+    }
+    ids
+}
+
+/// Anchors used by internal links: `(None, id)` for `#id`, and
+/// `(Some("other.md"), id)` for `@/other.md#id`.
+///
+/// Fenced blocks and inline code are skipped; external links, images without an
+/// internal target, and links without an anchor are ignored.
+pub fn internal_link_anchors(markdown: &str) -> Vec<(Option<String>, String)> {
+    let mut anchors = Vec::new();
+    let mut in_fence = false;
+    let mut fence_char = ' ';
+    let mut fence_len = 0usize;
+
+    for line in markdown.lines() {
+        if in_fence {
+            let trimmed = line.trim_start();
+            let len = trimmed.chars().take_while(|&c| c == fence_char).count();
+            if len >= fence_len && trimmed.chars().skip(len).all(char::is_whitespace) {
+                in_fence = false;
+            }
+            continue;
+        }
+        let trimmed = line.trim_start();
+        let marker = trimmed.chars().next().unwrap_or(' ');
+        let len = trimmed.chars().take_while(|&c| c == marker).count();
+        if (marker == '`' || marker == '~') && len >= 3 {
+            in_fence = true;
+            fence_char = marker;
+            fence_len = len;
+            continue;
+        }
+
+        let line = inline_code_regex().replace_all(line, "");
+        for captures in link_anchor_regex().captures_iter(&line) {
+            let target = captures.get(1).map_or("", |m| m.as_str());
+            let anchor = captures.get(2).map_or("", |m| m.as_str());
+            if anchor.is_empty() {
+                continue;
+            }
+            if target.is_empty() {
+                anchors.push((None, anchor.to_string()));
+            } else if let Some(key) = target.strip_prefix("@/") {
+                anchors.push((Some(key.to_string()), anchor.to_string()));
+            }
+        }
+    }
+    anchors
+}
+
+fn inline_code_regex() -> &'static Regex {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    RE.get_or_init(|| Regex::new(r"`[^`]*`").expect("inline code regex is valid"))
+}
+
+fn link_anchor_regex() -> &'static Regex {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    RE.get_or_init(|| {
+        Regex::new(r"\]\(([^)\s#]*)#([^)\s]+)\)").expect("link anchor regex is valid")
     })
 }
 
