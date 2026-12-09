@@ -197,6 +197,12 @@ check("badge component renders", b.includes("VPBadge tip"));
 check("SRI is emitted by default", home.includes('integrity="sha384-'));
 check("unsafe feed_url is dropped", !home.includes("javascript:alert('feed')"));
 check("GA id cannot close the inline script", !home.includes("</script><script>alert('ga')") && home.includes("\\u003c/script"));
+// An HTML parser ends a script element at the first closing tag, even inside a
+// JS comment. The gtag() call must stay inside a script element instead of
+// spilling into the document as text.
+check("GA config stays inside a script element", !home.replace(/<script[\s\S]*?<\/script>/g, "").includes("gtag('config'"));
+const scriptsTemplate = fs.readFileSync(path.join(root, "templates", "partials", "scripts.html"), "utf8");
+check("inline script comments do not embed a closing tag", !/^\s*\/\/[^\n]*<\/script>/m.test(scriptsTemplate));
 check("unsafe sidebar href is dropped", !a.includes("javascript:alert(document.domain)"));
 const notFound = page(site, "404.html");
 check("404 tab-bypass link is dropped", notFound.includes("返回首页") && !notFound.includes("java\tscript:") && !notFound.includes("javascript:"));

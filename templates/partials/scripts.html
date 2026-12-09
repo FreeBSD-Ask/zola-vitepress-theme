@@ -21,8 +21,8 @@
     window.MathJax = {
       // MathJax 4 loads rarely used font ranges on demand; point them at the
       // copy shipped with the theme instead of the default jsDelivr URL.
-      // json_encode() does not escape "<": an id containing </script> would
-      // close the inline script. Escape it as a JS unicode sequence.
+      // json_encode() does not escape "<": an id containing a closing script
+      // tag would end the inline script. Escape it as a JS unicode sequence.
       loader: { paths: { fonts: {{ get_url(path='js/mathjax/fonts') | json_encode | replace(from="<", to="\\u003c") | safe }} } },
       tex: {
         inlineMath: [['$', '$'], ['\\(', '\\)']],
@@ -51,8 +51,8 @@
   window.dataLayer = window.dataLayer || [];
   function gtag(){dataLayer.push(arguments);}
   gtag('js', new Date());
-  // See the MathJax loader above: escape "<" so a value containing
-  // </script> cannot terminate this inline script.
+  // See the MathJax loader above: escape "<" so a value containing a closing
+  // script tag cannot end this inline script.
   gtag('config', {{ config.extra.analytics_google | json_encode | replace(from="<", to="\\u003c") | safe }});
 </script>
 {% endif %}

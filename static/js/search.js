@@ -33,6 +33,13 @@
   var detail = false;
   try { detail = localStorage.getItem('pagefind-search-showDetail') === 'true'; } catch (e) {}
 
+  /* Pagefind returns every matching page, and each page's data() fetches a
+     fragment. A common term like "FreeBSD" matches thousands of pages in the
+     aggregate site, so loading them all is slow and any single failed request
+     would reject the whole batch and leave the dialog empty. Fetch only the
+     first RESULT_PAGE_LIMIT pages and ignore individual failures. */
+  var RESULT_PAGE_LIMIT = 50;
+
   var segmenter = null;
   var pageLang = document.documentElement.lang || undefined;
   try {
@@ -263,12 +270,14 @@
     }).then(function (response) {
       if (text !== query) return null;
       if (!response || !response.results || !response.results.length) return [];
-      return Promise.all(response.results.map(function (item) {
+      return Promise.allSettled(response.results.slice(0, RESULT_PAGE_LIMIT).map(function (item) {
         return item.data().then(function (data) { return formatPagefindResult(data, 1); });
       }));
-    }).then(function (items) {
-      if (text !== query || items === null) return;
-      results = items.reduce(function (all, page) { return all.concat(page); }, []);
+    }).then(function (settled) {
+      if (text !== query || settled === null) return;
+      results = settled.reduce(function (all, outcome) {
+        return outcome.status === 'fulfilled' ? all.concat(outcome.value) : all;
+      }, []);
       active = results.length ? 0 : -1;
       render();
     }).catch(function () {
