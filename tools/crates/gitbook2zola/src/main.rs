@@ -87,6 +87,9 @@ struct BuildArgs {
     /// 站点标题；省略时取根 README 的首个 H1，再回退首个分组标题。
     #[arg(long)]
     title: Option<String>,
+    /// 默认语言码，写入生成的 zola.toml；省略时保持 Zola 的 en。
+    #[arg(long)]
+    lang: Option<String>,
     /// 输出目录非空时清掉本命令生成的条目（不删 themes/ 等其它内容）。
     #[arg(long)]
     force: bool,
@@ -309,6 +312,13 @@ fn run_build(args: BuildArgs) -> Result<i32> {
             ));
         }
     }
+    if let Some(lang) = &args.lang {
+        if !is_identifier(lang) {
+            return usage(format!(
+                "--lang 必须匹配 ^[A-Za-z0-9][A-Za-z0-9_-]*$：{lang}"
+            ));
+        }
+    }
     let base_url = args.base_url.trim();
     if base_url.is_empty() || !(base_url.starts_with("http://") || base_url.starts_with("https://"))
     {
@@ -448,6 +458,7 @@ fn run_build(args: BuildArgs) -> Result<i32> {
             base_url,
             title: &title,
             book: args.book.as_deref(),
+            language: args.lang.as_deref(),
             force: args.force,
         };
         match materialize(&parsed, &options) {

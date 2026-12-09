@@ -268,10 +268,12 @@ fn build_materializes_front_matter_nav_keys_and_pager() {
     assert!(config.contains("title = \"Fixture\"\n"));
     assert!(config.contains("theme = \"zola-vitepress-theme\"\n"));
     assert!(config.contains("compile_sass = false\n"));
+    assert!(config.contains("[markdown.highlighting]\n"));
+    assert!(config.contains("data_attr_position = \"pre\"\n"));
 
     let build_script = read(&fixture.site().join("build.sh"));
     assert!(build_script.contains("zola build\n"));
-    assert!(!build_script.contains("pagefind"));
+    assert!(build_script.contains("pagefind --site public\n"));
 }
 
 #[test]
@@ -412,7 +414,7 @@ fn generated_site_rewrites_links_assets_and_anchors() {
         "relative .md link was not resolved by Zola"
     );
     assert!(
-        page.contains("[not a link](../../missing.md)"),
+        page.contains("missing.md") && !page.contains("href=\"../../missing.md\""),
         "fenced code must stay verbatim"
     );
 

@@ -43,6 +43,10 @@
   // Giallo paints the theme background inline; the block follows
   // --vp-code-block-bg like every other surface (pure black in dark mode).
   background-color: var(--vp-code-block-bg) !important;
+  // The light code background (#f6f6f7) is almost indistinguishable from the
+  // white page without an edge. Keep the reference block radius, but add a
+  // hairline divider so the block reads as a distinct surface in both themes.
+  box-shadow: inset 0 0 0 1px var(--vp-c-border);
   overflow-x: auto;
   transition: background-color 0.5s;
   counter-reset: giallo-line 0;
