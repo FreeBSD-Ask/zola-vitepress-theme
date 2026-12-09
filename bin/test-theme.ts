@@ -208,6 +208,34 @@ const notFound = page(site, "404.html");
 check("404 tab-bypass link is dropped", notFound.includes("返回首页") && !notFound.includes("java\tscript:") && !notFound.includes("javascript:"));
 
 /* -------------------------------------------------------------------------
+ * Fixture: a site with a single logo. VitePress uses one logo for both
+ * themes; the dark-mode rule must not hide it when no dark variant exists.
+ * ----------------------------------------------------------------------- */
+const oneLogo = "one-logo";
+write(oneLogo, "zola.toml", `base_url = "http://example.com/"
+title = "One Logo"
+compile_sass = false
+theme = "${themeName}"
+generate_feeds = false
+
+[extra]
+site_title = "One Logo"
+logo = "logo.svg"
+pagefind = false
+`);
+write(oneLogo, "static/logo.svg", '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1 1"></svg>\n');
+write(oneLogo, "content/_index.md", `+++
+title = "One Logo"
+template = "index.html"
++++
+# One Logo
+`);
+linkTheme(oneLogo);
+build(oneLogo);
+const oneLogoHome = page(oneLogo, "index.html");
+check("single logo is not hidden by dark mode", oneLogoHome.includes('class="VPImage logo"') && !oneLogoHome.includes("VPImage logo light") && !oneLogoHome.includes("VPImage logo dark"));
+
+/* -------------------------------------------------------------------------
  * Fixture: TOC v1 multi-book (`toc.doc.<slug>.<lang>.json`) with `.md` keys.
  * The per-book file must beat toc.json, only the current book's sidebar must
  * render, and both v1 `.md` keys and 1.x bare keys must mark the active item.
