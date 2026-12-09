@@ -114,11 +114,12 @@ b {
   --site-bg-from: #f6f2ec;
   --site-bg-to: #ffffff;
   --site-bg: #ffffff;
-  // 导航项（搜索框右侧的文档菜单）用主色 4 号：浅色粉、夜间墨绿
-  --site-nav-pill-bg: #ffe8ee;
-  --site-nav-pill-bg-hover: #ffe0e7;
-  --site-nav-pill-fg: #1f1d1a;
-  --site-nav-pill-active-bg: #ff0072;
+  // 导航项（搜索框右侧的文档菜单）用主色 9 号实心按钮：粉底白字，
+  // 悬停压到 10 号，当前页再深一档。与 book.bsdcn.org 的 header 按钮一致。
+  --site-nav-pill-bg: #ff0072;
+  --site-nav-pill-bg-hover: #e7005f;
+  --site-nav-pill-fg: #ffffff;
+  --site-nav-pill-active-bg: #e7005f;
   --site-nav-pill-active-fg: #ffffff;
   // 正文标题（H1–H4）与 book.bsdcn.org 一致，使用 tint-12
   --vp-c-heading: #1f1d1a;
@@ -130,10 +131,10 @@ b {
   --site-bg-from: #162127;
   --site-bg-to: #000407;
   --site-bg: #000407;
-  --site-nav-pill-bg: #2b322f;
-  --site-nav-pill-bg-hover: #2f3834;
-  --site-nav-pill-fg: #feffff;
-  --site-nav-pill-active-bg: #a8e6cf;
+  --site-nav-pill-bg: #a8e6cf;
+  --site-nav-pill-bg-hover: #639f89;
+  --site-nav-pill-fg: #1d1d1d;
+  --site-nav-pill-active-bg: #639f89;
   --site-nav-pill-active-fg: #1d1d1d;
   --vp-c-heading: #feffff;
 }
@@ -171,24 +172,30 @@ body {
 .VPNavBarMenuLink,
 .VPNavBarMenuGroup > .button {
   min-height: 0;
-  height: 2.25rem;
-  padding: 0 0.75rem;
+  height: 2.4375rem;
+  padding: 0 1rem;
+  border: 1px solid var(--site-nav-pill-bg);
   border-radius: 0.75rem;
   background-color: var(--site-nav-pill-bg);
   color: var(--site-nav-pill-fg);
+  font-size: 0.875rem;
+  font-weight: 500;
   transition:
     background-color 0.2s,
+    border-color 0.2s,
     color 0.2s;
 }
 
 .VPNavBarMenuLink:hover,
 .VPNavBarMenuGroup > .button:hover {
+  border-color: var(--site-nav-pill-bg-hover);
   background-color: var(--site-nav-pill-bg-hover);
   color: var(--site-nav-pill-fg);
 }
 
 .VPNavBarMenuLink.active,
 .VPNavBarMenuGroup.active > .button {
+  border-color: var(--site-nav-pill-active-bg);
   background-color: var(--site-nav-pill-active-bg);
   color: var(--site-nav-pill-active-fg);
 }
@@ -333,17 +340,16 @@ body {
   }
 }
 
-// ≥90rem 才出现右侧目录（更窄时 .aside 为 display:none）。
+// ≥80rem 才出现右侧目录（更窄时 .aside 为 display:none）。
 // 右 TOC 可见宽度 14rem（.aside-container），右缘与内容区右缘齐平
-// → 其中位线距右缘 7rem。
+// → 其中位线距右缘 7rem。夜间/白天开关是顶栏最右侧的控件，让它的
+// 右缘停在这条中位线上。
 //
 // 注意必须用 margin 而不是 padding：主题的溢出引擎用 content-body.clientWidth
 // 判断可用宽度，padding 会计入 clientWidth，引擎便误判“还有空间”，
 // 在 1280/1366 这类临界宽度上会让菜单直接压到搜索框上；margin 会真正缩小 clientWidth。
-//
-// 对齐只在 ≥90rem 生效：1280–1439 这段窗口放不下「6 个链接 + RSS + 夜间模式 + 让位」，
-// 强行让位会把主题/RSS 顶进 ⋯，所以这段优先保证控件可见，让位交给 ≥90rem。
-@media (min-width: 90rem) {
+// 放不下的菜单项按主题既有规则收进 ⋯，不会挤压搜索框。
+@media (min-width: 80rem) {
   .VPNavBar .content-body {
     margin-inline-end: calc(var(--nav-toc-w) / 2);
   }
