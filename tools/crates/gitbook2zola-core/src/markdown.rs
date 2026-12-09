@@ -1,0 +1,714 @@
+#![forbid(unsafe_code)]
+
+//! Pure Markdown transforms for the build pipeline.
+//!
+//! The rules mirror `bin/gitbook2zola.ts` so generated pages keep the reference
+//! site's URLs and heading anchors:
+//!
+//! * [`rewrite_headings`] numbers `1.2` pages the same way as the reference
+//!   converter and writes an explicit `{#id}` for every heading.
+//! * [`rewrite_markdown`] rewrites inline links, reference definitions and
+//!   `src=`/`href=` attributes while skipping fences, indented code and inline
+//!   code spans. The actual target decision is delegated to a
+//!   [`TargetRewriter`], because it needs the book's file index and may copy an
+//!   asset.
+//!
+//! Nothing here touches the filesystem, so the transforms are cheap to test.
+
+use std::collections::BTreeMap;
+use std::sync::OnceLock;
+
+use regex::{Captures, Regex};
+use unicode_normalization::UnicodeNormalization;
+
+use crate::parse::strip_inline_markdown;
+
+/// Decides whether one Markdown link target is rewritten.
+pub trait TargetRewriter {
+    /// Return `Some(replacement)` to replace `raw_target`, or `None` to keep it
+    /// verbatim. `line` is the one-based line in the page body.
+    fn rewrite(&mut self, raw_target: &str, is_image: bool, line: usize) -> Option<String>;
+}
+
+/// Split a Markdown document the way `markdown.split(/\r?\n/)` does: CRLF is
+/// accepted, the line terminator is dropped, and a trailing newline yields a
+/// final empty line.
+fn split_lines(text: &str) -> impl Iterator<Item = &str> {
+    text.split('\n')
+        .map(|line| line.strip_suffix('\r').unwrap_or(line))
+}
+
+/// Return the fence character when `line` opens a fenced block.
+fn fence_marker(line: &str) -> Option<char> {
+    let trimmed = line.trim_start();
+    let marker = trimmed.chars().next()?;
+    if marker != '`' && marker != '~' {
+        return None;
+    }
+    let count = trimmed.chars().take_while(|&c| c == marker).count();
+    (count >= 3).then_some(marker)
+}
+
+/// Slugify a heading with the reference site's rules.
+///
+/// NFKD normalization and removal of U+0300–U+036F combining marks come first,
+/// then whitespace and the reference converter's punctuation set collapse into
+/// single dashes. Leading/trailing dashes are trimmed, a leading ASCII digit is
+/// prefixed with `_`, and the result is lowercased. CJK characters survive
+/// unchanged.
+pub fn heading_slug(text: &str) -> String {
+    let decomposed: String = text.nfkd().collect();
+    let mut out = String::with_capacity(decomposed.len());
+    let mut pending_dash = false;
+    for character in decomposed.chars() {
+        let code = character as u32;
+        if (0x0300..=0x036f).contains(&code) || code < 0x20 {
+            continue;
+        }
+        if is_slug_separator(character) {
+            if !out.is_empty() {
+                pending_dash = true;
+            }
+            continue;
+        }
+        if pending_dash {
+            out.push('-');
+            pending_dash = false;
+        }
+        out.push(character);
+    }
+    let mut slug = out.to_lowercase();
+    if slug.starts_with(|character: char| character.is_ascii_digit()) {
+        slug.insert(0, '_');
+    }
+    slug
+}
+
+fn is_slug_separator(character: char) -> bool {
+    character.is_whitespace()
+        || character == '\u{feff}'
+        || matches!(
+            character,
+            '~' | '`'
+                | '!'
+                | '@'
+                | '#'
+                | '$'
+                | '%'
+                | '^'
+                | '&'
+                | '*'
+                | '('
+                | ')'
+                | '-'
+                | '_'
+                | '+'
+                | '='
+                | '['
+                | ']'
+                | '{'
+                | '}'
+                | '|'
+                | '\\'
+                | ';'
+                | ':'
+                | '"'
+                | '\''
+                | '“'
+                | '”'
+                | '‘'
+                | '’'
+                | '<'
+                | '>'
+                | ','
+                | '.'
+                | '?'
+                | '/'
+        )
+}
+
+fn unique_slug(base: &str, seen: &mut BTreeMap<String, usize>) -> String {
+    if base.is_empty() {
+        return String::new();
+    }
+    let count = seen.get(base).copied().unwrap_or(0);
+    seen.insert(base.to_string(), count + 1);
+    if count == 0 {
+        base.to_string()
+    } else {
+        format!("{base}-{count}")
+    }
+}
+
+/// Number headings and append explicit IDs.
+///
+/// H1s that start with `1.2` style numbering set the page prefix; following
+/// H2–H6 headings become `1.2.1`, `1.2.1.1`, and so on. An H1 without a numeric
+/// prefix disables numbering for the rest of the page, matching the reference
+/// site. Fenced code is never touched.
+pub fn rewrite_headings(markdown: &str) -> String {
+    let mut h1_prefix = String::new();
+    let mut skip_numbering = false;
+    let mut counters = [0usize; 7];
+    let mut seen: BTreeMap<String, usize> = BTreeMap::new();
+    let mut in_fence = false;
+    let mut fence_character = '\0';
+    let mut out: Vec<String> = Vec::new();
+
+    for line in split_lines(markdown) {
+        if let Some(marker) = fence_marker(line) {
+            if !in_fence {
+                in_fence = true;
+                fence_character = marker;
+            } else if marker == fence_character {
+                in_fence = false;
+            }
+            out.push(line.to_string());
+            continue;
+        }
+        if in_fence {
+            out.push(line.to_string());
+            continue;
+        }
+
+        let Some(captures) = heading_regex().captures(line) else {
+            out.push(line.to_string());
+            continue;
+        };
+        let hashes = captures.get(1).map_or("", |m| m.as_str());
+        let level = hashes.len();
+        let mut text = captures
+            .get(2)
+            .map_or("", |m| m.as_str())
+            .trim()
+            .to_string();
+        let mut explicit_id = String::new();
+        let id_parts = explicit_id_regex().captures(&text).map(|id_captures| {
+            (
+                id_captures.get(1).map_or("", |m| m.as_str()).to_string(),
+                id_captures.get(2).map_or("", |m| m.as_str()).to_string(),
+            )
+        });
+        if let Some((id_text, id)) = id_parts {
+            text = id_text;
+            explicit_id = id;
+        }
+
+        if !explicit_id.is_empty() {
+            let count = seen.get(&explicit_id).copied().unwrap_or(0);
+            seen.insert(explicit_id.clone(), count + 1);
+        }
+        let slug = if explicit_id.is_empty() {
+            unique_slug(&heading_slug(&strip_inline_markdown(&text)), &mut seen)
+        } else {
+            explicit_id
+        };
+
+        if level == 1 {
+            if let Some(prefix) = h1_number_regex().captures(&text) {
+                h1_prefix = prefix.get(1).map_or("", |m| m.as_str()).to_string();
+                skip_numbering = false;
+                counters[2..].fill(0);
+            } else {
+                h1_prefix.clear();
+                skip_numbering = true;
+            }
+            out.push(format!("{hashes} {text} {{#{slug}}}"));
+            continue;
+        }
+
+        let numbered = if !skip_numbering && !h1_prefix.is_empty() {
+            counters[level] += 1;
+            for deeper in counters.iter_mut().skip(level + 1) {
+                *deeper = 0;
+            }
+            let mut parts = vec![h1_prefix.clone()];
+            for counter in counters.iter().take(level + 1).skip(2) {
+                parts.push(counter.to_string());
+            }
+            format!("{} {text}", parts.join("."))
+        } else {
+            text
+        };
+        out.push(format!("{hashes} {numbered} {{#{slug}}}"));
+    }
+
+    out.join("\n")
+}
+
+/// Return the text of the first level-1 heading outside fenced code.
+///
+/// Used for pages that SUMMARY.md does not list.
+pub fn first_heading(markdown: &str) -> String {
+    let mut in_fence = false;
+    let mut fence_character = '\0';
+    for line in split_lines(markdown) {
+        if let Some(marker) = fence_marker(line) {
+            if !in_fence {
+                in_fence = true;
+                fence_character = marker;
+            } else if marker == fence_character {
+                in_fence = false;
+            }
+            continue;
+        }
+        if in_fence {
+            continue;
+        }
+        let Some(captures) = heading_regex().captures(line) else {
+            continue;
+        };
+        if captures.get(1).map_or(0, |m| m.as_str().len()) != 1 {
+            continue;
+        }
+        let mut text = captures.get(2).map_or("", |m| m.as_str()).trim();
+        if let Some(id_captures) = explicit_id_regex().captures(text) {
+            text = id_captures.get(1).map_or("", |m| m.as_str()).trim();
+        }
+        let text = strip_inline_markdown(text);
+        if !text.is_empty() {
+            return text;
+        }
+    }
+    String::new()
+}
+
+/// Keep the fence's typed language as `label=` metadata for the theme's code
+/// block tag.
+///
+/// Zola passes unknown key=value pairs through as `data-*` attributes; the
+/// theme reads `data-label` and prints the original alias (`sh` instead of the
+/// canonical `shellscript` grammar name).
+pub fn annotate_fence_language(info: &str) -> String {
+    let trimmed = info.trim();
+    if trimmed.is_empty() || trimmed.contains("label=") {
+        return info.to_string();
+    }
+    let language = trimmed
+        .split(|character: char| character.is_whitespace() || character == ',' || character == '{')
+        .next()
+        .unwrap_or("");
+    if language.is_empty() {
+        return info.to_string();
+    }
+    format!("{trimmed},label={language}")
+}
+
+/// Rewrite links in a Markdown body.
+///
+/// Fenced blocks, indented code, and inline code spans are preserved verbatim.
+/// `$$` math conversion mirrors the reference converter so display math keeps
+/// rendering; math lines are never link-rewritten.
+pub fn rewrite_markdown(markdown: &str, rewriter: &mut dyn TargetRewriter) -> String {
+    let mut out: Vec<String> = Vec::new();
+    let mut in_fence = false;
+    let mut fence_character = '\0';
+    let mut in_math = false;
+
+    for (index, line) in split_lines(markdown).enumerate() {
+        let line_number = index + 1;
+        if !in_fence {
+            if let Some(captures) = math_single_line_regex().captures(line) {
+                let inner = captures.get(1).map_or("", |m| m.as_str());
+                out.push(format!(
+                    "<div class=\"math math-display\">$$ {inner} $$</div>"
+                ));
+                continue;
+            }
+            if math_block_regex().is_match(line) {
+                if in_math {
+                    in_math = false;
+                    out.push("$$</div>".to_string());
+                } else {
+                    in_math = true;
+                    out.push("<div class=\"math math-display\">$$".to_string());
+                }
+                continue;
+            }
+        }
+        if in_math {
+            out.push(line.to_string());
+            continue;
+        }
+
+        if let Some(captures) = fence_regex().captures(line) {
+            let marker_text = captures.get(1).map_or("", |m| m.as_str());
+            let marker = marker_text.chars().next().unwrap_or('\0');
+            if !in_fence {
+                in_fence = true;
+                fence_character = marker;
+                let info = captures.get(2).map_or("", |m| m.as_str());
+                out.push(format!("{marker_text}{}", annotate_fence_language(info)));
+            } else if marker == fence_character {
+                in_fence = false;
+                out.push(line.to_string());
+            } else {
+                out.push(line.to_string());
+            }
+            continue;
+        }
+        if in_fence {
+            out.push(line.to_string());
+            continue;
+        }
+
+        out.push(rewrite_line(line, line_number, rewriter));
+    }
+
+    out.join("\n")
+}
+
+fn rewrite_line(line: &str, line_number: usize, rewriter: &mut dyn TargetRewriter) -> String {
+    // Indented code blocks are not parsed for links.
+    if is_indented_code(line) {
+        return line.to_string();
+    }
+
+    let (mut result, inline_code) = protect_inline_code(line);
+
+    result = inline_link_regex()
+        .replace_all(&result, |captures: &Captures<'_>| {
+            let whole = captures.get(0).map_or("", |m| m.as_str());
+            let prefix = captures.get(1).map_or("", |m| m.as_str());
+            let target = captures.get(2).map_or("", |m| m.as_str());
+            let title = captures.get(3).map_or("", |m| m.as_str());
+            let is_image = prefix.starts_with('!');
+            match rewriter.rewrite(target, is_image, line_number) {
+                Some(rewritten) => format!("{prefix}{rewritten}{title})"),
+                None => whole.to_string(),
+            }
+        })
+        .into_owned();
+
+    result = reference_definition_regex()
+        .replace_all(&result, |captures: &Captures<'_>| {
+            let whole = captures.get(0).map_or("", |m| m.as_str());
+            let prefix = captures.get(1).map_or("", |m| m.as_str());
+            let target = captures.get(2).map_or("", |m| m.as_str());
+            let rest = captures.get(3).map_or("", |m| m.as_str());
+            match rewriter.rewrite(target, false, line_number) {
+                Some(rewritten) => format!("{prefix}{rewritten}{rest}"),
+                None => whole.to_string(),
+            }
+        })
+        .into_owned();
+
+    result = html_attribute_regex()
+        .replace_all(&result, |captures: &Captures<'_>| {
+            let whole = captures.get(0).map_or("", |m| m.as_str());
+            let attribute = captures.get(1).map_or("", |m| m.as_str());
+            let double = captures.get(2);
+            let single = captures.get(3);
+            let bare = captures.get(4);
+            let target = double.or(single).or(bare).map_or("", |m| m.as_str()).trim();
+            if target.is_empty()
+                || target.starts_with("http")
+                || target.starts_with("//")
+                || target.starts_with('#')
+                || target.starts_with("mailto:")
+                || target.starts_with("@/")
+            {
+                return whole.to_string();
+            }
+            let quote = if double.is_some() {
+                "\""
+            } else if single.is_some() {
+                "'"
+            } else {
+                "\""
+            };
+            let is_image = attribute.eq_ignore_ascii_case("src");
+            match rewriter.rewrite(target, is_image, line_number) {
+                Some(rewritten) => format!("{attribute}={quote}{rewritten}{quote}"),
+                None => whole.to_string(),
+            }
+        })
+        .into_owned();
+
+    restore_inline_code(&result, &inline_code)
+}
+
+/// `true` for a line that starts an indented code block (`    code`).
+fn is_indented_code(line: &str) -> bool {
+    let mut spaces = 0usize;
+    let mut rest = line;
+    while let Some(stripped) = rest.strip_prefix(' ') {
+        spaces += 1;
+        rest = stripped;
+    }
+    spaces >= 4 && rest.chars().next().is_some_and(|c| !c.is_whitespace())
+}
+
+/// Replace inline code spans with NUL-delimited placeholders.
+fn protect_inline_code(line: &str) -> (String, Vec<String>) {
+    let bytes = line.as_bytes();
+    let mut out = String::with_capacity(line.len());
+    let mut spans: Vec<String> = Vec::new();
+    let mut index = 0usize;
+    while index < bytes.len() {
+        if bytes[index] == b'`' {
+            let mut end = index + 1;
+            while end < bytes.len() && bytes[end] != b'`' {
+                end += 1;
+            }
+            if end < bytes.len() {
+                spans.push(line[index..=end].to_string());
+                out.push('\u{0}');
+                out.push_str("CODE");
+                out.push_str(&(spans.len() - 1).to_string());
+                out.push('\u{0}');
+                index = end + 1;
+                continue;
+            }
+        }
+        let character = line[index..].chars().next().unwrap_or('\u{fffd}');
+        out.push(character);
+        index += character.len_utf8();
+    }
+    (out, spans)
+}
+
+/// Restore placeholders created by [`protect_inline_code`].
+fn restore_inline_code(line: &str, spans: &[String]) -> String {
+    let mut out = String::with_capacity(line.len());
+    let mut rest = line;
+    while let Some(position) = rest.find('\u{0}') {
+        out.push_str(&rest[..position]);
+        let after = &rest[position + 1..];
+        let restored = after
+            .strip_prefix("CODE")
+            .and_then(|tail| tail.split_once('\u{0}'))
+            .and_then(|(digits, remaining)| {
+                let span = spans.get(digits.parse::<usize>().ok()?)?;
+                Some((span, remaining))
+            });
+        match restored {
+            Some((span, remaining)) => {
+                out.push_str(span);
+                rest = remaining;
+            }
+            None => {
+                out.push('\u{0}');
+                rest = after;
+            }
+        }
+    }
+    out.push_str(rest);
+    out
+}
+
+fn heading_regex() -> &'static Regex {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    RE.get_or_init(|| Regex::new(r"^(#{1,6})\s+(.*)$").expect("heading regex is valid"))
+}
+
+fn explicit_id_regex() -> &'static Regex {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    RE.get_or_init(|| Regex::new(r"^(.*?)\s*\{#([^}]+)\}\s*$").expect("explicit id regex is valid"))
+}
+
+fn h1_number_regex() -> &'static Regex {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    RE.get_or_init(|| Regex::new(r"^([0-9]+\.[0-9]+)\s+").expect("h1 number regex is valid"))
+}
+
+fn math_single_line_regex() -> &'static Regex {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    RE.get_or_init(|| {
+        Regex::new(r"^\s*\$\$(.+?)\$\$\s*$").expect("single line math regex is valid")
+    })
+}
+
+fn math_block_regex() -> &'static Regex {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    RE.get_or_init(|| Regex::new(r"^\s*\$\$\s*$").expect("math block regex is valid"))
+}
+
+fn fence_regex() -> &'static Regex {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    RE.get_or_init(|| Regex::new(r"^\s*(```+|~~~+)(.*)$").expect("fence regex is valid"))
+}
+
+fn inline_link_regex() -> &'static Regex {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    RE.get_or_init(|| {
+        Regex::new(r#"(!?\[[^\]]*\]\()([^)\s]+)(\s+"[^"]*")?\)"#)
+            .expect("inline link regex is valid")
+    })
+}
+
+fn reference_definition_regex() -> &'static Regex {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    RE.get_or_init(|| {
+        Regex::new(r"^(\s*\[[^\]]+\]:\s*)(\S+)(.*)$").expect("reference regex is valid")
+    })
+}
+
+fn html_attribute_regex() -> &'static Regex {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    RE.get_or_init(|| {
+        Regex::new(r#"(?i)\b(src|href)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))"#)
+            .expect("html attribute regex is valid")
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    struct KeepTargets;
+
+    impl TargetRewriter for KeepTargets {
+        fn rewrite(&mut self, _target: &str, _is_image: bool, _line: usize) -> Option<String> {
+            None
+        }
+    }
+
+    fn unchanged(markdown: &str) -> String {
+        rewrite_markdown(markdown, &mut KeepTargets)
+    }
+
+    #[test]
+    fn slug_keeps_cjk_and_removes_punctuation() {
+        assert_eq!(heading_slug("基本认证"), "基本认证");
+        assert_eq!(heading_slug("Hello, World!"), "hello-world");
+        assert_eq!(heading_slug("1.2 Intro"), "_1-2-intro");
+        assert_eq!(heading_slug("A  --  B"), "a-b");
+        assert_eq!(heading_slug("“引号”与（括号）"), "引号-与-括号");
+        assert_eq!(heading_slug("Café"), "cafe");
+    }
+
+    #[test]
+    fn headings_get_numbered_and_explicit_ids() {
+        let source = "# 2.3 B\n\n## Setup\n\n### Deep\n";
+        assert_eq!(
+            rewrite_headings(source),
+            "# 2.3 B {#_2-3-b}\n\n## 2.3.1 Setup {#setup}\n\n### 2.3.1.1 Deep {#deep}\n"
+        );
+    }
+
+    #[test]
+    fn h1_without_number_disables_numbering() {
+        let source = "# Intro\n\n## Setup\n";
+        assert_eq!(
+            rewrite_headings(source),
+            "# Intro {#intro}\n\n## Setup {#setup}\n"
+        );
+    }
+
+    #[test]
+    fn duplicate_and_explicit_heading_ids_are_stable() {
+        let source = "## 基本认证\n\n## 基本认证\n\n## Kept {#custom}\n\n## Kept\n";
+        assert_eq!(
+            rewrite_headings(source),
+            "## 基本认证 {#基本认证}\n\n## 基本认证 {#基本认证-1}\n\n## Kept {#custom}\n\n## Kept {#kept}\n"
+        );
+    }
+
+    #[test]
+    fn fenced_headings_are_not_rewritten() {
+        let source = "```md\n## Code\n```\n\n## Real\n";
+        assert_eq!(
+            rewrite_headings(source),
+            "```md\n## Code\n```\n\n## Real {#real}\n"
+        );
+    }
+
+    #[test]
+    fn fence_language_annotation_matches_reference() {
+        assert_eq!(annotate_fence_language("sh"), "sh,label=sh");
+        assert_eq!(annotate_fence_language("  sh  "), "sh,label=sh");
+        assert_eq!(
+            annotate_fence_language("python {.foo}"),
+            "python {.foo},label=python"
+        );
+        assert_eq!(annotate_fence_language("sh,label=sh"), "sh,label=sh");
+        assert_eq!(annotate_fence_language(""), "");
+        assert_eq!(annotate_fence_language("{.python}"), "{.python}");
+    }
+
+    #[test]
+    fn first_heading_finds_h1_only() {
+        assert_eq!(first_heading("intro\n\n# Title\n"), "Title");
+        assert_eq!(first_heading("## Sub\n"), "");
+        assert_eq!(first_heading("```\n# Not\n```\n# Yes\n"), "Yes");
+    }
+
+    #[test]
+    fn inline_links_and_images_call_the_rewriter() {
+        struct Prefix;
+        impl TargetRewriter for Prefix {
+            fn rewrite(&mut self, target: &str, is_image: bool, _line: usize) -> Option<String> {
+                Some(format!(
+                    "{}{target}",
+                    if is_image { "img:" } else { "link:" }
+                ))
+            }
+        }
+        let source = "[A](a.md) ![P](p.png) [T](t.md \"title\")\n";
+        assert_eq!(
+            rewrite_markdown(source, &mut Prefix),
+            "[A](link:a.md) ![P](img:p.png) [T](link:t.md \"title\")\n"
+        );
+    }
+
+    #[test]
+    fn fences_indented_code_and_inline_code_are_skipped() {
+        struct Mark;
+        impl TargetRewriter for Mark {
+            fn rewrite(&mut self, target: &str, _is_image: bool, _line: usize) -> Option<String> {
+                Some(format!("X{target}"))
+            }
+        }
+        let source =
+            "```sh\n[a](a.md)\n```\n\n    [indented](i.md)\n\n`[inline](c.md)` and [real](r.md)\n";
+        assert_eq!(
+            rewrite_markdown(source, &mut Mark),
+            "```sh,label=sh\n[a](a.md)\n```\n\n    [indented](i.md)\n\n`[inline](c.md)` and [real](Xr.md)\n"
+        );
+    }
+
+    #[test]
+    fn reference_definitions_and_html_attributes_are_rewritten() {
+        struct Prefix;
+        impl TargetRewriter for Prefix {
+            fn rewrite(&mut self, target: &str, _is_image: bool, _line: usize) -> Option<String> {
+                Some(format!("X{target}"))
+            }
+        }
+        let source = "[id]: ref.md \"Ref\"\n\n<img src=\"p.png\" alt=\"p\"> <a href='a.md'>x</a> <a href=\"https://example.com\">e</a>\n";
+        assert_eq!(
+            rewrite_markdown(source, &mut Prefix),
+            "[id]: Xref.md \"Ref\"\n\n<img src=\"Xp.png\" alt=\"p\"> <a href='Xa.md'>x</a> <a href=\"https://example.com\">e</a>\n"
+        );
+    }
+
+    #[test]
+    fn math_lines_are_wrapped_and_not_rewritten() {
+        let source = "$$\nx [a](a.md)\n$$\n\n$$ x $$\n";
+        assert_eq!(
+            unchanged(source),
+            "<div class=\"math math-display\">$$\nx [a](a.md)\n$$</div>\n\n<div class=\"math math-display\">$$  x  $$</div>\n"
+        );
+    }
+
+    #[test]
+    fn fence_language_is_annotated_but_content_is_kept() {
+        let source = "```sh\n[a](a.md)\n```\n";
+        assert_eq!(unchanged(source), "```sh,label=sh\n[a](a.md)\n```\n");
+    }
+
+    #[test]
+    fn line_numbers_are_one_based() {
+        struct Record(std::cell::RefCell<Vec<(usize, String)>>);
+        impl TargetRewriter for Record {
+            fn rewrite(&mut self, target: &str, _is_image: bool, line: usize) -> Option<String> {
+                self.0.borrow_mut().push((line, target.to_string()));
+                None
+            }
+        }
+        let mut record = Record(std::cell::RefCell::new(Vec::new()));
+        rewrite_markdown("a\n\n[b](b.md)\n", &mut record);
+        assert_eq!(record.0.into_inner(), vec![(3, "b.md".to_string())]);
+    }
+}

@@ -92,6 +92,61 @@ fn sample_book() -> Fixture {
     ])
 }
 
+/// Fixture covering the P2b2a surface: relative `.md` links, README links,
+/// `.gitbook/assets`, `public/`, fences and inline code, duplicate/CJK
+/// headings, numbered H1s, and Markdown files missing from SUMMARY.md.
+fn linked_book() -> Fixture {
+    Fixture::new(&[
+        (
+            "SUMMARY.md",
+            "# Linked Book\n\n\
+             * [Home](README.md)\n\n\
+             ## One\n\n\
+             * [A](guide/a.md)\n\
+             * [B](guide/b.md)\n\n\
+             ## Deep\n\n\
+             * [C](guide/deep/c.md)\n",
+        ),
+        (
+            "README.md",
+            "# Linked Home\n\nRead [A](guide/a.md) and [missing](missing.md).\n",
+        ),
+        (
+            "guide/a.md",
+            "# A\n\n\
+             ![Pic](../.gitbook/assets/pic.png)\n\n\
+             ![Public](/pic2.png)\n\n\
+             [Notes](notes.txt)\n\n\
+             [Back](../README.md#linked-home)\n\n\
+             ```sh\n[not a link](../../missing.md)\n```\n\n\
+             \x20\x20\x20\x20[indented](missing.md)\n\n\
+             `[inline](missing.md)`\n\n\
+             ## 基本认证\n\n\
+             See [anchor](#基本认证).\n\n\
+             ## 基本认证\n",
+        ),
+        ("guide/b.md", "# 2.3 B\n\n## Setup\n\n### Deep\n"),
+        (
+            "guide/deep/c.md",
+            "# C\n\n[Up](../a.md)\n\n![Pic](../../.gitbook/assets/pic.png)\n",
+        ),
+        ("guide/notes.txt", "notes"),
+        (".gitbook/assets/pic.png", "png"),
+        ("public/pic2.png", "png"),
+        ("logo.svg", "<svg></svg>"),
+        ("favicon.ico", "ico"),
+        (
+            "extra/README.md",
+            "# Extra Home\n\n![Extra](../.gitbook/assets/pic.png)\n\n[Orphan](orphan.md)\n",
+        ),
+        (
+            "extra/orphan.md",
+            "# Orphan\n\n[Home](../README.md)\n\n[License](LICENSE.md)\n",
+        ),
+        ("LICENSE.md", "# License\n\nDo not import.\n"),
+    ])
+}
+
 fn generated_files(root: &Path) -> BTreeMap<String, Vec<u8>> {
     fn walk(root: &Path, dir: &Path, out: &mut BTreeMap<String, Vec<u8>>) {
         let mut entries: Vec<_> = fs::read_dir(dir)
@@ -159,7 +214,7 @@ fn build_materializes_front_matter_nav_keys_and_pager() {
     assert!(root.contains("sort_by = \"weight\"\n"));
     assert!(root.contains("nav_key = \"_index.md\"\n"));
     assert!(root.contains("next = { title = \"Changelog\", path = \"@/CHANGELOG.md\" }\n"));
-    assert!(root.contains("\n# Sample Home\n"));
+    assert!(root.contains("\n# Sample Home {#sample-home}\n"));
 
     let changelog = read(&fixture.site().join("content/CHANGELOG.md"));
     assert!(changelog.contains("template = \"page.html\"\n"));
@@ -187,7 +242,7 @@ fn build_materializes_front_matter_nav_keys_and_pager() {
     assert!(b.starts_with("+++\ntitle = \"B\"\n"));
     assert!(!b.contains("Old title"));
     assert!(b.matches("+++\n").count() >= 2);
-    assert!(b.contains("\n# B\n\nPage B.\n"));
+    assert!(b.contains("\n# B {#b}\n\nPage B.\n"));
 
     // A directory without README keeps the section hierarchy but has no route.
     let deep = read(&fixture.site().join("content/guide/deep/_index.md"));
@@ -220,8 +275,187 @@ fn build_materializes_front_matter_nav_keys_and_pager() {
 }
 
 #[test]
+fn build_rewrites_links_assets_headings_and_unlisted_pages() {
+    let fixture = linked_book();
+    let result = run_build(fixture.book(), fixture.site(), &[]);
+    assert_eq!(
+        result.status.code(),
+        Some(0),
+        "stderr: {}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+
+    let stdout = String::from_utf8_lossy(&result.stdout);
+    assert!(stdout.contains("pages: 3"), "stdout: {stdout}");
+    assert!(stdout.contains("section indexes: 1"), "stdout: {stdout}");
+    assert!(stdout.contains("unlisted pages: 2"), "stdout: {stdout}");
+    assert!(stdout.contains("content files: 6"), "stdout: {stdout}");
+    assert!(stdout.contains("static files: 5"), "stdout: {stdout}");
+
+    let stderr = String::from_utf8_lossy(&result.stderr);
+    assert!(
+        stderr.contains("GB008") && stderr.contains("LICENSE.md"),
+        "license files must be reported: {stderr}"
+    );
+    assert!(stderr.contains("GB006"), "stderr: {stderr}");
+
+    let readme = read(&fixture.site().join("content/_index.md"));
+    assert!(readme.contains("Read [A](@/guide/a.md) and [missing](missing.md)."));
+    assert!(readme.contains("\n# Linked Home {#linked-home}\n"));
+
+    let a = read(&fixture.site().join("content/guide/a.md"));
+    assert!(a.contains("![Pic](../../assets/pic.png)"));
+    assert!(a.contains("![Public](../../pic2.png)"));
+    assert!(a.contains("[Notes](../../guide/notes.txt)"));
+    assert!(a.contains("[Back](@/_index.md#linked-home)"));
+    assert!(a.contains("```sh,label=sh\n[not a link](../../missing.md)\n```"));
+    assert!(a.contains("    [indented](missing.md)"));
+    assert!(a.contains("`[inline](missing.md)`"));
+    assert!(a.contains("\n## 基本认证 {#基本认证}\n"));
+    assert!(a.contains("\n## 基本认证 {#基本认证-1}\n"));
+    assert!(a.contains("[anchor](#基本认证)"));
+
+    let b = read(&fixture.site().join("content/guide/b.md"));
+    assert!(b.contains("\n# 2.3 B {#_2-3-b}\n"));
+    assert!(b.contains("\n## 2.3.1 Setup {#setup}\n"));
+    assert!(b.contains("\n### 2.3.1.1 Deep {#deep}\n"));
+
+    let c = read(&fixture.site().join("content/guide/deep/c.md"));
+    assert!(c.contains("[Up](@/guide/a.md)"));
+    assert!(c.contains("![Pic](../../../assets/pic.png)"));
+
+    // Unlisted pages render with their H1 title, a weight after every SUMMARY
+    // page, the logical nav key, and no pager entry.
+    let orphan = read(&fixture.site().join("content/extra/orphan.md"));
+    assert!(orphan.contains("title = \"Orphan\"\n"));
+    assert!(orphan.contains("weight = 6\n"));
+    assert!(orphan.contains("nav_key = \"extra/orphan.md\"\n"));
+    assert!(orphan.contains("[Home](@/_index.md)"));
+    assert!(orphan.contains("[License](LICENSE.md)"));
+    assert!(!orphan.contains("prev = "));
+
+    // An unlisted README becomes a real section index, not render=false.
+    let extra = read(&fixture.site().join("content/extra/_index.md"));
+    assert!(extra.contains("template = \"section.html\"\n"));
+    assert!(!extra.contains("render = false"));
+    assert!(extra.contains("![Extra](../assets/pic.png)"));
+    assert!(extra.contains("[Orphan](@/extra/orphan.md)"));
+
+    // The directory without a README keeps its hierarchy without a route.
+    let deep = read(&fixture.site().join("content/guide/deep/_index.md"));
+    assert!(deep.contains("render = false\n"));
+
+    assert!(fixture.site().join("static/assets/pic.png").is_file());
+    assert!(fixture.site().join("static/pic2.png").is_file());
+    assert!(fixture.site().join("static/guide/notes.txt").is_file());
+    assert!(fixture.site().join("static/logo.svg").is_file());
+    assert!(fixture.site().join("static/favicon.ico").is_file());
+    assert!(
+        !fixture.site().join("static/.gitbook").exists(),
+        "assets must not be copied twice under static/.gitbook"
+    );
+    assert!(
+        !fixture.site().join("content/LICENSE.md").exists(),
+        "license files must not be imported"
+    );
+}
+
+#[test]
+fn generated_site_rewrites_links_assets_and_anchors() {
+    let Some(zola) = zola_binary() else {
+        eprintln!("skipping zola build check: no zola binary found");
+        return;
+    };
+
+    let fixture = linked_book();
+    let built = run_build(fixture.book(), fixture.site(), &[]);
+    assert_eq!(built.status.code(), Some(0));
+    link_theme(fixture.site());
+
+    let output = Command::new(&zola)
+        .arg("build")
+        .current_dir(fixture.site())
+        .output()
+        .expect("run zola build");
+    assert!(
+        output.status.success(),
+        "zola build failed\nstdout: {}\nstderr: {}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+
+    assert!(fixture.site().join("public/assets/pic.png").is_file());
+    assert!(fixture.site().join("public/pic2.png").is_file());
+    assert!(fixture.site().join("public/guide/notes.txt").is_file());
+    assert!(fixture.site().join("public/logo.svg").is_file());
+    assert!(fixture
+        .site()
+        .join("public/extra/orphan/index.html")
+        .is_file());
+    assert!(fixture.site().join("public/extra/index.html").is_file());
+    assert!(!fixture.site().join("public/guide/deep/index.html").exists());
+
+    let page = read(&fixture.site().join("public/guide/a/index.html"));
+    assert!(page.contains("id=\"基本认证\""), "missing CJK heading id");
+    assert!(page.contains("id=\"基本认证-1\""), "missing duplicate id");
+    assert!(
+        page.contains("href=\"#基本认证\""),
+        "same-page anchor changed"
+    );
+    assert!(
+        page.contains("src=\"../../assets/pic.png\""),
+        "asset URL has the wrong depth"
+    );
+    let home = read(&fixture.site().join("public/index.html"));
+    assert!(
+        home.contains("Read <a href=\"https://example.com/guide/a/\">A</a>"),
+        "relative .md link was not resolved by Zola"
+    );
+    assert!(
+        page.contains("[not a link](../../missing.md)"),
+        "fenced code must stay verbatim"
+    );
+
+    let numbered = read(&fixture.site().join("public/guide/b/index.html"));
+    assert!(numbered.contains("id=\"_2-3-b\""));
+    assert!(numbered.contains("id=\"setup\""));
+    assert!(numbered.contains("id=\"deep\""));
+}
+
+#[test]
+fn build_reports_dangerous_schemes_and_escapes() {
+    let fixture = Fixture::new(&[
+        ("SUMMARY.md", "* [A](a.md)\n"),
+        (
+            "a.md",
+            "# A\n\n[bad](javascript:void)\n\n[escape](../../outside.md)\n",
+        ),
+    ]);
+    let result = run_build(fixture.book(), fixture.site(), &[]);
+    assert_eq!(
+        result.status.code(),
+        Some(3),
+        "stderr: {}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    let stderr = String::from_utf8_lossy(&result.stderr);
+    assert!(stderr.contains("GB002"), "stderr: {stderr}");
+    assert!(stderr.contains("GB001"), "stderr: {stderr}");
+
+    let page = read(&fixture.site().join("content/a.md"));
+    assert!(
+        page.contains("[bad](#)"),
+        "unsafe scheme not dropped: {page}"
+    );
+    assert!(
+        page.contains("[escape](../../outside.md)"),
+        "escaping link must stay verbatim"
+    );
+}
+
+#[test]
 fn build_is_byte_stable_across_runs() {
-    let fixture = sample_book();
+    let fixture = linked_book();
     let first = fixture.site().join("first");
     let second = fixture.site().join("second");
     assert_eq!(
@@ -288,6 +522,8 @@ fn build_requires_force_and_preserves_foreign_entries() {
     fs::write(site.join("themes/other/marker"), "marker").expect("theme marker");
     fs::create_dir_all(site.join("content")).expect("stale content");
     fs::write(site.join("content/stale.md"), "# Stale\n").expect("stale page");
+    fs::create_dir_all(site.join("static")).expect("stale static");
+    fs::write(site.join("static/stale.png"), "stale").expect("stale asset");
 
     let refused = run_build(fixture.book(), site, &[]);
     assert_eq!(
@@ -311,6 +547,7 @@ fn build_requires_force_and_preserves_foreign_entries() {
         "themes/ must survive --force"
     );
     assert!(!site.join("content/stale.md").exists(), "stale page kept");
+    assert!(!site.join("static/stale.png").exists(), "stale static kept");
     assert!(site.join("content/guide/a.md").is_file());
 }
 
@@ -490,10 +727,17 @@ fn freebsd_book_materializes_expected_shape() {
     let stdout = String::from_utf8_lossy(&result.stdout);
     assert!(stdout.contains("pages: 253"), "stdout: {stdout}");
     assert!(stdout.contains("section indexes: 1"), "stdout: {stdout}");
+    assert!(stdout.contains("unlisted pages: 3"), "stdout: {stdout}");
+    assert!(stdout.contains("content files: 257"), "stdout: {stdout}");
     assert!(stdout.contains("groups: 47"), "stdout: {stdout}");
     assert!(
         stdout.contains("generated sections: 47"),
         "stdout: {stdout}"
+    );
+    assert!(
+        !String::from_utf8_lossy(&result.stderr).contains("GB001"),
+        "unexpected unsafe-path diagnostic: {}",
+        String::from_utf8_lossy(&result.stderr)
     );
 
     let content = output_dir.path().join("content");
@@ -517,7 +761,22 @@ fn freebsd_book_materializes_expected_shape() {
             }
         }
     }
-    assert_eq!(markdown, 253 + 1 + 47, "pages + root index + sections");
+    assert_eq!(
+        markdown,
+        253 + 1 + 3 + 47,
+        "pages + root index + unlisted + sections"
+    );
+
+    // P2b2a: CJK headings get explicit IDs, and assets land in static/assets.
+    let prometheus = read(
+        &content.join("di-37-zhang-jian-kong-xi-tong/di-37.2-jie-prometheus-jian-kong-bu-shu.md"),
+    );
+    assert!(prometheus.contains("基本认证 {#基本认证}\n"));
+    assert!(prometheus.contains("[基本认证](#基本认证)"));
+    assert!(
+        output_dir.path().join("static/assets").is_dir(),
+        "the full asset tree must be copied by default"
+    );
 
     let document =
         TocDocument::from_json_str(&read(&output_dir.path().join("toc.json"))).expect("parse toc");

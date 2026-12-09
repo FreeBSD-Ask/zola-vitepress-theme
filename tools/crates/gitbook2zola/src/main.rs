@@ -5,8 +5,9 @@
 //! P2a implements `nav`: parse `SUMMARY.md`, validate link targets, and write
 //! a TOC v1 document. P2b1 adds `build`: materialize the smallest stock-Zola
 //! site (content, section indexes, `toc.json`, `zola.toml`, `build.sh`).
-//! Link rewriting, assets, anchors, HTML sanitizing, `LANGS`, multi-book
-//! prefixes and Pagefind belong to P2b2.
+//! P2b2a adds heading IDs/numbering, link rewriting, static assets and pages
+//! missing from SUMMARY.md. HTML sanitizing, `LANGS`, multi-book prefixes and
+//! Pagefind belong to later phases.
 
 use std::fs;
 use std::path::{Component, Path, PathBuf};
@@ -467,9 +468,21 @@ fn run_build(args: BuildArgs) -> Result<i32> {
         }
     }
 
+    // Build-stage diagnostics (links, assets, unlisted pages) join the parse
+    // diagnostics so the summary and exit code see one stable list.
+    if let Some(built) = &report {
+        parsed.diagnostics.extend(built.diagnostics.iter().cloned());
+    }
+
     print_diagnostics(&parsed.diagnostics, OutputFormat::Text);
     print_summary(&source, &summary_label, &parsed);
     if let Some(report) = &report {
+        println!("unlisted pages: {}", report.unlisted_pages);
+        println!(
+            "content files: {}",
+            report.pages + report.section_indexes + report.unlisted_pages
+        );
+        println!("static files: {}", report.static_files);
         println!("generated sections: {}", report.generated_sections);
         println!("wrote: {}", args.output.display());
     }

@@ -1,9 +1,13 @@
+#![forbid(unsafe_code)]
+
 //! Materialize a stock-Zola site from a resolved SUMMARY.
 //!
-//! P2b1 writes the smallest site that `zola build` accepts: content pages,
-//! section indexes, `toc.json`, `zola.toml` and `build.sh`. Link rewriting,
-//! asset copying, anchors, HTML sanitizing, `LANGS` and multi-book prefixes are
-//! deliberately left to P2b2; the Markdown body is copied as-is.
+//! P2b2a extends the minimal P2b1 site with the reference converter's URL
+//! compatibility rules: heading numbering plus explicit `{#id}` anchors,
+//! relative Markdown/asset link rewriting, `.gitbook/assets`/`public/` copying,
+//! and pages that SUMMARY.md does not list. HTML sanitizing, `LANGS`,
+//! multi-book slug prefixes, Pagefind and GitBook-only syntax stay out of
+//! scope.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -13,10 +17,26 @@ use std::path::{Path, PathBuf};
 use thiserror::Error;
 use zola_toc::{TocDocument, TocGroup, TocItem};
 
+use crate::assets::{encode_path, relative_prefix, url_depth, AssetCopier};
+use crate::diagnostic::Diagnostic;
+use crate::markdown::{first_heading, rewrite_headings, rewrite_markdown, TargetRewriter};
+use crate::resolve::{content_path_for_source, scheme_of};
 use crate::{PageEntry, ParsedSummary};
 
 /// Files and directories owned by `build`; `--force` removes only these.
-const GENERATED_ENTRIES: &[&str] = &["content", "toc.json", "zola.toml", "build.sh"];
+const GENERATED_ENTRIES: &[&str] = &["content", "static", "toc.json", "zola.toml", "build.sh"];
+
+/// Directories never scanned for extra Markdown, mirroring the reference
+/// converter's `walkMarkdown` skip set.
+const SKIP_DIRS: &[&str] = &[
+    "node_modules",
+    "themes",
+    "public",
+    ".gitbook",
+    "target",
+    "dist",
+    "build",
+];
 
 /// Options for [`materialize`]. Paths must already be absolute and checked
 /// against the book directory by the caller.
@@ -35,8 +55,14 @@ pub struct BuildOptions<'a> {
 pub struct BuildReport {
     pub pages: usize,
     pub section_indexes: usize,
+    /// Markdown files imported without a SUMMARY entry.
+    pub unlisted_pages: usize,
     pub generated_sections: usize,
     pub groups: usize,
+    /// Distinct files written under `static/`.
+    pub static_files: usize,
+    /// Diagnostics produced while rewriting links and copying assets.
+    pub diagnostics: Vec<Diagnostic>,
     pub output: PathBuf,
 }
 
@@ -53,6 +79,12 @@ pub enum BuildError {
         #[source]
         source: io::Error,
     },
+    #[error("无法读取书稿目录 {path}: {source}")]
+    ReadDirectory {
+        path: String,
+        #[source]
+        source: io::Error,
+    },
     #[error("无法写入 {path}: {source}")]
     Write {
         path: String,
@@ -65,7 +97,7 @@ pub enum BuildError {
     InvalidToc(String),
 }
 
-/// Write a minimal Zola site for `parsed` into `options.output_dir`.
+/// Write a stock Zola site for `parsed` into `options.output_dir`.
 pub fn materialize(
     parsed: &ParsedSummary,
     options: &BuildOptions<'_>,
@@ -77,41 +109,178 @@ pub fn materialize(
         path: content_dir.display().to_string(),
         source,
     })?;
+    let static_dir = options.output_dir.join("static");
+    fs::create_dir_all(&static_dir).map_err(|source| BuildError::Write {
+        path: static_dir.display().to_string(),
+        source,
+    })?;
 
-    let ordered = ordered_entries(parsed);
+    let mut diagnostics: Vec<Diagnostic> = Vec::new();
     let dir_meta = directory_metadata(&parsed.groups);
-    let index_keys: BTreeSet<&str> = parsed
-        .indexes
+    let ordered = ordered_entries(parsed);
+
+    // Imported pages, keyed by lowercase content path so the same page cannot
+    // be emitted twice (README.md and index.md in one directory, A.md/a.md on
+    // a case-insensitive filesystem).
+    let mut used_keys: BTreeMap<String, String> = BTreeMap::new();
+    let mut tasks: Vec<PageTask> = Vec::new();
+
+    for entry in &ordered {
+        if let Some(existing) = used_keys.get(&entry.key.to_lowercase()) {
+            diagnostics.push(Diagnostic::error(
+                "GB007",
+                &entry.source_rel,
+                None,
+                format!(
+                    "内容路径大小写冲突（{existing} 与 {}），已跳过后者",
+                    entry.key
+                ),
+            ));
+            continue;
+        }
+        used_keys.insert(entry.key.to_lowercase(), entry.key.clone());
+        tasks.push(PageTask {
+            title: entry.title.clone(),
+            key: entry.key.clone(),
+            source_rel: entry.source_rel.clone(),
+            weight: tasks.len() + 1,
+            is_index: is_index_key(&entry.key),
+            listed: true,
+            prev: None,
+            next: None,
+        });
+    }
+
+    // Set the pager from SUMMARY order, exactly as P2b1 did.
+    let pager: Vec<(String, String)> = tasks
         .iter()
-        .map(|entry| entry.key.as_str())
+        .map(|task| (task.title.clone(), format!("@/{}", task.key)))
         .collect();
+    for (index, task) in tasks.iter_mut().enumerate() {
+        if index > 0 {
+            task.prev = Some(pager[index - 1].clone());
+        }
+        if index + 1 < pager.len() {
+            task.next = Some(pager[index + 1].clone());
+        }
+    }
+
+    let listed_total = tasks.len();
+    let all_markdown = walk_markdown(options.source_root, &mut diagnostics)?;
+    let listed_sources: BTreeSet<String> = ordered
+        .iter()
+        .map(|entry| entry.source_rel.to_lowercase())
+        .collect();
+
+    let mut unlisted_pages = 0usize;
+    for source_rel in &all_markdown {
+        if listed_sources.contains(&source_rel.to_lowercase()) {
+            continue;
+        }
+        if is_summary_file(source_rel) {
+            continue;
+        }
+        if is_license_file(source_rel) {
+            diagnostics.push(Diagnostic::warning(
+                "GB008",
+                source_rel,
+                None,
+                "许可文件不作为内容页导入，已跳过",
+            ));
+            continue;
+        }
+        let content_key = content_path_for_source(source_rel);
+        if let Some(existing) = used_keys.get(&content_key.to_lowercase()) {
+            diagnostics.push(Diagnostic::error(
+                "GB004",
+                source_rel,
+                None,
+                format!("重复 key：{existing} 与 {content_key}，已跳过后者"),
+            ));
+            continue;
+        }
+        used_keys.insert(content_key.to_lowercase(), content_key.clone());
+
+        let raw = read_source(options.source_root, source_rel)?;
+        let body = strip_front_matter(&raw);
+        let title = first_heading(body.text);
+        let title = if title.is_empty() {
+            file_stem(source_rel)
+        } else {
+            title
+        };
+        unlisted_pages += 1;
+        tasks.push(PageTask {
+            title,
+            key: content_key.clone(),
+            source_rel: source_rel.clone(),
+            weight: listed_total + unlisted_pages,
+            is_index: is_index_key(&content_key),
+            listed: false,
+            prev: None,
+            next: None,
+        });
+    }
+
+    // Static files: the full asset tree, public/, and brand files first; body
+    // rewriting may copy more files on demand.
+    let mut assets = AssetCopier::new(options.source_root, &static_dir);
+    assets.copy_book_assets()?;
+    assets.copy_public()?;
+    assets.copy_brand_files()?;
+
+    let mut page_index = CaseIndex::default();
+    for task in &tasks {
+        page_index.insert(&task.source_rel);
+    }
+    page_index.finalize();
+    let file_index = build_file_index(options.source_root)?;
 
     let mut pages = 0usize;
     let mut section_indexes = 0usize;
-    for (position, entry) in ordered.iter().enumerate() {
-        let weight = position + 1;
-        let prev = position.checked_sub(1).map(|index| ordered[index]);
-        let next = ordered.get(position + 1).copied();
-        let raw = read_source(options.source_root, &entry.source_rel)?;
+    for task in &tasks {
+        if task.listed {
+            if task.is_index {
+                section_indexes += 1;
+            } else {
+                pages += 1;
+            }
+        }
+
+        let raw = read_source(options.source_root, &task.source_rel)?;
         let body = strip_front_matter(&raw);
-        let target = content_path(&content_dir, &entry.key)?;
+        let mut rewriter = PageLinkRewriter::new(
+            &file_index,
+            &page_index,
+            &mut assets,
+            &task.source_rel,
+            url_depth(&task.key),
+            body.line_offset,
+        );
+        let rewritten = rewrite_markdown(body.text, &mut rewriter);
+        let numbered = rewrite_headings(&rewritten);
+        let (mut page_diagnostics, error) = rewriter.finish();
+        diagnostics.append(&mut page_diagnostics);
+        if let Some(error) = error {
+            return Err(error);
+        }
+
+        let target = content_path(&content_dir, &task.key)?;
         create_parent(&target)?;
-        let front_matter = if is_index_key(&entry.key) {
-            let dir = parent_dir(&entry.key);
-            let section_weight = section_weight(&dir, &dir_meta, weight);
-            section_indexes += 1;
-            section_front_matter(entry, section_weight, &dir, prev, next)
-        } else {
-            pages += 1;
-            page_front_matter(entry, weight, prev, next)
-        };
-        write_generated(&target, &front_matter, body)?;
+        let front_matter = task_front_matter(task, &dir_meta);
+        write_generated(&target, &front_matter, numbered.trim_start())?;
     }
 
+    let mut asset_diagnostics = std::mem::take(&mut assets.diagnostics);
+    asset_diagnostics.append(&mut diagnostics);
+    let diagnostics = asset_diagnostics;
+    let static_files = assets.static_files();
+
+    let task_keys: Vec<&str> = tasks.iter().map(|task| task.key.as_str()).collect();
     let mut generated_sections = 0usize;
-    for dir in required_dirs(&ordered) {
+    for dir in required_dirs(&task_keys) {
         let key = format!("{dir}/_index.md");
-        if index_keys.contains(key.as_str()) {
+        if used_keys.contains_key(&key.to_lowercase()) {
             continue;
         }
         let target = content_path(&content_dir, &key)?;
@@ -129,7 +298,7 @@ pub fn materialize(
     // Zola renders the site root with `index.html`; keep an explicit root
     // section even when the book has no root README so the theme's home route
     // always exists.
-    if !index_keys.contains("_index.md") {
+    if !used_keys.contains_key("_index.md") {
         let target = content_path(&content_dir, "_index.md")?;
         create_parent(&target)?;
         let front_matter = root_section_front_matter(options.title);
@@ -144,10 +313,25 @@ pub fn materialize(
     Ok(BuildReport {
         pages,
         section_indexes,
+        unlisted_pages,
         generated_sections,
         groups: parsed.group_count(),
+        static_files,
+        diagnostics,
         output: options.output_dir.to_path_buf(),
     })
+}
+
+#[derive(Debug, Clone)]
+struct PageTask {
+    title: String,
+    key: String,
+    source_rel: String,
+    weight: usize,
+    is_index: bool,
+    listed: bool,
+    prev: Option<(String, String)>,
+    next: Option<(String, String)>,
 }
 
 fn ordered_entries(parsed: &ParsedSummary) -> Vec<&PageEntry> {
@@ -215,10 +399,10 @@ fn collect_dir_meta(
     }
 }
 
-fn required_dirs(entries: &[&PageEntry]) -> BTreeSet<String> {
+fn required_dirs(keys: &[&str]) -> BTreeSet<String> {
     let mut dirs = BTreeSet::new();
-    for entry in entries {
-        let mut dir = parent_dir(&entry.key);
+    for key in keys {
+        let mut dir = parent_dir(key);
         while !dir.is_empty() {
             dirs.insert(dir.clone());
             dir = parent_dir(&dir);
@@ -235,35 +419,70 @@ fn section_weight(dir: &str, meta: &BTreeMap<String, DirMeta>, fallback: usize) 
     meta.get(dir).map_or(fallback, |entry| entry.weight)
 }
 
+fn task_front_matter(task: &PageTask, dir_meta: &BTreeMap<String, DirMeta>) -> String {
+    if task.is_index {
+        let dir = parent_dir(&task.key);
+        let weight = if task.listed {
+            section_weight(&dir, dir_meta, task.weight)
+        } else if dir.is_empty() {
+            0
+        } else {
+            // A directory that SUMMARY.md never mentions sorts after every
+            // chapter, matching the reference converter's `999` fallback.
+            dir_meta.get(&dir).map_or(999, |meta| meta.weight)
+        };
+        section_front_matter(
+            &task.title,
+            &task.key,
+            weight,
+            &dir,
+            task.prev.as_ref(),
+            task.next.as_ref(),
+        )
+    } else {
+        page_front_matter(
+            &task.title,
+            &task.key,
+            &task.source_rel,
+            task.weight,
+            task.prev.as_ref(),
+            task.next.as_ref(),
+        )
+    }
+}
+
 fn page_front_matter(
-    entry: &PageEntry,
+    title: &str,
+    key: &str,
+    source_rel: &str,
     weight: usize,
-    prev: Option<&PageEntry>,
-    next: Option<&PageEntry>,
+    prev: Option<&(String, String)>,
+    next: Option<&(String, String)>,
 ) -> String {
     let mut out = String::new();
     out.push_str("+++\n");
-    push_key_value(&mut out, "title", &entry.title);
+    push_key_value(&mut out, "title", title);
     out.push_str("template = \"page.html\"\n");
     out.push_str(&format!("weight = {weight}\n"));
     out.push_str("[extra]\n");
-    push_key_value(&mut out, "nav_key", &entry.key);
-    push_key_value(&mut out, "edit_path", &entry.source_rel);
+    push_key_value(&mut out, "nav_key", key);
+    push_key_value(&mut out, "edit_path", source_rel);
     push_prev_next(&mut out, prev, next);
     out.push_str("+++\n");
     out
 }
 
 fn section_front_matter(
-    entry: &PageEntry,
+    title: &str,
+    key: &str,
     weight: usize,
     dir: &str,
-    prev: Option<&PageEntry>,
-    next: Option<&PageEntry>,
+    prev: Option<&(String, String)>,
+    next: Option<&(String, String)>,
 ) -> String {
     let mut out = String::new();
     out.push_str("+++\n");
-    push_key_value(&mut out, "title", &entry.title);
+    push_key_value(&mut out, "title", title);
     if dir.is_empty() {
         out.push_str("template = \"index.html\"\n");
     } else {
@@ -272,7 +491,7 @@ fn section_front_matter(
     out.push_str("sort_by = \"weight\"\n");
     out.push_str(&format!("weight = {weight}\n"));
     out.push_str("[extra]\n");
-    push_key_value(&mut out, "nav_key", &entry.key);
+    push_key_value(&mut out, "nav_key", key);
     push_prev_next(&mut out, prev, next);
     out.push_str("+++\n");
     out
@@ -314,16 +533,20 @@ fn push_key_value(out: &mut String, key: &str, value: &str) {
     out.push('\n');
 }
 
-fn push_prev_next(out: &mut String, prev: Option<&PageEntry>, next: Option<&PageEntry>) {
+fn push_prev_next(
+    out: &mut String,
+    prev: Option<&(String, String)>,
+    next: Option<&(String, String)>,
+) {
     for (name, entry) in [("prev", prev), ("next", next)] {
-        let Some(entry) = entry else {
+        let Some((title, path)) = entry else {
             continue;
         };
         out.push_str(name);
         out.push_str(" = { title = ");
-        out.push_str(&toml_string(&entry.title));
+        out.push_str(&toml_string(title));
         out.push_str(", path = ");
-        out.push_str(&toml_string(&entry.path));
+        out.push_str(&toml_string(path));
         out.push_str(" }\n");
     }
 }
@@ -347,7 +570,7 @@ fn write_toc(parsed: &ParsedSummary, options: &BuildOptions<'_>) -> Result<(), B
 
 fn write_zola_config(options: &BuildOptions<'_>) -> Result<(), BuildError> {
     let mut config = String::new();
-    config.push_str("# Generated by `gitbook2zola build` (P2b1). Edit the book, not this file.\n");
+    config.push_str("# Generated by `gitbook2zola build` (P2b2a). Edit the book, not this file.\n");
     config.push_str("base_url = ");
     config.push_str(&toml_string(options.base_url));
     config.push('\n');
@@ -356,9 +579,12 @@ fn write_zola_config(options: &BuildOptions<'_>) -> Result<(), BuildError> {
     config.push('\n');
     config.push_str("theme = \"zola-vitepress-theme\"\n");
     config.push_str("compile_sass = false\n");
-    // GitBook bodies may contain `{{ … }}` or `{% … %}` fragments; P2b1 keeps
-    // them untouched instead of letting Tera evaluate book text.
+    // GitBook bodies may contain `{{ … }}` or `{% … %}` fragments; keep them
+    // untouched instead of letting Tera evaluate book text.
     config.push_str("skip_content_templating = [\"**/*.md\"]\n");
+    // Explicit IDs written by `rewrite_headings` are used verbatim; the
+    // fallback slugifier is fixed so pages without an ID stay deterministic.
+    config.push_str("\n[slugify]\nanchors = \"on\"\npaths = \"safe\"\n");
 
     let path = options.output_dir.join("zola.toml");
     fs::write(&path, config.as_bytes()).map_err(|source| BuildError::Write {
@@ -462,10 +688,18 @@ fn read_source(root: &Path, source_rel: &str) -> Result<String, BuildError> {
     })
 }
 
-/// Drop a leading TOML or YAML front matter block. GitBook books rarely have
-/// one, but a migrated page may; the converter writes its own front matter and
-/// must not nest the old block inside the body.
-fn strip_front_matter(content: &str) -> &str {
+/// A Markdown body plus the number of lines removed with its front matter.
+struct Body<'a> {
+    text: &'a str,
+    line_offset: usize,
+}
+
+/// Drop a leading TOML or YAML front matter block.
+///
+/// GitBook books rarely have one, but a migrated page may; the converter
+/// writes its own front matter and must not nest the old block inside the
+/// body. `line_offset` keeps diagnostics pointed at the original file.
+fn strip_front_matter(content: &str) -> Body<'_> {
     let content = content.strip_prefix('\u{feff}').unwrap_or(content);
     for delimiter in ["+++", "---"] {
         let Some(rest) = content.strip_prefix(delimiter) else {
@@ -482,11 +716,19 @@ fn strip_front_matter(content: &str) -> &str {
             let trimmed = line.trim_end_matches(['\r', '\n']);
             offset += line.len();
             if trimmed == delimiter {
-                return &rest[offset..];
+                let body = &rest[offset..];
+                let removed = &content[..content.len() - body.len()];
+                return Body {
+                    text: body,
+                    line_offset: removed.matches('\n').count(),
+                };
             }
         }
     }
-    content
+    Body {
+        text: content,
+        line_offset: 0,
+    }
 }
 
 fn content_path(content_dir: &Path, key: &str) -> Result<PathBuf, BuildError> {
@@ -538,6 +780,27 @@ fn parent_dir(path: &str) -> String {
     }
 }
 
+fn file_stem(path: &str) -> String {
+    let file = path.rsplit('/').next().unwrap_or(path);
+    match file.rfind('.') {
+        Some(index) => file[..index].to_string(),
+        None => file.to_string(),
+    }
+}
+
+fn is_summary_file(source_rel: &str) -> bool {
+    let file = source_rel.rsplit('/').next().unwrap_or(source_rel);
+    file.eq_ignore_ascii_case("summary.md")
+}
+
+fn is_license_file(source_rel: &str) -> bool {
+    let file = source_rel.rsplit('/').next().unwrap_or(source_rel);
+    let upper = file.to_uppercase();
+    ["LICENSE", "COPYING"]
+        .iter()
+        .any(|stem| upper == *stem || upper.starts_with(&format!("{stem}.")))
+}
+
 /// Encode a TOML basic string. Book titles can contain quotes, backslashes and
 /// newlines, so this is not a `replace('"', "\\\"")` shortcut.
 pub fn toml_string(value: &str) -> String {
@@ -558,6 +821,651 @@ pub fn toml_string(value: &str) -> String {
     }
     out.push('"');
     out
+}
+
+// ---------------------------------------------------------------------------
+// Markdown discovery
+// ---------------------------------------------------------------------------
+
+/// Sorted, depth-first list of Markdown files in the book.
+fn walk_markdown(
+    root: &Path,
+    diagnostics: &mut Vec<Diagnostic>,
+) -> Result<Vec<String>, BuildError> {
+    let root_real = canonical_root(root)?;
+    let mut files = Vec::new();
+    walk_markdown_dir(root, &root_real, "", diagnostics, &mut files)?;
+    Ok(files)
+}
+
+fn walk_markdown_dir(
+    root: &Path,
+    root_real: &Path,
+    relative: &str,
+    diagnostics: &mut Vec<Diagnostic>,
+    files: &mut Vec<String>,
+) -> Result<(), BuildError> {
+    let directory = if relative.is_empty() {
+        root.to_path_buf()
+    } else {
+        root.join(relative.replace('/', std::path::MAIN_SEPARATOR_STR))
+    };
+    let mut entries: Vec<fs::DirEntry> = fs::read_dir(&directory)
+        .map_err(|source| BuildError::ReadDirectory {
+            path: if relative.is_empty() {
+                ".".to_string()
+            } else {
+                relative.to_string()
+            },
+            source,
+        })?
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|source| BuildError::ReadDirectory {
+            path: if relative.is_empty() {
+                ".".to_string()
+            } else {
+                relative.to_string()
+            },
+            source,
+        })?;
+    entries.sort_by(|left, right| {
+        left.file_name()
+            .to_string_lossy()
+            .cmp(&right.file_name().to_string_lossy())
+    });
+
+    for entry in entries {
+        let Some(name) = entry.file_name().to_str().map(str::to_string) else {
+            diagnostics.push(Diagnostic::warning(
+                "GB008",
+                relative,
+                None,
+                "文件名不是 UTF-8，已跳过",
+            ));
+            continue;
+        };
+        if name.starts_with('.') {
+            continue;
+        }
+        let child_relative = if relative.is_empty() {
+            name.clone()
+        } else {
+            format!("{relative}/{name}")
+        };
+        let file_type = entry
+            .file_type()
+            .map_err(|source| BuildError::ReadDirectory {
+                path: child_relative.clone(),
+                source,
+            })?;
+        if file_type.is_symlink() {
+            diagnostics.push(Diagnostic::warning(
+                "GB001",
+                &child_relative,
+                None,
+                "符号链接或目录联接已跳过",
+            ));
+            continue;
+        }
+        if file_type.is_dir() {
+            if SKIP_DIRS.contains(&name.as_str()) {
+                continue;
+            }
+            // A directory junction that reports as a directory must still
+            // resolve inside the book before it is walked.
+            if !real_inside(root_real, &entry.path()) {
+                diagnostics.push(Diagnostic::error(
+                    "GB001",
+                    &child_relative,
+                    None,
+                    "目录解析到书稿之外，已跳过",
+                ));
+                continue;
+            }
+            walk_markdown_dir(root, root_real, &child_relative, diagnostics, files)?;
+        } else if file_type.is_file() && has_markdown_extension(&name) {
+            files.push(child_relative);
+        }
+    }
+    Ok(())
+}
+
+fn has_markdown_extension(name: &str) -> bool {
+    name.rsplit_once('.')
+        .is_some_and(|(_, extension)| extension.eq_ignore_ascii_case("md"))
+}
+
+/// Canonical book root used for real-path containment checks.
+fn canonical_root(root: &Path) -> Result<PathBuf, BuildError> {
+    fs::canonicalize(root).map_err(|source| BuildError::ReadDirectory {
+        path: root.display().to_string(),
+        source,
+    })
+}
+
+/// `true` when `candidate` really lives under the canonical `root_real`.
+fn real_inside(root_real: &Path, candidate: &Path) -> bool {
+    fs::canonicalize(candidate).is_ok_and(|real| real.starts_with(root_real))
+}
+
+// ---------------------------------------------------------------------------
+// Case-insensitive lookup
+// ---------------------------------------------------------------------------
+
+/// File and page indexes that resolve link targets to their on-disk case.
+#[derive(Default)]
+struct CaseIndex {
+    by_lower: BTreeMap<String, Vec<String>>,
+}
+
+enum CaseLookup {
+    Exact(String),
+    Normalized(String),
+    Ambiguous(Vec<String>),
+    Missing,
+}
+
+impl CaseIndex {
+    fn insert(&mut self, path: &str) {
+        self.by_lower
+            .entry(path.to_lowercase())
+            .or_default()
+            .push(path.to_string());
+    }
+
+    fn finalize(&mut self) {
+        for candidates in self.by_lower.values_mut() {
+            candidates.sort();
+        }
+    }
+
+    fn lookup(&self, target: &str) -> CaseLookup {
+        let Some(candidates) = self.by_lower.get(&target.to_lowercase()) else {
+            return CaseLookup::Missing;
+        };
+        if let Some(exact) = candidates
+            .iter()
+            .find(|candidate| candidate.as_str() == target)
+        {
+            return CaseLookup::Exact(exact.clone());
+        }
+        if candidates.len() == 1 {
+            CaseLookup::Normalized(candidates[0].clone())
+        } else {
+            CaseLookup::Ambiguous(candidates.clone())
+        }
+    }
+}
+
+/// Every file that link targets may reference, keyed by lowercase relative
+/// path. `.git` and build output directories are skipped; `public/` and
+/// `.gitbook/` are kept because root-relative and asset links target them.
+fn build_file_index(root: &Path) -> Result<CaseIndex, BuildError> {
+    let root_real = canonical_root(root)?;
+    let mut index = CaseIndex::default();
+    index_files(root, &root_real, "", &mut index)?;
+    index.finalize();
+    Ok(index)
+}
+
+fn index_files(
+    root: &Path,
+    root_real: &Path,
+    relative: &str,
+    index: &mut CaseIndex,
+) -> Result<(), BuildError> {
+    let directory = if relative.is_empty() {
+        root.to_path_buf()
+    } else {
+        root.join(relative.replace('/', std::path::MAIN_SEPARATOR_STR))
+    };
+    let mut entries: Vec<fs::DirEntry> = fs::read_dir(&directory)
+        .map_err(|source| BuildError::ReadDirectory {
+            path: if relative.is_empty() {
+                ".".to_string()
+            } else {
+                relative.to_string()
+            },
+            source,
+        })?
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|source| BuildError::ReadDirectory {
+            path: if relative.is_empty() {
+                ".".to_string()
+            } else {
+                relative.to_string()
+            },
+            source,
+        })?;
+    entries.sort_by(|left, right| {
+        left.file_name()
+            .to_string_lossy()
+            .cmp(&right.file_name().to_string_lossy())
+    });
+
+    for entry in entries {
+        let Some(name) = entry.file_name().to_str().map(str::to_string) else {
+            continue;
+        };
+        let child_relative = if relative.is_empty() {
+            name.clone()
+        } else {
+            format!("{relative}/{name}")
+        };
+        let file_type = entry
+            .file_type()
+            .map_err(|source| BuildError::ReadDirectory {
+                path: child_relative.clone(),
+                source,
+            })?;
+        if file_type.is_symlink() {
+            // Tree copies never follow links, but a single-file link may
+            // resolve through one after the real-path check in AssetCopier.
+            index.insert(&child_relative);
+            continue;
+        }
+        if file_type.is_dir() {
+            if matches!(
+                name.as_str(),
+                ".git" | "node_modules" | "themes" | "target" | "dist" | "build"
+            ) {
+                continue;
+            }
+            if name.starts_with('.') && name != ".gitbook" {
+                continue;
+            }
+            if !real_inside(root_real, &entry.path()) {
+                continue;
+            }
+            index_files(root, root_real, &child_relative, index)?;
+        } else if file_type.is_file() {
+            index.insert(&child_relative);
+        }
+    }
+    Ok(())
+}
+
+// ---------------------------------------------------------------------------
+// Link rewriting
+// ---------------------------------------------------------------------------
+
+/// Decides one link target: rewrites `.md` pages to `@/…`, copies assets into
+/// `static/`, and reports problems with the stable GB codes.
+struct PageLinkRewriter<'a, 'b> {
+    file_index: &'a CaseIndex,
+    page_index: &'a CaseIndex,
+    assets: &'a mut AssetCopier<'b>,
+    source_rel: String,
+    dir: String,
+    depth: usize,
+    line_offset: usize,
+    diagnostics: Vec<Diagnostic>,
+    error: Option<BuildError>,
+}
+
+impl<'a, 'b> PageLinkRewriter<'a, 'b> {
+    fn new(
+        file_index: &'a CaseIndex,
+        page_index: &'a CaseIndex,
+        assets: &'a mut AssetCopier<'b>,
+        source_rel: &str,
+        depth: usize,
+        line_offset: usize,
+    ) -> Self {
+        Self {
+            file_index,
+            page_index,
+            assets,
+            source_rel: source_rel.to_string(),
+            dir: parent_dir(source_rel),
+            depth,
+            line_offset,
+            diagnostics: Vec::new(),
+            error: None,
+        }
+    }
+
+    fn finish(self) -> (Vec<Diagnostic>, Option<BuildError>) {
+        (self.diagnostics, self.error)
+    }
+
+    fn rewrite_target(
+        &mut self,
+        raw_target: &str,
+        is_image: bool,
+        line: usize,
+    ) -> Result<Option<String>, BuildError> {
+        let line = line + self.line_offset;
+        let target = raw_target.trim();
+        if target.is_empty() {
+            return Ok(None);
+        }
+        if target.starts_with('#') || target.starts_with("@/") {
+            return Ok(None);
+        }
+
+        let (path_part, fragment) = match target.find('#') {
+            Some(index) => (&target[..index], &target[index..]),
+            None => (target, ""),
+        };
+        if path_part.is_empty() {
+            return Ok(None);
+        }
+
+        let clean = decode_uri(path_part);
+
+        // Browsers strip ASCII control characters and spaces before parsing a
+        // scheme, so test the scheme after removing them.
+        let probe: String = clean
+            .chars()
+            .filter(|character| (*character as u32) > 0x20)
+            .collect();
+        let probe_lower = probe.to_ascii_lowercase();
+        let unsafe_scheme = probe_lower.starts_with("javascript:")
+            || probe_lower.starts_with("vbscript:")
+            || probe_lower.starts_with("file:")
+            || (probe_lower.starts_with("data:")
+                && !(is_image && probe_lower.starts_with("data:image/")));
+        if unsafe_scheme {
+            self.error(
+                "GB002",
+                line,
+                format!("危险链接 scheme 已替换为 #: {clean}"),
+            );
+            return Ok(if is_image {
+                None
+            } else {
+                Some("#".to_string())
+            });
+        }
+
+        if is_external(&clean) {
+            return Ok(None);
+        }
+
+        // A backslash in a local target is either a Markdown escape or a
+        // Windows-style separator; neither is a valid POSIX book path.
+        if clean.contains('\\') {
+            self.error(
+                "GB001",
+                line,
+                format!("链接目标含反斜杠，已保留原样: {clean}"),
+            );
+            return Ok(None);
+        }
+
+        if let Some((before, _)) = clean.split_once('?') {
+            if before.to_ascii_lowercase().ends_with(".md") {
+                self.warn(
+                    "GB006",
+                    line,
+                    format!("带查询串的页面链接未改写，已保留原样: {clean}"),
+                );
+                return Ok(None);
+            }
+        }
+
+        let resolved = match self.resolve_path(&clean) {
+            Some(resolved) => resolved,
+            None => {
+                self.error("GB001", line, format!("链接路径越界，已保留原样: {clean}"));
+                return Ok(None);
+            }
+        };
+
+        if resolved.to_ascii_lowercase().ends_with(".md") {
+            return self.rewrite_page_link(&resolved, fragment, line);
+        }
+
+        match self.file_index.lookup(&resolved) {
+            CaseLookup::Exact(actual) => return self.copy_asset(&actual, fragment),
+            CaseLookup::Normalized(actual) => {
+                self.warn(
+                    "GB007",
+                    line,
+                    format!("链接大小写已按磁盘文件名归一化: {resolved} → {actual}"),
+                );
+                return self.copy_asset(&actual, fragment);
+            }
+            CaseLookup::Ambiguous(candidates) => {
+                self.error(
+                    "GB007",
+                    line,
+                    format!(
+                        "大小写冲突，无法确定目标: {resolved}（候选：{}）",
+                        candidates.join(", ")
+                    ),
+                );
+                return Ok(None);
+            }
+            CaseLookup::Missing => {}
+        }
+
+        // Root-relative links fall back to `public/`.
+        if let Some(public_rel) = clean.strip_prefix('/') {
+            let candidate = format!("public/{public_rel}");
+            match self.file_index.lookup(&candidate) {
+                CaseLookup::Exact(actual) => {
+                    let actual_rel = actual.strip_prefix("public/").unwrap_or(public_rel);
+                    if self.assets.ensure_public_file(actual_rel)? {
+                        return Ok(Some(format!(
+                            "{}{}{}",
+                            relative_prefix(self.depth),
+                            encode_path(actual_rel),
+                            fragment
+                        )));
+                    }
+                    return Ok(None);
+                }
+                CaseLookup::Normalized(actual) => {
+                    let actual_rel = actual.strip_prefix("public/").unwrap_or(public_rel);
+                    self.warn(
+                        "GB007",
+                        line,
+                        format!("public/ 路径大小写已按磁盘文件名归一化: {candidate} → {actual}"),
+                    );
+                    if self.assets.ensure_public_file(actual_rel)? {
+                        return Ok(Some(format!(
+                            "{}{}{}",
+                            relative_prefix(self.depth),
+                            encode_path(actual_rel),
+                            fragment
+                        )));
+                    }
+                    return Ok(None);
+                }
+                CaseLookup::Ambiguous(candidates) => {
+                    self.error(
+                        "GB007",
+                        line,
+                        format!(
+                            "public/ 大小写冲突，无法确定目标: {candidate}（候选：{}）",
+                            candidates.join(", ")
+                        ),
+                    );
+                    return Ok(None);
+                }
+                CaseLookup::Missing => {}
+            }
+        }
+
+        self.warn(
+            "GB006",
+            line,
+            format!("链接目标不存在，已保留原样: {resolved}"),
+        );
+        Ok(None)
+    }
+
+    fn rewrite_page_link(
+        &mut self,
+        resolved: &str,
+        fragment: &str,
+        line: usize,
+    ) -> Result<Option<String>, BuildError> {
+        match self.page_index.lookup(resolved) {
+            CaseLookup::Exact(actual) => Ok(Some(page_url(&actual, fragment))),
+            CaseLookup::Normalized(actual) => {
+                self.warn(
+                    "GB007",
+                    line,
+                    format!("页面链接大小写已按磁盘文件名归一化: {resolved} → {actual}"),
+                );
+                Ok(Some(page_url(&actual, fragment)))
+            }
+            CaseLookup::Ambiguous(candidates) => {
+                self.error(
+                    "GB007",
+                    line,
+                    format!(
+                        "大小写冲突，无法确定页面: {resolved}（候选：{}）",
+                        candidates.join(", ")
+                    ),
+                );
+                Ok(None)
+            }
+            CaseLookup::Missing => {
+                self.warn(
+                    "GB006",
+                    line,
+                    format!("页面链接目标不存在，已保留原样: {resolved}"),
+                );
+                Ok(None)
+            }
+        }
+    }
+
+    fn copy_asset(&mut self, actual: &str, fragment: &str) -> Result<Option<String>, BuildError> {
+        let lower = actual.to_ascii_lowercase();
+        if lower.starts_with(".gitbook/assets/") {
+            let relative = &actual[".gitbook/assets/".len()..];
+            if self.assets.ensure_asset(actual, relative)? {
+                return Ok(Some(format!(
+                    "{}assets/{}{}",
+                    relative_prefix(self.depth),
+                    encode_path(relative),
+                    fragment
+                )));
+            }
+            return Ok(None);
+        }
+        if self.assets.ensure_book_file(actual)? {
+            return Ok(Some(format!(
+                "{}{}{}",
+                relative_prefix(self.depth),
+                encode_path(actual),
+                fragment
+            )));
+        }
+        Ok(None)
+    }
+
+    fn resolve_path(&self, clean: &str) -> Option<String> {
+        let combined = if let Some(stripped) = clean.strip_prefix('/') {
+            stripped.to_string()
+        } else if self.dir.is_empty() {
+            clean.to_string()
+        } else {
+            format!("{}/{}", self.dir, clean)
+        };
+        normalize_posix(&combined)
+    }
+
+    fn warn(&mut self, code: &str, line: usize, message: String) {
+        self.diagnostics.push(Diagnostic::warning(
+            code,
+            &self.source_rel,
+            Some(line),
+            message,
+        ));
+    }
+
+    fn error(&mut self, code: &str, line: usize, message: String) {
+        self.diagnostics.push(Diagnostic::error(
+            code,
+            &self.source_rel,
+            Some(line),
+            message,
+        ));
+    }
+}
+
+impl TargetRewriter for PageLinkRewriter<'_, '_> {
+    fn rewrite(&mut self, raw_target: &str, is_image: bool, line: usize) -> Option<String> {
+        if self.error.is_some() {
+            return None;
+        }
+        match self.rewrite_target(raw_target, is_image, line) {
+            Ok(result) => result,
+            Err(error) => {
+                self.error = Some(error);
+                None
+            }
+        }
+    }
+}
+
+fn page_url(source_rel: &str, fragment: &str) -> String {
+    format!("@/{}{}", content_path_for_source(source_rel), fragment)
+}
+
+/// Normalize a POSIX path; leading `..` segments escape the book and yield
+/// `None`.
+fn normalize_posix(path: &str) -> Option<String> {
+    let mut parts: Vec<&str> = Vec::new();
+    for segment in path.split('/') {
+        match segment {
+            "" | "." => continue,
+            ".." => {
+                parts.pop()?;
+            }
+            value => parts.push(value),
+        }
+    }
+    Some(parts.join("/"))
+}
+
+/// `decodeURI` semantics: percent escapes for reserved characters stay
+/// literal, malformed sequences leave the target untouched.
+fn decode_uri(input: &str) -> String {
+    let bytes = input.as_bytes();
+    let mut out: Vec<u8> = Vec::with_capacity(bytes.len());
+    let mut index = 0usize;
+    while index < bytes.len() {
+        if bytes[index] == b'%' && index + 2 < bytes.len() {
+            if let (Some(high), Some(low)) =
+                (hex_value(bytes[index + 1]), hex_value(bytes[index + 2]))
+            {
+                let byte = high * 16 + low;
+                if matches!(
+                    byte,
+                    b';' | b'/' | b'?' | b':' | b'@' | b'&' | b'=' | b'+' | b'$' | b',' | b'#'
+                ) {
+                    out.extend_from_slice(&bytes[index..index + 3]);
+                } else {
+                    out.push(byte);
+                }
+                index += 3;
+                continue;
+            }
+        }
+        out.push(bytes[index]);
+        index += 1;
+    }
+    String::from_utf8(out).unwrap_or_else(|_| input.to_string())
+}
+
+fn hex_value(byte: u8) -> Option<u8> {
+    match byte {
+        b'0'..=b'9' => Some(byte - b'0'),
+        b'a'..=b'f' => Some(byte - b'a' + 10),
+        b'A'..=b'F' => Some(byte - b'A' + 10),
+        _ => None,
+    }
+}
+
+fn is_external(target: &str) -> bool {
+    target.starts_with("//") || scheme_of(target).is_some()
 }
 
 #[cfg(test)]
@@ -594,13 +1502,16 @@ mod tests {
     #[test]
     fn strip_front_matter_removes_toml_and_yaml_blocks() {
         assert_eq!(
-            strip_front_matter("+++\ntitle = \"A\"\n+++\n\n# A\n"),
+            strip_front_matter("+++\ntitle = \"A\"\n+++\n\n# A\n").text,
             "\n# A\n"
         );
-        assert_eq!(strip_front_matter("---\ntitle: A\n---\n# A\n"), "# A\n");
-        assert_eq!(strip_front_matter("# A\n"), "# A\n");
         assert_eq!(
-            strip_front_matter("+++\ntitle = \"A\"\n"),
+            strip_front_matter("---\ntitle: A\n---\n# A\n").text,
+            "# A\n"
+        );
+        assert_eq!(strip_front_matter("# A\n").text, "# A\n");
+        assert_eq!(
+            strip_front_matter("+++\ntitle = \"A\"\n").text,
             "+++\ntitle = \"A\"\n"
         );
     }
@@ -608,8 +1519,67 @@ mod tests {
     #[test]
     fn strip_front_matter_handles_crlf_and_bom() {
         assert_eq!(
-            strip_front_matter("\u{feff}+++\r\ntitle = \"A\"\r\n+++\r\nbody"),
+            strip_front_matter("\u{feff}+++\r\ntitle = \"A\"\r\n+++\r\nbody").text,
             "body"
         );
+    }
+
+    #[test]
+    fn strip_front_matter_counts_removed_lines() {
+        assert_eq!(
+            strip_front_matter("+++\ntitle = \"A\"\n+++\nbody").line_offset,
+            3
+        );
+        assert_eq!(strip_front_matter("# A\n").line_offset, 0);
+    }
+
+    #[test]
+    fn normalize_posix_collapses_and_rejects_escapes() {
+        assert_eq!(normalize_posix("a//b/./c"), Some("a/b/c".to_string()));
+        assert_eq!(normalize_posix("a/../b"), Some("b".to_string()));
+        assert_eq!(normalize_posix("../a"), None);
+        assert_eq!(normalize_posix("a/../../b"), None);
+    }
+
+    #[test]
+    fn decode_uri_keeps_reserved_escapes() {
+        assert_eq!(decode_uri("a%20b.png"), "a b.png");
+        assert_eq!(decode_uri("a%23b.png"), "a%23b.png");
+        assert_eq!(decode_uri("%2E%2E/a.md"), "../a.md");
+        assert_eq!(decode_uri("%FF"), "%FF");
+    }
+
+    #[test]
+    fn license_and_summary_files_are_recognized() {
+        assert!(is_license_file("LICENSE.md"));
+        assert!(is_license_file("docs/COPYING.zh.md"));
+        assert!(!is_license_file("docs/licensed.md"));
+        assert!(is_summary_file("SUMMARY.md"));
+        assert!(is_summary_file("zh/summary.md"));
+    }
+
+    #[test]
+    fn case_index_prefers_exact_and_reports_ambiguity() {
+        let mut index = CaseIndex::default();
+        index.insert("Guide/Page.md");
+        index.insert("Other.md");
+        index.finalize();
+
+        assert!(matches!(
+            index.lookup("Guide/Page.md"),
+            CaseLookup::Exact(_)
+        ));
+        assert!(matches!(
+            index.lookup("guide/page.md"),
+            CaseLookup::Normalized(_)
+        ));
+        assert!(matches!(index.lookup("missing.md"), CaseLookup::Missing));
+
+        let mut ambiguous = CaseIndex::default();
+        ambiguous.insert("A.md");
+        ambiguous.insert("a.md");
+        ambiguous.finalize();
+        assert!(matches!(ambiguous.lookup("a.md"), CaseLookup::Exact(_)));
+        assert!(matches!(ambiguous.lookup("q.md"), CaseLookup::Missing));
     }
 }

@@ -526,7 +526,7 @@ fn is_windows_drive(target: &str) -> bool {
         && (bytes.len() == 2 || bytes[2] == b'/' || bytes[2] == b'\\')
 }
 
-fn scheme_of(target: &str) -> Option<&str> {
+pub(crate) fn scheme_of(target: &str) -> Option<&str> {
     let index = target.find(':')?;
     let scheme = &target[..index];
     let mut chars = scheme.chars();

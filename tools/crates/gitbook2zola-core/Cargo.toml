@@ -10,6 +10,7 @@ repository.workspace = true
 regex.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
+unicode-normalization.workspace = true
 walkdir.workspace = true
 zola-toc.workspace = true
 

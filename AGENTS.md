@@ -29,7 +29,7 @@
 | `presets/` | 站点预设，例如 `presets/freebsd.json` |
 | `schema/` | TOC v1 与站点配置 v1 的 JSON Schema；导入器与主题的数据契约 |
 | `docs/contracts/` | GitBook 导入契约与无 Node/Bun 工具链契约；实现与测试的验收依据 |
-| `tools/` | Rust workspace：`zola-toc` 类型、`gitbook2zola-core` SUMMARY 解析与站点物化、`gitbook2zola` CLI；P2a 实现 `nav`，P2b1 新增 `build`（最小站点，不含链接/资产/锚点） |
+| `tools/` | Rust workspace：`zola-toc` 类型、`gitbook2zola-core` SUMMARY 解析与站点物化、`gitbook2zola` CLI；P2a 实现 `nav`，P2b1 新增 `build`（最小站点），P2b2a 补齐链接改写、资产复制与标题 ID/编号 |
 
 `public/`、`demo/`、`.cache/`、`node_modules/` 都是构建产物或缓存，已忽略，不要提交。
 
@@ -61,7 +61,7 @@ bun run audit   # 审计 public/：外联、缺失资源、alt、SRI、锚点
 
 `bin/test-theme.ts` 会生成临时 fixture 站点（`.cache/theme-tests/`），覆盖导航下拉/activeMatch、`outline=false`、侧栏折叠、页脚、首页布局、Badge、SRI 以及转换器的路径/协议防护，并对 fixture 产物运行 `bin/audit-build.ts`。
 
-Rust 工具链（`tools/`，P2a/P2b1）：
+Rust 工具链（`tools/`，P2a/P2b2a）：
 
 ```sh
 cd tools
@@ -69,15 +69,15 @@ cargo fmt --all --check
 cargo clippy --workspace --all-targets --locked -- -D warnings
 cargo test --workspace --locked
 cargo run -p gitbook2zola -- nav \
-  --source ../freebsd-ask-src --summary SUMMARY.md \
+  --source ../../freebsd-ask-src --summary SUMMARY.md \
   --book freebsd --output ../tmp/toc.freebsd.json
 cargo run -p gitbook2zola -- build \
-  --source ../freebsd-ask-src --summary SUMMARY.md \
+  --source ../../freebsd-ask-src --summary SUMMARY.md \
   --output ../tmp/site --base-url https://example.com \
   [--book <slug>] [--title <title>] [--force] [--no-git]
 ```
 
-`nav` 只解析 SUMMARY 并写 TOC v1，不物化 content/static；输出不得位于 `--source` 内，`--check` 用于逐字节比对。`build` 在 `nav` 的解析、诊断、退出码与路径保护之上物化最小站点：`content/` 页面与 section index、TOML front matter（`nav_key`、`edit_path`、按 SUMMARY 行号交错的 `prev`/`next`）、根 `toc.json`、最小 `zola.toml` 与 `build.sh`（仅 `zola build`）。P2b1 不改写链接/资产、不生成锚点、不做 HTML 清洗/LANGS/多书 slug 前缀/Pagefind；`--no-git` 已接受但暂无日期字段可跳过。非空输出目录必须 `--force`，且只清理 `content/`、`toc.json`、`zola.toml`、`build.sh`，不删 `themes/`。
+`nav` 只解析 SUMMARY 并写 TOC v1，不物化 content/static；输出不得位于 `--source` 内，`--check` 用于逐字节比对。`build` 在 `nav` 的解析、诊断、退出码与路径保护之上物化站点：`content/` 页面与 section index、TOML front matter（`nav_key`、`edit_path`、按 SUMMARY 行号交错的 `prev`/`next`）、根 `toc.json`、`zola.toml` 与 `build.sh`（仅 `zola build`）。P2b2a 继续移植参考转换器的 URL 兼容规则：标题自动编号并写显式 `{#id}`、相对 `.md` 链接改写为 `@/…`、`.gitbook/assets`（默认全量）与 `public/` 及被引用附件复制到 `static/`、未列入 SUMMARY 的 Markdown 也生成页面（不进入 toc）。P2b2a 仍不做 HTML 清洗、LANGS、多书 slug 前缀与 Pagefind，`--no-git` 已接受但暂无日期字段可跳过。非空输出目录必须 `--force`，且只清理 `content/`、`static/`、`toc.json`、`zola.toml`、`build.sh`，不删 `themes/`。
 
 转换器的最小用法：
 
