@@ -652,6 +652,105 @@ fn link_anchor_regex() -> &'static Regex {
     })
 }
 
+/// Sanitize raw HTML in a Markdown body before link rewriting.
+///
+/// Fenced and indented code are left untouched. Block HTML (a line starting
+/// with a tag, collected until a blank line) and lines with inline tags are
+/// passed through `ammonia`; Markdown syntax outside tags is preserved as
+/// text. The reference contract allows `--html=allow` to bypass this pass.
+pub fn sanitize_raw_html(markdown: &str) -> String {
+    let mut out = String::with_capacity(markdown.len());
+    let lines: Vec<&str> = markdown.split_inclusive('\n').collect();
+    let mut index = 0usize;
+    let mut in_fence = false;
+    let mut fence_char = ' ';
+    let mut fence_len = 0usize;
+
+    while index < lines.len() {
+        let line = lines[index];
+        if in_fence {
+            out.push_str(line);
+            let trimmed = line.trim_start();
+            let len = trimmed.chars().take_while(|&c| c == fence_char).count();
+            if len >= fence_len && trimmed.chars().skip(len).all(char::is_whitespace) {
+                in_fence = false;
+            }
+            index += 1;
+            continue;
+        }
+        let trimmed = line.trim_start();
+        let marker = trimmed.chars().next().unwrap_or(' ');
+        let len = trimmed.chars().take_while(|&c| c == marker).count();
+        if (marker == '`' || marker == '~') && len >= 3 {
+            in_fence = true;
+            fence_char = marker;
+            fence_len = len;
+            out.push_str(line);
+            index += 1;
+            continue;
+        }
+        if line.starts_with("    ") {
+            out.push_str(line);
+            index += 1;
+            continue;
+        }
+
+        if block_tag_regex().is_match(trimmed) {
+            let mut block = String::new();
+            while index < lines.len() && !lines[index].trim().is_empty() {
+                block.push_str(lines[index]);
+                index += 1;
+            }
+            let cleaned = ammonia::clean(&block);
+            out.push_str(&cleaned);
+            if !cleaned.ends_with('\n') {
+                out.push('\n');
+            }
+            continue;
+        }
+
+        // Protect inline code before looking for tags: `<Realtek ALC892>` in a
+        // code span is text, not an HTML tag, and must survive unchanged.
+        let mut code_spans: Vec<String> = Vec::new();
+        let protected = inline_code_regex()
+            .replace_all(line, |captures: &Captures<'_>| {
+                let token = format!("@@ZOLACODE{}@@", code_spans.len());
+                code_spans.push(captures[0].to_string());
+                token
+            })
+            .to_string();
+        if inline_tag_regex().is_match(&protected) {
+            let cleaned = ammonia::clean(&protected);
+            let mut restored = cleaned;
+            for (index, code) in code_spans.iter().enumerate() {
+                restored = restored.replace(&format!("@@ZOLACODE{index}@@"), code);
+            }
+            out.push_str(&restored);
+            if line.ends_with('\n') && !restored.ends_with('\n') {
+                out.push('\n');
+            }
+        } else {
+            out.push_str(line);
+        }
+        index += 1;
+    }
+    out
+}
+
+fn block_tag_regex() -> &'static Regex {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    RE.get_or_init(|| {
+        Regex::new(r"^<[A-Za-z][A-Za-z0-9-]*(?:\s|/?>)").expect("block tag regex is valid")
+    })
+}
+
+fn inline_tag_regex() -> &'static Regex {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    RE.get_or_init(|| {
+        Regex::new(r"</?[A-Za-z][A-Za-z0-9-]*(?:\s[^>]*)?/?>").expect("inline tag regex is valid")
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -810,5 +909,41 @@ mod tests {
         let mut record = Record(std::cell::RefCell::new(Vec::new()));
         rewrite_markdown("a\n\n[b](b.md)\n", &mut record);
         assert_eq!(record.0.into_inner(), vec![(3, "b.md".to_string())]);
+    }
+
+    #[test]
+    fn sanitize_raw_html_removes_scripts_and_event_handlers() {
+        let source = "text <b onclick=\"x\">bold</b>\n<script>alert(1)</script>\n";
+        let cleaned = sanitize_raw_html(source);
+        assert!(!cleaned.contains("<script"), "{cleaned}");
+        assert!(!cleaned.contains("onclick"), "{cleaned}");
+        assert!(cleaned.contains("<b>bold</b>"), "{cleaned}");
+    }
+
+    #[test]
+    fn sanitize_raw_html_skips_fences_and_plain_markdown() {
+        let source = "```\n<script>x</script>\n```\n\n[a](a.md?a=1&b=2)\n";
+        assert_eq!(sanitize_raw_html(source), source);
+    }
+
+    #[test]
+    fn sanitize_raw_html_strips_block_attributes() {
+        let cleaned = sanitize_raw_html("<div class=\"x\">hi</div>\n");
+        assert!(!cleaned.contains("class="), "{cleaned}");
+        assert!(cleaned.contains("hi"), "{cleaned}");
+    }
+
+    #[test]
+    fn sanitize_raw_html_keeps_markdown_autolinks_and_ampersands() {
+        let source = "- ref <https://example.com/a?x=1&y=2>.\n";
+        assert_eq!(sanitize_raw_html(source), source);
+        let mail = "mail <user@example.com>\n";
+        assert_eq!(sanitize_raw_html(mail), mail);
+    }
+
+    #[test]
+    fn sanitize_raw_html_keeps_tags_inside_inline_code() {
+        let source = "code `pcm6: <Realtek ALC892 (Rear Digital)> (play)` text\n";
+        assert_eq!(sanitize_raw_html(source), source);
     }
 }

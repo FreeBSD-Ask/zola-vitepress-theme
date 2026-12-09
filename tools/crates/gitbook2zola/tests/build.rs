@@ -855,3 +855,31 @@ fn missing_cross_page_anchors_are_gb003_warnings() {
     assert!(stderr.contains("#missing-self"), "stderr: {stderr}");
     assert!(!stderr.contains("#b 在 b.md 中不存在"), "stderr: {stderr}");
 }
+
+#[test]
+fn html_strict_sanitizes_scripts_and_allow_preserves_them() {
+    let source = "* [Home](README.md)\n";
+    let body = "# Home\n\n<script>alert(1)</script>\n\n<b>ok</b>\n";
+    let strict = Fixture::new(&[("SUMMARY.md", source), ("README.md", body)]);
+    let result = run_build(strict.book(), strict.site(), &[]);
+    assert_eq!(
+        result.status.code(),
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    let page = read(&strict.site().join("content/_index.md"));
+    assert!(!page.contains("<script"), "{page}");
+    assert!(page.contains("<b>ok</b>"), "{page}");
+
+    let allow = Fixture::new(&[("SUMMARY.md", source), ("README.md", body)]);
+    let result = run_build(allow.book(), allow.site(), &["--html", "allow"]);
+    assert_eq!(
+        result.status.code(),
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    let page = read(&allow.site().join("content/_index.md"));
+    assert!(page.contains("<script>alert(1)</script>"), "{page}");
+}

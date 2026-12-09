@@ -21,7 +21,7 @@ use crate::assets::{encode_path, relative_prefix, url_depth, AssetCopier};
 use crate::diagnostic::Diagnostic;
 use crate::markdown::{
     first_heading, heading_ids, internal_link_anchors, rewrite_headings, rewrite_markdown,
-    TargetRewriter,
+    sanitize_raw_html, TargetRewriter,
 };
 use crate::resolve::{content_path_for_source, scheme_of};
 use crate::{PageEntry, ParsedSummary};
@@ -57,6 +57,15 @@ pub enum AssetMode {
     Referenced,
 }
 
+/// How raw HTML inside Markdown is handled.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HtmlMode {
+    /// Sanitize with ammonia before link rewriting (v1 default).
+    Strict,
+    /// Keep raw HTML verbatim (`--html=allow`).
+    Allow,
+}
+
 /// Options for [`materialize`]. Paths must already be absolute and checked
 /// against the book directory by the caller.
 #[derive(Debug, Clone, Copy)]
@@ -71,6 +80,7 @@ pub struct BuildOptions<'a> {
     /// Optional directory with site-level `logo.svg` and `favicon.ico`.
     pub site_assets: Option<&'a Path>,
     pub asset_mode: AssetMode,
+    pub html_mode: HtmlMode,
     pub force: bool,
 }
 
@@ -294,7 +304,12 @@ pub fn materialize(
             url_depth(&task.key),
             body.line_offset,
         );
-        let rewritten = rewrite_markdown(body.text, &mut rewriter);
+        let body_text = if options.html_mode == HtmlMode::Strict {
+            sanitize_raw_html(body.text)
+        } else {
+            body.text.to_string()
+        };
+        let rewritten = rewrite_markdown(&body_text, &mut rewriter);
         let numbered = rewrite_headings(&rewritten);
         heading_map.insert(task.key.clone(), heading_ids(&numbered));
         for (target, anchor) in internal_link_anchors(&numbered) {

@@ -14,7 +14,9 @@ use std::path::{Component, Path, PathBuf};
 
 use anyhow::{Context, Result};
 use clap::{Args, Parser, Subcommand, ValueEnum};
-use gitbook2zola_core::build::{materialize, AssetMode, BuildError, BuildOptions, BuildReport};
+use gitbook2zola_core::build::{
+    materialize, AssetMode, BuildError, BuildOptions, BuildReport, HtmlMode,
+};
 use gitbook2zola_core::{
     parse_summary_with_options, Diagnostic, ParseOptions, ParsedSummary, Severity,
 };
@@ -96,6 +98,9 @@ struct BuildArgs {
     /// `.gitbook/assets` 复制模式：referenced 只复制正文引用（v1 默认），all 全量。
     #[arg(long, value_enum, default_value = "referenced")]
     assets: AssetModeArg,
+    /// 原始 HTML 处理：strict 用白名单清洗（v1 默认），allow 原样放行。
+    #[arg(long, value_enum, default_value = "strict")]
+    html: HtmlModeArg,
     /// 输出目录非空时清掉本命令生成的条目（不删 themes/ 等其它内容）。
     #[arg(long)]
     force: bool,
@@ -121,6 +126,21 @@ impl From<AssetModeArg> for AssetMode {
         match value {
             AssetModeArg::All => AssetMode::All,
             AssetModeArg::Referenced => AssetMode::Referenced,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, ValueEnum)]
+enum HtmlModeArg {
+    Strict,
+    Allow,
+}
+
+impl From<HtmlModeArg> for HtmlMode {
+    fn from(value: HtmlModeArg) -> Self {
+        match value {
+            HtmlModeArg::Strict => HtmlMode::Strict,
+            HtmlModeArg::Allow => HtmlMode::Allow,
         }
     }
 }
@@ -490,6 +510,7 @@ fn run_build(args: BuildArgs) -> Result<i32> {
             language: args.lang.as_deref(),
             site_assets: args.site_assets.as_deref(),
             asset_mode: args.assets.into(),
+            html_mode: args.html.into(),
             force: args.force,
         };
         match materialize(&parsed, &options) {

@@ -2,6 +2,7 @@
 
 ## 未发布
 
+- Rust `gitbook2zola build` 新增 HTML 清洗：默认 `--html strict` 用 ammonia 清洗正文原始 HTML（脚本、事件属性与未列入白名单的标签/属性被移除），fenced/indented 代码、行内代码、Markdown autolink 与普通 Markdown 文本不受影响；`--html allow` 原样放行。真实 FreeBSD 书稿 strict 模式仅 1 个 `<picture>` 的 `<source>` 被剥离、表格中的 `&` 被规范为 `&amp;`，其余 255 个内容文件不变；需要逐字节 parity 时用 `--html allow`。
 - 首屏性能：删除 `static/js/theme.js` 初始化时的 `setScrollState()` 调用。导航栏由模板渲染 `top` 类，该函数在首屏读取 `window.scrollY` 会强制整页样式与布局同步完成（实测 130ms）；滚动监听在滚动与回滚时仍正确切换 `top`。同步删除 `sass/_sidebar.scss` 中没有标记引用的 `.VPBackdropClose` 死样式。
 - 新增《运行时性能分析（2026-12-10）》：对主题站（本地同构构建）与实际部署（`doc.bsdcn.org`）做冷加载、搜索与滚动采样，给出核心指标、网络负载、主线程热点与优化建议，并附 5 张可交互 SVG 火焰图（`docs/performance/`）。
 - Rust `gitbook2zola build --book <slug>` 现在按契约做完整多书前缀：页面与 section 落到 `content/<slug>/`，资源落到 `static/<slug>/`，页面 `nav_key`、TOC 的 `path`/`key`/`keys`、`prev`/`next` 与正文 `@/` 链接统一带 `slug/`，侧栏写到 `toc.doc.<slug>.json` 且不再生成站点级 `toc.json`；单书输出保持不变。
