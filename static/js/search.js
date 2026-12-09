@@ -292,10 +292,12 @@
   }
 
   var lastFocus = null;
+  var previousOverflow = null;
 
   function open() {
     lastFocus = document.activeElement;
     modal.hidden = false;
+    if (previousOverflow === null) previousOverflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
     applyDetail();
     input.focus();
@@ -307,7 +309,9 @@
 
   function close() {
     modal.hidden = true;
-    document.body.style.overflow = '';
+    document.body.style.overflow = previousOverflow || '';
+    previousOverflow = null;
+    input.blur();
     if (lastFocus && typeof lastFocus.focus === 'function') lastFocus.focus();
   }
 
@@ -331,13 +335,41 @@
     btn.addEventListener('click', close);
   });
 
-  var lastMouseDownTarget = null;
-  if (mask) {
-    mask.addEventListener('mousedown', function (event) { lastMouseDownTarget = event.target; });
-    mask.addEventListener('click', function (event) {
-      if (event.target === mask && lastMouseDownTarget === mask) close();
-    });
+  /* On phones the wrapper covers the whole viewport, so the mask never gets a
+     tap of its own and there is no visible backdrop: tapping blank space in
+     the dialog has to act as the way back. Treat a click as a dismissal when
+     it neither lands on a control nor ends a drag (scrolling the result list
+     must not close the dialog). */
+  var narrowDialog = window.matchMedia('(max-width: 560px)');
+
+  function isInteractive(node) {
+    while (node && node !== modal) {
+      if (node.nodeType === 1) {
+        var tag = node.tagName;
+        if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || tag === 'BUTTON' || tag === 'A') return true;
+        if (node.hasAttribute('command-item')) return true;
+      }
+      node = node.parentNode;
+    }
+    return false;
   }
+
+  var pointerStart = null;
+  modal.addEventListener('pointerdown', function (event) {
+    pointerStart = { target: event.target, x: event.clientX, y: event.clientY };
+  });
+  modal.addEventListener('click', function (event) {
+    var start = pointerStart;
+    pointerStart = null;
+    if (modal.hidden) return;
+    if (isInteractive(event.target) || (start && isInteractive(start.target))) return;
+    if (start) {
+      var dx = event.clientX - start.x;
+      var dy = event.clientY - start.y;
+      if (dx * dx + dy * dy > 100) return;
+    }
+    if (narrowDialog.matches || event.target === mask) close();
+  });
 
   input.addEventListener('input', function () {
     clearBtn.disabled = !input.value;

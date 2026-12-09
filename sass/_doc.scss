@@ -298,6 +298,26 @@
   margin-inline-end: 0.5rem;
 }
 
+// 窄屏上把编辑链接做成整行按钮：44px 的最小触控高度、描边与圆角，与
+// 上下翻页卡片保持同一套控件样式，避免一行小字既难点中也不显眼。
+@media (max-width: 39.999rem) {
+  .VPDocFooter .edit-link-button {
+    justify-content: center;
+    min-height: 2.75rem;
+    padding: 0 1rem;
+    border: 1px solid var(--vp-c-divider);
+    border-radius: 0.5rem;
+    line-height: 1.4;
+    transition:
+      color 0.25s,
+      border-color 0.25s;
+  }
+
+  .VPDocFooter .edit-link-button:hover {
+    border-color: var(--vp-c-brand-1);
+  }
+}
+
 .VPDocFooter .prev-next {
   border-top: 1px solid var(--vp-c-divider);
   padding-top: 1.5rem;

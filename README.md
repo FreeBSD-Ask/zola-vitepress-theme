@@ -221,6 +221,8 @@ pagefind --site public
 
 Pagefind 按 `<html lang>` 分别建索引，浏览器端只搜索当前语言；查询分词也使用页面自身语言，中文、日文、泰文按词切分，英文等以空格分词的语言保持原样。
 
+窄屏（≤560px）下搜索结果面板铺满视口，遮罩不可见：点击输入框、按钮与结果项以外的空白处都会关闭面板，拖动结果列表不会误触；桌面端仍是点击对话框外的遮罩关闭。
+
 站点若由 `bin/gitbook2zola.ts` 生成，会自带 `build.sh`，运行 `sh build.sh` 即可完成这两步，并把 `public/feed.xml` 复制为 `/feed.rss`（Zola 的模板加载器只接受 `html/xml/md/txt/json/ics` 扩展名，`feed.rss` 只能由构建步骤发布到历史地址）。
 
 ## 多语言
@@ -314,6 +316,7 @@ bun run bin/build-multidoc-demo.ts \
 - VitePress 的 `::: tip` 容器语法不在 Zola 的 Markdown 解析范围内，请使用 GitHub 提示块（`> [!TIP]`）或普通引用块。
 - 代码块的包装元素由 CSS 直接作用在 `pre.giallo` 上（Zola 不提供包装钩子），复制按钮由脚本追加；行号由 CSS 计数器生成，滚动时固定。
 - 导航栏搜索框左缘与 H1 左缘（正文列左缘）重合，不随段落 2em 首行缩进右移。
+- 窄屏下“在 GitHub 上编辑此页”渲染为整行描边按钮（最小 44px 触控高度）；桌面端保持 VitePress 的 14px 行内文字链接。
 - 桌面端空间不足时，只把菜单项与语言切换收进 `⋯` 菜单；外观开关与社交链接（含 RSS 入口）常驻顶栏，不会随其他内容折叠。
 - 主题按 FreeBSD 中文社区的配置只渲染一个 RSS 入口，不复刻该站由插件叠加出的重复图标。
 - `feed_url` 只用于默认语言的自动发现地址（例如主机层的 `/feed.rss` 别名）；其他语言自动发现指向 Zola 为各自生成的 `/<lang>/feed.xml`。

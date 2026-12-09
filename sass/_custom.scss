@@ -462,7 +462,9 @@ mjx-container[jax="SVG"] {
     text-indent: 0;
   }
 
-  p:first-of-type {
+  // 仅当正文以段落开头（没有标题）时才压掉段前距；紧跟 H1 的首段必须
+  // 保留 1.25rem，否则标题与正文贴在一起。
+  p:first-child {
     margin-top: 0;
   }
 
