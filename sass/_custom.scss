@@ -123,8 +123,16 @@ b {
   --site-nav-pill-active-fg: #ffffff;
   // 正文标题（H1–H4）与 book.bsdcn.org 一致，使用 tint-12
   --vp-c-heading: #1f1d1a;
-  --vp-sidebar-bg-color: transparent;
   --vp-nav-backdrop-filter: blur(16px);
+}
+
+// 侧栏在桌面列布局下直接压在页面渐变上，表面透明；移动端抽屉必须不透明，
+// 否则展开后正文会透过来。变量只在侧栏断点（60rem）以上覆盖，移动端沿用
+// vendor 默认的 `--vp-c-bg-alt`。
+@media (min-width: 60rem) {
+  :root {
+    --vp-sidebar-bg-color: transparent;
+  }
 }
 
 // 浅色表面统一走 GitBook 的暖色 tint 梯级（tint-2 代码块、tint-3 行内代码、
