@@ -785,3 +785,41 @@ fn freebsd_book_materializes_expected_shape() {
     document.validate().expect("valid toc");
     assert_eq!(toc_page_counts(&document), (253, 1));
 }
+
+#[test]
+fn referenced_assets_copy_only_referenced_files() {
+    let files = [
+        ("SUMMARY.md", "* [Home](README.md)\n"),
+        ("README.md", "# Home\n\n![Pic](.gitbook/assets/pic.png)\n"),
+        (".gitbook/assets/pic.png", "PIC"),
+        (".gitbook/assets/orphan.png", "ORPHAN"),
+    ];
+    let referenced = Fixture::new(&files);
+    let result = run_build(
+        referenced.book(),
+        referenced.site(),
+        &["--assets", "referenced"],
+    );
+    assert_eq!(
+        result.status.code(),
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    assert!(referenced.site().join("static/assets/pic.png").is_file());
+    assert!(
+        !referenced.site().join("static/assets/orphan.png").exists(),
+        "unreferenced assets must not be copied in referenced mode"
+    );
+
+    let all = Fixture::new(&files);
+    let result = run_build(all.book(), all.site(), &["--assets", "all"]);
+    assert_eq!(
+        result.status.code(),
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    assert!(all.site().join("static/assets/pic.png").is_file());
+    assert!(all.site().join("static/assets/orphan.png").is_file());
+}

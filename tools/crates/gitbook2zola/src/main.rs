@@ -14,7 +14,7 @@ use std::path::{Component, Path, PathBuf};
 
 use anyhow::{Context, Result};
 use clap::{Args, Parser, Subcommand, ValueEnum};
-use gitbook2zola_core::build::{materialize, BuildError, BuildOptions, BuildReport};
+use gitbook2zola_core::build::{materialize, AssetMode, BuildError, BuildOptions, BuildReport};
 use gitbook2zola_core::{
     parse_summary_with_options, Diagnostic, ParseOptions, ParsedSummary, Severity,
 };
@@ -93,6 +93,9 @@ struct BuildArgs {
     /// 站点级品牌资源目录（logo.svg、favicon.ico）；覆盖书稿根的同名文件。
     #[arg(long)]
     site_assets: Option<PathBuf>,
+    /// `.gitbook/assets` 复制模式：referenced 只复制正文引用（v1 默认），all 全量。
+    #[arg(long, value_enum, default_value = "referenced")]
+    assets: AssetModeArg,
     /// 输出目录非空时清掉本命令生成的条目（不删 themes/ 等其它内容）。
     #[arg(long)]
     force: bool,
@@ -105,6 +108,21 @@ struct BuildArgs {
 enum OutputFormat {
     Text,
     Json,
+}
+
+#[derive(Clone, Copy, Debug, ValueEnum)]
+enum AssetModeArg {
+    All,
+    Referenced,
+}
+
+impl From<AssetModeArg> for AssetMode {
+    fn from(value: AssetModeArg) -> Self {
+        match value {
+            AssetModeArg::All => AssetMode::All,
+            AssetModeArg::Referenced => AssetMode::Referenced,
+        }
+    }
 }
 
 fn main() {
@@ -471,6 +489,7 @@ fn run_build(args: BuildArgs) -> Result<i32> {
             book: args.book.as_deref(),
             language: args.lang.as_deref(),
             site_assets: args.site_assets.as_deref(),
+            asset_mode: args.assets.into(),
             force: args.force,
         };
         match materialize(&parsed, &options) {

@@ -38,6 +38,15 @@ const SKIP_DIRS: &[&str] = &[
     "build",
 ];
 
+/// How `.gitbook/assets/**` is copied into `static/`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AssetMode {
+    /// Copy the whole tree; safest when assets are referenced dynamically.
+    All,
+    /// Copy only files referenced by the body; the v1 contract default.
+    Referenced,
+}
+
 /// Options for [`materialize`]. Paths must already be absolute and checked
 /// against the book directory by the caller.
 #[derive(Debug, Clone, Copy)]
@@ -51,6 +60,7 @@ pub struct BuildOptions<'a> {
     pub language: Option<&'a str>,
     /// Optional directory with site-level `logo.svg` and `favicon.ico`.
     pub site_assets: Option<&'a Path>,
+    pub asset_mode: AssetMode,
     pub force: bool,
 }
 
@@ -229,7 +239,9 @@ pub fn materialize(
     // Static files: the full asset tree, public/, and brand files first; body
     // rewriting may copy more files on demand.
     let mut assets = AssetCopier::new(options.source_root, &static_dir);
-    assets.copy_book_assets()?;
+    if options.asset_mode == AssetMode::All {
+        assets.copy_book_assets()?;
+    }
     assets.copy_public()?;
     assets.copy_brand_files()?;
     if let Some(site_assets) = options.site_assets {

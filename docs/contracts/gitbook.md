@@ -109,8 +109,8 @@ P1 起 `components/sidebar.html` 的站内 `path` 改走 `nav.href` 的 `get_pag
 
 | 模式 | 行为 | 取舍 |
 | ---- | ---- | ---- |
-| `referenced`（v1 目标默认） | 只复制正文实际引用的 `.gitbook/assets` 文件 | 产物最小；误删或动态拼接的资源可能漏拷，需靠诊断兜底。当前单书转换器未传 `--assets` 时仍是 `all`；多文档 `docs[].assets` 可显式写 `referenced`，P1 统一默认值 |
-| `all`（当前单书默认） | 整棵 `.gitbook/assets` 树复制到 `static/assets/` | 行为最稳，但体积不可控：FreeBSD 书稿实测复制 233 MB；v1 降为显式选项 |
+| `referenced`（v1 默认） | 只复制正文实际引用的 `.gitbook/assets` 文件 | 产物最小；误删或动态拼接的资源可能漏拷，需靠诊断兜底。Rust `gitbook2zola build` 默认使用该模式；TS 单书转换器未传 `--assets` 时仍是 `all` |
+| `all`（TS 单书默认） | 整棵 `.gitbook/assets` 树复制到 `static/assets/` | 行为最稳，但体积不可控：FreeBSD 书稿实测复制 233 MB；TS 转换器仍为默认，Rust build 需显式 `--assets all` |
 
 `public/` 与站点品牌文件始终整树复制；切换模式不改变这部分行为。
 
