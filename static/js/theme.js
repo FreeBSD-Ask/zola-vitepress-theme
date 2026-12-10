@@ -738,6 +738,19 @@
   var copyLabel = root.getAttribute('data-copy-code-label') || 'Copy code';
   var copiedLabel = root.getAttribute('data-copied-label') || 'Copied';
 
+  // The language tag and the copy button live inside the block's horizontal
+  // scroll container, so scrolling the code drags them away from the border.
+  // Publish the offset; the stylesheet translates both back (sass/_zola.scss).
+  each(document.querySelectorAll('.vp-doc pre.giallo'), function (pre) {
+    if (pre.hasAttribute('data-scroll-sync')) return;
+    pre.setAttribute('data-scroll-sync', '');
+    var sync = function () {
+      pre.style.setProperty('--giallo-scroll-x', pre.scrollLeft + 'px');
+    };
+    pre.addEventListener('scroll', sync, { passive: true });
+    sync();
+  });
+
   if (root.getAttribute('data-copy-code') !== 'false') {
     each(document.querySelectorAll('.vp-doc pre.giallo'), function (pre) {
       var code = pre.querySelector(':scope > code');

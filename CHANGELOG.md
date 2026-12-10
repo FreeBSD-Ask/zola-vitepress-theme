@@ -2,6 +2,7 @@
 
 ## 未发布
 
+- 修复代码块复制按钮位置：按钮与语言标签原本随代码一起横向滚动，滚动长行时会离开右边框、跟着内容向左移，移动端甚至被滚出可视区。`theme.js` 现在把滚动偏移写进 `--giallo-scroll-x`，样式表据此反向平移两者，按钮始终贴在代码块右上角的边框内侧；单行代码块的按钮此前被下边框裁掉一截，现随按钮尺寸（2.5rem → 2rem）收进边框内。
 - 站点图标：`theme.toml` 的默认 `favicon` 从 `favicon.ico` 改为随主题分发的 `logo.svg`。主题本身不附带 `.ico`，未显式配置图标的站点此前每个页面都会请求缺失的 `/favicon.ico` 并在控制台报 404；桌面与移动全站 257 页控制台审计现在均为 0 条消息。部署方仍可用 `extra.favicon` 指向自己的图标。
 - Rust `gitbook2zola build` 新增 HTML 清洗：默认 `--html strict` 用 ammonia 清洗正文原始 HTML（脚本、事件属性与未列入白名单的标签/属性被移除），fenced/indented 代码、行内代码、Markdown autolink 与普通 Markdown 文本不受影响；`--html allow` 原样放行。真实 FreeBSD 书稿 strict 模式仅 1 个 `<picture>` 的 `<source>` 被剥离、表格中的 `&` 被规范为 `&amp;`，其余 255 个内容文件不变；需要逐字节 parity 时用 `--html allow`。
 - 首屏性能：删除 `static/js/theme.js` 初始化时的 `setScrollState()` 调用。导航栏由模板渲染 `top` 类，该函数在首屏读取 `window.scrollY` 会强制整页样式与布局同步完成（实测 130ms）；滚动监听在滚动与回滚时仍正确切换 `top`。同步删除 `sass/_sidebar.scss` 中没有标记引用的 `.VPBackdropClose` 死样式。

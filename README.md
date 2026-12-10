@@ -315,7 +315,7 @@ bun run bin/build-multidoc-demo.ts \
 
 - Zola 的页面 URL 默认带尾部斜杠，VitePress 的 `cleanUrls` 不带。
 - VitePress 的 `::: tip` 容器语法不在 Zola 的 Markdown 解析范围内，请使用 GitHub 提示块（`> [!TIP]`）或普通引用块。
-- 代码块的包装元素由 CSS 直接作用在 `pre.giallo` 上（Zola 不提供包装钩子），复制按钮由脚本追加；行号由 CSS 计数器生成，滚动时固定。
+- 代码块的包装元素由 CSS 直接作用在 `pre.giallo` 上（Zola 不提供包装钩子），复制按钮由脚本追加；行号由 CSS 计数器生成并在横向滚动时固定，复制按钮与语言标签通过 `--giallo-scroll-x` 反向平移，始终贴住代码块右边框。
 - 导航栏搜索框左缘与 H1 左缘（正文列左缘）重合，不随段落 2em 首行缩进右移。
 - 窄屏下“在 GitHub 上编辑此页”渲染为整行描边按钮（最小 44px 触控高度）；桌面端保持 VitePress 的 14px 行内文字链接。
 - 桌面端空间不足时，只把菜单项与语言切换收进 `⋯` 菜单；外观开关与社交链接（含 RSS 入口）常驻顶栏，不会随其他内容折叠。

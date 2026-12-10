@@ -111,6 +111,12 @@
 // Language tag. Shows the grammar Zola resolved (`sh` becomes
 // `shellscript`); a `label=` fence annotation or static/js/theme.js can supply
 // the alias that was typed.
+//
+// The tag and the copy button below are absolutely positioned children of the
+// scroll container, so their boxes travel with the code when it scrolls
+// horizontally. static/js/theme.js publishes the scroll offset in
+// --giallo-scroll-x and the controls translate back by it, which keeps them
+// pinned to the block's right edge the way the reference theme's wrapper does.
 .vp-doc pre.giallo::after {
   content: attr(data-lang);
   position: absolute;
@@ -121,6 +127,7 @@
   font-size: 0.75rem;
   font-weight: 500;
   user-select: none;
+  transform: translateX(var(--giallo-scroll-x, 0px));
   color: var(--vp-code-lang-color);
   transition:
     color 0.4s,
@@ -137,23 +144,27 @@
   opacity: 0;
 }
 
-// Copy button (added by static/js/theme.js).
+// Copy button (added by static/js/theme.js). The compact block is 2.5rem tall
+// inside the border, so the reference theme's 2.5rem button would be clipped by
+// the bottom edge; it is scaled down to fit the corner with a small margin.
 .vp-doc pre.giallo > button.copy {
   position: absolute;
-  top: 0.75rem;
-  inset-inline-end: 0.75rem;
+  top: 0.25rem;
+  inset-inline-end: 0.5rem;
   z-index: 3;
   border: 1px solid var(--vp-code-copy-code-border-color);
   border-radius: 0.25rem;
-  width: 2.5rem;
-  height: 2.5rem;
+  width: 2rem;
+  height: 2rem;
   background-color: var(--vp-code-copy-code-bg);
   opacity: 0;
   cursor: pointer;
   background-image: var(--vp-icon-copy);
   background-position: 50%;
-  background-size: 1.25rem;
+  background-size: 1rem;
   background-repeat: no-repeat;
+  // stay on the block's right edge while the code scrolls (see above)
+  transform: translateX(var(--giallo-scroll-x, 0px));
   transition:
     border-color 0.25s,
     background-color 0.25s,
@@ -193,7 +204,7 @@
   border-end-start-radius: 0.25rem;
   padding: 0 0.625rem;
   width: fit-content;
-  height: 2.5rem;
+  height: 2rem;
   text-align: center;
   font-size: 0.75rem;
   font-weight: 500;
