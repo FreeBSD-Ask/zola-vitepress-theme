@@ -57,6 +57,46 @@
     return words.join(' ').replace(/\s+/g, ' ').trim() || text;
   }
 
+  function queryTokens(text) {
+    return optimizeQuery(text).toLowerCase().split(/\s+/).filter(function (token) {
+      return token.length > 0;
+    });
+  }
+
+  function commonPrefixLength(a, b) {
+    var max = Math.min(a.length, b.length);
+    var i = 0;
+    while (i < max && a.charCodeAt(i) === b.charCodeAt(i)) i++;
+    return i;
+  }
+
+  /* Pagefind 在零结果时会把查询词截短再搜一遍（zzzz → zz），于是
+     “zzzz”会召回一批只含 ZZ 或 ti3zz4 的页面。这里用高亮片段核对
+     查询词：高亮词与某个查询词至少共享 3 个字符（查询词更短时要求
+     整词相同）才保留。freebs → FreeBSD、connected → Connect 这类
+     正常的前缀与词干命中不受影响；标题命中没有高亮片段，无法判断，
+     照旧保留。 */
+  function hasRelevantMark(data, tokens) {
+    var marks = [];
+    function collect(html) {
+      if (!html) return;
+      var re = /<mark>([\s\S]*?)<\/mark>/gi;
+      var match;
+      while ((match = re.exec(html))) {
+        var text = match[1].replace(/<[^>]*>/g, '').trim().toLowerCase();
+        if (text) marks.push(text);
+      }
+    }
+    collect(data.excerpt);
+    (data.sub_results || []).forEach(function (sub) { collect(sub.excerpt); });
+    if (!marks.length) return true;
+    return marks.some(function (mark) {
+      return tokens.some(function (token) {
+        return commonPrefixLength(mark, token) >= Math.min(3, token.length);
+      });
+    });
+  }
+
   /* Port of formatPagefindResult() from the plugin's search.ts: keep the
      highest-weighted sub-result of each page, build its heading trail from the
      anchors and use the excerpt as the description. */
@@ -262,6 +302,7 @@
       setEmpty(emptyText);
       return;
     }
+    var tokens = queryTokens(text);
     loadPagefind().then(function (module) {
       var call = typeof module.debouncedSearch === 'function'
         ? module.debouncedSearch(optimizeQuery(text), {}, 300)
@@ -271,12 +312,16 @@
       if (text !== query) return null;
       if (!response || !response.results || !response.results.length) return [];
       return Promise.allSettled(response.results.slice(0, RESULT_PAGE_LIMIT).map(function (item) {
-        return item.data().then(function (data) { return formatPagefindResult(data, 1); });
+        return item.data().then(function (data) {
+          if (!hasRelevantMark(data, tokens)) return null;
+          return formatPagefindResult(data, 1);
+        });
       }));
     }).then(function (settled) {
       if (text !== query || settled === null) return;
       results = settled.reduce(function (all, outcome) {
-        return outcome.status === 'fulfilled' ? all.concat(outcome.value) : all;
+        if (outcome.status !== 'fulfilled' || !outcome.value) return all;
+        return all.concat(outcome.value);
       }, []);
       active = results.length ? 0 : -1;
       render();
