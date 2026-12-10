@@ -27,22 +27,19 @@
    * Transition replay
    * --------------------------------------------------------------------- */
 
+  // Only the element that carries the enter/leave classes decides when the
+  // transition is over. Walking its subtree used to call getComputedStyle on
+  // up to 80 nodes per open/close, which forced a full style recalculation
+  // just to read durations the root already reports.
   function longestTransition(el) {
     var max = 0;
-    var queue = [el];
-    var count = 0;
-    while (queue.length && count < 80) {
-      var node = queue.shift();
-      count++;
-      var cs = getComputedStyle(node);
-      var durations = (cs.transitionDuration || '0s').split(',');
-      var delays = (cs.transitionDelay || '0s').split(',');
-      for (var i = 0; i < durations.length; i++) {
-        var d = parseFloat(durations[i]) * (durations[i].indexOf('ms') > -1 ? 1 : 1000);
-        var delay = parseFloat(delays[Math.min(i, delays.length - 1)] || '0') * ((delays[Math.min(i, delays.length - 1)] || '').indexOf('ms') > -1 ? 1 : 1000);
-        if (d + delay > max) max = d + delay;
-      }
-      for (var j = 0; j < node.children.length; j++) queue.push(node.children[j]);
+    var cs = getComputedStyle(el);
+    var durations = (cs.transitionDuration || '0s').split(',');
+    var delays = (cs.transitionDelay || '0s').split(',');
+    for (var i = 0; i < durations.length; i++) {
+      var d = parseFloat(durations[i]) * (durations[i].indexOf('ms') > -1 ? 1 : 1000);
+      var delay = parseFloat(delays[Math.min(i, delays.length - 1)] || '0') * ((delays[Math.min(i, delays.length - 1)] || '').indexOf('ms') > -1 ? 1 : 1000);
+      if (d + delay > max) max = d + delay;
     }
     return max;
   }
@@ -193,8 +190,30 @@
 
   if (navToggle && navScreen) {
     navToggle.addEventListener('click', function () { setScreen(!screenOpen); });
+    // The screen fills the viewport, so the only way back used to be the
+    // hamburger. Treat a tap on blank screen space as a dismissal, while
+    // leaving controls (links, buttons, inputs, the appearance switch) alone.
+    // A pointer that moved means the user was scrolling the screen, not
+    // tapping it; ignore that click.
+    var screenTap = null;
+    navScreen.addEventListener('pointerdown', function (event) {
+      screenTap = { x: event.clientX, y: event.clientY };
+    });
     navScreen.addEventListener('click', function (event) {
-      if (event.target.closest('a')) setScreen(false);
+      if (event.target.closest('a')) {
+        setScreen(false);
+        return;
+      }
+      if (event.target.closest('button, input, select, textarea, label, [role="button"], .VPSwitch')) return;
+      if (screenTap && Math.hypot(event.clientX - screenTap.x, event.clientY - screenTap.y) > 10) return;
+      setScreen(false);
+    });
+    // Anything outside the screen (the rest of the nav bar, the inert page)
+    // also dismisses it. The toggle is handled by its own listener.
+    document.addEventListener('click', function (event) {
+      if (!screenOpen) return;
+      if (navScreen.contains(event.target) || (navToggle && navToggle.contains(event.target))) return;
+      setScreen(false);
     });
     mq(BREAKPOINT_MD).addEventListener('change', function (event) {
       if (event.matches) setScreen(false);
@@ -613,12 +632,16 @@
       return;
     }
     var scrollY = window.scrollY;
+    // At the top of the page nothing can be active. Return before reading
+    // innerHeight/offsetHeight or measuring headings: those reads force a
+    // synchronous layout during load, which browsers report as a reflow
+    // warning (and the startup frame otherwise pays for a full layout).
+    if (scrollY < 1) { activateOutlineLink(null); return; }
     var innerHeight = window.innerHeight;
     var offsetHeight = document.body.offsetHeight;
     var isBottom = scrollY + innerHeight - offsetHeight >= 0;
     var headings = outlineHeadings();
     if (!headings.length) { activateOutlineLink(null); return; }
-    if (scrollY < 1) { activateOutlineLink(null); return; }
     if (isBottom) { activateOutlineLink(headings[headings.length - 1].link); return; }
     var active = null;
     for (var i = 0; i < headings.length; i++) {
