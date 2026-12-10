@@ -4,16 +4,58 @@
    Sidebar data is resolved here once, so `partials/sidebar.html` and the
    `has-sidebar` layout classes cannot disagree. Selection order (first file
    that exists and has a non-empty `groups` array):
-     toc.doc.<doc_key>.<lang>.json → toc.doc.<doc_key>.json
-     → toc.<lang>.json → toc.json → the section tree of this language. #}
-{% set doc_key_raw = doc.relative_path | split(pat="/") | first %}
+     toc.doc.<volume>.<chapter>.<lang>.json → toc.doc.<volume>.<chapter>.json
+     → toc.doc.<doc_key>.<lang>.json → toc.doc.<doc_key>.json
+     → toc.<lang>.json → toc.json → the section tree of this language.
+   The `<volume>.<chapter>` level is optional: very large books can ship one
+   `toc.doc.<volume>.<chapter>.json` per chapter so every page renders only its
+   own chapter instead of the whole book. Sites without those files keep the
+   existing per-book behaviour. #}
+{% set doc_path_parts = doc.relative_path | split(pat="/") %}
+{% set doc_key_raw = doc_path_parts | first %}
 {# `doc_key` is a book slug, not a filename: strip `.md` and the current
    language suffix so root pages (`_index.md` / `_index.<lang>.md`) never
    produce `toc.doc._index.md.<lang>.json`. #}
 {% set doc_key = doc_key_raw | replace(from="." ~ lang ~ ".md", to="") | replace(from=".md", to="") %}
+{# Chapter key for `v01/c01/page.md` and `v01/c01/_index.md`; for a volume
+   index (`v01/_index.md`) it stays equal to `doc_key`. #}
+{% set chapter_key = doc_key %}
+{% if doc_path_parts | length >= 3 %}
+{% set chapter_key = doc_key_raw ~ "." ~ doc_path_parts[1] %}
+{% endif %}
 {% set toc = false %}
+{# Both keys are joined into a `load_data` path, and load_data resolves `..`
+   outside the site root. Book slugs and chapter directory names come from
+   untrusted book paths, so a key containing a path separator (or a Windows
+   drive/stream colon) is ignored; the page-level override gets the same
+   check. Any other character, including CJK directory names, is allowed. #}
+{% if chapter_key is containing(pat="/") or chapter_key is containing(pat="\\") or chapter_key is containing(pat=":") %}{% set chapter_key = doc_key %}{% endif %}
+{# Explicit per-page/per-section override: `[extra] sidebar_toc = "<key>"`
+   loads `toc.doc.<key>[.<lang>].json`. The outline converter uses it to give
+   every subsection page a small section-level sidebar instead of its whole
+   chapter. #}
+{% set sidebar_toc_key = doc.extra.sidebar_toc | default(value="") %}
+{% if sidebar_toc_key is containing(pat="/") or sidebar_toc_key is containing(pat="\\") or sidebar_toc_key is containing(pat=":") %}{% set sidebar_toc_key = "" %}{% endif %}
+{% if sidebar_toc_key %}
+{% set toc_candidate = load_data(path="toc.doc." ~ sidebar_toc_key ~ "." ~ lang ~ ".json", required=false) %}
+{% if toc_candidate and toc_candidate.groups is defined and (toc_candidate.groups | length) > 0 %}{% set toc = toc_candidate %}{% endif %}
+{% if not toc %}
+{% set toc_candidate = load_data(path="toc.doc." ~ sidebar_toc_key ~ ".json", required=false) %}
+{% if toc_candidate and toc_candidate.groups is defined and (toc_candidate.groups | length) > 0 %}{% set toc = toc_candidate %}{% endif %}
+{% endif %}
+{% endif %}
+{% if not toc and chapter_key != doc_key %}
+{% set toc_candidate = load_data(path="toc.doc." ~ chapter_key ~ "." ~ lang ~ ".json", required=false) %}
+{% if toc_candidate and toc_candidate.groups is defined and (toc_candidate.groups | length) > 0 %}{% set toc = toc_candidate %}{% endif %}
+{% if not toc %}
+{% set toc_candidate = load_data(path="toc.doc." ~ chapter_key ~ ".json", required=false) %}
+{% if toc_candidate and toc_candidate.groups is defined and (toc_candidate.groups | length) > 0 %}{% set toc = toc_candidate %}{% endif %}
+{% endif %}
+{% endif %}
+{% if not toc %}
 {% set toc_candidate = load_data(path="toc.doc." ~ doc_key ~ "." ~ lang ~ ".json", required=false) %}
 {% if toc_candidate and toc_candidate.groups is defined and (toc_candidate.groups | length) > 0 %}{% set toc = toc_candidate %}{% endif %}
+{% endif %}
 {% if not toc %}
 {% set toc_candidate = load_data(path="toc.doc." ~ doc_key ~ ".json", required=false) %}
 {% if toc_candidate and toc_candidate.groups is defined and (toc_candidate.groups | length) > 0 %}{% set toc = toc_candidate %}{% endif %}
