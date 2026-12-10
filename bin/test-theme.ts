@@ -434,6 +434,9 @@ write(multi, "sources/alpha/one.md", "# One\n");
 write(multi, "sources/alpha/two.md", "# Two\n");
 write(multi, "sources/beta/SUMMARY.md", "# Beta\n\n* [Three](three.md)\n");
 write(multi, "sources/beta/three.md", "# Three\n");
+// The builder points the merged site at the first book's favicon; cachebust
+// needs the file to exist, as it would in a real book.
+write(multi, "sources/alpha/favicon.ico", "ICO\n");
 fs.writeFileSync(
   path.join(work, multi, "docs.json"),
   JSON.stringify([

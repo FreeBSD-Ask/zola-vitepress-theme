@@ -14,7 +14,11 @@
   <meta name="description" content="{% block description %}{{ config.description }}{% endblock %}">
   {% if canonical is defined %}<link rel="canonical" href="{{ canonical }}">{% elif current_url is defined %}<link rel="canonical" href="{{ current_url }}">{% endif %}
   {{<seo page={setting_page} section={setting_section} current_url={current_url | default(value=config.base_url)} is_404={seo_is_404} />}}
-  <link rel="icon" href="{{ get_url(path=config.extra.favicon | default(value='favicon.ico')) }}">
+  {# Browsers cache /favicon.ico for a long time and often keep the old icon
+     after a redesign even when the file changes. Cache-bust local icons so a
+     replaced favicon shows up; leave absolute URLs (CDN, data:) untouched. #}
+  {% set favicon_path = config.extra.favicon | default(value='favicon.ico') %}
+  <link rel="icon" href="{% if favicon_path is starting_with(pat="http") or favicon_path is starting_with(pat="//") or favicon_path is starting_with(pat="data:") %}{{ favicon_path }}{% else %}{{ get_url(path=favicon_path, cachebust=true) }}{% endif %}">
   {% block rss %}
   {% set page_lang = lang | default(value=config.default_language) %}
   {% set public_feed = config.extra.feed_url | default(value="") %}
@@ -24,7 +28,10 @@
   {% if public_feed and feed_probe is matching(pat=`(?i)^(?:javascript|data|vbscript|file):`) %}{% set public_feed = "" %}{% endif %}
   {% if public_feed and page_lang == config.default_language %}
   {% set feed_path = public_feed | split(pat="?") | first %}
-  <link rel="alternate" type="{% if feed_path is ending_with(pat='.json') %}application/feed+json{% elif feed_path is ending_with(pat='atom.xml') or feed_path is ending_with(pat='.atom') %}application/atom+xml{% else %}application/rss+xml{% endif %}" title="{{ config.title }}" href="{{ public_feed | safe }}">
+  {# Escape the configured URL: `| safe` let a quote in `feed_url` close the
+     href attribute and inject markup. The scheme probe above still decides
+     whether the value is rendered at all. #}
+  <link rel="alternate" type="{% if feed_path is ending_with(pat='.json') %}application/feed+json{% elif feed_path is ending_with(pat='atom.xml') or feed_path is ending_with(pat='.atom') %}application/atom+xml{% else %}application/rss+xml{% endif %}" title="{{ config.title }}" href="{{ public_feed }}">
   {% elif config.generate_feeds %}
   {% for feed in config.feed_filenames %}
   <link rel="alternate" type="{% if feed is ending_with(pat='.json') %}application/feed+json{% elif feed is ending_with(pat='atom.xml') or feed is ending_with(pat='.atom') %}application/atom+xml{% else %}application/rss+xml{% endif %}" title="{{ config.title }}" href="{{ get_url(path=feed, lang=page_lang) }}">
