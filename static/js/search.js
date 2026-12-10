@@ -262,6 +262,10 @@
       return;
     }
     emptyBox.hidden = true;
+    // Clear the busy flag left by setEmpty(loadingText); otherwise the hidden
+    // status box keeps announcing "searching" after results are on screen.
+    emptyBox.setAttribute('aria-busy', 'false');
+    emptyBox.classList.remove('is-loading');
     groupBox.hidden = false;
     footer.hidden = false;
     headingBox.textContent = headingTemplate.replace('{{searchResult}}', String(results.length));
@@ -432,6 +436,11 @@
   input.addEventListener('input', function () {
     clearBtn.disabled = !input.value;
     clearTimeout(timer);
+    // Show progress as soon as the user types, not 120 ms later when the
+    // debounce fires: that gap still painted "空空如也", which reads as
+    // "no results" for a query that is simply still loading.
+    if (input.value.trim()) setEmpty(loadingText);
+    else setEmpty(emptyText);
     timer = setTimeout(function () { search(input.value); }, 120);
   });
 

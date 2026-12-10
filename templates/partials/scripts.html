@@ -46,7 +46,14 @@
   {% endif %}
 {% endif %}
 {% if config.extra.analytics_google %}
-<script async src="https://www.googletagmanager.com/gtag/js?id={{ config.extra.analytics_google_loader | default(value=config.extra.analytics_google) | urlencode }}"></script>
+{# Zola merges theme.toml's [extra] defaults under the site's, so
+   `analytics_google_loader` is always defined (as "" when the site leaves it
+   out). Tera's `default` only fires on undefined values, not on an empty
+   string, so test the value explicitly: an unset or blank loader means "load
+   the same property we configure" and keeps the two ids in step. #}
+{% set analytics_loader = config.extra.analytics_google_loader | default(value="") %}
+{% if analytics_loader | trim == "" %}{% set analytics_loader = config.extra.analytics_google %}{% endif %}
+<script async src="https://www.googletagmanager.com/gtag/js?id={{ analytics_loader | urlencode }}"></script>
 <script>
   window.dataLayer = window.dataLayer || [];
   function gtag(){dataLayer.push(arguments);}
