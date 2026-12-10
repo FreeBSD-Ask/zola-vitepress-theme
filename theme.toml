@@ -22,7 +22,11 @@ logo_alt = ""
 logo_link = "/"
 logo_width = 24
 logo_height = 24
-favicon = "favicon.ico"
+# 主题只附带 logo.svg；默认指向 favicon.ico 会让未显式配置图标的站点
+# 在每个页面请求 404。部署方可在自己的 theme/config 里覆盖。
+favicon = "logo.svg"
+# 图标 URL 会带上 ?v=<值>；替换图标后递增此值，浏览器才会重新拉取。
+favicon_version = "2"
 # Social preview image (static/ path or absolute URL) and Open Graph locale.
 og_image = ""
 og_locale = ""
