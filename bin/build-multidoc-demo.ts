@@ -556,12 +556,15 @@ async function main() {
     const summaryLinks = fixSummaryLinks(path.join(output, "content"));
     const anchors = normalizeAnchors(path.join(output, "content"));
     const empty = softenEmptyLinks(path.join(output, "content"));
-    console.log(
-      `\nFences fixed: ${fences}; anchors: fixed ${anchors.fixed}, stripped ${anchors.stripped}, unmatched ${anchors.unmatched}; SUMMARY links fixed: ${summaryLinks}; empty links softened: ${empty}`,
-    );
-    if (anchors.samples.length) {
-      console.log("Unmatched anchor samples:");
-      for (const sample of anchors.samples) console.log(`  - ${sample}`);
+    // 汇总统计只在显式开启调试时输出；正常构建保持控制台干净。
+    if (process.env.GITBOOK_VERBOSE === "1") {
+      console.log(
+        `\nFences fixed: ${fences}; anchors: fixed ${anchors.fixed}, stripped ${anchors.stripped}, unmatched ${anchors.unmatched}; SUMMARY links fixed: ${summaryLinks}; empty links softened: ${empty}`,
+      );
+      if (anchors.samples.length) {
+        console.log("Unmatched anchor samples:");
+        for (const sample of anchors.samples) console.log(`  - ${sample}`);
+      }
     }
 
     writeSiteFiles({ output, baseUrl, themeRoot, docs, site });

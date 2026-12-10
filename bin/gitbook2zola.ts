@@ -1656,12 +1656,16 @@ async function main() {
   const summaryLinks = fixSummaryLinks(contentRoot);
   const anchors = normalizeAnchors(contentRoot);
   const empty = softenEmptyLinks(contentRoot);
-  console.log(
-    `\nPost-process: fences ${fences}; anchors fixed ${anchors.fixed}, stripped ${anchors.stripped}, unmatched ${anchors.unmatched}; SUMMARY links ${summaryLinks}; empty links ${empty}`,
-  );
-  if (anchors.samples.length) {
-    console.log("Unmatched anchor samples:");
-    for (const sample of anchors.samples) console.log(`  - ${sample}`);
+  // 统计与未匹配锚点样本默认不打印：正常构建只保留进度与告警，需要排查
+  // 旧书稿链接时设 GITBOOK_VERBOSE=1。
+  if (process.env.GITBOOK_VERBOSE === "1") {
+    console.log(
+      `\nPost-process: fences ${fences}; anchors fixed ${anchors.fixed}, stripped ${anchors.stripped}, unmatched ${anchors.unmatched}; SUMMARY links ${summaryLinks}; empty links ${empty}`,
+    );
+    if (anchors.samples.length) {
+      console.log("Unmatched anchor samples:");
+      for (const sample of anchors.samples) console.log(`  - ${sample}`);
+    }
   }
 }
 
