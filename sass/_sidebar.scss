@@ -157,10 +157,16 @@
     display: none;
   }
 
+  // 60–89rem：目录链接胶囊的外缘必须停在侧栏列的右边线上，与正文列
+  // 的 2rem 内边距相加才是可见的左间距。这里原先写
+  // `width: calc(100% + 0.875rem)` 配 `padding-right: 0`，让胶囊向右
+  // 溢出 14px 压过侧栏盒边线，于是左侧可见间距比右侧 TOC 少 14px
+  // （1280/1366 实测 50px vs 64px）。改成满宽并把这个右内边距还给
+  // 滚动容器：胶囊不再越界，左右间距在 60rem 以上任何宽度都相等。
   .VPSidebar > .nav {
     flex: 1 1 auto;
-    width: calc(100% + 0.875rem);
-    padding: 0.5rem 0 0.5rem 1.25rem;
+    width: 100%;
+    padding: 0.5rem 0.875rem 0.5rem 1.25rem;
   }
 }
 
