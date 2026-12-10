@@ -15,10 +15,12 @@
   {% if canonical is defined %}<link rel="canonical" href="{{ canonical }}">{% elif current_url is defined %}<link rel="canonical" href="{{ current_url }}">{% endif %}
   {{<seo page={setting_page} section={setting_section} current_url={current_url | default(value=config.base_url)} is_404={seo_is_404} />}}
   {# Browsers cache /favicon.ico for a long time and often keep the old icon
-     after a redesign even when the file changes. Cache-bust local icons so a
-     replaced favicon shows up; leave absolute URLs (CDN, data:) untouched. #}
+     after a redesign even when the file changes. A version query makes the
+     replacement a new URL; bump `favicon_version` when shipping a new icon.
+     Absolute URLs (CDN, data:) are used as-is. #}
   {% set favicon_path = config.extra.favicon | default(value='favicon.ico') %}
-  <link rel="icon" href="{% if favicon_path is starting_with(pat="http") or favicon_path is starting_with(pat="//") or favicon_path is starting_with(pat="data:") %}{{ favicon_path }}{% else %}{{ get_url(path=favicon_path, cachebust=true) }}{% endif %}">
+  {% set favicon_version = config.extra.favicon_version | default(value='2') %}
+  <link rel="icon" href="{% if favicon_path is starting_with(pat="http") or favicon_path is starting_with(pat="//") or favicon_path is starting_with(pat="data:") %}{{ favicon_path }}{% else %}{{ get_url(path=favicon_path) }}?v={{ favicon_version }}{% endif %}">
   {% block rss %}
   {% set page_lang = lang | default(value=config.default_language) %}
   {% set public_feed = config.extra.feed_url | default(value="") %}
