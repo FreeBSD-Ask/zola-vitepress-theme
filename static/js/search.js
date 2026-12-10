@@ -9,6 +9,7 @@
   if (!modal || !input) return;
 
   var emptyText = modal.getAttribute('data-search-empty-text') || 'No results found.';
+  var loadingText = modal.getAttribute('data-search-loading-text') || 'Searching…';
   var headingTemplate = modal.getAttribute('data-search-heading') || 'Total: {{searchResult}} search results.';
   var pagefindPath = modal.getAttribute('data-search-pagefind') || '/pagefind/pagefind.js';
 
@@ -37,8 +38,13 @@
      fragment. A common term like "FreeBSD" matches thousands of pages in the
      aggregate site, so loading them all is slow and any single failed request
      would reject the whole batch and leave the dialog empty. Fetch only the
-     first RESULT_PAGE_LIMIT pages and ignore individual failures. */
-  var RESULT_PAGE_LIMIT = 50;
+     first RESULT_PAGE_LIMIT pages and ignore individual failures.
+
+     Each result costs one fragment request, so this cap is also the request
+     budget: 50 matched "freebsd" meant 50 fragments / ~280 KB and took 4-11 s
+     to paint. 15 keeps the palette responsive and still fills the visible
+     list (the dialog scrolls well before that); deepen it later if needed. */
+  var RESULT_PAGE_LIMIT = 15;
 
   var segmenter = null;
   var pageLang = document.documentElement.lang || undefined;
@@ -241,6 +247,10 @@
     active = -1;
     emptyBox.textContent = message;
     emptyBox.hidden = false;
+    // Announce busy state so the first query, which still has to fetch the
+    // index and result fragments, reads as "working" instead of "no results".
+    emptyBox.setAttribute('aria-busy', message === loadingText ? 'true' : 'false');
+    emptyBox.classList.toggle('is-loading', message === loadingText);
     groupBox.hidden = true;
     footer.hidden = true;
     clearBtn.disabled = !input.value;
@@ -303,6 +313,9 @@
       return;
     }
     var tokens = queryTokens(text);
+    // Show progress immediately: the first query has to fetch the wasm index
+    // and one fragment per result, which took several seconds on a cold cache.
+    setEmpty(loadingText);
     loadPagefind().then(function (module) {
       var call = typeof module.debouncedSearch === 'function'
         ? module.debouncedSearch(optimizeQuery(text), {}, 300)

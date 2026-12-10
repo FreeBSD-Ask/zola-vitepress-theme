@@ -1391,6 +1391,7 @@ class Converter {
       search_label: "搜索",
       search_placeholder: "搜索文档",
       search_empty_text: "空空如也",
+      search_loading_text: "正在搜索…",
       search_heading: "共: {{searchResult}} 条结果",
       search_close: "Close search",
       search_detail: "Display detailed list",
