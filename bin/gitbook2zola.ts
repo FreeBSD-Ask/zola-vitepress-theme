@@ -160,19 +160,24 @@ function tomlInline(value: any): string {
 }
 
 function stripInlineMarkdown(text: string) {
+  // 标题里的下划线通常属于标识符（xxx_isa_probe），不能当成强调标记删掉；
+  // 先剥离链接与强调，再还原 GitBook 导出的 `\_` 等转义。
   return text
     .replace(/!\[([^\]]*)\]\([^)]*\)/g, "$1")
     .replace(/\[([^\]]*)\]\([^)]*\)/g, "$1")
-    .replace(/[*_~`]/g, "")
+    .replace(/[*~`]/g, "")
     .replace(/<[^>]+>/g, "")
+    .replace(/\\([\\`*_{}\[\]()#+\-.!])/g, "$1")
     .trim();
 }
 
 function decodeTarget(target: string) {
+  // GitBook 导出的 SUMMARY/正文常把下划线等转义成 `\_`；不还原就查不到文件。
+  const unescaped = target.replace(/\\([\\`*_{}\[\]()#+\-.!])/g, "$1");
   try {
-    return decodeURI(target);
+    return decodeURI(unescaped);
   } catch {
-    return target;
+    return unescaped;
   }
 }
 
@@ -921,7 +926,7 @@ class Converter {
 
   rewriteMarkdown(markdown: string, sourceRel: string, depth: number) {
     const dir = path.posix.dirname(posix(sourceRel));
-    const rewriteTarget = (rawTarget: string, isImage: boolean) => {
+    const rewriteTarget = (rawTarget: string, isImage: boolean): string | null => {
       const target = rawTarget.trim();
       if (!target) return rawTarget;
       if (target.startsWith("#") || target.startsWith("@/")) return rawTarget;
@@ -939,40 +944,48 @@ class Converter {
       const probe = clean.replace(/[\u0000-\u0020]+/g, "");
       if (UNSAFE_SCHEME_RE.test(probe) || (probe.toLowerCase().startsWith("data:") && !(isImage && DATA_IMAGE_RE.test(probe)))) {
         this.warn(`unsafe link skipped: ${clean} (in ${sourceRel})`);
-        return isImage ? rawTarget : "#";
+        return isImage ? null : "#";
       }
+      if (isImage && DATA_IMAGE_RE.test(probe)) return rawTarget;
       if (EXTERNAL_RE.test(clean)) return rawTarget;
 
-      const resolved = clean.startsWith("/")
-        ? posix(path.posix.normalize(clean.replace(/^\/+/, "")))
-        : posix(path.posix.normalize(path.posix.join(dir === "." ? "" : dir, clean)));
-      const resolvedAbs = resolveInside(this.source, resolved);
-      if (!resolvedAbs) {
-        this.warn(`path escapes the source directory: ${clean} (in ${sourceRel})`);
-        return rawTarget;
-      }
+      const resolveRelative = (value: string) =>
+        value.startsWith("/")
+          ? posix(path.posix.normalize(value.replace(/^\/+/, "")))
+          : posix(path.posix.normalize(path.posix.join(dir === "." ? "" : dir, value)));
 
-      if (MD_RE.test(clean)) {
-        const mapped = contentPathForSource(resolved);
-        if (fs.existsSync(resolvedAbs)) {
-          return `@/${mapped}${fragment}`;
+      let resolved = resolveRelative(clean);
+      let resolvedAbs = resolveInside(this.source, resolved);
+
+      // 书稿里把 `../.gitbook/assets/x.png` 写成比书根多一层是常见笔误；
+      // 图片回退到书根 `.gitbook/assets/x.png`，避免整张图丢失。
+      if (isImage && (!resolvedAbs || !fs.existsSync(resolvedAbs) || !fs.statSync(resolvedAbs).isFile())) {
+        const inBook = clean.replace(/^(?:\.\.\/)+/, "");
+        if (inBook !== clean) {
+          const candidate = resolveRelative(inBook);
+          const candidateAbs = resolveInside(this.source, candidate);
+          if (candidateAbs && fs.existsSync(candidateAbs) && fs.statSync(candidateAbs).isFile()) {
+            resolved = candidate;
+            resolvedAbs = candidateAbs;
+          }
         }
-        return rawTarget;
       }
 
-      const assetSource = resolved;
-      if (fs.existsSync(resolvedAbs) && fs.statSync(resolvedAbs).isFile()) {
-        if (assetSource.startsWith(".gitbook/assets/")) {
-          const rel = assetSource.slice(".gitbook/assets/".length);
-          if (this.ensureAsset(assetSource)) {
+      if (resolvedAbs && fs.existsSync(resolvedAbs) && fs.statSync(resolvedAbs).isFile()) {
+        if (MD_RE.test(resolved)) {
+          return `@/${contentPathForSource(resolved)}${fragment}`;
+        }
+        if (resolved.startsWith(".gitbook/assets/")) {
+          const rel = resolved.slice(".gitbook/assets/".length);
+          if (this.ensureAsset(resolved)) {
             return `${relativePrefix(depth)}assets/${encodePath(rel)}${fragment}`;
           }
-          return rawTarget;
+          return isImage ? null : rawTarget;
         }
-        if (this.ensureStaticFile(assetSource)) {
-          return `${relativePrefix(depth)}${encodePath(assetSource)}${fragment}`;
+        if (this.ensureStaticFile(resolved)) {
+          return `${relativePrefix(depth)}${encodePath(resolved)}${fragment}`;
         }
-        return rawTarget;
+        return isImage ? null : rawTarget;
       }
 
       if (clean.startsWith("/")) {
@@ -982,12 +995,14 @@ class Converter {
           if (this.ensurePublic(publicRel)) {
             return `${relativePrefix(depth)}${encodePath(publicRel)}${fragment}`;
           }
-          return rawTarget;
+          return isImage ? null : rawTarget;
         }
       }
 
-      if (isImage) this.warn(`unresolved image: ${clean} (in ${sourceRel})`);
-      return rawTarget;
+      // 相对链接可能指向书稿之外（跨书或站点根）。这类目标在浏览器里按
+      // 页面深度解析，转换器无从判断，保留原样即可；无法解析的图片退化
+      // 为替代文字，避免生成 404 与无意义的告警。
+      return isImage ? null : rawTarget;
     };
 
     const rewriteLine = (line: string) => {
@@ -999,27 +1014,35 @@ class Converter {
         return `\u0000CODE${inlineCode.length - 1}\u0000`;
       });
 
-      protectedLine = protectedLine.replace(/(!?\[[^\]]*\]\()([^)\s]+)(\s+"[^"]*")?\)/g, (all, prefix, target, title) => {
-        const isImage = prefix.startsWith("!");
+      protectedLine = protectedLine.replace(/(!?)\[([^\]]*)\]\(([^)\s]*)(\s+"[^"]*")?\)/g, (all, bang, alt, target, title) => {
+        const isImage = bang === "!";
         const rewritten = rewriteTarget(target, isImage);
-        return `${prefix}${rewritten}${title || ""})`;
+        // 找不到的图片退化为替代文字，比留下 404 的 <img> 更干净。
+        if (rewritten === null) return alt;
+        return `${bang}[${alt}](${rewritten}${title || ""})`;
       });
 
       protectedLine = protectedLine.replace(/^(\s*\[[^\]]+\]:\s*)(\S+)(.*)$/gm, (all, prefix, target, rest) => {
-        return `${prefix}${rewriteTarget(target, false)}${rest}`;
+        const rewritten = rewriteTarget(target, false);
+        return `${prefix}${rewritten === null ? target : rewritten}${rest}`;
       });
 
-      protectedLine = protectedLine.replace(
-        /\b(src|href)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/gi,
-        (all, attr, dq, sq, uq) => {
-          const target = String(dq ?? sq ?? uq ?? "").trim();
-          if (!target || target.startsWith("http") || target.startsWith("//") || target.startsWith("#") || target.startsWith("mailto:") || target.startsWith("@/")) {
-            return all;
+      // 只处理真正的 HTML 标签内部，避免把正文里的 `src = 值` 或 URL 里的
+      // `&src=typd` 误当成属性重写（曾产生“unresolved image: typd)”）。
+      protectedLine = protectedLine.replace(/<[^<>]+>/g, (tag) =>
+        tag.replace(
+          /\b(src|href)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/gi,
+          (all, attr, dq, sq, uq) => {
+            const target = String(dq ?? sq ?? uq ?? "").trim();
+            if (!target || target.startsWith("http") || target.startsWith("//") || target.startsWith("#") || target.startsWith("mailto:") || target.startsWith("@/")) {
+              return all;
+            }
+            const rewritten = rewriteTarget(target, attr.toLowerCase() === "src");
+            if (rewritten === null) return all;
+            const quote = dq !== undefined ? '"' : sq !== undefined ? "'" : '"';
+            return `${attr}=${quote}${rewritten}${quote}`;
           }
-          const rewritten = rewriteTarget(target, attr.toLowerCase() === "src");
-          const quote = dq !== undefined ? '"' : sq !== undefined ? "'" : '"';
-          return `${attr}=${quote}${rewritten}${quote}`;
-        }
+        )
       );
 
       return protectedLine.replace(/\u0000CODE(\d+)\u0000/g, (_, index) => inlineCode[Number(index)]);
