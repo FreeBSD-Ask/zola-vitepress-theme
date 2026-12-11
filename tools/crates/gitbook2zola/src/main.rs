@@ -15,8 +15,10 @@ use std::path::{Component, Path, PathBuf};
 use anyhow::{Context, Result};
 use clap::{Args, Parser, Subcommand, ValueEnum};
 use gitbook2zola_core::build::{
-    materialize, AssetMode, BuildError, BuildOptions, BuildReport, HtmlMode,
+    materialize, AssetMode, BuildError, BuildOptions, BuildReport, HtmlMode, LanguageBuild,
+    MultilingualBuild,
 };
+use gitbook2zola_core::langs::{parse_langs, LangSpec};
 use gitbook2zola_core::{
     parse_summary_with_options, Diagnostic, ParseOptions, ParsedSummary, Severity,
 };
@@ -381,25 +383,156 @@ fn run_build(args: BuildArgs) -> Result<i32> {
     if !source.is_dir() {
         return usage(format!("源目录不存在或不是目录: {}", source.display()));
     }
-    let summary_path = if args.summary.is_absolute() {
-        args.summary.clone()
-    } else {
-        source.join(&args.summary)
-    };
-    let summary_label = summary_label(&summary_path, &source);
+    let source_abs = fs::canonicalize(&source)
+        .with_context(|| format!("无法解析源目录: {}", source.display()))?;
+
+    // LANGS.md switches the build to a multilingual site. Each language
+    // directory has its own SUMMARY.md resolved against that directory, so the
+    // resulting keys are language-less and can be compared across languages.
+    let mut languages: Vec<ParsedLanguage> = Vec::new();
+    let mut language_diagnostics: Vec<Diagnostic> = Vec::new();
+    let mut default_language_index = 0usize;
+    let langs_path = source_abs.join("LANGS.md");
+    let multilingual_mode = langs_path.is_file();
+    if multilingual_mode {
+        let langs_real = fs::canonicalize(&langs_path)
+            .with_context(|| format!("无法解析 LANGS.md 路径: {}", langs_path.display()))?;
+        if !langs_real.starts_with(&source_abs) {
+            return unsafe_usage("LANGS.md 解析到书稿之外");
+        }
+        let langs_text = match fs::read_to_string(&langs_path) {
+            Ok(text) => text,
+            Err(error) => {
+                return report_langs_read_error(&source, error);
+            }
+        };
+        let (specs, mut diagnostics) = parse_langs(&langs_text, "LANGS.md");
+        language_diagnostics.append(&mut diagnostics);
+        if specs.is_empty() {
+            print_diagnostics(&language_diagnostics, OutputFormat::Text);
+            return usage("LANGS.md 中没有有效的语言目录");
+        }
+        let default_code = match args.lang.as_deref() {
+            Some(code) => {
+                if !specs.iter().any(|spec| spec.code == code) {
+                    print_diagnostics(&language_diagnostics, OutputFormat::Text);
+                    return usage(format!("--lang 不在 LANGS.md 中: {code}"));
+                }
+                code
+            }
+            None => specs[0].code.as_str(),
+        };
+        default_language_index = specs
+            .iter()
+            .position(|spec| spec.code == default_code)
+            .expect("selected language exists");
+
+        for spec in specs {
+            let language_root = source_abs.join(&spec.code);
+            let language_real = match fs::canonicalize(&language_root) {
+                Ok(path) => path,
+                Err(_) => {
+                    print_diagnostics(&language_diagnostics, OutputFormat::Text);
+                    return usage(format!("LANGS.md 中的语言目录不存在: {}", spec.code));
+                }
+            };
+            if !language_real.starts_with(&source_abs) || !language_real.is_dir() {
+                print_diagnostics(&language_diagnostics, OutputFormat::Text);
+                return usage(format!("语言目录不在书稿内或不是目录: {}", spec.code));
+            }
+            let summary_path = language_root.join("SUMMARY.md");
+            let summary_real = match fs::canonicalize(&summary_path) {
+                Ok(path) => path,
+                Err(_) => {
+                    print_diagnostics(&language_diagnostics, OutputFormat::Text);
+                    return usage(format!("语言目录缺少 SUMMARY.md: {}", spec.code));
+                }
+            };
+            if !summary_real.starts_with(&source_abs) {
+                print_diagnostics(&language_diagnostics, OutputFormat::Text);
+                return usage(format!("语言 SUMMARY 解析到书稿之外: {}", spec.code));
+            }
+            let label = format!("{}/SUMMARY.md", spec.code);
+            let summary_text = match fs::read_to_string(&summary_path) {
+                Ok(text) => text,
+                Err(error) => {
+                    language_diagnostics.push(Diagnostic::error(
+                        "GB005",
+                        &label,
+                        None,
+                        format!("无法读取 SUMMARY: {error}"),
+                    ));
+                    print_diagnostics(&language_diagnostics, OutputFormat::Text);
+                    println!("source: {}", source.display());
+                    println!("summary: {label}");
+                    println!(
+                        "diagnostics: {} errors, {} warnings",
+                        language_diagnostics
+                            .iter()
+                            .filter(|item| item.is_error())
+                            .count(),
+                        language_diagnostics
+                            .iter()
+                            .filter(|item| !item.is_error())
+                            .count()
+                    );
+                    return Ok(exit_code(&language_diagnostics));
+                }
+            };
+            let mut parsed = parse_summary_with_options(
+                &summary_text,
+                &ParseOptions {
+                    source_root: &language_root,
+                    summary_label: &label,
+                },
+            );
+            if parsed.groups.is_empty() {
+                parsed.diagnostics.push(Diagnostic::error(
+                    "GB008",
+                    &label,
+                    None,
+                    "SUMMARY 未产生任何有效分组",
+                ));
+            }
+            let title = summary_heading(&summary_text).unwrap_or_else(|| spec.label.clone());
+            if !parsed.groups.is_empty() {
+                let mut document = TocDocument::new(parsed.groups.clone());
+                document.book = args.book.clone();
+                document.title = Some(title.clone());
+                if let Err(error) = document.validate() {
+                    parsed.diagnostics.push(Diagnostic::error(
+                        "GB008",
+                        &label,
+                        None,
+                        format!("生成的 TOC 未通过 v1 校验: {error}"),
+                    ));
+                }
+            }
+            languages.push(ParsedLanguage {
+                spec,
+                parsed,
+                title,
+            });
+        }
+
+        // A language that could not be read still participates in the
+        // diagnostic summary; stop before writing any output.
+        let mut all_diagnostics = language_diagnostics.clone();
+        for language in &languages {
+            all_diagnostics.extend(language.parsed.diagnostics.iter().cloned());
+        }
+        if all_diagnostics.iter().any(Diagnostic::is_error) {
+            let mut summary = languages[default_language_index].parsed.clone();
+            summary.diagnostics = all_diagnostics.clone();
+            print_diagnostics(&all_diagnostics, OutputFormat::Text);
+            print_summary(&source, "LANGS.md", &summary);
+            println!("languages: {}", languages.len());
+            return Ok(exit_code(&all_diagnostics));
+        }
+    }
 
     // Same read-only boundary as `nav`: the book directory must not become a
     // parent or child of the generated site.
-    let source_abs = fs::canonicalize(&source)
-        .with_context(|| format!("无法解析源目录: {}", source.display()))?;
-    let summary_abs = fs::canonicalize(&summary_path)
-        .with_context(|| format!("无法解析 SUMMARY 路径: {}", summary_path.display()))?;
-    if !summary_abs.starts_with(&source_abs) {
-        return unsafe_usage(format!(
-            "--summary 必须位于 --source 之内: {}",
-            summary_path.display()
-        ));
-    }
     let output_abs = canonicalize_lenient(&args.output)
         .with_context(|| format!("无法解析输出路径: {}", args.output.display()))?;
     if output_abs
@@ -428,129 +561,295 @@ fn run_build(args: BuildArgs) -> Result<i32> {
             return usage(format!("--output 必须是目录: {}", args.output.display()));
         }
     }
-    let resolution_root = summary_path.parent().unwrap_or(&source);
 
-    let summary_text = match fs::read_to_string(&summary_path) {
-        Ok(text) => text,
-        Err(error) => {
-            let diagnostic = Diagnostic::error(
-                "GB005",
-                &summary_label,
-                None,
-                format!("无法读取 SUMMARY: {error}"),
-            );
-            print_diagnostics(std::slice::from_ref(&diagnostic), OutputFormat::Text);
-            println!("source: {}", source.display());
-            println!("summary: {summary_label}");
-            println!("diagnostics: 1 errors, 0 warnings");
-            println!("by code: GB005=1");
-            return Ok(1);
+    // Single-language books keep the original path: `--summary` selects the
+    // book and `--lang` only writes `default_language`.
+    let mut single: Option<(String, ParsedSummary)> = None;
+    if !multilingual_mode {
+        let summary_path = if args.summary.is_absolute() {
+            args.summary.clone()
+        } else {
+            source.join(&args.summary)
+        };
+        let summary_label = summary_label(&summary_path, &source);
+        let summary_abs = fs::canonicalize(&summary_path)
+            .with_context(|| format!("无法解析 SUMMARY 路径: {}", summary_path.display()))?;
+        if !summary_abs.starts_with(&source_abs) {
+            return unsafe_usage(format!(
+                "--summary 必须位于 --source 之内: {}",
+                summary_path.display()
+            ));
         }
-    };
-
-    let mut parsed = parse_summary_with_options(
-        &summary_text,
-        &ParseOptions {
-            source_root: resolution_root,
-            summary_label: &summary_label,
-        },
-    );
-
-    if parsed.groups.is_empty() {
-        parsed.diagnostics.push(Diagnostic::error(
-            "GB008",
-            &summary_label,
-            None,
-            "SUMMARY 未产生任何有效分组",
-        ));
-    }
-
-    let title = site_title(args.title.as_deref(), &source_abs, &parsed);
-    let mut document = TocDocument::new(parsed.groups.clone());
-    document.book = args.book.clone();
-    document.title = Some(title.clone());
-    if !parsed.groups.is_empty() {
-        if let Err(error) = document.validate() {
+        let resolution_root = summary_path.parent().unwrap_or(&source);
+        let summary_text = match fs::read_to_string(&summary_path) {
+            Ok(text) => text,
+            Err(error) => {
+                let diagnostic = Diagnostic::error(
+                    "GB005",
+                    &summary_label,
+                    None,
+                    format!("无法读取 SUMMARY: {error}"),
+                );
+                print_diagnostics(std::slice::from_ref(&diagnostic), OutputFormat::Text);
+                println!("source: {}", source.display());
+                println!("summary: {summary_label}");
+                println!("diagnostics: 1 errors, 0 warnings");
+                println!("by code: GB005=1");
+                return Ok(1);
+            }
+        };
+        let mut parsed = parse_summary_with_options(
+            &summary_text,
+            &ParseOptions {
+                source_root: resolution_root,
+                summary_label: &summary_label,
+            },
+        );
+        if parsed.groups.is_empty() {
             parsed.diagnostics.push(Diagnostic::error(
                 "GB008",
                 &summary_label,
                 None,
-                format!("生成的 TOC 未通过 v1 校验: {error}"),
+                "SUMMARY 未产生任何有效分组",
             ));
         }
+        single = Some((summary_label, parsed));
     }
 
     let mut report: Option<BuildReport> = None;
     let mut status_code = 0;
 
-    if parsed.error_count() == 0 {
-        fs::create_dir_all(&output_abs)
-            .with_context(|| format!("创建输出目录失败: {}", output_abs.display()))?;
-        // Re-check after creating the output directory: a symlink/junction
-        // could have been swapped in between the first check and the write.
-        let final_output = canonicalize_lenient(&output_abs)
-            .with_context(|| format!("无法解析输出路径: {}", output_abs.display()))?;
-        if final_output.starts_with(&source_abs) || source_abs.starts_with(&final_output) {
-            return unsafe_usage(format!(
-                "--output 不能与 --source 重叠: {}",
+    if let Some((summary_label, mut parsed)) = single {
+        let title = site_title(args.title.as_deref(), &source_abs, &parsed);
+        let mut document = TocDocument::new(parsed.groups.clone());
+        document.book = args.book.clone();
+        document.title = Some(title.clone());
+        if !parsed.groups.is_empty() {
+            if let Err(error) = document.validate() {
+                parsed.diagnostics.push(Diagnostic::error(
+                    "GB008",
+                    &summary_label,
+                    None,
+                    format!("生成的 TOC 未通过 v1 校验: {error}"),
+                ));
+            }
+        }
+        if parsed.error_count() == 0 {
+            let final_output = match create_output_dir(&output_abs, &source_abs, &args.output)? {
+                OutputSetup::Ready(path) => path,
+                OutputSetup::Exit(code) => return Ok(code),
+            };
+            let _ = args.no_git;
+
+            let options = build_options(
+                &args,
+                &source_abs,
+                &final_output,
+                base_url,
+                &title,
+                args.lang.as_deref(),
+                None,
+            );
+            match materialize(&parsed, &options) {
+                Ok(built) => report = Some(built),
+                Err(BuildError::OutputNotEmpty(_)) => {
+                    return usage(format!(
+                        "输出目录非空，必须显式 --force: {}",
+                        args.output.display()
+                    ));
+                }
+                Err(BuildError::OutputNotDirectory(_)) => {
+                    return usage(format!("--output 必须是目录: {}", args.output.display()));
+                }
+                Err(error) => {
+                    eprintln!("error: {error:#}");
+                    status_code = 1;
+                }
+            }
+        }
+
+        if let Some(built) = &report {
+            parsed.diagnostics.extend(built.diagnostics.iter().cloned());
+        }
+
+        print_diagnostics(&parsed.diagnostics, OutputFormat::Text);
+        print_summary(&source, &summary_label, &parsed);
+        if let Some(report) = &report {
+            print_build_report(report, &args.output);
+        }
+        return Ok(exit_code(&parsed.diagnostics).max(status_code));
+    }
+
+    // Multilingual build. All languages parsed successfully above.
+    let default_language = &languages[default_language_index];
+    // Zola rejects a default-language `title` that duplicates the top-level
+    // one, so the default language's SUMMARY title becomes the site title and
+    // other languages keep their own `[languages.<code>]` title.
+    let title = match args
+        .title
+        .as_deref()
+        .map(str::trim)
+        .filter(|title| !title.is_empty())
+    {
+        Some(explicit) => explicit.to_string(),
+        None => default_language.title.clone(),
+    };
+    let language_builds: Vec<LanguageBuild<'_>> = languages
+        .iter()
+        .map(|language| LanguageBuild {
+            spec: &language.spec,
+            title: &language.title,
+            parsed: &language.parsed,
+        })
+        .collect();
+    let multilingual = MultilingualBuild {
+        default: &default_language.spec.code,
+        languages: &language_builds,
+    };
+
+    let final_output = match create_output_dir(&output_abs, &source_abs, &args.output)? {
+        OutputSetup::Ready(path) => path,
+        OutputSetup::Exit(code) => return Ok(code),
+    };
+    let _ = args.no_git;
+    let options = build_options(
+        &args,
+        &source_abs,
+        &final_output,
+        base_url,
+        &title,
+        Some(&default_language.spec.code),
+        Some(&multilingual),
+    );
+    match materialize(&default_language.parsed, &options) {
+        Ok(built) => report = Some(built),
+        Err(BuildError::OutputNotEmpty(_)) => {
+            return usage(format!(
+                "输出目录非空，必须显式 --force: {}",
                 args.output.display()
             ));
         }
-
-        // P2b1 emits no Git-derived `date`/`updated`; keep accepting the flag
-        // so build scripts written for P2b2 do not change.
-        let _ = args.no_git;
-
-        let options = BuildOptions {
-            source_root: &source_abs,
-            output_dir: &final_output,
-            base_url,
-            title: &title,
-            book: args.book.as_deref(),
-            language: args.lang.as_deref(),
-            site_assets: args.site_assets.as_deref(),
-            asset_mode: args.assets.into(),
-            html_mode: args.html.into(),
-            force: args.force,
-        };
-        match materialize(&parsed, &options) {
-            Ok(built) => report = Some(built),
-            Err(BuildError::OutputNotEmpty(_)) => {
-                return usage(format!(
-                    "输出目录非空，必须显式 --force: {}",
-                    args.output.display()
-                ));
-            }
-            Err(BuildError::OutputNotDirectory(_)) => {
-                return usage(format!("--output 必须是目录: {}", args.output.display()));
-            }
-            Err(error) => {
-                eprintln!("error: {error:#}");
-                status_code = 1;
-            }
+        Err(BuildError::OutputNotDirectory(_)) => {
+            return usage(format!("--output 必须是目录: {}", args.output.display()));
+        }
+        Err(error) => {
+            eprintln!("error: {error:#}");
+            status_code = 1;
         }
     }
 
-    // Build-stage diagnostics (links, assets, unlisted pages) join the parse
-    // diagnostics so the summary and exit code see one stable list.
+    let mut all_diagnostics = language_diagnostics;
+    for language in &languages {
+        all_diagnostics.extend(language.parsed.diagnostics.iter().cloned());
+    }
     if let Some(built) = &report {
-        parsed.diagnostics.extend(built.diagnostics.iter().cloned());
+        all_diagnostics.extend(built.diagnostics.iter().cloned());
     }
+    let mut summary = default_language.parsed.clone();
+    summary.diagnostics = all_diagnostics.clone();
 
-    print_diagnostics(&parsed.diagnostics, OutputFormat::Text);
-    print_summary(&source, &summary_label, &parsed);
+    print_diagnostics(&all_diagnostics, OutputFormat::Text);
+    print_summary(&source, "LANGS.md", &summary);
+    println!("languages: {}", languages.len());
     if let Some(report) = &report {
-        println!("unlisted pages: {}", report.unlisted_pages);
-        println!(
-            "content files: {}",
-            report.pages + report.section_indexes + report.unlisted_pages
-        );
-        println!("static files: {}", report.static_files);
-        println!("generated sections: {}", report.generated_sections);
-        println!("wrote: {}", args.output.display());
+        print_build_report(report, &args.output);
     }
 
-    Ok(exit_code(&parsed.diagnostics).max(status_code))
+    Ok(exit_code(&all_diagnostics).max(status_code))
+}
+
+/// One language parsed from `LANGS.md` + `<dir>/SUMMARY.md`.
+struct ParsedLanguage {
+    spec: LangSpec,
+    parsed: ParsedSummary,
+    title: String,
+}
+
+#[allow(clippy::too_many_arguments)]
+fn build_options<'a>(
+    args: &'a BuildArgs,
+    source_abs: &'a Path,
+    output_abs: &'a Path,
+    base_url: &'a str,
+    title: &'a str,
+    language: Option<&'a str>,
+    multilingual: Option<&'a MultilingualBuild<'a>>,
+) -> BuildOptions<'a> {
+    BuildOptions {
+        source_root: source_abs,
+        output_dir: output_abs,
+        base_url,
+        title,
+        book: args.book.as_deref(),
+        language,
+        multilingual,
+        site_assets: args.site_assets.as_deref(),
+        asset_mode: args.assets.into(),
+        html_mode: args.html.into(),
+        force: args.force,
+    }
+}
+
+enum OutputSetup {
+    Ready(PathBuf),
+    Exit(i32),
+}
+
+fn create_output_dir(output_abs: &Path, source_abs: &Path, display: &Path) -> Result<OutputSetup> {
+    fs::create_dir_all(output_abs)
+        .with_context(|| format!("创建输出目录失败: {}", output_abs.display()))?;
+    // Re-check after creating the output directory: a symlink/junction could
+    // have been swapped in between the first check and the write.
+    let final_output = canonicalize_lenient(output_abs)
+        .with_context(|| format!("无法解析输出路径: {}", output_abs.display()))?;
+    if final_output.starts_with(source_abs) || source_abs.starts_with(&final_output) {
+        eprintln!(
+            "不安全输入: --output 不能与 --source 重叠: {}",
+            display.display()
+        );
+        return Ok(OutputSetup::Exit(3));
+    }
+    Ok(OutputSetup::Ready(final_output))
+}
+
+fn print_build_report(report: &BuildReport, output: &Path) {
+    println!("unlisted pages: {}", report.unlisted_pages);
+    println!(
+        "content files: {}",
+        report.pages + report.section_indexes + report.unlisted_pages
+    );
+    println!("static files: {}", report.static_files);
+    println!("generated sections: {}", report.generated_sections);
+    println!("wrote: {}", output.display());
+}
+
+fn summary_heading(summary: &str) -> Option<String> {
+    let summary = summary.strip_prefix('\u{feff}').unwrap_or(summary);
+    for line in summary.lines() {
+        let line = line.strip_suffix('\r').unwrap_or(line);
+        if let Some(title) = line.strip_prefix("# ") {
+            let title = gitbook2zola_core::parse::strip_inline_markdown(title.trim());
+            if !title.is_empty() {
+                return Some(title);
+            }
+        }
+    }
+    None
+}
+
+fn report_langs_read_error(source: &Path, error: std::io::Error) -> Result<i32> {
+    let diagnostic = Diagnostic::error(
+        "GB005",
+        "LANGS.md",
+        None,
+        format!("无法读取 LANGS.md: {error}"),
+    );
+    print_diagnostics(std::slice::from_ref(&diagnostic), OutputFormat::Text);
+    println!("source: {}", source.display());
+    println!("summary: LANGS.md");
+    println!("diagnostics: 1 errors, 0 warnings");
+    println!("by code: GB005=1");
+    Ok(1)
 }
 
 /// Resolve the site title: explicit `--title`, then the root README's first

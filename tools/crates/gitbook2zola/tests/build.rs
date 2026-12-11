@@ -43,6 +43,23 @@ fn bin() -> Command {
 }
 
 fn run_build(source: &Path, output: &Path, extra: &[&str]) -> Output {
+    let mut command = build_command(source, output);
+    command.arg("--title").arg("Fixture");
+    for arg in extra {
+        command.arg(*arg);
+    }
+    command.output().expect("run gitbook2zola build")
+}
+
+fn run_build_without_title(source: &Path, output: &Path, extra: &[&str]) -> Output {
+    let mut command = build_command(source, output);
+    for arg in extra {
+        command.arg(*arg);
+    }
+    command.output().expect("run gitbook2zola build")
+}
+
+fn build_command(source: &Path, output: &Path) -> Command {
     let mut command = bin();
     command
         .arg("build")
@@ -53,13 +70,8 @@ fn run_build(source: &Path, output: &Path, extra: &[&str]) -> Output {
         .arg("--output")
         .arg(output)
         .arg("--base-url")
-        .arg("https://example.com")
-        .arg("--title")
-        .arg("Fixture");
-    for arg in extra {
-        command.arg(*arg);
-    }
-    command.output().expect("run gitbook2zola build")
+        .arg("https://example.com");
+    command
 }
 
 fn read(path: &Path) -> String {
@@ -882,4 +894,301 @@ fn html_strict_sanitizes_scripts_and_allow_preserves_them() {
     );
     let page = read(&allow.site().join("content/_index.md"));
     assert!(page.contains("<script>alert(1)</script>"), "{page}");
+}
+
+/// Minimal `LANGS.md` book: both languages have the same structure, different
+/// titles, and their own `.gitbook/assets` tree.
+fn multilingual_book() -> Fixture {
+    Fixture::new(&[
+        ("LANGS.md", "* [简体中文](zh/)\n* [English](en/)\n"),
+        (
+            "zh/SUMMARY.md",
+            "# 中文手册\n\n\
+             * [首页](README.md)\n\n\
+             ## 指南\n\n\
+             * [指南首页](guide/index.md)\n\
+             * [甲](guide/a.md)\n",
+        ),
+        ("zh/README.md", "# 中文首页\n\n欢迎。\n"),
+        ("zh/guide/index.md", "# 指南\n\n开始。\n"),
+        (
+            "zh/guide/a.md",
+            "# 甲\n\n![图](../.gitbook/assets/pic.png)\n\n[指南](index.md)\n",
+        ),
+        ("zh/.gitbook/assets/pic.png", "png"),
+        (
+            "en/SUMMARY.md",
+            "# English Manual\n\n\
+             * [Home](README.md)\n\n\
+             ## Guide\n\n\
+             * [Guide home](guide/index.md)\n\
+             * [A](guide/a.md)\n",
+        ),
+        ("en/README.md", "# English Home\n\nWelcome.\n"),
+        ("en/guide/index.md", "# Guide\n\nStart.\n"),
+        (
+            "en/guide/a.md",
+            "# A\n\n![Pic](../.gitbook/assets/pic.png)\n\n[Guide](index.md)\n",
+        ),
+        ("en/.gitbook/assets/pic.png", "png"),
+    ])
+}
+
+fn find_toc_item<'a>(items: &'a [TocItem], key: &str) -> Option<&'a TocItem> {
+    for item in items {
+        if item.key.as_deref() == Some(key) {
+            return Some(item);
+        }
+        if let Some(children) = &item.children {
+            if let Some(found) = find_toc_item(children, key) {
+                return Some(found);
+            }
+        }
+    }
+    None
+}
+
+fn find_document_item<'a>(document: &'a TocDocument, key: &str) -> Option<&'a TocItem> {
+    document
+        .groups
+        .iter()
+        .find_map(|group| find_toc_item(&group.items, key))
+}
+
+#[test]
+fn multilingual_build_writes_translations_and_per_language_tocs() {
+    let fixture = multilingual_book();
+    let result = run_build(fixture.book(), fixture.site(), &[]);
+    assert_eq!(
+        result.status.code(),
+        Some(0),
+        "stderr: {}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    let stdout = String::from_utf8_lossy(&result.stdout);
+    assert!(stdout.contains("languages: 2"), "stdout: {stdout}");
+
+    let zh = read(&fixture.site().join("content/guide/a.md"));
+    assert!(zh.contains("title = \"甲\"\n"));
+    assert!(zh.contains("nav_key = \"guide/a.md\"\n"));
+    assert!(zh.contains("edit_path = \"zh/guide/a.md\"\n"));
+    assert!(zh.contains("prev = { title = \"指南首页\", path = \"@/guide/_index.md\" }"));
+    assert!(!zh.contains("next = "));
+    assert!(zh.contains("![图](../../assets/pic.png)"));
+    assert!(zh.contains("[指南](@/guide/_index.md)"));
+
+    let en = read(&fixture.site().join("content/guide/a.en.md"));
+    assert!(en.contains("title = \"A\"\n"));
+    assert!(en.contains("nav_key = \"guide/a.md\"\n"));
+    assert!(en.contains("edit_path = \"en/guide/a.md\"\n"));
+    assert!(en.contains("prev = { title = \"Guide home\", path = \"@/guide/_index.md\" }"));
+    assert!(!en.contains("next = "));
+    // `/en/guide/a/` sits one level deeper than `/guide/a/`.
+    assert!(en.contains("![Pic](../../../assets/pic.png)"));
+    assert!(en.contains("[Guide](@/guide/_index.md)"));
+
+    assert!(fixture.site().join("content/_index.en.md").is_file());
+    let en_root = read(&fixture.site().join("content/_index.en.md"));
+    assert!(en_root.contains("title = \"Home\"\n"));
+    assert!(en_root.contains("template = \"index.html\"\n"));
+    assert!(en_root.contains("nav_key = \"_index.md\"\n"));
+    assert!(read(&fixture.site().join("content/guide/_index.en.md"))
+        .contains("title = \"Guide home\"\n"));
+    assert!(fixture.site().join("static/assets/pic.png").is_file());
+
+    let zh_toc =
+        TocDocument::from_json_str(&read(&fixture.site().join("toc.json"))).expect("parse toc");
+    zh_toc.validate().expect("valid zh toc");
+    assert_eq!(zh_toc.title.as_deref(), Some("中文手册"));
+    assert_eq!(zh_toc.book, None);
+    let zh_a = find_document_item(&zh_toc, "guide/a.md").expect("zh guide/a");
+    assert_eq!(zh_a.path.as_deref(), Some("@/guide/a.md"));
+    assert_eq!(zh_a.title, "甲");
+
+    let en_toc = TocDocument::from_json_str(&read(&fixture.site().join("toc.en.json")))
+        .expect("parse en toc");
+    en_toc.validate().expect("valid en toc");
+    assert_eq!(en_toc.title.as_deref(), Some("English Manual"));
+    let en_a = find_document_item(&en_toc, "guide/a.md").expect("en guide/a");
+    assert_eq!(en_a.path.as_deref(), Some("@/guide/a.md"));
+    assert_eq!(en_a.title, "A");
+    assert!(
+        !fixture.site().join("toc.zh.json").exists(),
+        "the default language uses toc.json, not toc.<default>.json"
+    );
+
+    let config = read(&fixture.site().join("zola.toml"));
+    assert!(config.contains("title = \"Fixture\"\n"));
+    assert!(config.contains("default_language = \"zh\"\n"));
+    assert!(config.contains("language_names = { zh = \"简体中文\", en = \"English\" }\n"));
+    assert!(config.contains("[languages.zh]\n"));
+    assert!(config.contains("[languages.zh.translations]\nlanguage_name = \"简体中文\"\n"));
+    assert!(config.contains("[languages.en]\ntitle = \"English Manual\"\n"));
+    assert!(config.contains("[languages.en.translations]\nlanguage_name = \"English\"\n"));
+}
+
+#[test]
+fn multilingual_build_uses_default_summary_title_without_override() {
+    let fixture = multilingual_book();
+    let result = run_build_without_title(fixture.book(), fixture.site(), &[]);
+    assert_eq!(
+        result.status.code(),
+        Some(0),
+        "stderr: {}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    let config = read(&fixture.site().join("zola.toml"));
+    assert!(config.contains("title = \"中文手册\"\n"));
+    assert!(config.contains("[languages.en]\ntitle = \"English Manual\"\n"));
+}
+
+#[test]
+fn multilingual_build_supports_default_language_selection() {
+    let fixture = multilingual_book();
+    let result = run_build(fixture.book(), fixture.site(), &["--lang", "en"]);
+    assert_eq!(
+        result.status.code(),
+        Some(0),
+        "stderr: {}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+
+    let en = read(&fixture.site().join("content/guide/a.md"));
+    assert!(en.contains("title = \"A\"\n"));
+    assert!(!fixture.site().join("content/guide/a.en.md").exists());
+    let zh = read(&fixture.site().join("content/guide/a.zh.md"));
+    assert!(zh.contains("title = \"甲\"\n"));
+    // zh is now the translated language, so its URL gains `/zh/`.
+    assert!(zh.contains("![图](../../../assets/pic.png)"));
+
+    let config = read(&fixture.site().join("zola.toml"));
+    assert!(config.contains("default_language = \"en\"\n"));
+    let toc = TocDocument::from_json_str(&read(&fixture.site().join("toc.json")))
+        .expect("parse default toc");
+    assert_eq!(toc.title.as_deref(), Some("English Manual"));
+    let zh_toc = TocDocument::from_json_str(&read(&fixture.site().join("toc.zh.json")))
+        .expect("parse zh toc");
+    assert_eq!(zh_toc.title.as_deref(), Some("中文手册"));
+}
+
+#[test]
+fn multilingual_build_rejects_unknown_language_and_missing_summary() {
+    let fixture = multilingual_book();
+    let result = run_build(fixture.book(), fixture.site(), &["--lang", "fr"]);
+    assert_eq!(
+        result.status.code(),
+        Some(2),
+        "stderr: {}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    assert!(String::from_utf8_lossy(&result.stderr).contains("fr"));
+
+    let broken = Fixture::new(&[
+        ("LANGS.md", "* [简体中文](zh/)\n* [Français](fr/)\n"),
+        ("zh/SUMMARY.md", "# 中文手册\n\n* [首页](README.md)\n"),
+        ("zh/README.md", "# 中文首页\n"),
+    ]);
+    let result = run_build(broken.book(), broken.site(), &[]);
+    assert_eq!(
+        result.status.code(),
+        Some(2),
+        "stderr: {}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    assert!(String::from_utf8_lossy(&result.stderr).contains("fr"));
+    assert!(!broken.site().join("content").exists());
+}
+
+#[test]
+fn multilingual_book_slug_keeps_toc_keys_prefixed() {
+    let fixture = multilingual_book();
+    let result = run_build(fixture.book(), fixture.site(), &["--book", "demo"]);
+    assert_eq!(
+        result.status.code(),
+        Some(0),
+        "stderr: {}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+
+    assert!(!fixture.site().join("toc.json").exists());
+    assert!(fixture.site().join("toc.doc.demo.json").is_file());
+    let en_toc = TocDocument::from_json_str(&read(&fixture.site().join("toc.doc.demo.en.json")))
+        .expect("parse en toc");
+    en_toc.validate().expect("valid en toc");
+    assert_eq!(en_toc.book.as_deref(), Some("demo"));
+    assert_eq!(en_toc.title.as_deref(), Some("English Manual"));
+    let item = find_document_item(&en_toc, "demo/guide/a.md").expect("prefixed key");
+    assert_eq!(item.path.as_deref(), Some("@/demo/guide/a.md"));
+
+    let en = read(&fixture.site().join("content/demo/guide/a.en.md"));
+    assert!(en.contains("nav_key = \"demo/guide/a.md\"\n"));
+    // `/en/demo/guide/a/` -> `/demo/assets/pic.png`.
+    assert!(en.contains("![Pic](../../../../demo/assets/pic.png)"));
+    assert!(fixture.site().join("static/demo/assets/pic.png").is_file());
+}
+
+#[test]
+fn single_language_build_stays_without_language_artifacts() {
+    let fixture = sample_book();
+    let result = run_build(fixture.book(), fixture.site(), &[]);
+    assert_eq!(result.status.code(), Some(0));
+    assert!(fixture.site().join("content/guide/a.md").is_file());
+    assert!(!fixture.site().join("content/guide/a.en.md").exists());
+    assert!(!fixture.site().join("toc.en.json").exists());
+    let config = read(&fixture.site().join("zola.toml"));
+    assert!(!config.contains("[languages."), "{config}");
+    assert!(!config.contains("language_names"), "{config}");
+}
+
+#[test]
+fn multilingual_generated_site_builds_with_stock_zola() {
+    let Some(zola) = zola_binary() else {
+        eprintln!("skipping zola build check: no zola binary found");
+        return;
+    };
+
+    let fixture = multilingual_book();
+    let built = run_build(fixture.book(), fixture.site(), &[]);
+    assert_eq!(
+        built.status.code(),
+        Some(0),
+        "stderr: {}",
+        String::from_utf8_lossy(&built.stderr)
+    );
+    link_theme(fixture.site());
+
+    let output = Command::new(&zola)
+        .arg("build")
+        .current_dir(fixture.site())
+        .output()
+        .expect("run zola build");
+    assert!(
+        output.status.success(),
+        "zola build failed\nstdout: {}\nstderr: {}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+
+    assert!(fixture.site().join("public/guide/a/index.html").is_file());
+    assert!(fixture
+        .site()
+        .join("public/en/guide/a/index.html")
+        .is_file());
+    assert!(fixture.site().join("public/en/index.html").is_file());
+    assert!(fixture.site().join("public/assets/pic.png").is_file());
+
+    let en_page = read(&fixture.site().join("public/en/guide/a/index.html"));
+    assert!(
+        en_page.contains("src=\"../../../assets/pic.png\""),
+        "translated page asset URL has the wrong depth: {en_page}"
+    );
+    let zh_page = read(&fixture.site().join("public/guide/a/index.html"));
+    assert!(
+        zh_page.contains("src=\"../../assets/pic.png\""),
+        "default page asset URL changed: {zh_page}"
+    );
+    assert!(
+        zh_page.contains("/guide/a/") || zh_page.contains("is-active"),
+        "default sidebar did not render"
+    );
 }

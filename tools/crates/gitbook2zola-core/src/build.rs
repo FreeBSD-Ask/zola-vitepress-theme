@@ -19,6 +19,7 @@ use zola_toc::{TocDocument, TocGroup, TocItem};
 
 use crate::assets::{encode_path, relative_prefix, url_depth, AssetCopier};
 use crate::diagnostic::Diagnostic;
+use crate::langs::LangSpec;
 use crate::markdown::{
     first_heading, heading_ids, internal_link_anchors, rewrite_headings, rewrite_markdown,
     sanitize_raw_html, TargetRewriter,
@@ -66,6 +67,29 @@ pub enum HtmlMode {
     Allow,
 }
 
+/// One language of a `LANGS.md` multilingual build.
+#[derive(Debug, Clone, Copy)]
+pub struct LanguageBuild<'a> {
+    pub spec: &'a LangSpec,
+    /// Title from the language's `SUMMARY.md` first H1, or its LANGS label.
+    pub title: &'a str,
+    /// SUMMARY resolved against `<source>/<spec.code>/`.
+    pub parsed: &'a ParsedSummary,
+}
+
+/// Multilingual plan for [`materialize`].
+///
+/// `languages` keeps LANGS.md order, default language included. Entry
+/// `parsed` summaries are resolved against their own language directory, so
+/// their keys are already language-less; `materialize` only adds the book
+/// slug and the translation filename suffix.
+#[derive(Debug, Clone, Copy)]
+pub struct MultilingualBuild<'a> {
+    /// Language code selected by `--lang`, or the first LANGS entry.
+    pub default: &'a str,
+    pub languages: &'a [LanguageBuild<'a>],
+}
+
 /// Options for [`materialize`]. Paths must already be absolute and checked
 /// against the book directory by the caller.
 #[derive(Debug, Clone, Copy)]
@@ -77,6 +101,8 @@ pub struct BuildOptions<'a> {
     pub book: Option<&'a str>,
     /// Default language written to `zola.toml`. `None` keeps Zola's `en`.
     pub language: Option<&'a str>,
+    /// `LANGS.md` plan. `None` keeps the single-language output byte-stable.
+    pub multilingual: Option<&'a MultilingualBuild<'a>>,
     /// Optional directory with site-level `logo.svg` and `favicon.ico`.
     pub site_assets: Option<&'a Path>,
     pub asset_mode: AssetMode,
@@ -129,6 +155,8 @@ pub enum BuildError {
     UnsafePath(String),
     #[error("生成的 TOC 未通过 v1 校验: {0}")]
     InvalidToc(String),
+    #[error("多语言计划缺少默认语言: {0}")]
+    MissingDefaultLanguage(String),
 }
 
 /// Write a stock Zola site for `parsed` into `options.output_dir`.
@@ -158,58 +186,105 @@ pub fn materialize(
     })?;
 
     let mut diagnostics: Vec<Diagnostic> = Vec::new();
-    let dir_meta = prefix_dir_meta(directory_metadata(&parsed.groups), &prefix);
-    let ordered = ordered_entries(parsed);
 
-    // Imported pages, keyed by lowercase content path so the same page cannot
-    // be emitted twice (README.md and index.md in one directory, A.md/a.md on
-    // a case-insensitive filesystem).
-    let mut used_keys: BTreeMap<String, String> = BTreeMap::new();
+    // Languages are processed default first so the default SUMMARY defines the
+    // stable page weights; every other language is emitted as a Zola
+    // translation at the same logical key.
+    let runs = language_runs(parsed, options)?;
+    let default_run = runs
+        .iter()
+        .find(|run| run.is_default)
+        .ok_or_else(|| BuildError::MissingDefaultLanguage("LANGS.md".to_string()))?;
+    let default_dir_meta = prefix_dir_meta(directory_metadata(&parsed.groups), &prefix);
+    let mut dir_metas: BTreeMap<String, BTreeMap<String, DirMeta>> = BTreeMap::new();
+    let mut weights_by_logical: BTreeMap<String, usize> = BTreeMap::new();
+
+    // Imported pages, keyed by lowercase physical content path so the same file
+    // cannot be emitted twice. Translations reuse the logical key but get a
+    // distinct `.<lang>.md` suffix, so they are compared by target path.
+    let mut used_physical: BTreeMap<String, String> = BTreeMap::new();
     let mut tasks: Vec<PageTask> = Vec::new();
+    let mut default_listed_count = 0usize;
 
-    for entry in &ordered {
-        let key = format!("{prefix}{}", entry.key);
-        if let Some(existing) = used_keys.get(&key.to_lowercase()) {
-            diagnostics.push(Diagnostic::error(
-                "GB007",
-                &entry.source_rel,
-                None,
-                format!("内容路径大小写冲突（{existing} 与 {key}），已跳过后者"),
-            ));
-            continue;
+    for run in &runs {
+        let source_prefix = source_prefix(run.dir);
+        let lang_key = language_key(run);
+        let dir_meta = if run.is_default {
+            default_dir_meta.clone()
+        } else {
+            let mut meta = prefix_dir_meta(directory_metadata(&run.parsed.groups), &prefix);
+            for (dir, value) in &default_dir_meta {
+                meta.entry(dir.clone()).or_insert_with(|| value.clone());
+            }
+            meta
+        };
+        dir_metas.insert(lang_key.clone(), dir_meta);
+
+        let task_start = tasks.len();
+        for entry in ordered_entries(run.parsed) {
+            let key = format!("{prefix}{}", entry.key);
+            let physical_key = if run.is_default {
+                key.clone()
+            } else {
+                with_lang_suffix(&key, run.code)
+            };
+            let source_rel = format!("{source_prefix}{}", entry.source_rel);
+            if let Some(existing) = used_physical.get(&physical_key.to_lowercase()) {
+                diagnostics.push(Diagnostic::error(
+                    "GB007",
+                    &source_rel,
+                    None,
+                    format!("内容路径大小写冲突（{existing} 与 {physical_key}），已跳过后者"),
+                ));
+                continue;
+            }
+            used_physical.insert(physical_key.to_lowercase(), physical_key.clone());
+
+            // Default-language order is authoritative: translated pages keep
+            // the same weight even when their SUMMARY lists them differently.
+            let weight = match weights_by_logical.get(&key) {
+                Some(weight) => *weight,
+                None => {
+                    let next = weights_by_logical.len() + 1;
+                    weights_by_logical.insert(key.clone(), next);
+                    next
+                }
+            };
+
+            tasks.push(PageTask {
+                title: entry.title.clone(),
+                key: key.clone(),
+                physical_key,
+                source_rel,
+                lang: translation_lang(run),
+                lang_dir: if run.dir.is_empty() {
+                    None
+                } else {
+                    Some(run.dir.to_string())
+                },
+                depth: page_depth(&entry.key, options.book.is_some(), !run.is_default),
+                weight,
+                is_index: is_index_key(&key),
+                listed: true,
+                prev: None,
+                next: None,
+            });
         }
-        used_keys.insert(key.to_lowercase(), key.clone());
-        tasks.push(PageTask {
-            title: entry.title.clone(),
-            key: key.clone(),
-            source_rel: entry.source_rel.clone(),
-            weight: tasks.len() + 1,
-            is_index: is_index_key(&key),
-            listed: true,
-            prev: None,
-            next: None,
-        });
+        // One pager per language: translations only pair with their own
+        // language's neighbours, never with the default-language sequence.
+        assign_pager(&mut tasks[task_start..]);
+        if run.is_default {
+            default_listed_count = tasks.len();
+        }
     }
 
-    // Set the pager from SUMMARY order, exactly as P2b1 did.
-    let pager: Vec<(String, String)> = tasks
+    // Pages missing from SUMMARY.md are imported from the default language
+    // only; guessing a translation for every language would invent content.
+    let all_markdown = walk_markdown(options.source_root, default_run.dir, &mut diagnostics)?;
+    let default_source_prefix = source_prefix(default_run.dir);
+    let listed_sources: BTreeSet<String> = ordered_entries(default_run.parsed)
         .iter()
-        .map(|task| (task.title.clone(), format!("@/{}", task.key)))
-        .collect();
-    for (index, task) in tasks.iter_mut().enumerate() {
-        if index > 0 {
-            task.prev = Some(pager[index - 1].clone());
-        }
-        if index + 1 < pager.len() {
-            task.next = Some(pager[index + 1].clone());
-        }
-    }
-
-    let listed_total = tasks.len();
-    let all_markdown = walk_markdown(options.source_root, &mut diagnostics)?;
-    let listed_sources: BTreeSet<String> = ordered
-        .iter()
-        .map(|entry| entry.source_rel.to_lowercase())
+        .map(|entry| format!("{default_source_prefix}{}", entry.source_rel).to_lowercase())
         .collect();
 
     let mut unlisted_pages = 0usize;
@@ -218,6 +293,9 @@ pub fn materialize(
             continue;
         }
         if is_summary_file(source_rel) {
+            continue;
+        }
+        if options.multilingual.is_some() && is_langs_file(source_rel) {
             continue;
         }
         if is_license_file(source_rel) {
@@ -229,8 +307,10 @@ pub fn materialize(
             ));
             continue;
         }
-        let content_key = format!("{prefix}{}", content_path_for_source(source_rel));
-        if let Some(existing) = used_keys.get(&content_key.to_lowercase()) {
+        let logical_source = strip_dir_prefix(source_rel, default_run.dir);
+        let inner_key = content_path_for_source(logical_source);
+        let content_key = format!("{prefix}{inner_key}");
+        if let Some(existing) = used_physical.get(&content_key.to_lowercase()) {
             diagnostics.push(Diagnostic::error(
                 "GB004",
                 source_rel,
@@ -239,7 +319,7 @@ pub fn materialize(
             ));
             continue;
         }
-        used_keys.insert(content_key.to_lowercase(), content_key.clone());
+        used_physical.insert(content_key.to_lowercase(), content_key.clone());
 
         let raw = read_source(options.source_root, source_rel)?;
         let body = strip_front_matter(&raw);
@@ -250,23 +330,35 @@ pub fn materialize(
             title
         };
         unlisted_pages += 1;
+        let is_index = is_index_key(&content_key);
         tasks.push(PageTask {
             title,
             key: content_key.clone(),
+            physical_key: content_key,
             source_rel: source_rel.clone(),
-            weight: listed_total + unlisted_pages,
-            is_index: is_index_key(&content_key),
+            lang: None,
+            lang_dir: if default_run.dir.is_empty() {
+                None
+            } else {
+                Some(default_run.dir.to_string())
+            },
+            depth: page_depth(&inner_key, options.book.is_some(), false),
+            weight: default_listed_count + unlisted_pages,
+            is_index,
             listed: false,
             prev: None,
             next: None,
         });
     }
 
-    // Static files: the full asset tree, public/, and brand files first; body
-    // rewriting may copy more files on demand.
+    // Static files: the asset trees, public/, and brand files first; body
+    // rewriting may copy more files on demand. Translations share `static/`.
     let mut assets = AssetCopier::new(options.source_root, &static_dir);
     if options.asset_mode == AssetMode::All {
         assets.copy_book_assets()?;
+        for run in &runs {
+            assets.copy_book_assets_under(run.dir)?;
+        }
     }
     assets.copy_public()?;
     assets.copy_brand_files()?;
@@ -274,17 +366,25 @@ pub fn materialize(
         copy_site_assets(site_assets, &static_dir)?;
     }
 
-    let mut page_index = CaseIndex::default();
+    // Page indexes are per language: a link inside `en/` must never resolve a
+    // French or default-language source path by accident.
+    let mut page_indexes: BTreeMap<String, CaseIndex> = BTreeMap::new();
     for task in &tasks {
-        page_index.insert(&task.source_rel);
+        page_indexes
+            .entry(task.lang_key())
+            .or_default()
+            .insert(&task.source_rel);
     }
-    page_index.finalize();
+    for index in page_indexes.values_mut() {
+        index.finalize();
+    }
     let file_index = build_file_index(options.source_root)?;
+    let asset_prefix = prefix.clone();
 
     let mut pages = 0usize;
     let mut section_indexes = 0usize;
-    let mut heading_map: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
-    let mut anchor_links: Vec<(String, String, Option<String>, String)> = Vec::new();
+    let mut heading_map: BTreeMap<(String, String), BTreeSet<String>> = BTreeMap::new();
+    let mut anchor_links: Vec<AnchorLink> = Vec::new();
     for task in &tasks {
         if task.listed {
             if task.is_index {
@@ -296,13 +396,20 @@ pub fn materialize(
 
         let raw = read_source(options.source_root, &task.source_rel)?;
         let body = strip_front_matter(&raw);
+        let lang_key = task.lang_key();
+        let page_index = page_indexes.get(&lang_key).ok_or_else(|| {
+            BuildError::InvalidToc(format!("页面没有可用的同语言索引: {}", task.source_rel))
+        })?;
         let mut rewriter = PageLinkRewriter::new(
             &file_index,
-            &page_index,
+            page_index,
             &mut assets,
             &task.source_rel,
-            url_depth(&task.key),
+            task.depth,
             body.line_offset,
+            task.lang_dir.as_deref(),
+            options.book,
+            &asset_prefix,
         );
         let body_text = if options.html_mode == HtmlMode::Strict {
             sanitize_raw_html(body.text)
@@ -311,9 +418,15 @@ pub fn materialize(
         };
         let rewritten = rewrite_markdown(&body_text, &mut rewriter);
         let numbered = rewrite_headings(&rewritten);
-        heading_map.insert(task.key.clone(), heading_ids(&numbered));
+        heading_map.insert((lang_key.clone(), task.key.clone()), heading_ids(&numbered));
         for (target, anchor) in internal_link_anchors(&numbered) {
-            anchor_links.push((task.source_rel.clone(), task.key.clone(), target, anchor));
+            anchor_links.push(AnchorLink {
+                source: task.source_rel.clone(),
+                lang: lang_key.clone(),
+                current_key: task.key.clone(),
+                target,
+                anchor,
+            });
         }
         let (mut page_diagnostics, error) = rewriter.finish();
         diagnostics.append(&mut page_diagnostics);
@@ -321,24 +434,25 @@ pub fn materialize(
             return Err(error);
         }
 
-        let target = content_path(&content_dir, &task.key)?;
+        let target = content_path(&content_dir, &task.physical_key)?;
         create_parent(&target)?;
-        let front_matter = task_front_matter(task, &dir_meta);
+        let dir_meta = dir_metas.get(&lang_key).unwrap_or(&default_dir_meta);
+        let front_matter = task_front_matter(task, dir_meta);
         write_generated(&target, &front_matter, numbered.trim_start())?;
     }
 
-    // Cross-page anchor validation (GB003). The anchor is kept in the body;
-    // the diagnostic tells the author to fix the heading/link rather than
-    // silently emitting a dead fragment.
-    for (source, current_key, target, anchor) in anchor_links {
-        let key = target.as_deref().unwrap_or(&current_key);
-        if let Some(ids) = heading_map.get(key) {
-            if !ids.contains(&anchor) {
+    // Cross-page anchor validation (GB003), scoped to one language. The anchor
+    // is kept in the body; the diagnostic tells the author to fix the
+    // heading/link rather than silently emitting a dead fragment.
+    for link in anchor_links {
+        let key = link.target.as_deref().unwrap_or(&link.current_key);
+        if let Some(ids) = heading_map.get(&(link.lang, key.to_string())) {
+            if !ids.contains(&link.anchor) {
                 diagnostics.push(Diagnostic::warning(
                     "GB003",
-                    &source,
+                    &link.source,
                     None,
-                    format!("锚点 #{anchor} 在 {key} 中不存在"),
+                    format!("锚点 #{} 在 {key} 中不存在", link.anchor),
                 ));
             }
         }
@@ -349,35 +463,64 @@ pub fn materialize(
     let diagnostics = asset_diagnostics;
     let static_files = assets.static_files();
 
-    let task_keys: Vec<&str> = tasks.iter().map(|task| task.key.as_str()).collect();
     let mut generated_sections = 0usize;
-    for dir in required_dirs(&task_keys) {
-        let key = format!("{dir}/_index.md");
-        if used_keys.contains_key(&key.to_lowercase()) {
-            continue;
+    for run in &runs {
+        let lang_key = language_key(run);
+        let dir_meta = dir_metas.get(&lang_key).unwrap_or(&default_dir_meta);
+        let task_keys: Vec<&str> = tasks
+            .iter()
+            .filter(|task| task.lang_key() == lang_key)
+            .map(|task| task.key.as_str())
+            .collect();
+        for dir in required_dirs(&task_keys) {
+            let key = format!("{dir}/_index.md");
+            let physical_key = if run.is_default {
+                key.clone()
+            } else {
+                with_lang_suffix(&key, run.code)
+            };
+            if used_physical.contains_key(&physical_key.to_lowercase()) {
+                continue;
+            }
+            let target = content_path(&content_dir, &physical_key)?;
+            create_parent(&target)?;
+            let title = dir_meta
+                .get(&dir)
+                .map(|meta| meta.title.clone())
+                .unwrap_or_else(|| dir.rsplit('/').next().unwrap_or(&dir).to_string());
+            let weight = dir_meta.get(&dir).map_or(999, |meta| meta.weight);
+            let front_matter = synthetic_section_front_matter(&title, &key, weight);
+            write_generated(&target, &front_matter, "")?;
+            generated_sections += 1;
         }
-        let target = content_path(&content_dir, &key)?;
-        create_parent(&target)?;
-        let title = dir_meta
-            .get(&dir)
-            .map(|meta| meta.title.clone())
-            .unwrap_or_else(|| dir.rsplit('/').next().unwrap_or(&dir).to_string());
-        let weight = dir_meta.get(&dir).map_or(999, |meta| meta.weight);
-        let front_matter = synthetic_section_front_matter(&title, &key, weight);
-        write_generated(&target, &front_matter, "")?;
-        generated_sections += 1;
     }
 
     // Zola renders the site root with `index.html`; keep an explicit root
     // section even when the book has no root README so the theme's home route
     // always exists. In multi-book mode the site root belongs to the
     // aggregator, so the book root lives at `content/<slug>/_index.md`.
-    if options.book.is_none() && !used_keys.contains_key("_index.md") {
-        let target = content_path(&content_dir, "_index.md")?;
-        create_parent(&target)?;
-        let front_matter = root_section_front_matter(options.title);
-        write_generated(&target, &front_matter, "")?;
-        generated_sections += 1;
+    if options.book.is_none() {
+        for run in &runs {
+            let key = "_index.md";
+            let physical_key = if run.is_default {
+                key.to_string()
+            } else {
+                with_lang_suffix(key, run.code)
+            };
+            if used_physical.contains_key(&physical_key.to_lowercase()) {
+                continue;
+            }
+            let target = content_path(&content_dir, &physical_key)?;
+            create_parent(&target)?;
+            let title = if run.is_default {
+                options.title
+            } else {
+                run.title
+            };
+            let front_matter = root_section_front_matter(title);
+            write_generated(&target, &front_matter, "")?;
+            generated_sections += 1;
+        }
     }
 
     write_toc(parsed, options)?;
@@ -397,16 +540,159 @@ pub fn materialize(
     })
 }
 
+/// One language of a materialization run.
+struct LanguageRun<'a> {
+    code: &'a str,
+    title: &'a str,
+    parsed: &'a ParsedSummary,
+    dir: &'a str,
+    is_default: bool,
+}
+
+/// Default language first, then the remaining LANGS.md order.
+fn language_runs<'a>(
+    parsed: &'a ParsedSummary,
+    options: &'a BuildOptions<'a>,
+) -> Result<Vec<LanguageRun<'a>>, BuildError> {
+    let Some(multilingual) = options.multilingual else {
+        return Ok(vec![LanguageRun {
+            code: "",
+            title: options.title,
+            parsed,
+            dir: "",
+            is_default: true,
+        }]);
+    };
+
+    let default = multilingual
+        .languages
+        .iter()
+        .find(|language| language.spec.code == multilingual.default)
+        .ok_or_else(|| BuildError::MissingDefaultLanguage(multilingual.default.to_string()))?;
+    let mut runs = Vec::with_capacity(multilingual.languages.len());
+    runs.push(LanguageRun {
+        code: &default.spec.code,
+        title: default.title,
+        parsed,
+        dir: &default.spec.code,
+        is_default: true,
+    });
+    for language in multilingual.languages {
+        if language.spec.code != multilingual.default {
+            runs.push(LanguageRun {
+                code: &language.spec.code,
+                title: language.title,
+                parsed: language.parsed,
+                dir: &language.spec.code,
+                is_default: false,
+            });
+        }
+    }
+    Ok(runs)
+}
+
+/// Language bucket for pager, indexes and heading maps. The default language
+/// uses the empty key so single-language output keeps the same shape.
+fn language_key(run: &LanguageRun<'_>) -> String {
+    if run.is_default {
+        String::new()
+    } else {
+        run.code.to_string()
+    }
+}
+
+fn translation_lang(run: &LanguageRun<'_>) -> Option<String> {
+    if run.is_default {
+        None
+    } else {
+        Some(run.code.to_string())
+    }
+}
+
+fn source_prefix(dir: &str) -> String {
+    if dir.is_empty() {
+        String::new()
+    } else {
+        format!("{dir}/")
+    }
+}
+
+fn strip_dir_prefix<'a>(path: &'a str, dir: &str) -> &'a str {
+    if dir.is_empty() {
+        return path;
+    }
+    path.strip_prefix(dir)
+        .and_then(|rest| rest.strip_prefix('/'))
+        .unwrap_or(path)
+}
+
+/// `guide/a.md` in a translated language becomes `guide/a.<lang>.md`.
+fn with_lang_suffix(key: &str, lang: &str) -> String {
+    match key.strip_suffix(".md") {
+        Some(stem) => format!("{stem}.{lang}.md"),
+        None => key.to_string(),
+    }
+}
+
+/// Depth of the rendered URL below the site root.
+///
+/// The language prefix and the book slug are both URL path segments, so each
+/// adds one `../` to the asset-relative prefix. `url_depth` already counts the
+/// book prefix because callers pass the logical key without it.
+fn page_depth(inner_key: &str, book: bool, translated: bool) -> usize {
+    url_depth(inner_key) + usize::from(book) + usize::from(translated)
+}
+
+fn assign_pager(tasks: &mut [PageTask]) {
+    let pager: Vec<(String, String)> = tasks
+        .iter()
+        .map(|task| (task.title.clone(), format!("@/{}", task.key)))
+        .collect();
+    for (index, task) in tasks.iter_mut().enumerate() {
+        if index > 0 {
+            task.prev = Some(pager[index - 1].clone());
+        }
+        if index + 1 < pager.len() {
+            task.next = Some(pager[index + 1].clone());
+        }
+    }
+}
+
 #[derive(Debug, Clone)]
 struct PageTask {
     title: String,
+    /// Logical content key without language suffix or language directory.
     key: String,
+    /// File written under `content/`; translated pages carry `.<lang>.md`.
+    physical_key: String,
+    /// Source path relative to the book root, including the language directory.
     source_rel: String,
+    /// `None` for the default language, `Some(code)` for translations.
+    lang: Option<String>,
+    /// Language directory used to strip `@/` targets; `None` when the book has
+    /// no LANGS.md.
+    lang_dir: Option<String>,
+    /// Number of `../` needed to reach the site root from the page URL.
+    depth: usize,
     weight: usize,
     is_index: bool,
     listed: bool,
     prev: Option<(String, String)>,
     next: Option<(String, String)>,
+}
+
+impl PageTask {
+    fn lang_key(&self) -> String {
+        self.lang.clone().unwrap_or_default()
+    }
+}
+
+struct AnchorLink {
+    source: String,
+    lang: String,
+    current_key: String,
+    target: Option<String>,
+    anchor: String,
 }
 
 fn ordered_entries(parsed: &ParsedSummary) -> Vec<&PageEntry> {
@@ -636,23 +922,68 @@ fn push_prev_next(
 }
 
 fn write_toc(parsed: &ParsedSummary, options: &BuildOptions<'_>) -> Result<(), BuildError> {
-    let mut groups = parsed.groups.clone();
-    if let Some(book) = options.book {
-        prefix_toc(&mut groups, book);
+    let Some(multilingual) = options.multilingual else {
+        let mut groups = parsed.groups.clone();
+        if let Some(book) = options.book {
+            prefix_toc(&mut groups, book);
+        }
+        let filename = match options.book {
+            Some(book) => format!("toc.doc.{book}.json"),
+            None => "toc.json".to_string(),
+        };
+        return write_toc_document(&groups, options, options.title, &filename);
+    };
+
+    for language in multilingual.languages {
+        let mut groups = language.parsed.groups.clone();
+        if let Some(book) = options.book {
+            prefix_toc(&mut groups, book);
+        }
+        let filename = match options.book {
+            Some(book) => format!("toc.doc.{book}.{}.json", language.spec.code),
+            None if language.spec.code == multilingual.default => "toc.json".to_string(),
+            None => format!("toc.{}.json", language.spec.code),
+        };
+        write_toc_document(&groups, options, language.title, &filename)?;
     }
-    let mut document = TocDocument::new(groups);
+
+    // Multi-book sites keep a language-less default TOC as a fallback for the
+    // theme's candidate order; the site-level `toc.json` belongs to the
+    // aggregator and must not be written here.
+    if let Some(book) = options.book {
+        let default = multilingual
+            .languages
+            .iter()
+            .find(|language| language.spec.code == multilingual.default)
+            .ok_or_else(|| BuildError::MissingDefaultLanguage(multilingual.default.to_string()))?;
+        let mut groups = default.parsed.groups.clone();
+        prefix_toc(&mut groups, book);
+        write_toc_document(
+            &groups,
+            options,
+            default.title,
+            &format!("toc.doc.{book}.json"),
+        )?;
+    }
+
+    Ok(())
+}
+
+fn write_toc_document(
+    groups: &[TocGroup],
+    options: &BuildOptions<'_>,
+    title: &str,
+    filename: &str,
+) -> Result<(), BuildError> {
+    let mut document = TocDocument::new(groups.to_vec());
     document.book = options.book.map(str::to_string);
-    document.title = Some(options.title.to_string());
+    document.title = Some(title.to_string());
     document
         .validate()
         .map_err(|error| BuildError::InvalidToc(error.to_string()))?;
     let json = document
         .to_json_pretty()
         .map_err(|error| BuildError::InvalidToc(error.to_string()))?;
-    let filename = match options.book {
-        Some(book) => format!("toc.doc.{book}.json"),
-        None => "toc.json".to_string(),
-    };
     let path = options.output_dir.join(filename);
     fs::write(&path, json.as_bytes()).map_err(|source| BuildError::Write {
         path: path.display().to_string(),
@@ -703,7 +1034,11 @@ fn write_zola_config(options: &BuildOptions<'_>) -> Result<(), BuildError> {
     config.push_str("title = ");
     config.push_str(&toml_string(options.title));
     config.push('\n');
-    if let Some(language) = options.language {
+    let default_language = options
+        .multilingual
+        .map(|multilingual| multilingual.default)
+        .or(options.language);
+    if let Some(language) = default_language {
         config.push_str("default_language = ");
         config.push_str(&toml_string(language));
         config.push('\n');
@@ -741,6 +1076,24 @@ fn write_zola_config(options: &BuildOptions<'_>) -> Result<(), BuildError> {
     // The theme hides the search UI unless the site opts in. `build.sh` runs
     // Pagefind after `zola build`, so the two settings stay in lockstep.
     config.push_str("\n[extra]\npagefind = true\n");
+    if let Some(multilingual) = options.multilingual {
+        // The theme's switcher reads `extra.language_names`; `[translations]`
+        // only exists for non-default languages in `config.languages`, so the
+        // default language's display name must live here too.
+        let names = multilingual
+            .languages
+            .iter()
+            .map(|language| {
+                format!(
+                    "{} = {}",
+                    toml_key(&language.spec.code),
+                    toml_string(&language.spec.label)
+                )
+            })
+            .collect::<Vec<_>>()
+            .join(", ");
+        config.push_str(&format!("language_names = {{ {names} }}\n"));
+    }
     if options
         .site_assets
         .is_some_and(|dir| dir.join("logo.svg").is_file())
@@ -754,11 +1107,42 @@ fn write_zola_config(options: &BuildOptions<'_>) -> Result<(), BuildError> {
         config.push_str("favicon = \"favicon.ico\"\n");
     }
 
+    if let Some(multilingual) = options.multilingual {
+        for language in multilingual.languages {
+            let code = &language.spec.code;
+            config.push_str(&format!("\n[languages.{code}]\n"));
+            // Zola rejects a default-language `title` that duplicates the
+            // top-level one; the default language uses the site title there.
+            if code != multilingual.default {
+                config.push_str(&format!("title = {}\n", toml_string(language.title)));
+            }
+            config.push_str(&format!(
+                "\n[languages.{code}.translations]\nlanguage_name = {}\n",
+                toml_string(&language.spec.label)
+            ));
+        }
+    }
+
     let path = options.output_dir.join("zola.toml");
     fs::write(&path, config.as_bytes()).map_err(|source| BuildError::Write {
         path: path.display().to_string(),
         source,
     })
+}
+
+/// TOML bare keys accept ASCII letters, digits, `_` and `-`; every language
+/// code matches that set, but quoting is a cheap safeguard against future
+/// validation drift.
+fn toml_key(value: &str) -> String {
+    if !value.is_empty()
+        && value
+            .chars()
+            .all(|character| character.is_ascii_alphanumeric() || matches!(character, '_' | '-'))
+    {
+        value.to_string()
+    } else {
+        toml_string(value)
+    }
 }
 
 fn write_build_script(output_dir: &Path) -> Result<(), BuildError> {
@@ -849,6 +1233,31 @@ fn prepare_output(output: &Path, force: bool) -> Result<(), BuildError> {
     if force {
         for name in GENERATED_ENTRIES {
             remove_generated(&output.join(name))?;
+        }
+        // `toc.<lang>.json` and `toc.doc.<slug>.<lang>.json` are generated too;
+        // leaving a stale language file behind would switch the site to an old
+        // sidebar after the LANGS list changes.
+        remove_generated_tocs(output)?;
+    }
+    Ok(())
+}
+
+fn remove_generated_tocs(output: &Path) -> Result<(), BuildError> {
+    let entries = fs::read_dir(output).map_err(|source| BuildError::Write {
+        path: output.display().to_string(),
+        source,
+    })?;
+    for entry in entries {
+        let entry = entry.map_err(|source| BuildError::Write {
+            path: output.display().to_string(),
+            source,
+        })?;
+        let name = entry.file_name();
+        let Some(name) = name.to_str() else {
+            continue;
+        };
+        if name.starts_with("toc.") && name.ends_with(".json") {
+            remove_generated(&entry.path())?;
         }
     }
     Ok(())
@@ -1017,6 +1426,11 @@ fn is_summary_file(source_rel: &str) -> bool {
     file.eq_ignore_ascii_case("summary.md")
 }
 
+fn is_langs_file(source_rel: &str) -> bool {
+    let file = source_rel.rsplit('/').next().unwrap_or(source_rel);
+    file.eq_ignore_ascii_case("langs.md")
+}
+
 fn is_license_file(source_rel: &str) -> bool {
     let file = source_rel.rsplit('/').next().unwrap_or(source_rel);
     let upper = file.to_uppercase();
@@ -1051,14 +1465,17 @@ pub fn toml_string(value: &str) -> String {
 // Markdown discovery
 // ---------------------------------------------------------------------------
 
-/// Sorted, depth-first list of Markdown files in the book.
+/// Sorted, depth-first list of Markdown files in the book, optionally starting
+/// at `start_rel` (a language directory) while returning paths relative to the
+/// book root.
 fn walk_markdown(
     root: &Path,
+    start_rel: &str,
     diagnostics: &mut Vec<Diagnostic>,
 ) -> Result<Vec<String>, BuildError> {
     let root_real = canonical_root(root)?;
     let mut files = Vec::new();
-    walk_markdown_dir(root, &root_real, "", diagnostics, &mut files)?;
+    walk_markdown_dir(root, &root_real, start_rel, diagnostics, &mut files)?;
     Ok(files)
 }
 
@@ -1323,11 +1740,18 @@ struct PageLinkRewriter<'a, 'b> {
     dir: String,
     depth: usize,
     line_offset: usize,
+    /// Language directory stripped from `@/` targets (`None` without LANGS).
+    lang_dir: Option<String>,
+    /// Multi-book slug prefixed to `@/` targets and static URLs.
+    book: Option<String>,
+    /// Book slug plus `/` for static URLs, or an empty string.
+    asset_prefix: String,
     diagnostics: Vec<Diagnostic>,
     error: Option<BuildError>,
 }
 
 impl<'a, 'b> PageLinkRewriter<'a, 'b> {
+    #[allow(clippy::too_many_arguments)]
     fn new(
         file_index: &'a CaseIndex,
         page_index: &'a CaseIndex,
@@ -1335,6 +1759,9 @@ impl<'a, 'b> PageLinkRewriter<'a, 'b> {
         source_rel: &str,
         depth: usize,
         line_offset: usize,
+        lang_dir: Option<&str>,
+        book: Option<&str>,
+        asset_prefix: &str,
     ) -> Self {
         Self {
             file_index,
@@ -1344,6 +1771,9 @@ impl<'a, 'b> PageLinkRewriter<'a, 'b> {
             dir: parent_dir(source_rel),
             depth,
             line_offset,
+            lang_dir: lang_dir.map(str::to_string),
+            book: book.map(str::to_string),
+            asset_prefix: asset_prefix.to_string(),
             diagnostics: Vec::new(),
             error: None,
         }
@@ -1473,8 +1903,9 @@ impl<'a, 'b> PageLinkRewriter<'a, 'b> {
                     let actual_rel = actual.strip_prefix("public/").unwrap_or(public_rel);
                     if self.assets.ensure_public_file(actual_rel)? {
                         return Ok(Some(format!(
-                            "{}{}{}",
+                            "{}{}{}{}",
                             relative_prefix(self.depth),
+                            self.asset_prefix,
                             encode_path(actual_rel),
                             fragment
                         )));
@@ -1490,8 +1921,9 @@ impl<'a, 'b> PageLinkRewriter<'a, 'b> {
                     );
                     if self.assets.ensure_public_file(actual_rel)? {
                         return Ok(Some(format!(
-                            "{}{}{}",
+                            "{}{}{}{}",
                             relative_prefix(self.depth),
+                            self.asset_prefix,
                             encode_path(actual_rel),
                             fragment
                         )));
@@ -1528,14 +1960,24 @@ impl<'a, 'b> PageLinkRewriter<'a, 'b> {
         line: usize,
     ) -> Result<Option<String>, BuildError> {
         match self.page_index.lookup(resolved) {
-            CaseLookup::Exact(actual) => Ok(Some(page_url(&actual, fragment))),
+            CaseLookup::Exact(actual) => Ok(Some(page_url(
+                &actual,
+                fragment,
+                self.lang_dir.as_deref(),
+                self.book.as_deref(),
+            ))),
             CaseLookup::Normalized(actual) => {
                 self.warn(
                     "GB007",
                     line,
                     format!("页面链接大小写已按磁盘文件名归一化: {resolved} → {actual}"),
                 );
-                Ok(Some(page_url(&actual, fragment)))
+                Ok(Some(page_url(
+                    &actual,
+                    fragment,
+                    self.lang_dir.as_deref(),
+                    self.book.as_deref(),
+                )))
             }
             CaseLookup::Ambiguous(candidates) => {
                 self.error(
@@ -1560,13 +2002,12 @@ impl<'a, 'b> PageLinkRewriter<'a, 'b> {
     }
 
     fn copy_asset(&mut self, actual: &str, fragment: &str) -> Result<Option<String>, BuildError> {
-        let lower = actual.to_ascii_lowercase();
-        if lower.starts_with(".gitbook/assets/") {
-            let relative = &actual[".gitbook/assets/".len()..];
+        if let Some(relative) = asset_relative(actual, self.lang_dir.is_some()) {
             if self.assets.ensure_asset(actual, relative)? {
                 return Ok(Some(format!(
-                    "{}assets/{}{}",
+                    "{}{}assets/{}{}",
                     relative_prefix(self.depth),
+                    self.asset_prefix,
                     encode_path(relative),
                     fragment
                 )));
@@ -1575,8 +2016,9 @@ impl<'a, 'b> PageLinkRewriter<'a, 'b> {
         }
         if self.assets.ensure_book_file(actual)? {
             return Ok(Some(format!(
-                "{}{}{}",
+                "{}{}{}{}",
                 relative_prefix(self.depth),
+                self.asset_prefix,
                 encode_path(actual),
                 fragment
             )));
@@ -1629,8 +2071,38 @@ impl TargetRewriter for PageLinkRewriter<'_, '_> {
     }
 }
 
-fn page_url(source_rel: &str, fragment: &str) -> String {
-    format!("@/{}{}", content_path_for_source(source_rel), fragment)
+fn page_url(
+    source_rel: &str,
+    fragment: &str,
+    lang_dir: Option<&str>,
+    book: Option<&str>,
+) -> String {
+    let inner = lang_dir
+        .and_then(|dir| source_rel.strip_prefix(dir))
+        .and_then(|rest| rest.strip_prefix('/'))
+        .unwrap_or(source_rel);
+    let prefix = book.map(|book| format!("{book}/")).unwrap_or_default();
+    format!("@/{prefix}{}{}", content_path_for_source(inner), fragment)
+}
+
+/// Relative path inside a `.gitbook/assets` directory.
+///
+/// The book-root tree is always recognized. In multilingual mode a language
+/// directory's own tree (`zh/.gitbook/assets/pic.png` → `pic.png`) is also
+/// shared under `static/assets/`; single-language builds keep the previous
+/// behavior for nested `.gitbook/assets` directories.
+fn asset_relative(actual: &str, nested: bool) -> Option<&str> {
+    let lower = actual.to_ascii_lowercase();
+    if lower.starts_with(".gitbook/assets/") {
+        return Some(&actual[".gitbook/assets/".len()..]);
+    }
+    if !nested {
+        return None;
+    }
+    let marker = "/.gitbook/assets/";
+    lower
+        .find(marker)
+        .map(|index| &actual[index + marker.len()..])
 }
 
 /// Normalize a POSIX path; leading `..` segments escape the book and yield
@@ -1805,5 +2277,42 @@ mod tests {
         ambiguous.finalize();
         assert!(matches!(ambiguous.lookup("a.md"), CaseLookup::Exact(_)));
         assert!(matches!(ambiguous.lookup("q.md"), CaseLookup::Missing));
+    }
+
+    #[test]
+    fn page_depth_counts_language_and_book_prefixes() {
+        assert_eq!(page_depth("_index.md", false, false), 0);
+        assert_eq!(page_depth("guide/a.md", false, false), 2);
+        assert_eq!(page_depth("guide/a.md", false, true), 3);
+        assert_eq!(page_depth("guide/a.md", true, false), 3);
+        assert_eq!(page_depth("guide/a.md", true, true), 4);
+        assert_eq!(page_depth("guide/_index.md", true, true), 3);
+    }
+
+    #[test]
+    fn asset_relative_handles_root_and_language_trees() {
+        assert_eq!(
+            asset_relative(".gitbook/assets/pic.png", false),
+            Some("pic.png")
+        );
+        assert_eq!(asset_relative("guide/pic.png", false), None);
+        assert_eq!(
+            asset_relative("zh/.gitbook/assets/pic.png", true),
+            Some("pic.png")
+        );
+        assert_eq!(
+            asset_relative("zh/.gitbook/assets/deep/pic.png", true),
+            Some("deep/pic.png")
+        );
+        assert_eq!(asset_relative("zh/.gitbook/assets/pic.png", false), None);
+    }
+
+    #[test]
+    fn with_lang_suffix_keeps_the_md_extension_last() {
+        assert_eq!(with_lang_suffix("guide/a.md", "en"), "guide/a.en.md");
+        assert_eq!(
+            with_lang_suffix("guide/_index.md", "zh-Hans"),
+            "guide/_index.zh-Hans.md"
+        );
     }
 }

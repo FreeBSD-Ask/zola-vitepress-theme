@@ -11,6 +11,14 @@ use regex::Regex;
 
 use crate::diagnostic::Diagnostic;
 
+/// Maximum list nesting kept from SUMMARY.md.
+///
+/// The tree is walked recursively by resolution, validation, serialization
+/// and the theme templates, so an adversarial SUMMARY with tens of thousands
+/// of indentation levels would overflow the stack. Real GitBook navigation
+/// stays far below this; deeper entries are dropped with one `GB008`.
+const MAX_DEPTH: usize = 64;
+
 /// A parsed SUMMARY before link resolution.
 #[derive(Debug, Clone, Default)]
 pub struct RawSummary {
@@ -70,6 +78,7 @@ pub fn parse(summary: &str, diagnostic_path: &str) -> (RawSummary, Vec<Diagnosti
     let mut in_fence = false;
     let mut fence_marker = ' ';
     let mut fence_len = 0usize;
+    let mut depth_limit_warned = false;
 
     for (index, raw_line) in summary.lines().enumerate() {
         let line_no = index + 1;
@@ -158,14 +167,6 @@ pub fn parse(summary: &str, diagnostic_path: &str) -> (RawSummary, Vec<Diagnosti
             (strip_inline_markdown(body), None)
         };
 
-        let node_index = arena.len();
-        arena.push(ArenaNode {
-            title,
-            target,
-            line: line_no,
-            children: Vec::new(),
-        });
-
         while let Some(&(top_indent, _)) = stack.last() {
             if indent <= top_indent {
                 stack.pop();
@@ -173,6 +174,27 @@ pub fn parse(summary: &str, diagnostic_path: &str) -> (RawSummary, Vec<Diagnosti
                 break;
             }
         }
+
+        if stack.len() >= MAX_DEPTH {
+            if !depth_limit_warned {
+                depth_limit_warned = true;
+                diagnostics.push(Diagnostic::warning(
+                    "GB008",
+                    diagnostic_path,
+                    Some(line_no),
+                    format!("SUMMARY 嵌套超过 {MAX_DEPTH} 层，更深的条目已丢弃"),
+                ));
+            }
+            continue;
+        }
+
+        let node_index = arena.len();
+        arena.push(ArenaNode {
+            title,
+            target,
+            line: line_no,
+            children: Vec::new(),
+        });
 
         if let Some(&(_, parent)) = stack.last() {
             arena[parent].children.push(node_index);
@@ -436,5 +458,25 @@ mod tests {
         let (_, diagnostics) = parse(summary, "SUMMARY.md");
         assert_eq!(diagnostics.len(), 1);
         assert_eq!(diagnostics[0].code, "GB008");
+    }
+
+    #[test]
+    fn nesting_is_capped_at_max_depth() {
+        let mut summary = String::new();
+        for depth in 0..(MAX_DEPTH + 5) {
+            summary.push_str(&"\t".repeat(depth + 1));
+            summary.push_str(&format!("* [N{depth}](n{depth}.md)\n"));
+        }
+        let (raw, diagnostics) = parse(&summary, "SUMMARY.md");
+        assert_eq!(diagnostics.len(), 1);
+        assert_eq!(diagnostics[0].code, "GB008");
+
+        let mut nodes = 1;
+        let mut node = &raw.groups[0].items[0];
+        while let Some(child) = node.children.first() {
+            nodes += 1;
+            node = child;
+        }
+        assert_eq!(nodes, MAX_DEPTH);
     }
 }

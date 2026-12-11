@@ -56,6 +56,20 @@ impl<'a> AssetCopier<'a> {
         self.copy_tree_if_dir(".gitbook/assets", "assets")
     }
 
+    /// Copy `<prefix>/.gitbook/assets` into the shared `static/assets/` tree.
+    ///
+    /// Multilingual books sometimes keep a separate asset tree per language;
+    /// all of them are published under the site-level `assets/` URL so a page
+    /// in `/fr/...` can reuse the same relative prefix as the default language.
+    pub fn copy_book_assets_under(&mut self, prefix: &str) -> Result<(), BuildError> {
+        let source_rel = if prefix.is_empty() {
+            ".gitbook/assets".to_string()
+        } else {
+            format!("{prefix}/.gitbook/assets")
+        };
+        self.copy_tree_if_dir(&source_rel, "assets")
+    }
+
     /// Copy `public/` onto `static/` (so `/pic.png` works).
     pub fn copy_public(&mut self) -> Result<(), BuildError> {
         self.copy_tree_if_dir("public", "")

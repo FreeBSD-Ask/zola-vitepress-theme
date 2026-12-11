@@ -15,6 +15,7 @@
 pub mod assets;
 pub mod build;
 pub mod diagnostic;
+pub mod langs;
 pub mod markdown;
 pub mod parse;
 pub mod resolve;
