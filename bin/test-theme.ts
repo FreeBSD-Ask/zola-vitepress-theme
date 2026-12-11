@@ -12,6 +12,7 @@
  */
 import fs from "node:fs";
 import path from "node:path";
+import { normalizeAnchors } from "./lib/content-fixes";
 
 const root = path.dirname(path.dirname(Bun.fileURLToPath(import.meta.url)));
 const work = path.join(root, ".cache", "theme-tests");
@@ -207,6 +208,28 @@ check("unsafe sidebar href is dropped", !a.includes("javascript:alert(document.d
 const notFound = page(site, "404.html");
 check("404 tab-bypass link is dropped", notFound.includes("返回首页") && !notFound.includes("java\tscript:") && !notFound.includes("javascript:"));
 
+// `sidebar_toc` and the chapter key become part of a load_data path. A value
+// with `..` must not read files above the site root.
+write(site, "secret.json", JSON.stringify({
+  groups: [{ title: "TRAVERSAL-SECRET", items: [{ title: "LEAKED", path: "@/guide/a.md", key: "guide/a" }] }]
+}));
+write(site, "content/guide/c.md", `+++
+title = "C"
+template = "page.html"
+weight = 3
+[extra]
+nav_key = "guide/c"
+sidebar_toc = "../../secret"
++++
+# C
+`);
+build(site);
+const c = page(site, "guide/c/index.html");
+check(
+  "sidebar_toc cannot traverse outside the site root",
+  !c.includes("TRAVERSAL-SECRET") && !c.includes("LEAKED")
+);
+
 /* -------------------------------------------------------------------------
  * Fixture: a site with a single logo. VitePress uses one logo for both
  * themes; the dark-mode rule must not hide it when no dark variant exists.
@@ -222,6 +245,7 @@ generate_feeds = false
 site_title = "One Logo"
 logo = "logo.svg"
 pagefind = false
+feed_url = "https://example.com/feed\\\"><script>alert('feed-quote')</script>"
 `);
 write(oneLogo, "static/logo.svg", '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1 1"></svg>\n');
 write(oneLogo, "content/_index.md", `+++
@@ -234,6 +258,11 @@ linkTheme(oneLogo);
 build(oneLogo);
 const oneLogoHome = page(oneLogo, "index.html");
 check("single logo is not hidden by dark mode", oneLogoHome.includes('class="VPImage logo"') && !oneLogoHome.includes("VPImage logo light") && !oneLogoHome.includes("VPImage logo dark"));
+check(
+  "feed_url quotes cannot break out of the link tag",
+  !oneLogoHome.includes("<script>alert('feed-quote')</script>") &&
+    oneLogoHome.includes("&quot;&gt;&lt;script&gt;")
+);
 
 /* -------------------------------------------------------------------------
  * Fixture: TOC v1 multi-book (`toc.doc.<slug>.<lang>.json`) with `.md` keys.
@@ -348,6 +377,141 @@ check("bare toc key still matches a .md nav_key", v1Legacy.includes('aria-curren
 check("other book shows only its own sidebar", v1Other.includes("Other Page") && !v1Other.includes("Book Page"));
 check("root falls back to toc.json", v1Root.includes("Global Home"));
 check("empty site_title falls back to config.title", v1Root.includes('<span dir="auto">V1</span>'));
+
+/* -------------------------------------------------------------------------
+ * Fixture: chapter-level sidebar (`toc.doc.<book>.<chapter>.json`) for very
+ * large books. Pages inside a chapter must load that chapter's toc instead of
+ * the whole book; the volume index must keep the book-level toc.
+ * ----------------------------------------------------------------------- */
+const chapterToc = "chapter-toc";
+write(chapterToc, "zola.toml", `base_url = "http://example.com/"
+title = "Chapter TOC"
+compile_sass = false
+theme = "${themeName}"
+generate_feeds = false
+
+[extra]
+site_title = ""
+pagefind = false
+`);
+write(chapterToc, "content/_index.md", `+++
+title = "Chapter TOC"
+template = "index.html"
++++
+# Chapter TOC
+`);
+write(chapterToc, "content/v1/_index.md", `+++
+title = "Volume One"
+template = "section.html"
+sort_by = "weight"
+weight = 1
+[extra]
+nav_key = "v1"
++++
+# Volume One
+`);
+write(chapterToc, "content/v1/c1/_index.md", `+++
+title = "Chapter One"
+template = "section.html"
+sort_by = "weight"
+weight = 1
+[extra]
+nav_key = "v1/c1"
++++
+# Chapter One
+`);
+write(chapterToc, "content/v1/c1/p1.md", `+++
+title = "Page One"
+template = "page.html"
+weight = 1
+[extra]
+nav_key = "v1/c1/p1.md"
+sidebar_toc = "v1.c1.s1"
++++
+# Page One
+`);
+write(chapterToc, "content/v1/c2/_index.md", `+++
+title = "Chapter Two"
+template = "section.html"
+sort_by = "weight"
+weight = 2
+[extra]
+nav_key = "v1/c2"
++++
+# Chapter Two
+`);
+write(chapterToc, "content/v1/c2/p2.md", `+++
+title = "Page Two"
+template = "page.html"
+weight = 1
+[extra]
+nav_key = "v1/c2/p2.md"
++++
+# Page Two
+`);
+write(chapterToc, "toc.doc.v1.json", JSON.stringify({
+  groups: [{
+    title: "Book Level",
+    keys: ["v1"],
+    items: [{ title: "Volume One", path: "@/v1/_index.md", key: "v1", keys: ["v1"] }]
+  }]
+}, null, 2) + "\n");
+write(chapterToc, "toc.doc.v1.c1.json", JSON.stringify({
+  groups: [{
+    title: "Chapter One Sidebar",
+    keys: ["v1/c1", "v1/c1/p1"],
+    items: [{ title: "Page One", path: "@/v1/c1/p1.md", key: "v1/c1/p1", keys: ["v1/c1/p1"] }]
+  }]
+}, null, 2) + "\n");
+write(chapterToc, "toc.doc.v1.c1.s1.json", JSON.stringify({
+  groups: [{
+    title: "Section One Sidebar",
+    keys: ["v1/c1/p1"],
+    items: [{ title: "Page One", path: "@/v1/c1/p1.md", key: "v1/c1/p1", keys: ["v1/c1/p1"] }]
+  }]
+}, null, 2) + "\n");
+write(chapterToc, "toc.doc.v1.c2.json", JSON.stringify({
+  groups: [{
+    title: "Chapter Two Sidebar",
+    keys: ["v1/c2", "v1/c2/p2"],
+    items: [{ title: "Page Two", path: "@/v1/c2/p2.md", key: "v1/c2/p2" }]
+  }]
+}, null, 2) + "\n");
+// A CJK directory name must keep working: the traversal guard only rejects
+// path separators, not non-ASCII chapter keys.
+write(chapterToc, "content/v1/中2/_index.md", `+++
+title = "中二"
+template = "section.html"
+sort_by = "weight"
+weight = 3
+[extra]
+nav_key = "v1/中2"
++++
+# 中二
+`);
+write(chapterToc, "toc.doc.v1.中2.json", JSON.stringify({
+  groups: [{
+    title: "CJK Chapter Sidebar",
+    keys: ["v1/中2"],
+    items: [{ title: "中二", path: "@/v1/中2/_index.md", key: "v1/中2" }]
+  }]
+}, null, 2) + "\n");
+linkTheme(chapterToc);
+build(chapterToc);
+const ctPage = page(chapterToc, "v1/c1/p1/index.html");
+const ctSibling = page(chapterToc, "v1/c2/p2/index.html");
+const ctVolume = page(chapterToc, "v1/index.html");
+const ctChapter = page(chapterToc, "v1/c1/index.html");
+check("chapter toc wins for pages inside the chapter", ctSibling.includes("Chapter Two Sidebar") && !ctSibling.includes("Book Level"));
+check("chapter toc wins for the chapter index", ctChapter.includes("Chapter One Sidebar") && !ctChapter.includes("Book Level"));
+check("volume index keeps the book-level toc", ctVolume.includes("Book Level") && !ctVolume.includes("Chapter One Sidebar"));
+check("chapter toc marks the active page", ctSibling.includes('aria-current="page"'));
+check("sidebar_toc overrides the chapter toc for one page", ctPage.includes("Section One Sidebar") && !ctPage.includes("Chapter One Sidebar"));
+check("sibling page keeps its own chapter toc", ctSibling.includes("Chapter Two Sidebar"));
+check(
+  "CJK chapter directory still gets its chapter toc",
+  page(chapterToc, "v1/中2/index.html").includes("CJK Chapter Sidebar")
+);
 
 /* -------------------------------------------------------------------------
  * Fixture: multilingual sidebar with missing translations. `toc.fr.json`
@@ -515,6 +679,39 @@ check(
   "expected logo.svg and favicon.ico under static/",
 );
 
+// Deeply nested SUMMARYs are recursive in tocGroups() and the sidebar template;
+// the converter must cap the tree instead of overflowing the stack.
+const deep = "deep";
+let deepSummary = "# Deep\n";
+for (let i = 0; i < 70; i++) {
+  deepSummary += `${"  ".repeat(i + 1)}* [N${i}](n${i}.md)\n`;
+  write(deep, `src/n${i}.md`, `# N${i}\n`);
+}
+write(deep, "src/SUMMARY.md", deepSummary);
+const deepOut = path.join(work, deep, "out");
+const deepResult = run([
+  process.execPath,
+  path.join(root, "bin", "gitbook2zola.ts"),
+  "--source", path.join(work, deep, "src"),
+  "--output", deepOut,
+  "--base-url", "https://example.com",
+  "--no-git"
+], root);
+const tocDepth = (items: any[], depth = 1): number =>
+  items.reduce((max, item) => Math.max(max, depth, tocDepth(item.children ?? [], depth + 1)), 0);
+const deepToc = fs.existsSync(path.join(deepOut, "toc.json"))
+  ? JSON.parse(fs.readFileSync(path.join(deepOut, "toc.json"), "utf8"))
+  : { groups: [] };
+const deepMax = deepToc.groups.reduce(
+  (max: number, group: any) => Math.max(max, tocDepth(group.items ?? [])),
+  0
+);
+check(
+  "converter caps SUMMARY nesting instead of overflowing",
+  deepResult.code === 0 && deepMax > 0 && deepMax <= 64 && deepResult.err.includes("nesting exceeds"),
+  `depth=${deepMax} code=${deepResult.code}`
+);
+
 const langs = "langs";
 write(langs, "src/LANGS.md", "* [Evil](../evil/)\n");
 write(langs, "src/en/SUMMARY.md", "# En\n\n* [Home](README.md)\n");
@@ -542,6 +739,49 @@ const guardResult = run([
   "--no-git"
 ], root);
 check("converter refuses to delete its source", guardResult.code !== 0 && fs.existsSync(path.join(work, guard, "keep.txt")));
+
+const themeGuard = "theme-guard";
+const fakeTheme = path.join(work, themeGuard, "theme");
+fs.mkdirSync(path.join(fakeTheme, "bin"), { recursive: true });
+fs.writeFileSync(path.join(fakeTheme, "theme.toml"), "name = \"fake\"\n");
+fs.writeFileSync(path.join(fakeTheme, "bin", "marker.sh"), "marker\n");
+write(themeGuard, "src/SUMMARY.md", "# T\n\n* [Home](README.md)\n");
+write(themeGuard, "src/README.md", "# T\n");
+const themeGuardResult = run([
+  process.execPath,
+  path.join(root, "bin", "gitbook2zola.ts"),
+  "--source", path.join(work, themeGuard, "src"),
+  "--output", path.join(fakeTheme, "bin"),
+  "--theme-path", fakeTheme,
+  "--force",
+  "--no-git"
+], root);
+check(
+  "converter refuses to clear a theme source directory",
+  themeGuardResult.code !== 0 && fs.existsSync(path.join(fakeTheme, "bin", "marker.sh")),
+  themeGuardResult.err.trim()
+);
+
+const multiGuard = "multi-guard";
+const fakeTheme2 = path.join(work, multiGuard, "theme");
+fs.mkdirSync(path.join(fakeTheme2, "sass"), { recursive: true });
+fs.writeFileSync(path.join(fakeTheme2, "sass", "marker.scss"), "marker\n");
+write(multiGuard, "sources/book/SUMMARY.md", "# T\n\n* [Home](README.md)\n");
+write(multiGuard, "sources/book/README.md", "# T\n");
+write(multiGuard, "docs.json", JSON.stringify([{ slug: "book", dir: "book", title: "T", repo: "owner/repo" }]));
+const multiGuardResult = run([
+  process.execPath,
+  path.join(root, "bin", "build-multidoc-demo.ts"),
+  "--sources", path.join(work, multiGuard, "sources"),
+  "--output", path.join(fakeTheme2, "sass"),
+  "--theme-path", fakeTheme2,
+  "--config", path.join(work, multiGuard, "docs.json")
+], root);
+check(
+  "multi-doc builder refuses to clear a theme source directory",
+  multiGuardResult.code !== 0 && fs.existsSync(path.join(fakeTheme2, "sass", "marker.scss")),
+  multiGuardResult.err.trim()
+);
 
 // Symlinks are rejected on platforms where the test could create one.
 try {
@@ -631,6 +871,45 @@ try {
 } catch {
   console.log("skip public symlink fixture (platform does not allow creating links)");
 }
+
+/* -------------------------------------------------------------------------
+ * Post-processing must tolerate malformed percent escapes in book links and
+ * must not let the output audit read files outside the build directory.
+ * ----------------------------------------------------------------------- */
+const fixes = "fixes";
+write(fixes, "content/a.md", "# A\n\n[bad](b.md#%)\n\n[also-bad](%E0%A4%A)\n");
+let fixesCrash = "";
+try {
+  normalizeAnchors(path.join(work, fixes, "content"));
+} catch (error) {
+  fixesCrash = String(error);
+}
+check("malformed percent escapes do not crash anchor normalization", fixesCrash === "", fixesCrash);
+
+const auditBad = "audit-bad";
+write(auditBad, "zola.toml", 'base_url = "http://example.com/"\n');
+write(auditBad, "host.html", "<!doctype html><html><body>host</body></html>\n");
+write(
+  auditBad,
+  "public/index.html",
+  '<!doctype html><html><body><a href="../host.html">leak</a><img src="http://[bad" alt="bad"></body></html>\n'
+);
+const auditBadRun = run([
+  process.execPath,
+  path.join(root, "bin", "audit-build.ts"),
+  path.join(work, auditBad, "public"),
+  `--config=${path.join(work, auditBad, "zola.toml")}`
+], root);
+check(
+  "output audit rejects links that escape the site directory",
+  auditBadRun.code === 1 && auditBadRun.err.includes("链接目标不存在：../host.html"),
+  auditBadRun.err.trim()
+);
+check(
+  "output audit reports malformed external URLs instead of crashing",
+  auditBadRun.code === 1 && auditBadRun.err.includes("无法解析的地址"),
+  auditBadRun.err.trim()
+);
 
 if (failures) {
   console.error(`\n${failures} test(s) failed`);

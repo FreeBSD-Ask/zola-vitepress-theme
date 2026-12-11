@@ -16,8 +16,6 @@ on:
 
 permissions:
   contents: read
-  pages: write
-  id-token: write
 
 concurrency:
   group: pages
@@ -26,6 +24,8 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     steps:
       - name: 统一新仓库默认分支名
         # actions/checkout 内部会执行裸 git init，未配置时 Git 会打印
@@ -58,8 +58,11 @@ jobs:
         run: |
           # 站点图标已从书稿仓库移到聚合站仓库统一维护；
           # 转换器只识别书稿根目录的图标，这里先取回再转换。
-          cp site-assets/static/logo.svg book/logo.svg
-          cp site-assets/static/favicon.ico book/favicon.ico
+          # 先删掉书稿里的同名条目：git 可以提交符号链接，直接 cp 会顺着
+          # 目标链接写入运行器上的其他文件。
+          rm -rf -- book/logo.svg book/favicon.ico
+          cp -- site-assets/static/logo.svg book/logo.svg
+          cp -- site-assets/static/favicon.ico book/favicon.ico
 
       - name: Install Zola
         uses: taiki-e/install-action@ddbdb3c12fbe943b2930a6348dda5ca57d70454f # v2.90.18
@@ -123,6 +126,9 @@ jobs:
   deploy:
     needs: build
     runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}

@@ -69,6 +69,14 @@ const DATA_IMAGE_RE = /^data:image\//i;
 const SAFE_LANG_RE = /^[A-Za-z0-9][A-Za-z0-9_-]*$/;
 const MD_RE = /\.md$/i;
 
+/**
+ * Maximum SUMMARY nesting. The tree is walked recursively by tocGroups() and
+ * by the theme's sidebar template, so an adversarial SUMMARY with tens of
+ * thousands of indentation levels would overflow the call stack. Mirrors
+ * MAX_DEPTH in the Rust importer; deeper entries are dropped with a warning.
+ */
+const MAX_SUMMARY_DEPTH = 64;
+
 /** Resolve `rel` under `root`, or return null when it escapes the directory. */
 function resolveInside(root: string, rel: string) {
   const base = path.resolve(root);
@@ -188,12 +196,13 @@ function encodePath(p: string) {
     .join("/");
 }
 
-function parseSummary(summary: string): NavGroup[] {
+function parseSummary(summary: string, warn?: (message: string) => void): NavGroup[] {
   const groups: NavGroup[] = [];
   let current: NavGroup = { title: "", items: [] };
   groups.push(current);
   const stack: Array<{ indent: number; item: NavItem }> = [];
   let inFence = false;
+  let depthWarned = false;
 
   const lines = summary.split(/\r?\n/);
   for (const line of lines) {
@@ -239,6 +248,13 @@ function parseSummary(summary: string): NavGroup[] {
 
     while (stack.length && indent <= stack[stack.length - 1].indent) {
       stack.pop();
+    }
+    if (stack.length >= MAX_SUMMARY_DEPTH) {
+      if (!depthWarned) {
+        depthWarned = true;
+        warn?.(`SUMMARY nesting exceeds ${MAX_SUMMARY_DEPTH} levels; deeper entries dropped`);
+      }
+      continue;
     }
     if (stack.length) {
       stack[stack.length - 1].item.children.push(item);
@@ -519,7 +535,7 @@ class Converter {
       throw new Error(`SUMMARY.md not found in ${this.source}`);
     }
     const summary = fs.readFileSync(summaryPath, "utf8");
-    this.groups = parseSummary(summary);
+    this.groups = parseSummary(summary, (message) => this.warn(message));
     if (!this.groups.length) throw new Error("SUMMARY.md contains no navigation items");
 
     this.prepareOutput();
@@ -564,7 +580,7 @@ class Converter {
     if (!fs.existsSync(summaryPath)) {
       throw new Error(`SUMMARY.md not found in ${def.dir}`);
     }
-    this.groups = parseSummary(fs.readFileSync(summaryPath, "utf8"));
+    this.groups = parseSummary(fs.readFileSync(summaryPath, "utf8"), (message) => this.warn(message));
     if (!this.groups.length) throw new Error("SUMMARY.md contains no navigation items");
 
     this.prepareOutput();
@@ -591,7 +607,7 @@ class Converter {
     const allMdSet = new Set(allMd.map(posix));
     const groups = isDefault
       ? this.groups
-      : parseSummary(fs.readFileSync(path.join(root, "SUMMARY.md"), "utf8"));
+      : parseSummary(fs.readFileSync(path.join(root, "SUMMARY.md"), "utf8"), (message) => this.warn(message));
     this.langGroups.set(lang.code, groups);
 
     const addRecord = (sourceRel: string, logicalRel: string, title: string, group: NavGroup, item: NavItem) => {
@@ -1620,6 +1636,19 @@ async function main() {
   }
   if (themePath && (output === themePath || isSameOrInside(themePath, output))) {
     console.error(`Output directory must not contain the theme: ${output}`);
+    process.exit(1);
+  }
+  // A `demo/` inside the theme checkout is fine, but `--force` must never
+  // clear one of the theme's own source trees (bin/, templates/, …).
+  const THEME_SOURCE_DIRS = [
+    ".github", "bin", "content", "docs", "licenses", "presets",
+    "sass", "schema", "static", "templates", "themes", "tools",
+  ];
+  if (
+    themePath &&
+    THEME_SOURCE_DIRS.some((dir) => isSameOrInside(output, path.join(themePath, dir)))
+  ) {
+    console.error(`Output directory must not be inside a theme source directory: ${output}`);
     process.exit(1);
   }
   const themeName = String(args.theme || "zola-vitepress-theme");

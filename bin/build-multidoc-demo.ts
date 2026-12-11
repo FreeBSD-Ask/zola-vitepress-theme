@@ -481,6 +481,15 @@ async function main() {
   ) {
     throw new Error(`refusing to remove unsafe output directory: ${output}`);
   }
+  // A `demo/` inside the theme checkout is the normal deployment layout, but
+  // the delete-and-rebuild step must never target one of its source trees.
+  const THEME_SOURCE_DIRS = [
+    ".github", "bin", "content", "docs", "licenses", "presets",
+    "sass", "schema", "static", "templates", "themes", "tools",
+  ];
+  if (THEME_SOURCE_DIRS.some((dir) => isSameOrInside(output, path.join(themeRoot, dir)))) {
+    throw new Error(`refusing to remove a theme source directory: ${output}`);
+  }
   fs.rmSync(output, { recursive: true, force: true });
   ensureDir(path.join(output, "content"));
   ensureDir(path.join(output, "static"));

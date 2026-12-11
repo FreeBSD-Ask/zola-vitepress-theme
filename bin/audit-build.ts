@@ -37,7 +37,13 @@ function readConfig(): { baseUrl: string; integrity: boolean; allowGa: boolean }
 }
 
 const { baseUrl, integrity, allowGa } = readConfig();
-const base = new URL(baseUrl.endsWith("/") ? baseUrl : `${baseUrl}/`);
+let base: URL;
+try {
+  base = new URL(baseUrl.endsWith("/") ? baseUrl : `${baseUrl}/`);
+} catch {
+  console.error(`zola.toml 的 base_url 无法解析：${baseUrl}`);
+  process.exit(1);
+}
 const basePath = base.pathname;
 
 const errors: string[] = [];
@@ -108,10 +114,9 @@ function existsExact(rel: string): boolean {
   let current = siteDir;
   for (let i = 0; i < parts.length; i++) {
     const part = parts[i];
-    if (part === "..") {
-      current = path.dirname(current);
-      continue;
-    }
+    // Internal links are resolved relative to siteDir. A `..` here would climb
+    // out of the build output and let the audit inspect host files.
+    if (part === "..") return false;
     const names = entriesOf(current);
     if (!names.has(part)) return false;
     current = path.join(current, part);
@@ -121,6 +126,16 @@ function existsExact(rel: string): boolean {
   } catch {
     return false;
   }
+}
+
+/** True for a path that stays at or below `siteDir`. */
+function insideSite(value: string): boolean {
+  return (
+    value !== ".." &&
+    !value.startsWith(`..${path.sep}`) &&
+    !value.startsWith("../") &&
+    !path.isAbsolute(value)
+  );
 }
 
 // 把引用解析成 public/ 下的真实文件；找不到时返回候选路径用于报错。
@@ -139,6 +154,7 @@ function resolveLocal(ref: string, pageFile: string): string | null {
   } else {
     p = path.relative(siteDir, path.resolve(path.dirname(pageFile), p));
   }
+  if (!insideSite(p)) return null;
   const candidates = [p, path.join(p, "index.html"), `${p}.html`];
   return candidates.find((c) => existsExact(c)) ?? null;
 }
@@ -256,7 +272,14 @@ for (const file of htmlFiles) {
     }
 
     const { pathname, hash, scheme } = splitRef(value);
-    if (scheme === "http" || scheme === "https") externalUrl = new URL(value);
+    if (scheme === "http" || scheme === "https") {
+      try {
+        externalUrl = new URL(value);
+      } catch {
+        fail(file, `<${name}> 无法解析的地址：${value}`);
+        continue;
+      }
+    }
     if (externalUrl) {
       const sameSite =
         externalUrl.origin === base.origin && externalUrl.pathname.startsWith(basePath);
@@ -312,7 +335,13 @@ for (const file of cssFiles) {
     if (!value || value.startsWith("#") || /^data:/i.test(value)) continue;
     const { pathname, scheme } = splitRef(value);
     if (scheme === "http" || scheme === "https") {
-      const url = new URL(value);
+      let url: URL;
+      try {
+        url = new URL(value);
+      } catch {
+        fail(file, `CSS 无法解析的地址：${value}`);
+        continue;
+      }
       if (url.origin !== base.origin || !url.pathname.startsWith(basePath)) {
         fail(file, `CSS 指向站外：${value}`);
       }
@@ -333,6 +362,10 @@ for (const file of cssFiles) {
       p = p.slice(1);
     } else {
       p = path.relative(siteDir, path.resolve(path.dirname(file), p));
+    }
+    if (!insideSite(p)) {
+      fail(file, `CSS 引用的路径越界：${pathname}`);
+      continue;
     }
     if (!existsExact(p)) fail(file, `CSS 引用的文件不存在：${pathname}`);
   }

@@ -10,6 +10,18 @@ import path from "node:path";
 
 type HeadingMap = Map<string, string>;
 
+/** Decode one URI component; malformed input is kept verbatim.
+ *
+ * Book links are author content, so `%` need not form a valid escape. A raw
+ * `decodeURIComponent` would throw URIError and abort the whole conversion. */
+function decodeComponent(value: string) {
+  try {
+    return decodeURIComponent(value);
+  } catch {
+    return value;
+  }
+}
+
 /** 少见的旧锚点没有编号可对照，这里登记已知别名。 */
 const ANCHOR_ALIASES: Record<string, string> = {
   "diao-shi-pxe-wen-ti": "35.10.3",
@@ -81,7 +93,7 @@ export function normalizeAnchors(contentRoot: string) {
       const target = rawTarget.slice(0, hash);
       // Only internal `@/…` links have heading targets to remap.
       if (/^(?:[a-z][a-z0-9+.-]*:|\/\/)/i.test(target)) return whole;
-      const fragment = decodeURIComponent(rawTarget.slice(hash + 1));
+      const fragment = decodeComponent(rawTarget.slice(hash + 1));
       // GitBook 的锚点有 `id-23.3.16.-...`、`a.2.6.-...`、`35511-...`
       // 几种形式；前两种带编号，第三种把编号里的点省掉了。
       const key = fragment.startsWith("id-") ? fragment.slice(3) : fragment;
@@ -94,7 +106,7 @@ export function normalizeAnchors(contentRoot: string) {
         key.replace(/^_/, "").toLowerCase(),
       ].filter(Boolean) as string[];
       const targetFile = target
-        ? path.join(contentRoot, decodeURIComponent(target.replace(/^@\//, "")))
+        ? path.join(contentRoot, decodeComponent(target.replace(/^@\//, "")))
         : file;
       const map = headings.get(targetFile);
       let id = "";
