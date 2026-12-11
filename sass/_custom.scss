@@ -250,6 +250,15 @@ body {
   color: inherit;
 }
 
+// 胶囊按钮只有 2.4375rem 高，下拉层却按导航栏高度定位，两者之间因此留下
+// 一段空隙。指针从按钮移向菜单项时先进入空隙，`pointerleave` 立即关闭面板，
+// 菜单看起来点不中。把下拉层挂到按钮底部，再用透明内边距补回原来的视觉
+// 间距，使命中区域连续。
+.VPNavBarMenuGroup > .menu {
+  top: 100%;
+  padding-top: calc(var(--vp-nav-height) / 2 + 1.25rem - 2.4375rem);
+}
+
 // 正文链接：去掉下划线，使用季节配色
 .vp-doc a {
   text-decoration: none;
