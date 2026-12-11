@@ -9,8 +9,14 @@
 {% set last_updated_time_style = config.extra.last_updated_time_style | default(value="full") %}
 {% set last_updated_locale = config.extra.last_updated_locale | default(value="") %}
 {% set edit_href = "" %}
-{% if config.extra.edit_link_pattern and edit_path %}
+{# 多书站点里每本书属于不同仓库，构建器按页面 `edit_path` 写入绝对地址
+   `extra.edit_link`；单书站点没有该字段时继续用 `edit_link_pattern`。 #}
+{% set edit_link = doc.extra.edit_link | default(value="") %}
+{% if edit_link is string %}{% set edit_href = edit_link %}{% endif %}
+{% if not edit_href and config.extra.edit_link_pattern and edit_path %}
 {% set edit_href = config.extra.edit_link_pattern | replace(from=':path', to=edit_path) %}
+{% endif %}
+{% if edit_href %}
 {% set edit_probe = edit_href | regex_replace(pattern="[\\s\\x00-\\x1f]+", rep="") %}
 {% if edit_href is matching(pat=`(?i)^(?:javascript|data|vbscript|file):`) or edit_probe is matching(pat=`(?i)^(?:javascript|data|vbscript|file):`) %}{% set edit_href = "" %}{% endif %}
 {% endif %}

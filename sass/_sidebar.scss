@@ -109,6 +109,25 @@
   display: block;
 }
 
+// 当前文档标题：多书站点的侧栏第一行标出所在书目，否则读者只会看到
+// 一堆章节标题。它与目录条目共用 nav 的左右内边距，底部分隔线把书名
+// 与章节分开；单书站点没有该字段时不渲染。
+.VPSidebarDocTitle {
+  display: block;
+  margin: 0 0 0.5rem;
+  padding: 0.25rem 0 0.75rem;
+  border-bottom: 1px solid var(--book-sidebar-border);
+  color: var(--book-sidebar-strong);
+  font-size: 1rem;
+  font-weight: 700;
+  line-height: 1.4;
+  text-decoration: none;
+}
+
+.VPSidebarDocTitle:hover {
+  color: var(--book-sidebar-active-fg);
+}
+
 .VPSidebar > .curtain {
   display: none;
 }

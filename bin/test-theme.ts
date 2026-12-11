@@ -138,6 +138,7 @@ template = "page.html"
 weight = 2
 [extra]
 nav_key = "guide/b"
+edit_link = "https://github.com/example/repo/edit/main/guide/b.md"
 +++
 # B
 
@@ -148,6 +149,8 @@ nav_key = "guide/b"
 write(site, "content/other.md", `+++
 title = "Other"
 template = "page.html"
+[extra]
+edit_link = "javascript:alert(1)"
 +++
 # Other
 `);
@@ -205,6 +208,11 @@ check("GA config stays inside a script element", !home.replace(/<script[\s\S]*?<
 const scriptsTemplate = fs.readFileSync(path.join(root, "templates", "partials", "scripts.html"), "utf8");
 check("inline script comments do not embed a closing tag", !/^\s*\/\/[^\n]*<\/script>/m.test(scriptsTemplate));
 check("unsafe sidebar href is dropped", !a.includes("javascript:alert(document.domain)"));
+check(
+  "doc edit_link renders an edit link",
+  b.includes('href="https://github.com/example/repo/edit/main/guide/b.md"') && b.includes("edit-link-button")
+);
+check("unsafe edit_link is dropped", !other.includes("edit-link-button") && !other.includes("javascript:alert(1)"));
 const notFound = page(site, "404.html");
 check("404 tab-bypass link is dropped", notFound.includes("返回首页") && !notFound.includes("java\tscript:") && !notFound.includes("javascript:"));
 
@@ -629,6 +637,18 @@ check(
     fs.readFileSync(path.join(multiOut, "toc.doc.alpha.json"), "utf8").includes('"alpha/one"'),
   "expected nav_key and toc key to share the slug prefix",
 );
+const alphaToc = fs.existsSync(path.join(multiOut, "toc.doc.alpha.json"))
+  ? fs.readFileSync(path.join(multiOut, "toc.doc.alpha.json"), "utf8")
+  : "";
+check(
+  "multi-doc writes a per-book edit link",
+  alphaPage.includes('edit_link = "https://github.com/x/alpha/edit/main/one.md"'),
+  "each book must link to its own repository, not the first book's",
+);
+check(
+  "multi-doc sidebar data carries the document title and home",
+  alphaToc.includes('"title": "Alpha"') && alphaToc.includes('"home": "@/alpha/_index.md"'),
+);
 const multiBuild = run([zola, "build", "--force"], multiOut);
 check("multi-doc site builds", multiBuild.code === 0, multiBuild.err.trim());
 const alphaHtml = fs.existsSync(path.join(multiOut, "public", "alpha", "one", "index.html"))
@@ -638,6 +658,14 @@ check(
   "multi-doc active highlight matches prefixed nav_key",
   (alphaHtml.match(/aria-current="page"/g) || []).length === 1,
   "expected exactly one active sidebar item",
+);
+check(
+  "multi-doc renders the per-book edit link",
+  alphaHtml.includes('href="https://github.com/x/alpha/edit/main/one.md"'),
+);
+check(
+  "multi-doc renders the sidebar document title",
+  alphaHtml.includes("VPSidebarDocTitle") && alphaHtml.includes(">Alpha<"),
 );
 
 /* -------------------------------------------------------------------------

@@ -34,6 +34,20 @@
   {% endif %}
   <nav class="nav" id="VPSidebarNav" aria-labelledby="sidebar-aria-label" tabindex="-1">
     <span class="visually-hidden" id="sidebar-aria-label">{{<t key="sidebar_nav_label" />}}</span>
+    {# 多书站点的侧栏顶部标出当前文档标题，否则读者只看得到一堆章节，
+       不知道自己在哪本书里。`toc.title` 由构建器按 docs.json 写入；
+       单书站点没有该字段时不渲染。链接走 nav.href，危险协议自动丢弃。 #}
+    {% if has_toc %}
+    {% set sidebar_doc_title = toc.title | default(value="") %}
+    {% set sidebar_doc_home = toc.home | default(value="") %}
+    {% if not sidebar_doc_home and nav_key_bare %}
+    {% set sidebar_doc_home = "@/" ~ (nav_key_bare | split(pat="/") | first) ~ "/_index.md" %}
+    {% endif %}
+    {% if sidebar_doc_title %}
+    {% set sidebar_doc_href %}{{<nav.href link={sidebar_doc_home} />}}{% endset %}
+    {% if sidebar_doc_href | trim %}<a class="VPSidebarDocTitle" href="{{ sidebar_doc_href | trim | safe }}"><bdi>{{ sidebar_doc_title }}</bdi></a>{% endif %}
+    {% endif %}
+    {% endif %}
     {% if has_toc %}{% for group in toc.groups %}{{<sidebar.group group={group} nav_key={nav_key} nav_key_bare={nav_key_bare} />}}{% endfor %}{% else %}{{<sidebar.auto_root root={root_section} nav_key={nav_key} nav_key_bare={nav_key_bare} />}}{% endif %}
   </nav>
 </aside>

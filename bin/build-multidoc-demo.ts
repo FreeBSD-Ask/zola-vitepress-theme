@@ -31,6 +31,8 @@ type DocSpec = {
   dir: string;
   title: string;
   repo: string;
+  /** 编辑链接指向的分支；缺省为 main。 */
+  branch?: string;
   assets?: "all" | "referenced";
 };
 
@@ -88,6 +90,14 @@ function loadDocs(configPath?: string): DocSpec[] {
       doc.dir.split("/").some((part) => part === "." || part === "..")
     ) {
       throw new Error(`${configPath}: docs[${index}].dir must stay under --sources`);
+    }
+    if (
+      doc.branch !== undefined &&
+      (typeof doc.branch !== "string" ||
+        !/^[A-Za-z0-9][A-Za-z0-9._/-]*$/.test(doc.branch) ||
+        doc.branch.split("/").some((part) => !part || part === "." || part === ".."))
+    ) {
+      throw new Error(`${configPath}: docs[${index}].branch must be a safe git ref`);
     }
     if (doc.assets && doc.assets !== "all" && doc.assets !== "referenced") {
       throw new Error(`${configPath}: docs[${index}].assets must be "all" or "referenced"`);
@@ -166,6 +176,29 @@ function prefixNavKeys(root: string, slug: string, allSlugs: string[]) {
       if (!key || allSlugs.some((s) => key.startsWith(`${s}/`))) return whole;
       return `${prefix}${slug}/${key}${suffix}`;
     });
+    if (next !== text) fs.writeFileSync(file, next);
+  }
+}
+
+/**
+ * 每本书的编辑入口都在自己的仓库里。多书站点只配置一个
+ * `edit_link_pattern` 时，它只能指向其中一本书；这里按页面
+ * `[extra] edit_path`（相对书稿仓库根目录）为每页写入绝对地址，
+ * 主题优先使用该字段，单书站点继续走 `edit_link_pattern`。
+ */
+function addEditLinks(root: string, repo: string, branch: string) {
+  const base = `https://github.com/${repo}/edit/${branch}/`;
+  for (const file of walkFiles(root, (f) => f.endsWith(".md"))) {
+    const text = fs.readFileSync(file, "utf8");
+    const front = /^\+\+\+\r?\n([\s\S]*?)\r?\n\+\+\+\r?\n/.exec(text);
+    if (!front) continue;
+    if (/^\s*edit_link\s*=/m.test(front[1])) continue;
+    const editPath = /^\s*edit_path\s*=\s*"([^"]*)"/m.exec(front[1]);
+    if (!editPath || !editPath[1]) continue;
+    const next = text.replace(
+      /^\[extra\]\r?\n/m,
+      `[extra]\nedit_link = ${JSON.stringify(base + editPath[1])}\n`,
+    );
     if (next !== text) fs.writeFileSync(file, next);
   }
 }
@@ -546,9 +579,18 @@ async function main() {
       }
       prefixMarkdownLinks(path.join(output, "content", doc.slug), doc.slug, allSlugs);
       prefixNavKeys(path.join(output, "content", doc.slug), doc.slug, allSlugs);
+      addEditLinks(
+        path.join(output, "content", doc.slug),
+        doc.repo,
+        doc.branch || "main",
+      );
 
       const toc = JSON.parse(fs.readFileSync(path.join(work, "toc.json"), "utf8"));
       for (const group of toc.groups ?? []) prefixToc(group, doc.slug, allSlugs);
+      // 侧栏顶部显示当前文档标题，并指向本书首页；单书站点没有这两个
+      // 字段时主题不渲染该行，行为不变。
+      toc.title = doc.title;
+      toc.home = `@/${doc.slug}/_index.md`;
       fs.writeFileSync(
         path.join(output, `toc.doc.${doc.slug}.json`),
         JSON.stringify(toc, null, 2) + "\n",
