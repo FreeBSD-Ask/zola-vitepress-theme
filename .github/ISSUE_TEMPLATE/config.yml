@@ -1,0 +1,21 @@
+# Issue 模板选择页配置
+#
+# 说明：
+# 1. blank_issues_enabled: false 强制从下面两个模板进入，避免出现"只写一句话、
+#    没有版本号、没有复现命令"的 issue，这类报告无法定位。
+# 2. contact_links 把两类不该走公开 issue 的诉求分流出去：
+#    安全漏洞走 GitHub Security Advisories（私密）；
+#    使用疑问先回到 README 与契约文档，避免重复问答。
+# 3. 若仓库后续启用 Discussions，可在此追加一条指向 Discussions 的链接，
+#    但不要在 Discussions 不存在时写入，否则链接会 404。
+
+blank_issues_enabled: false
+
+contact_links:
+  - name: 报告安全漏洞（私密）
+    url: https://github.com/FreeBSD-Ask/zola-vitepress-theme/security/advisories/new
+    about: 请勿在公开 issue 中披露未修复的漏洞。详见 SECURITY.md 的受理范围与响应预期。
+
+  - name: 先读文档与已知差异
+    url: https://github.com/FreeBSD-Ask/zola-vitepress-theme/blob/main/README.md
+    about: README 的"与 VitePress 的差异""搜索""多语言"章节，以及 docs/contracts/ 下的契约，已覆盖多数疑问。

@@ -1,0 +1,208 @@
+# 上游升级预演手册
+
+本文件规定 Zola（以及 Tera、Pagefind）发布新版本后，本仓库如何在不影响生产的前提下完成升级验证。核心约束：**上游发版后 30 天内完成预演**；预演不通过不升级 `min_version`，生产继续使用已验证版本。
+
+## 1. 为什么需要预演
+
+主题依赖的是 stock Zola 的模板与配置行为，而不是 fork 后的实现。Zola 0.23 已经出现过三类破坏性变更：
+
+| 变更 | 影响 | 主题的应对 |
+| ---- | ---- | ---- |
+| 宏与 shortcode 被删除 | `{% macro %}`、`{% import %}`、`templates/shortcodes/` 全部失效 | 可复用标记改为 Tera 2 组件（`{% component %}`） |
+| 严格未定义 | 访问未定义字段直接构建失败，不再静默输出空 | 全部改为 `is defined` + `default` / `get(default=)` |
+| `[markdown.highlighting]` 语义调整 | `style`、`add_color_scheme`、`data_attr_position` 的行为变化 | 代码高亮固定为 `style = "inline"`、`add_color_scheme = false`、`data_attr_position = "pre"` |
+
+这类变更的共同点是：**只读 CHANGELOG 不足以判断影响**，必须用真实书稿构建一次才能看到失败点。预演的目的就是把"发布后才发现"提前到"发布前 30 天"。
+
+## 2. 预演触发条件
+
+- Zola 发布新的 minor 或 major 版本；
+- Zola 发布 patch 版本但 CHANGELOG 中出现"breaking""removed""renamed"字样；
+- Tera 发布新的 minor 版本（Zola 会跟随升级，Tera 的语义变化会直接反映到模板）；
+- Pagefind 发布新的 minor 版本（影响索引格式与查询行为）；
+- 距上次预演超过 6 个月（即使上游无新版本，也重新验证一次现有组合）。
+
+预演由维护者发起，不等待用户报告问题。
+
+## 3. 预演准备
+
+```sh
+# 1. 从 main 拉出预演分支
+git switch -c upgrade/zola-<version> main
+
+# 2. 安装候选版本（不要覆盖系统 PATH 中的稳定版）
+mkdir -p .cache/upstream/zola-<version>
+# 从 https://github.com/getzola/zola/releases 下载对应平台资产，
+# 校验 GitHub Releases 给出的 sha256 后再解压
+sha256sum -c zola-<version>.sha256
+tar -xzf zola-v<version>-<target>.tar.gz -C .cache/upstream/zola-<version>
+
+# 3. 确认候选版本
+.cache/upstream/zola-<version>/zola --version
+```
+
+预演分支上的 `zola.toml` 可临时覆盖 `min_version`，**不要**改 `theme.toml` 的 `min_version`——那是发布配置，只在预演通过后单独提交。
+
+## 4. 预演清单（按顺序执行，任一步失败即中止）
+
+### 4.1 读变更
+
+- 读 Zola 的 CHANGELOG 与 migration 文档；
+- 读 Tera 的 CHANGELOG（Zola 升级通常带来 Tera 升级）；
+- 列出所有"removed""renamed""now errors"条目，逐条对照 `templates/` 与 `theme.toml`。
+
+**失败判定**：存在无法在主题内等价替换的移除项（例如某模板函数被删除且无替代）→ 中止，记录到下方"已知不兼容"表，等待上游或改设计。
+
+### 4.2 静态契约检查
+
+```sh
+# 宏、import、shortcode 已删除，命中即失败
+rg -n '\{%\s*(macro|import)\b|templates/shortcodes/' templates/
+
+# 模板内不得出现自引用主题路径，否则站点无法覆盖模板
+rg -n 'themes/[^/]+/templates/' templates/
+
+# 严格未定义：抽查 default/get 的用法是否覆盖可选字段
+rg -n 'is defined|default\(|get\(' templates/ | wc -l
+```
+
+**失败判定**：任一 `rg` 有命中 → 修正后重跑；修正方式必须是改写模板，不得通过关闭严格检查绕过。
+
+### 4.3 最小站点构建
+
+```sh
+# 演示站（9 页）是最小回归集
+.cache/upstream/zola-<version>/zola build
+
+# 内部链接与锚点
+.cache/upstream/zola-<version>/zola check --skip-external-links
+```
+
+**失败判定**：构建非零退出、`zola check` 报告断链或缺失锚点 → 中止。
+
+### 4.4 真实书稿构建
+
+```sh
+# 单书：用 Rust 导入器（迁移期与 TS 版双跑比对）
+cd tools
+cargo run -p gitbook2zola -- build \
+  --source ../../freebsd-ask-src --summary SUMMARY.md \
+  --output ../../tmp/upgrade-site --base-url https://example.com --force
+
+# 用候选版本构建生成站点
+cd ../../tmp/upgrade-site
+.cache/upstream/zola-<version>/zola build
+.cache/upstream/zola-<version>/zola check --skip-external-links
+```
+
+**失败判定**：真实书稿（250+ 页、40+ section、数百个本地引用）构建失败或 `zola check` 报错 → 中止，并记录首个错误。单个书稿失败足以阻止升级。
+
+### 4.5 产物审计与 fixture 断言
+
+```sh
+# 过渡期命令；契约落地后分别替换为 zola-sep-audit 与 zola-sep-qa
+bun run audit
+bun run test
+```
+
+**失败判定**：外联、缺失资源、`alt` 缺失、SRI 缺失、锚点不可达、标题层级跳级、id 重复任一出现 → 中止。
+
+### 4.6 控制台零消息
+
+在桌面 1440×900 与移动 390×844 两个视口检查 6 类页面（首页、章节首页、正文页、含数学公式页、搜索面板、404）：
+
+- 浏览器控制台消息数必须为 0；
+- 失败请求数必须为 0（404 页自身的 404 响应是预期例外）；
+- 构建期 `zola build` / `pagefind` 的 stderr 不得出现 warning 或 error。
+
+**失败判定**：出现任何站点自身产生的消息 → 中止。浏览器或驱动自身的提示不计入，但必须记录原因。
+
+### 4.7 Pagefind 索引
+
+```sh
+pagefind_extended --site public
+```
+
+检查：索引页数与 HTML 页数一致；中文查询（例如"文件系统""内核模块"）能返回相关结果且不是整页命中。
+
+**失败判定**：索引页数骤降、中文查询退化为整页命中、`pagefind.yml` 的排除选择器失效 → 中止。中文必须用扩展版，标准版不作为替代。
+
+### 4.8 确定性
+
+```sh
+# 同一输入连续构建两次，产物逐字节比较
+zola build && sha256sum $(find public -type f | sort) > /tmp/build-a.txt
+zola build && sha256sum $(find public -type f | sort) > /tmp/build-b.txt
+diff /tmp/build-a.txt /tmp/build-b.txt
+```
+
+**失败判定**：差异来自主题生成的标记（而非 Pagefind 的时间戳或分片名）→ 中止。若差异确认来自 Pagefind 内部随机性，记录并缩小确定性要求的适用范围，不得直接忽略。
+
+### 4.9 回归测试与链接检查
+
+```sh
+cd tools
+cargo fmt --all --check
+cargo clippy --workspace --all-targets --locked -- -D warnings
+cargo test --workspace --locked
+```
+
+**失败判定**：任何警告或测试失败 → 中止。`clippy` 使用 `-D warnings`，不接受"先合再修"。
+
+## 5. 结论与落地
+
+预演通过后，按以下顺序提交，每步可独立回滚：
+
+1. 更新 `theme.toml` 的 `min_version`（仅在确实需要新版本特性时；能保持则保持）；
+2. 更新 `rust-toolchain.toml`（若涉及 Rust 版本）；
+3. 更新 CI 中固定的 Zola 与 Pagefind 版本（`install-action` 的 `tool:` 参数、部署仓的 `install-zola.sh` 校验和）；
+4. 在 `CHANGELOG.md` 写明升级原因、验证过的命令、已知行为差异；
+5. 更新 `README.md` 的"准备工具"表。
+
+**灰度与回滚**：先合并到 `main`，观察部署仓一次完整构建（17 本书）。若生产构建失败，回滚第 1 与第 3 步即可恢复到已验证版本；不要通过放宽断言来"修好"构建。
+
+## 6. 已知不兼容记录
+
+预演不通过的项记录在这里，避免下次重复调查。
+
+| 上游版本 | 不兼容项 | 结论 | 复核日期 |
+| ---- | ---- | ---- | ---- |
+| （暂无） | — | — | — |
+
+## 7. 主题使用者升级
+
+本节说明本主题对使用者的兼容承诺。使用者指的是把本仓库作为 `themes/` 安装的站点。
+
+### 7.1 版本下限
+
+- 主题只承诺在 `theme.toml` 的 `min_version`（当前 `0.23.6`）及以上构建。
+- 低于 `min_version` 的 Zola 不受支持，构建失败属预期行为。
+- `min_version` 上调会在 `CHANGELOG.md` 中单独标注为"破坏性变更"，并说明上调原因。
+
+### 7.2 配置兼容
+
+- `theme.toml` 的 `[extra]` 键**只增不删**。需要废弃某个键时，保留键与默认值至少一个大版本，并在 CHANGELOG 标注"已弃用"。
+- 键的**默认值类型不变**。字符串默认值不会被改成布尔或表（Zola 递归合并 `[extra]` 时不做联合类型）。需要"关闭/多值"语义时新增独立键，例如 `show_site_title` 而不是把 `site_title` 设为 `false`。
+- 站点 `[extra]` 的单键覆盖始终有效。主题不会把整张表写死在模板里。
+
+### 7.3 产物兼容
+
+- 页面 URL、尾斜杠策略、标题锚点 ID 生成规则属于兼容面。改动会在 CHANGELOG 中标注，并给出旧链接的处理方式。
+- 模板输出结构（影响站点自定义 CSS 的选择器）尽量稳定；确需调整时在 CHANGELOG 说明受影响的选择器。
+
+### 7.4 使用者的升级步骤
+
+```sh
+# 1. 记录当前主题 commit
+git -C themes/zola-vitepress-theme rev-parse HEAD
+
+# 2. 更新主题后先本地构建
+zola build && zola check --skip-external-links
+
+# 3. 若启用搜索，重建索引
+pagefind_extended --site public
+
+# 4. 桌面与移动端各看一遍首页、正文页、404，控制台应无消息
+```
+
+升级后出现构建失败时，先确认 Zola 版本不低于新主题的 `min_version`，再对照 CHANGELOG 的破坏性变更条目；仍无法解决时按 `CONTRIBUTING.md` 第 9 节提交 issue，附上 Zola 版本、主题 commit 与完整构建日志。

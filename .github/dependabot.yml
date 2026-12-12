@@ -1,0 +1,75 @@
+# Dependabot 配置
+#
+# 原则：
+# 1. 每周检查一次，避免每日 PR 噪音淹没真实变更。
+# 2. 每个生态一个分组，合并为一个 PR，便于一次评审完整升级。
+# 3. 不放开预发布版本（不写 allow: all 之类的宽口子）。主题要求"始终最新"，
+#    但"最新稳定版"与"最新预发布"不是一回事，预发布只能人工显式引入。
+# 4. 主题仓库的 npm 条目只服务于当前过渡期的开发脚本；P5 删除
+#    package.json 与 bun.lock 时，必须同时删除下面 npm 这一段。
+# 5. labels 只写 "dependencies"（Dependabot 的默认标签）。引用仓库里不存在的
+#    标签不会让 PR 失败，但也不会生效，因此不自造标签名；需要分类时用
+#    commit-message 的 prefix（build / ci）区分。
+
+version: 2
+updates:
+  # ---------------------------------------------------------------- cargo
+  # Rust workspace 位于 tools/，Cargo.toml 与 Cargo.lock 都在该目录。
+  # 升级后必须保持 `cargo build --locked`、`cargo test --workspace --locked`
+  # 与 `cargo clippy -- -D warnings` 全绿；Cargo.lock 的变更要一起提交。
+  - package-ecosystem: "cargo"
+    directory: "/tools"
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 5
+    groups:
+      cargo-all:
+        patterns:
+          - "*"
+    commit-message:
+      prefix: "build"
+      include: "scope"
+    labels:
+      - "dependencies"
+
+  # -------------------------------------------------------- github-actions
+  # Actions 一律固定到 commit SHA。Dependabot 会推送新的 SHA 并保留注释中的
+  # 版本号；合并前必须用 `gh api` 确认该 SHA 真实存在且属于目标仓库。
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 5
+    groups:
+      actions-all:
+        patterns:
+          - "*"
+    commit-message:
+      prefix: "ci"
+      include: "scope"
+    labels:
+      - "dependencies"
+
+  # ------------------------------------------------------------------ npm
+  # 过渡期条目：package.json 目前只有 pagefind 与 playwright-core 两个开发依赖，
+  # bun.lock 锁定版本。无 Node 工具链契约（docs/contracts/no-node.md）落地后，
+  # 本仓库不应再存在 package.json / bun.lock，届时删除本段。
+  #
+  # 在删除之前，以下约束不变：
+  # - 不允许新增 devDependencies（契约中的白名单只减不增）；
+  # - pagefind 的 npm 包只是本机便利，部署链路必须用官方独立二进制；
+  # - playwright-core 会随浏览器验收改为 WebDriver 而移除，不要为它升级而改动验收脚本。
+  - package-ecosystem: "npm"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 3
+    groups:
+      npm-dev:
+        patterns:
+          - "*"
+    commit-message:
+      prefix: "build"
+      include: "scope"
+    labels:
+      - "dependencies"

@@ -1,0 +1,125 @@
+name: 缺陷报告
+description: 报告主题渲染、构建链路或转换器的可复现问题
+title: "[缺陷] "
+labels:
+  - bug
+body:
+  - type: markdown
+    attributes:
+      value: |
+        感谢报告问题。提交前请确认：
+
+        1. 已搜索现有 issue，没有重复报告；
+        2. 这不是某个站点自己的内容问题（书稿内容由各书稿仓库维护，本仓库只负责主题与转换器）；
+        3. 已阅读 README 的"与 VitePress 的差异"——其中列出的差异是设计取舍，不是缺陷。
+
+        安全漏洞请勿在此提交，改用 SECURITY.md 中的私密渠道。
+
+  - type: input
+    id: zola-version
+    attributes:
+      label: Zola 版本
+      description: 粘贴 `zola --version` 的完整输出
+      placeholder: zola 0.23.6
+    validations:
+      required: true
+
+  - type: input
+    id: theme-commit
+    attributes:
+      label: 主题版本
+      description: 主题仓库的 commit SHA，或你安装的 tag
+      placeholder: 例如 a1b2c3d
+    validations:
+      required: true
+
+  - type: dropdown
+    id: site-scale
+    attributes:
+      label: 站点规模
+      description: 影响问题的复现方式与性能表现
+      options:
+        - 单书站点（一个 SUMMARY.md）
+        - 多书聚合站点（两本及以上）
+        - 主题自身的演示站
+        - 其他
+    validations:
+      required: true
+
+  - type: input
+    id: page-count
+    attributes:
+      label: 大致页数
+      description: 生成的 HTML 页面数量，或书稿的 Markdown 文件数量
+      placeholder: 例如 314
+
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: 复现命令
+      description: 从干净检出开始的最小命令序列。请去掉与问题无关的步骤
+      render: shell
+      placeholder: |
+        zola build
+        pagefind_extended --site public
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected
+    attributes:
+      label: 期望行为
+    validations:
+      required: true
+
+  - type: textarea
+    id: actual
+    attributes:
+      label: 实际行为
+      description: 说明实际发生了什么，必要时附截图。截图请注明视口尺寸
+    validations:
+      required: true
+
+  - type: textarea
+    id: console
+    attributes:
+      label: 控制台输出
+      description: 构建日志中的报错，或浏览器控制台的消息。请完整粘贴，不要只贴一行结论
+      render: shell
+
+  - type: dropdown
+    id: viewport
+    attributes:
+      label: 是否与移动端有关
+      description: 若问题只在特定宽度出现，请选择受影响的一端
+      options:
+        - 与视口无关（构建期问题）
+        - 仅移动端（≤ 560px）
+        - 仅桌面端
+        - 两者都有
+        - 尚未验证
+    validations:
+      required: true
+
+  - type: dropdown
+    id: search-index
+    attributes:
+      label: 是否启用搜索索引
+      description: 搜索相关问题必须说明用的是扩展版还是标准版
+      options:
+        - 未启用
+        - 已启用，使用 pagefind_extended
+        - 已启用，使用标准版 pagefind
+        - 不确定
+
+  - type: checkboxes
+    id: confirmations
+    attributes:
+      label: 确认
+      options:
+        - label: 我已在干净检出上重现该问题，而不是在修改过的工作区
+          required: true
+        - label: 我已阅读 AGENTS.md 与 README 中与本问题相关的章节
+          required: true
+        - label: 我理解本仓库正在移除 Bun/Node，过渡期脚本的行为差异会被单独处理
+          required: false

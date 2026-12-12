@@ -1,0 +1,63 @@
+# CODEOWNERS
+#
+# 作用：给敏感路径指定默认评审人，确保这些改动不会被顺手合并。
+# GitHub 只会把这些路径的评审请求发给列出的个人或团队，不会阻止其他人评审。
+#
+# 【必须替换】下方所有 @FreeBSD-Ask/maintainers 是占位团队，仓库当前不一定存在
+# 该团队。启用前请替换为真实的团队（例如 @FreeBSD-Ask/theme-maintainers）或
+# 具体个人账号，否则规则不会生效，GitHub 会在仓库设置里提示无效 owner。
+#
+# 语法：<path pattern> <owner> [<owner> ...]
+# 越靠后的规则优先级越高，因此默认规则放最前，具体路径放最后。
+#
+# 评审要求见 CONTRIBUTING.md 第 8 节；安全边界见 AGENTS.md 的"安全约定"。
+
+# 默认：任何改动至少需要一个维护者看过
+*                                   @FreeBSD-Ask/maintainers
+
+# ---------------------------------------------------------------- 模板与样式
+# 转义、| safe 用法、组件边界与视觉基线都在这里，改动即影响 3000+ 页
+/templates/                         @FreeBSD-Ask/maintainers
+/sass/                              @FreeBSD-Ask/maintainers
+/static/js/                         @FreeBSD-Ask/maintainers
+/static/css/fonts.css               @FreeBSD-Ask/maintainers
+
+# ------------------------------------------------------------------- 主题契约
+# min_version 决定所有主题使用者的 Zola 版本下限；[extra] 键集决定配置兼容性
+/theme.toml                         @FreeBSD-Ask/maintainers
+/zola.toml                          @FreeBSD-Ask/maintainers
+/presets/                           @FreeBSD-Ask/maintainers
+
+# ------------------------------------------------------------------ 工具链
+# 转换器、TOC 类型、审计与 QA 二进制；unsafe_code 已 forbid，不得放宽
+/tools/                             @FreeBSD-Ask/maintainers
+/tools/Cargo.lock                   @FreeBSD-Ask/maintainers
+/tools/rust-toolchain.toml          @FreeBSD-Ask/maintainers
+
+# --------------------------------------------------------------- 数据契约
+# 改这两处会同时影响 Rust 导入器、TS 参考实现与外部工具
+/schema/                            @FreeBSD-Ask/maintainers
+/docs/contracts/                    @FreeBSD-Ask/maintainers
+
+# ------------------------------------------------------------------ 构建与 CI
+# 凭据边界、Action 的 SHA 固定、发布权限都在工作流里
+/.github/workflows/                 @FreeBSD-Ask/maintainers
+/.github/dependabot.yml             @FreeBSD-Ask/maintainers
+/.github/CODEOWNERS                 @FreeBSD-Ask/maintainers
+/bin/                               @FreeBSD-Ask/maintainers
+/build.ts                           @FreeBSD-Ask/maintainers
+
+# --------------------------------------------------------------- 供应链与许可
+# 第三方资源的来源、版本与许可文本
+/licenses/                          @FreeBSD-Ask/maintainers
+/THIRD-PARTY-NOTICES.md             @FreeBSD-Ask/maintainers
+/LICENSE                            @FreeBSD-Ask/maintainers
+
+# ------------------------------------------------------------- 治理与迁移门
+# 白名单与冻结哈希一旦放宽，"零 Node/Bun"目标即失效
+/scripts/no-node-whitelist.txt      @FreeBSD-Ask/maintainers
+/.ci/                               @FreeBSD-Ask/maintainers
+/CONTRIBUTING.md                    @FreeBSD-Ask/maintainers
+/SECURITY.md                        @FreeBSD-Ask/maintainers
+/CODE_OF_CONDUCT.md                 @FreeBSD-Ask/maintainers
+/AGENTS.md                          @FreeBSD-Ask/maintainers
