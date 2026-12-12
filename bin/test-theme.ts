@@ -1043,7 +1043,8 @@ const conv = "conv";
 write(conv, "src/SUMMARY.md", "# Test\n\n* [Home](README.md)\n* [中文](zh.md)\n* [Bad](javascript:alert(1))\n\n## Chapter 1\n\n* [One](ch1/one.md)\n");
 write(conv, "src/README.md", "# Test\u200b\n\n[bad](javascript:alert(1))\n\n[good](https://example.com)\n");
 write(conv, "src/zh.md", "# 中文标题？\n\n伯克利与全角标点：测试。\n");
-write(conv, "src/ch1/one.md", "# One\n\nBody.\n");
+write(conv, "src/ch1/one.md", "# One\n\n* outer\n    * nested：[Two](two.md)\n");
+write(conv, "src/ch1/two.md", "# Two\n\nBody.\n");
 write(conv, "src/logo.svg", '<svg xmlns="http://www.w3.org/2000/svg"/>\n');
 write(conv, "src/favicon.ico", "ICO\n");
 const convOut = path.join(work, conv, "out");
@@ -1077,6 +1078,14 @@ check(
   "converter marks non-rendered sections as no_page",
   fs.existsSync(convChapter) && fs.readFileSync(convChapter, "utf8").includes("no_page = true"),
   "expected no_page in the generated section",
+);
+const convOne = fs.existsSync(path.join(convOut, "content", "ch1", "one.md"))
+  ? fs.readFileSync(path.join(convOut, "content", "ch1", "one.md"), "utf8")
+  : "";
+check(
+  "converter rewrites links in four-space nested list items",
+  convOne.includes("@/ch1/two.md") && !convOne.includes("(two.md)"),
+  convOne.split("\n").filter((line) => line.includes("Two")).join(" | ") || "missing",
 );
 const convSiteBuild = run([zola, "build", "--force"], convOut);
 check("converter output builds", convSiteBuild.code === 0, convSiteBuild.err.trim());

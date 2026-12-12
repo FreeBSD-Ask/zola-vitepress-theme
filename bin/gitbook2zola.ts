@@ -1049,7 +1049,10 @@ class Converter {
     };
 
     const rewriteLine = (line: string) => {
-      if (/^ {4,}\S/.test(line)) return line;
+      // 四空格缩进按 CommonMark 可能是缩进代码块，也可能是嵌套列表项。
+      // 列表标记在四空格缩进时仍是正文；整行跳过会让其中的链接保持
+      // `.md` 原样（4.3BSD 词汇表里就有这种嵌套项），所以要放行。
+      if (/^ {4,}(?!\s*(?:[*+-]|\d+[.)])\s)\S/.test(line)) return line;
 
       const inlineCode: string[] = [];
       let protectedLine = line.replace(/`[^`]*`/g, (match) => {
