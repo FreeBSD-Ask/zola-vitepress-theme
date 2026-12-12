@@ -1457,7 +1457,9 @@ class Converter {
       auto_mode_option: "跟随系统",
       dark_mode_option: "深色",
       breadcrumb_label: "面包屑",
-      section_nav_label: "图书分类"
+      section_nav_label: "图书分类",
+      section_scroll_prev: "向后滚动",
+      section_scroll_next: "向前滚动"
     };
     const pickBool = (key: string, fallback: boolean) =>
       preset[key] === undefined ? fallback : Boolean(preset[key]);
