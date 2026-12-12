@@ -845,3 +845,23 @@ button,
 #VPSearchModal [command-list] {
   overscroll-behavior: contain;
 }
+
+// 表格横向溢出：滚动交给外层容器，真正放不下时两端渐隐作为提示。用 mask
+// 而不是半透明色块，浅色与深色主题下都不会显脏。
+.vp-doc .vp-table-scroll {
+  margin: 1.25rem 0;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+}
+
+.vp-doc .vp-table-scroll > table {
+  display: table;
+  min-width: 100%;
+  margin: 0;
+  overflow: visible;
+}
+
+.vp-doc .vp-table-scroll.is-scrollable {
+  -webkit-mask-image: linear-gradient(to right, transparent, #000 1rem, #000 calc(100% - 1rem), transparent);
+  mask-image: linear-gradient(to right, transparent, #000 1rem, #000 calc(100% - 1rem), transparent);
+}

@@ -845,8 +845,14 @@
     return element ? top : NaN;
   }
 
+  // 标题位置缓存：滚动时只做一次数组比较，不再每 100ms 查询 DOM、读
+  // offsetTop 与 computed style。布局变化（窗口缩放、图片/题注插入、字体
+  // 载入）时置空，下一次滚动重新测量。
+  var outlineCache = null;
+
   function outlineHeadings() {
-    return Array.prototype.slice.call(document.querySelectorAll('.VPDoc h1[id], .VPDoc h2[id], .VPDoc h3[id], .VPDoc h4[id], .VPDoc h5[id], .VPDoc h6[id]'))
+    if (outlineCache) return outlineCache;
+    outlineCache = Array.prototype.slice.call(document.querySelectorAll('.VPDoc h1[id], .VPDoc h2[id], .VPDoc h3[id], .VPDoc h4[id], .VPDoc h5[id], .VPDoc h6[id]'))
       .filter(function (el) { return el.id && el.hasChildNodes(); })
       .map(function (el) {
         return {
@@ -857,6 +863,11 @@
       })
       .filter(function (item) { return !isNaN(item.top); })
       .sort(function (a, b) { return a.top - b.top; });
+    return outlineCache;
+  }
+
+  function invalidateOutline() {
+    outlineCache = null;
   }
 
   function activateOutlineLink(hash) {
@@ -946,6 +957,18 @@
       });
     }
     requestAnimationFrame(updateOutline);
+
+    // 布局一变，缓存的标题坐标就作废：窗口缩放、图片与题注插入（撑高正文）、
+    // 字体载入都会改变 offsetTop。
+    window.addEventListener('resize', invalidateOutline);
+    window.addEventListener('load', invalidateOutline);
+    if (document.fonts && document.fonts.ready) {
+      document.fonts.ready.then(invalidateOutline).catch(function () {});
+    }
+    var outlineDoc = document.querySelector('.VPDoc');
+    if (outlineDoc && window.ResizeObserver) {
+      new ResizeObserver(invalidateOutline).observe(outlineDoc);
+    }
   }
 
   /* ------------------------------------------------------------------------
@@ -1208,6 +1231,30 @@
       img.removeEventListener('load', onLoad);
       if (captionWidth(img) >= CAPTION_MIN_WIDTH) wrapInFigure(img);
     });
+  });
+
+  /* ------------------------------------------------------------------------
+   * 表格横向溢出
+   *
+   * 供应商样式让 <table> 自己滚动，边缘没有提示。这里套一层滚动容器，
+   * 只有真正溢出时才加 is-scrollable，样式据此在两端画渐隐。
+   * --------------------------------------------------------------------- */
+
+  each(document.querySelectorAll('.vp-doc table'), function (table) {
+    if (table.parentElement && table.parentElement.classList.contains('vp-table-scroll')) return;
+    var wrap = document.createElement('div');
+    wrap.className = 'vp-table-scroll';
+    table.parentNode.insertBefore(wrap, table);
+    wrap.appendChild(table);
+    function updateTableFade() {
+      var scrollable = wrap.scrollWidth > wrap.clientWidth + 1;
+      wrap.classList.toggle('is-scrollable', scrollable);
+      wrap.classList.toggle('at-start', wrap.scrollLeft <= 1);
+      wrap.classList.toggle('at-end', wrap.scrollLeft >= wrap.scrollWidth - wrap.clientWidth - 1);
+    }
+    wrap.addEventListener('scroll', updateTableFade, { passive: true });
+    window.addEventListener('resize', updateTableFade);
+    updateTableFade();
   });
 
   /* ------------------------------------------------------------------------
