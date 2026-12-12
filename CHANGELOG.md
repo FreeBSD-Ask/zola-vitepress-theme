@@ -2,6 +2,7 @@
 
 ## 未发布
 
+- 修复中文搜索：部署与生成的 `build.sh` 改用 `pagefind_extended`。标准版 Pagefind 只在空格处分词，整段汉字会被索引成一个巨型词，中文查询因此召回大量整页、高亮一大片。聚合站 `install-pagefind.sh` 改下载扩展版资产（校验和同步更新），并把扩展版同时挂到 `pagefind` 名下兼容旧脚本；转换器生成的 `build.sh` 优先调用 `pagefind_extended`，只有标准版时告警后退回；README 与 AGENTS.md 补充“中文必须用 extended 构建”的说明。npm 的 `npx pagefind` 默认就是扩展版，本地演示站不受影响。
 - 正文样式向 `book.bsdcn.org` 收口：正文链接改为带下划线（1px、偏移 2px，默认 60% 透明度，悬停实色）；引用块左竖线 4px → 2px；图片统一 4px 圆角；页头 Logo 24 → 32px；翻页卡片 12px 圆角、16px 内边距、标题 16px；表格单元格 8px 12px 内边距、表头 500 字重，保留三线表；右侧目录当前项改为浅粉底 + 品牌色 + 600 字重。代码块复制按钮从“悬停出现的图标”改为常驻文字按钮“复制 / 已复制”（28px 高、8px 圆角），启用复制后不再显示语言标签，`copy_code_label` 默认值由“复制代码”改为“复制”。
 - 文档页新增面包屑与全站页脚：H1 上方按 `doc.ancestors` 渲染祖先分节（12px，站点根不进入），书首页回退到本书标题；配置 `[extra.footer]` 后，带侧栏的文档页也在最底部渲染通栏页脚（页面级 `[extra] footer = false` 仍可关闭，404 不显示），桌面端页脚层级高于固定侧栏，侧栏与右侧目录补出底部滚动留白。正文里 `alt` 非空、不位于链接内的独立图片会以 `alt` 生成 `figcaption`，`data-no-caption` 可关闭。
 - 外观切换改为三态：浅色 / 跟随系统 / 深色。存储值仍是 `light` / `auto` / `dark`，未知值按 `auto`；`auto` 跟随系统并实时响应。顶栏触发按钮展开带勾选的三项菜单，移动端导航屏幕里是三个分段按钮，均支持方向键、Home/End、Escape 与焦点回收。新增 `auto_mode_switch_title`、`light_mode_option`、`auto_mode_option`、`dark_mode_option`、`breadcrumb_label`、`section_nav_label` 六个文案键。

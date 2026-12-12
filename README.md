@@ -29,9 +29,9 @@
 | ---- | ---- | ---- |
 | [Zola](https://github.com/getzola/zola/releases) | 0.23.6 或更高 | 构建站点 |
 | [Bun](https://bun.sh/) | 1.2 或更高 | 运行转换器 |
-| [Pagefind](https://github.com/Pagefind/pagefind/releases) | 1.5 或更高 | 生成搜索索引（需要搜索时） |
+| [Pagefind](https://github.com/Pagefind/pagefind/releases) | 1.6.0 或更高（中文须用 extended 构建） | 生成搜索索引（需要搜索时） |
 
-Zola 与 Pagefind 都提供独立二进制，解压后放进 `PATH` 即可；Bun 只在转换阶段使用，转换生成的站点不需要它。Windows 上请把 `zola.exe` 与 `pagefind.exe` 所在目录加入 `PATH`。
+Zola 与 Pagefind 都提供独立二进制，解压后放进 `PATH` 即可；Bun 只在转换阶段使用，转换生成的站点不需要它。**中文站点必须使用 `pagefind_extended`**：标准版 `pagefind` 不切分没有空格的文本，整段汉字会被当成一个巨型词，搜索会召回大量无关页面。Windows 上请把 `zola.exe` 与 `pagefind_extended.exe` 所在目录加入 `PATH`；通过 npm 或 `npx pagefind` 调用时默认就是扩展版。
 
 ### 2. 克隆书稿与主题
 
@@ -70,7 +70,7 @@ sh build.sh
 python3 -m http.server 1111 --directory public
 ```
 
-打开 <http://127.0.0.1:1111>，应看到《FreeBSD 中文手册》首页；左侧栏、页内目录、搜索与夜间模式都可用。`build.sh` 先执行 `zola build`，再把 `public/feed.xml` 复制为历史地址 `public/feed.rss`，最后运行 `pagefind --site public` 生成索引。
+打开 <http://127.0.0.1:1111>，应看到《FreeBSD 中文手册》首页；左侧栏、页内目录、搜索与夜间模式都可用。`build.sh` 先执行 `zola build`，再把 `public/feed.xml` 复制为历史地址 `public/feed.rss`，最后运行 `pagefind_extended --site public` 生成索引。
 
 需要只检查链接、不生成完整站点时：
 
@@ -214,10 +214,10 @@ jobs:
 
 ```sh
 zola build
-pagefind --site public
+pagefind_extended --site public
 ```
 
-`pagefind` 用官方独立二进制：从 [Pagefind 发布页](https://github.com/Pagefind/pagefind/releases) 下载对应平台的压缩包，解压后放进 `PATH`。主题使用者不需要 Node.js 或 bun。
+`pagefind_extended` 用官方独立二进制：从 [Pagefind 发布页](https://github.com/Pagefind/pagefind/releases) 下载文件名带 `pagefind_extended-` 前缀的压缩包，解压后放进 `PATH`。主题使用者不需要 Node.js 或 bun。不要用标准版 `pagefind`：它不切分没有空格的中文、日文与泰文，整段汉字会被当成一个词，中文搜索会变成一堆整页命中；扩展版内置 jieba 分词，查询与索引才按词对齐。
 
 Pagefind 按 `<html lang>` 分别建索引，浏览器端只搜索当前语言；查询分词也使用页面自身语言，中文、日文、泰文按词切分，英文等以空格分词的语言保持原样。
 

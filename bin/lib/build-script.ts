@@ -20,10 +20,17 @@ if [ -f public/feed.xml ]; then
 fi
 
 if [ -f pagefind.yml ]; then
-  if ! command -v pagefind >/dev/null 2>&1; then
-    echo "pagefind not found: install the standalone binary from https://github.com/Pagefind/pagefind/releases" >&2
+  # Chinese, Japanese and Thai need pagefind_extended. The standard build does
+  # not segment unspaced text, so a whole Chinese paragraph becomes one token
+  # and search returns mostly irrelevant pages.
+  if command -v pagefind_extended >/dev/null 2>&1; then
+    pagefind_extended --site public
+  elif command -v pagefind >/dev/null 2>&1; then
+    echo "warning: pagefind_extended not found; the standard pagefind does not segment Chinese, Japanese or Thai. Install the extended build from https://github.com/Pagefind/pagefind/releases" >&2
+    pagefind --site public
+  else
+    echo "pagefind_extended not found: install the extended standalone binary from https://github.com/Pagefind/pagefind/releases" >&2
     exit 1
   fi
-  pagefind --site public
 fi
 `;

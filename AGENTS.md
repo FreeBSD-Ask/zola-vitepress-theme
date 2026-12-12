@@ -7,7 +7,7 @@
 `zola-vitepress-theme` 是把 FreeBSD 中文社区使用的 VitePress 2 默认主题迁移到 [Zola](https://www.getzola.org/) 的文档/书籍主题，并附带 GitBook（`SUMMARY.md`）→ Zola 转换器。仓库同时是一个可直接构建的演示站点。
 
 - **运行时**：Zola 0.23.6（模板引擎为 Tera 2.4.0）、Sass、原生 ES2020（无打包步骤）、Pagefind 1.x。
-- **脚本运行时**：Bun，仅用于本仓库的开发脚本（生成资源、测试、审计、转换）。不要用 Node.js/npm 执行仓库脚本。主题使用者与转换器生成的站点不需要 bun：生成物自带 POSIX `build.sh`，只调用 `zola` 与独立 `pagefind` 二进制。
+- **脚本运行时**：Bun，仅用于本仓库的开发脚本（生成资源、测试、审计、转换）。不要用 Node.js/npm 执行仓库脚本。主题使用者与转换器生成的站点不需要 bun：生成物自带 POSIX `build.sh`，只调用 `zola` 与独立 `pagefind_extended` 二进制（中文、日文、泰文分词只在扩展版提供，标准版 `pagefind` 不切分无空格文本）。
 - **演示站**：<https://docs.bsdcn.org/zola-vitepress-theme/>，由 `.github/workflows/pages.yml` 检出 `FreeBSD-Ask/FreeBSD-Ask` 书稿、用转换器生成站点后发布。
 - **许可**：BSD-2-Clause。第三方资源与许可记录在 `THIRD-PARTY-NOTICES.md` 与 `licenses/`。
 
@@ -138,7 +138,7 @@ Zola 的模板引擎就是 Tera，本仓库的 `.html` 模板全部由 Tera 2.4.
 - 代码高亮约定：`[markdown.highlighting] style = "inline"`、`add_color_scheme = false`、`data_attr_position = "pre"`。代码块直接作用于 Zola 的 `pre.giallo`，语言标签读 `data-label`（转换器写入原始别名）并回退 `data-lang`，复制按钮由 `static/js/theme.js` 追加。不要改回需要包装 DOM 的方案。
 - 主题 Sass 由 Zola **无条件编译**（只要 `themes/<name>/sass` 存在）；站点的 `compile_sass` 只控制站点自己的 `sass/`。README 让使用者写 `false` 是正确的，不要“修正”成 `true`。
 - `feed_filenames` 同时是模板名，但 Zola 模板加载器只接受 `html/xml/md/txt/json/ics` 扩展名，无法直接输出 `feed.rss`；本仓库演示站的 `build.ts`、转换器生成的 `build.sh` 负责把 `public/feed.xml` 复制成 `public/feed.rss`，不要删除这一步。
-- Pagefind 默认关闭。没有索引时渲染搜索框会产生“点不动的搜索”，演示站、转换器与 Pages 构建才显式开启。本仓库开发用 `bun x pagefind --site public`；转换器生成的站点由 `build.sh` 调用独立 `pagefind` 二进制，不引入 bun。`pagefind.yml` 的排除选择器不要删。
+- Pagefind 默认关闭。没有索引时渲染搜索框会产生“点不动的搜索”，演示站、转换器与 Pages 构建才显式开启。本仓库开发用 `bun x pagefind --site public`（npm 包默认是扩展版）；转换器生成的站点由 `build.sh` 优先调用独立 `pagefind_extended` 二进制，只有标准版时退回 `pagefind` 并告警，不引入 bun。`pagefind.yml` 的排除选择器不要删。
 - 字体、图标、vendor CSS 都是生成物：只改 `bin/` 脚本或 `sass/_custom.scss` 等适配层，然后重新生成；不要手改 `sass/vendor/*.scss`、`static/css/fonts.css`、`static/fonts/*`、`static/js/mathjax/*`。
 - MathJax 必须本地化：`static/js/mathjax/` 随主题分发，`loader.paths.fonts` 指向本地副本；不要引入 CDN。数学检测会先剔除 `<pre>`/`<code>`，避免 shell 提示符 `$` 误触发，这个逻辑不要简化。
 - 多语言使用 Zola 原生 `languages`：当前语言自己的 `[translations]` 不在模板上下文中，因此显示名放 `extra.language_names`，逐语言文案放 `extra.i18n.<lang>`；`hreflang` 只对真实译文输出，回退首页不算译文。`@/` 导航链接缺译文时回退默认语言，任何语言都不存在时隐藏。
