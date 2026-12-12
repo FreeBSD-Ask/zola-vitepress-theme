@@ -91,6 +91,10 @@ jobs:
           URL="$BASE_URL"
           echo "url=${URL/http:\/\//https:\/\/}" >> "$GITHUB_OUTPUT"
 
+      - name: Install fontTools
+        # 每页内嵌首屏字体需要 fontTools；缺失时转换器会退回子集预加载。
+        run: python3 -m pip install --user fonttools brotli
+
       - name: Convert the book
         env:
           BASE_URL: ${{ steps.base.outputs.url }}

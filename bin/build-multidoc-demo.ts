@@ -27,6 +27,7 @@ import {
   walkFiles,
 } from "./lib/content-fixes";
 import { DEFAULT_PRELOAD, firstScreenText, loadFontSubsets, pagePreloadSubsets, renderedMarkdownText, subsetsForText } from "./lib/font-subsets";
+import { buildCriticalFonts } from "./lib/critical-fonts";
 
 type DocSpec = {
   slug: string;
@@ -467,9 +468,10 @@ function writeSiteFiles(options: {
   const home = (
     site.home || `# ${site.title}\n\n这里汇总以下文档：\n\n{{docs}}\n`
   ).replace("{{docs}}", docList);
+  const homeText = firstScreenText({ title: site.title, body: home, headings: [], sidebar: [] });
   const homePreload = pagePreloadSubsets(
     path.join(themeRoot, "static", "css", "fonts.css"),
-    firstScreenText({ title: site.title, body: home, headings: [], sidebar: [] }),
+    homeText,
   );
   const docMenuItems = docs
     .map(
@@ -529,7 +531,7 @@ function writeSiteFiles(options: {
 title = ${escapeToml(site.title)}
 sort_by = "weight"
 template = "index.html"
-${homePreload.length ? `[extra]\nfont_preload = [${homePreload.join(", ")}]\n` : ""}+++
+${homePreload.length || homeText ? `[extra]\n${homePreload.length ? `font_preload = [${homePreload.join(", ")}]\n` : ""}${homeText ? `critical_text = ${JSON.stringify(homeText)}\n` : ""}` : ""}+++
 ${home.trim()}
 `,
   );
@@ -710,6 +712,9 @@ async function main() {
         themeRoot,
         "--font-preload-extra",
         chromeSubsets.join(","),
+        // Per-book converters only record the first-screen text; the inline
+        // fonts are built once below, after all books are merged.
+        "--no-critical-fonts",
       ];
       if (doc.assets) command.push("--assets", doc.assets);
       const proc = Bun.spawn(["bun", ...command], {
@@ -773,6 +778,13 @@ async function main() {
     }
 
     writeSiteFiles({ output, baseUrl, themeRoot, docs, site });
+    if (!args["no-critical-fonts"]) {
+      const critical = buildCriticalFonts(path.join(output, "content"), themeRoot);
+      console.log(
+        `Critical fonts: ${critical.generated}/${critical.pages} pages` +
+          (critical.skipped ? ` (skipped: ${critical.skipped})` : ""),
+      );
+    }
     console.log(`\nMulti-document site generated at ${output}`);
   } finally {
     fs.rmSync(workRoot, { recursive: true, force: true });

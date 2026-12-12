@@ -31,6 +31,7 @@ import {
   stripZeroWidth,
 } from "./lib/content-fixes";
 import { firstScreenText, pagePreloadSubsets } from "./lib/font-subsets";
+import { buildCriticalFonts } from "./lib/critical-fonts";
 
 type NavItem = {
   title: string;
@@ -897,22 +898,27 @@ class Converter {
       const rewritten = this.rewriteMarkdown(raw, record.sourceRel, depth);
       const numbered = rewriteHeadings(rewritten);
       const headings = [...numbered.matchAll(/^#{1,6}\s+(.+)$/gm)].map((match) => match[1]);
-      const preload = this.pageFontPreload(record, numbered, headings, sidebarTitles);
-      const front = this.frontMatter(record, preload);
+      const text = this.pageFontText(record, numbered, headings, sidebarTitles);
+      const preload = this.pageFontPreload(text);
+      const front = this.frontMatter(record, preload, text);
       fs.writeFileSync(absOut, `${front}\n${numbered.trimStart()}`);
     }
   }
 
-  /** Subsets needed by the page's first screen, minus the theme defaults. */
-  pageFontPreload(record: PageRecord, body: string, headings: string[], sidebar: string[]) {
+  /** Text that can be visible in the page's first viewport. */
+  pageFontText(record: PageRecord, body: string, headings: string[], sidebar: string[]) {
+    return firstScreenText({ title: record.title, body, headings, sidebar });
+  }
+
+  /** Subsets needed by the first screen, minus the theme defaults. */
+  pageFontPreload(text: string) {
     if (!this.fontCssPath) return [];
-    const text = firstScreenText({ title: record.title, body, headings, sidebar });
     const subsets = pagePreloadSubsets(this.fontCssPath, text);
     const extra = this.fontPreloadExtra.filter((index) => Number.isInteger(index) && index >= 0);
     return [...new Set([...subsets, ...extra])].sort((a, b) => a - b);
   }
 
-  frontMatter(record: PageRecord, fontPreload: number[] = []) {
+  frontMatter(record: PageRecord, fontPreload: number[] = [], criticalText = "") {
     const isSection = /(^|\/)_index(\.[\w-]+)?\.md$/.test(record.physicalRel || record.contentRel);
     const isRoot = /^_index(\.[\w-]+)?\.md$/.test(record.physicalRel || record.contentRel);
     const lines: string[] = ["+++"];
@@ -952,6 +958,10 @@ class Converter {
       lines.push(`next = { title = ${escapeToml(item.next.title)}, path = ${escapeToml(item.next.path)} }`);
     }
     if (fontPreload.length) lines.push(`font_preload = [${fontPreload.join(", ")}]`);
+    // Post-processed into `critical_font` (a base64 woff2 of these glyphs) by
+    // bin/lib/critical-fonts.ts. Keeping the plain text here lets a build
+    // without fontTools fall back to the subset preloads above.
+    if (criticalText) lines.push(`critical_text = ${escapeToml(criticalText)}`);
     lines.push("+++");
     return lines.join("\n");
   }
@@ -1740,6 +1750,18 @@ async function main() {
       console.log("Unmatched anchor samples:");
       for (const sample of anchors.samples) console.log(`  - ${sample}`);
     }
+  }
+
+  // First-screen fonts: one small inline woff2 per page. Runs after every
+  // Markdown fix-up so the front matter is final. Missing Python/fontTools is
+  // not fatal: the subset preloads written above remain in place.
+  if (!args["no-critical-fonts"]) {
+    const fontRoot = themePath || path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+    const critical = buildCriticalFonts(contentRoot, fontRoot);
+    console.log(
+      `Critical fonts: ${critical.generated}/${critical.pages} pages` +
+        (critical.skipped ? ` (skipped: ${critical.skipped})` : ""),
+    );
   }
 }
 

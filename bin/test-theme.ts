@@ -886,6 +886,7 @@ const multiOut = path.join(work, multi, "out");
 const multiResult = run([
   process.execPath,
   path.join(root, "bin", "build-multidoc-demo.ts"),
+  "--no-critical-fonts",
   "--sources", path.join(work, multi, "sources"),
   "--output", multiOut,
   "--theme-path", root,
@@ -969,6 +970,7 @@ const sectionsOut = path.join(work, sections, "out");
 const sectionsResult = run([
   process.execPath,
   path.join(root, "bin", "build-multidoc-demo.ts"),
+  "--no-critical-fonts",
   "--sources", path.join(work, sections, "sources"),
   "--output", sectionsOut,
   "--theme-path", root,
@@ -1055,7 +1057,8 @@ const convResult = run([
   "--output", convOut,
   "--base-url", "https://example.com",
   "--theme-path", root,
-  "--no-git"
+  "--no-git",
+  "--no-critical-fonts"
 ], root);
 check("converter succeeds on a normal book", convResult.code === 0, convResult.err.trim());
 const convBuild = path.join(convOut, "build.sh");
@@ -1102,6 +1105,11 @@ const convZh = fs.existsSync(path.join(convOut, "content", "zh.md"))
   ? fs.readFileSync(path.join(convOut, "content", "zh.md"), "utf8")
   : "";
 check(
+  "converter records first-screen text for the inline font",
+  convZh.includes("critical_text = "),
+  "missing critical_text",
+);
+check(
   "converter writes per-page font preloads",
   convZh.includes("font_preload = [6, 27]"),
   convZh.split("\n").filter((line) => line.includes("font_preload")).join(" | ") || "missing",
@@ -1129,7 +1137,8 @@ const deepResult = run([
   "--source", path.join(work, deep, "src"),
   "--output", deepOut,
   "--base-url", "https://example.com",
-  "--no-git"
+  "--no-git",
+  "--no-critical-fonts"
 ], root);
 const tocDepth = (items: any[], depth = 1): number =>
   items.reduce((max, item) => Math.max(max, depth, tocDepth(item.children ?? [], depth + 1)), 0);
@@ -1156,7 +1165,8 @@ const badLangs = run([
   "--source", path.join(work, langs, "src"),
   "--output", path.join(work, langs, "out"),
   "--base-url", "https://example.com",
-  "--no-git"
+  "--no-git",
+  "--no-critical-fonts"
 ], root);
 check("converter rejects ../ language directories", badLangs.code !== 0 && !fs.existsSync(path.join(work, langs, "out", "evil")));
 
@@ -1170,7 +1180,8 @@ const guardResult = run([
   "--source", path.join(work, guard, "src"),
   "--output", path.join(work, guard, "src"),
   "--force",
-  "--no-git"
+  "--no-git",
+  "--no-critical-fonts"
 ], root);
 check("converter refuses to delete its source", guardResult.code !== 0 && fs.existsSync(path.join(work, guard, "keep.txt")));
 
@@ -1188,7 +1199,8 @@ const themeGuardResult = run([
   "--output", path.join(fakeTheme, "bin"),
   "--theme-path", fakeTheme,
   "--force",
-  "--no-git"
+  "--no-git",
+  "--no-critical-fonts"
 ], root);
 check(
   "converter refuses to clear a theme source directory",
@@ -1206,6 +1218,7 @@ write(multiGuard, "docs.json", JSON.stringify([{ slug: "book", dir: "book", titl
 const multiGuardResult = run([
   process.execPath,
   path.join(root, "bin", "build-multidoc-demo.ts"),
+  "--no-critical-fonts",
   "--sources", path.join(work, multiGuard, "sources"),
   "--output", path.join(fakeTheme2, "sass"),
   "--theme-path", fakeTheme2,
@@ -1229,7 +1242,8 @@ try {
     "--source", path.join(work, conv, "src"),
     "--output", symOut,
     "--base-url", "https://example.com",
-    "--no-git"
+    "--no-git",
+  "--no-critical-fonts"
   ], root);
   check("converter does not follow symlinked pages", !fs.existsSync(path.join(symOut, "content", "secret.md")));
 } catch {
@@ -1252,7 +1266,8 @@ try {
     "--source", path.join(work, conv, "src"),
     "--output", linkOut,
     "--base-url", "https://example.com",
-    "--no-git"
+    "--no-git",
+  "--no-critical-fonts"
   ], root);
   check(
     "converter does not copy assets through symlinked directories",
@@ -1273,7 +1288,8 @@ try {
     "--source", path.join(work, conv, "src"),
     "--output", fileOut,
     "--base-url", "https://example.com",
-    "--no-git"
+    "--no-git",
+  "--no-critical-fonts"
   ], root);
   check(
     "converter does not copy symlinked asset files",
@@ -1296,7 +1312,8 @@ try {
     "--source", path.join(work, conv, "src"),
     "--output", publicOut,
     "--base-url", "https://example.com",
-    "--no-git"
+    "--no-git",
+  "--no-critical-fonts"
   ], root);
   check(
     "converter does not copy a symlinked public/ root",

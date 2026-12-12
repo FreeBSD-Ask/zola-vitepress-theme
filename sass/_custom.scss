@@ -38,9 +38,11 @@
   --book-outline-active-fg: #ff0072;
 }
 
-// zh-CN：霞鹜文楷屏幕阅读版打头。
+// zh-CN：霞鹜文楷屏幕阅读版打头。`LXGW WenKai Critical` 是每页内嵌的首屏
+// 字形子集（见 templates/base.html），只存在于带 critical_font 的页面；
+// 未定义该字体族的页面会自动跳到下一个族。
 [lang]:where(:lang(zh)) {
-  --vp-font-family-base: "LXGW WenKai GB Screen", "Inter Core", "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", BlinkMacSystemFont, sans-serif, "Apple Color Emoji", "Segoe UI Emoji", "Segoe UI Symbol", "Noto Color Emoji";
+  --vp-font-family-base: "LXGW WenKai Critical", "LXGW WenKai GB Screen", "Inter Core", "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", BlinkMacSystemFont, sans-serif, "Apple Color Emoji", "Segoe UI Emoji", "Segoe UI Symbol", "Noto Color Emoji";
 }
 
 // ja / ko：上游默认主题的语言字体栈，原样采纳。
