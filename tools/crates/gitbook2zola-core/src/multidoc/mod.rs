@@ -525,16 +525,22 @@ fn rewrite_book(
         std::collections::BTreeMap::new();
     let mut expected: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
 
-    for (index, page) in model.listed.iter().enumerate() {
+    for page in model.listed.iter() {
         let date = date_for(&mut dates, source, &page.source_rel, options.git_dates);
-        let prev = index
-            .checked_sub(1)
-            .map(|previous| &model.listed[previous])
-            .map(|previous| (previous.title.as_str(), previous.toc_path()));
-        let next = model
-            .listed
-            .get(index + 1)
-            .map(|following| (following.title.as_str(), following.toc_path()));
+        // The pager follows the SUMMARY entries, duplicates included: the page
+        // is written with its last entry, so its neighbours are the entries
+        // around that position.
+        let position = model
+            .ordered
+            .iter()
+            .rposition(|record| record.source_rel == page.source_rel);
+        let prev = position
+            .and_then(|index| index.checked_sub(1))
+            .map(|index| &model.ordered[index])
+            .map(|record| (record.title.as_str(), record.toc_path()));
+        let next = position
+            .and_then(|index| model.ordered.get(index + 1))
+            .map(|record| (record.title.as_str(), record.toc_path()));
         write_page(
             model,
             page,
@@ -660,10 +666,13 @@ fn write_page(
     let fonts = book::page_fonts(&page.title, body, subsets, chrome_subsets, sidebar);
     let is_section = page.content_rel.ends_with("_index.md");
     let is_root = page.content_rel == "_index.md";
+    // The sidebar key follows the *source* path, not the content path: a
+    // directory whose README is `README.md` keeps the key `…/README`, while
+    // the content file is `…/_index.md`.
     let nav_key = if is_root {
         None
     } else {
-        Some(page.content_rel.trim_end_matches(".md"))
+        Some(page.key.as_str())
     };
     let weight = if is_section {
         // A section keeps its chapter weight; the reference implementation only

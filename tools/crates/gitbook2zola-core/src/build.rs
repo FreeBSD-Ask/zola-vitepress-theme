@@ -1756,6 +1756,11 @@ struct PageLinkRewriter<'a, 'b> {
 }
 
 impl<'a, 'b> PageLinkRewriter<'a, 'b> {
+    /// `true` when the path exists on disk with exactly this spelling.
+    fn file_exists(&self, path: &str) -> bool {
+        matches!(self.file_index.lookup(path), CaseLookup::Exact(_))
+    }
+
     #[allow(clippy::too_many_arguments)]
     fn new(
         file_index: &'a CaseIndex,
@@ -1864,7 +1869,28 @@ impl<'a, 'b> PageLinkRewriter<'a, 'b> {
             }
         }
 
-        let resolved = match self.resolve_path(&clean) {
+        let mut resolved = self.resolve_path(&clean);
+
+        // Books often write `../.gitbook/assets/x.png`, one level above the
+        // book root. The reference implementation retries such an image with
+        // the leading `../` segments removed and keeps it when the file
+        // really exists inside the book, instead of dropping the picture.
+        if is_image
+            && !resolved
+                .as_deref()
+                .is_some_and(|path| self.file_exists(path))
+        {
+            let in_book = strip_leading_parents(&clean);
+            if in_book != clean {
+                if let Some(candidate) = self.resolve_path(&in_book) {
+                    if self.file_exists(&candidate) {
+                        resolved = Some(candidate);
+                    }
+                }
+            }
+        }
+
+        let resolved = match resolved {
             Some(resolved) => resolved,
             None => {
                 self.error("GB001", line, format!("链接路径越界，已保留原样: {clean}"));
@@ -2142,6 +2168,19 @@ fn asset_relative(actual: &str, nested: bool) -> Option<&str> {
 
 /// Normalize a POSIX path; leading `..` segments escape the book and yield
 /// `None`.
+/// Remove the leading `../` segments of a path.
+///
+/// The reference implementation retries an image whose path points above the
+/// book root with the parent segments stripped, which is how books that write
+/// `../.gitbook/assets/x.png` still get their picture.
+fn strip_leading_parents(value: &str) -> String {
+    let mut rest = value;
+    while let Some(next) = rest.strip_prefix("../") {
+        rest = next;
+    }
+    rest.to_string()
+}
+
 fn normalize_posix(path: &str) -> Option<String> {
     let mut parts: Vec<&str> = Vec::new();
     for segment in path.split('/') {

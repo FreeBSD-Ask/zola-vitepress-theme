@@ -186,6 +186,14 @@ pub struct BookModel {
     pub listed: Vec<PageRecord>,
     /// Pages found on disk but missing from SUMMARY.md, in name order.
     pub unlisted: Vec<PageRecord>,
+    /// Every SUMMARY entry in document order, duplicates included, followed by
+    /// the pages that are missing from SUMMARY.md.
+    ///
+    /// The reference implementation keeps one record per SUMMARY *entry*
+    /// rather than per file: a file listed twice gets two records, and the
+    /// file is written with the last one. Weights and the pager therefore
+    /// follow the entry positions, not the deduplicated page count.
+    pub ordered: Vec<PageRecord>,
     /// Section directory → chapter metadata.
     pub dir_titles: BTreeMap<String, DirMeta>,
     /// Sidebar groups after the reference implementation's root nesting.
@@ -236,6 +244,7 @@ pub fn scan_book(
     let mut dir_titles: BTreeMap<String, DirMeta> = BTreeMap::new();
     let mut listed: Vec<PageRecord> = Vec::new();
     let mut listed_sources: BTreeSet<String> = BTreeSet::new();
+    let mut ordered: Vec<PageRecord> = Vec::new();
     let mut groups: Vec<TocGroup> = Vec::new();
 
     for (group_index, raw_group) in raw.groups.iter().enumerate() {
@@ -251,6 +260,7 @@ pub fn scan_book(
             &mut dir_titles,
             &mut listed,
             &mut listed_sources,
+            &mut ordered,
         )?;
         groups.push(TocGroup {
             title: raw_group.title.clone(),
@@ -258,7 +268,10 @@ pub fn scan_book(
         });
     }
 
-    // Pages missing from SUMMARY.md are still rendered, with weight 0.
+    // Pages missing from SUMMARY.md are still rendered, but they take no
+    // weight and no pager slot: the reference implementation writes them with
+    // `weight = 0` and without `prev`/`next`, and the pager of the last listed
+    // page stops at the last listed page.
     let mut unlisted: Vec<PageRecord> = Vec::new();
     for source_rel in &all_md {
         if is_summary_name(source_rel) || listed_sources.contains(source_rel) {
@@ -313,6 +326,7 @@ pub fn scan_book(
     Ok(BookModel {
         listed,
         unlisted,
+        ordered,
         dir_titles,
         groups: nest_toc_roots(groups),
         section_dirs,
@@ -330,25 +344,16 @@ fn build_nodes(
     dir_titles: &mut BTreeMap<String, DirMeta>,
     listed: &mut Vec<PageRecord>,
     listed_sources: &mut BTreeSet<String>,
+    ordered: &mut Vec<PageRecord>,
 ) -> Result<Vec<TocNode>, BookError> {
     let mut out = Vec::with_capacity(nodes.len());
     for node in nodes {
-        let children = build_nodes(
-            &node.children,
-            source_root,
-            all_set,
-            group_title,
-            group_index,
-            dir_titles,
-            listed,
-            listed_sources,
-        )?;
         let mut toc_node = TocNode {
             title: node.title.clone(),
             key: None,
             path: None,
             href: None,
-            children,
+            children: Vec::new(),
         };
         if let Some(target) = &node.target {
             let target = target.trim();
@@ -370,17 +375,29 @@ fn build_nodes(
                         };
                         toc_node.key = Some(key.clone());
                         toc_node.path = Some(format!("@/{content_rel}"));
-                        // Only the first listing of a source becomes a page; a
-                        // duplicate entry keeps its links but no pager slot.
+                        // The reference implementation creates one record per
+                        // SUMMARY entry, so a file listed twice occupies two
+                        // slots: the file is written with the last entry, and
+                        // its weight is that entry's position. Earlier entries
+                        // of the same file still count towards the weights of
+                        // the pages that follow.
+                        let mut record = PageRecord {
+                            source_rel: source_rel.clone(),
+                            content_rel: content_rel.clone(),
+                            key,
+                            title: title.clone(),
+                            listed: true,
+                            weight: 0,
+                        };
+                        ordered.push(record.clone());
+                        record.weight = ordered.len() as i64;
                         if listed_sources.insert(source_rel.clone()) {
-                            listed.push(PageRecord {
-                                source_rel: source_rel.clone(),
-                                content_rel: content_rel.clone(),
-                                key,
-                                title: title.clone(),
-                                listed: true,
-                                weight: listed.len() as i64 + 1,
-                            });
+                            listed.push(record);
+                        } else if let Some(existing) =
+                            listed.iter_mut().find(|page| page.source_rel == source_rel)
+                        {
+                            existing.title = title.clone();
+                            existing.weight = record.weight;
                         }
                         let dir = parent_dir(&content_rel);
                         if !dir.is_empty() && !dir_titles.contains_key(&dir) {
@@ -400,6 +417,21 @@ fn build_nodes(
             // A title-only node with no children and no target is useless in the
             // sidebar; the reference keeps it, so keep it too.
         }
+        // The reference implementation walks a group depth-first and visits an
+        // item *before* its children, so a parent page takes the slot that
+        // comes before the pages nested under it. Visiting the children first
+        // would shift every weight and pager link after a nested list.
+        toc_node.children = build_nodes(
+            &node.children,
+            source_root,
+            all_set,
+            group_title,
+            group_index,
+            dir_titles,
+            listed,
+            listed_sources,
+            ordered,
+        )?;
         out.push(toc_node);
     }
     Ok(out)
