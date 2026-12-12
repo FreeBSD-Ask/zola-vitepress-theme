@@ -814,3 +814,34 @@ html:not(.dark) .vp-doc :not(pre) > code {
 }
 
 // 代码块行高见上方 14px/20px 的规则；这里不再重复覆盖，避免源序反转。
+
+// 移动端触控与滚动细节：交互元素去掉双击缩放延迟，窄屏下的导航、侧栏和页内
+// 目录条目补足 44px 的触控高度；滚动面板到尽头后不再把整页带着滚。
+a,
+button,
+[role="button"] {
+  touch-action: manipulation;
+}
+
+@media (max-width: 47.999rem) {
+  .VPLocalNav > .container > .menu,
+  .VPLocalNavOutlineDropdown > button {
+    min-height: 2.75rem;
+  }
+
+  .VPSidebarItem > .item {
+    min-height: 2.75rem;
+  }
+
+  .VPDocAsideOutline .outline-link {
+    display: flex;
+    align-items: center;
+    min-height: 2.75rem;
+  }
+}
+
+.VPSidebar > .nav,
+.VPDocAsideOutline .content,
+#VPSearchModal [command-list] {
+  overscroll-behavior: contain;
+}
