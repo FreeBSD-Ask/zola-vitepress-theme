@@ -1040,9 +1040,10 @@ check(
  * Fixture: converter path/scheme guards.
  * ----------------------------------------------------------------------- */
 const conv = "conv";
-write(conv, "src/SUMMARY.md", "# Test\n\n* [Home](README.md)\n* [中文](zh.md)\n* [Bad](javascript:alert(1))\n");
+write(conv, "src/SUMMARY.md", "# Test\n\n* [Home](README.md)\n* [中文](zh.md)\n* [Bad](javascript:alert(1))\n\n## Chapter 1\n\n* [One](ch1/one.md)\n");
 write(conv, "src/README.md", "# Test\u200b\n\n[bad](javascript:alert(1))\n\n[good](https://example.com)\n");
 write(conv, "src/zh.md", "# 中文标题？\n\n伯克利与全角标点：测试。\n");
+write(conv, "src/ch1/one.md", "# One\n\nBody.\n");
 write(conv, "src/logo.svg", '<svg xmlns="http://www.w3.org/2000/svg"/>\n');
 write(conv, "src/favicon.ico", "ICO\n");
 const convOut = path.join(work, conv, "out");
@@ -1052,6 +1053,7 @@ const convResult = run([
   "--source", path.join(work, conv, "src"),
   "--output", convOut,
   "--base-url", "https://example.com",
+  "--theme-path", root,
   "--no-git"
 ], root);
 check("converter succeeds on a normal book", convResult.code === 0, convResult.err.trim());
@@ -1070,6 +1072,23 @@ const convIndex = fs.existsSync(path.join(convOut, "content", "_index.md"))
 check("converter drops javascript: links", !convIndex.includes("javascript:") && convIndex.includes("](#"));
 check("converter strips zero-width spaces from headings", !convIndex.includes("\u200b"));
 check("converter keeps safe external links", convIndex.includes("https://example.com"));
+const convChapter = path.join(convOut, "content", "ch1", "_index.md");
+check(
+  "converter marks non-rendered sections as no_page",
+  fs.existsSync(convChapter) && fs.readFileSync(convChapter, "utf8").includes("no_page = true"),
+  "expected no_page in the generated section",
+);
+const convSiteBuild = run([zola, "build", "--force"], convOut);
+check("converter output builds", convSiteBuild.code === 0, convSiteBuild.err.trim());
+const convChapterHtml = fs.existsSync(path.join(convOut, "public", "ch1", "one", "index.html"))
+  ? fs.readFileSync(path.join(convOut, "public", "ch1", "one", "index.html"), "utf8")
+  : "";
+check(
+  "breadcrumb renders a non-rendered chapter as text",
+  convChapterHtml.includes('class="breadcrumb-static"') &&
+    !convChapterHtml.includes('href="https://example.com/ch1/"'),
+  "expected a static chapter crumb instead of a 404 link",
+);
 const convZh = fs.existsSync(path.join(convOut, "content", "zh.md"))
   ? fs.readFileSync(path.join(convOut, "content", "zh.md"), "utf8")
   : "";

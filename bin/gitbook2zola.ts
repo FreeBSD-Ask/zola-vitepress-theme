@@ -735,7 +735,7 @@ class Converter {
           ensureDir(path.dirname(abs));
           fs.writeFileSync(
             abs,
-            `+++\ntitle = ${escapeToml(defaultTitle)}\ntemplate = "section.html"\nrender = false\nsort_by = "weight"\nweight = ${weight}\n[extra]\nnav_key = ${escapeToml(dir + "/_index")}\n+++\n`
+            `+++\ntitle = ${escapeToml(defaultTitle)}\ntemplate = "section.html"\nrender = false\nsort_by = "weight"\nweight = ${weight}\n[extra]\nno_page = true\nnav_key = ${escapeToml(dir + "/_index")}\n+++\n`
           );
         }
       }
@@ -1221,7 +1221,7 @@ class Converter {
       // Zola's hierarchy but do not emit a route for it.
       fs.writeFileSync(
         abs,
-        `+++\ntitle = ${escapeToml(meta.title)}\ntemplate = "section.html"\nrender = false\nsort_by = "weight"\nweight = ${weight}\n[extra]\nnav_key = ${escapeToml(dir + "/_index")}\n+++\n`
+        `+++\ntitle = ${escapeToml(meta.title)}\ntemplate = "section.html"\nrender = false\nsort_by = "weight"\nweight = ${weight}\n[extra]\nno_page = true\nnav_key = ${escapeToml(dir + "/_index")}\n+++\n`
       );
     }
 

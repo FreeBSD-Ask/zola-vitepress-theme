@@ -50,7 +50,7 @@
 | -- | ---- | ---- |
 | `SUMMARY.md` | `toc.doc.<book>.json`（v1 形状）或 `toc.json` / `toc.<lang>.json` | 侧栏数据；顺序即 SUMMARY 顺序。同时决定页面 `weight` 与 `[extra] nav_key` |
 | `README.md`、`index.md` | `_index.md` | 目录首页映射为 Zola section 索引；根目录的 README 映射为 `content/_index.md`（`template = "index.html"`） |
-| 没有 README 的章节目录 | `_index.md`（`render = false`） | 只为维持 section 层级，不产生路由；标题取分组标题，weight 取分组顺序 |
+| 没有 README 的章节目录 | `_index.md`（`render = false`、`[extra] no_page = true`） | 只为维持 section 层级，不产生路由；面包屑据此显示为纯文本而不是 404 链接；标题取分组标题，weight 取分组顺序 |
 | 其余 `.md` | 同名 `content/**/*.md` | 未列入 SUMMARY 的页面同样渲染，标题取首个 H1 |
 | 页面 front matter | `title`、`template`、`sort_by`、`weight`、`date`、`[extra] nav_key`、`edit_path`、`updated`、`prev`、`next` | `date`/`updated` 来自 Git 提交时间；`weight` 来自 SUMMARY 顺序（section 取分组序号） |
 | 相对 `.md` 链接 | `@/book/path.md#anchor` | 只在目标文件存在时改写；`README.md`/`index.md` 目标改写为 `_index.md`；锚点原样保留 |

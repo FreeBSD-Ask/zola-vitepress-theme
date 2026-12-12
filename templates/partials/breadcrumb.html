@@ -39,7 +39,13 @@
 <nav class="VPDocBreadcrumb" aria-label="{{<t key="breadcrumb_label" />}}">
   <ol>
     {% for ancestor in breadcrumb_ancestors %}
+    {# 分组章节只有层级、没有自己的页面（转换器写 `render = false` 与
+       `no_page = true`），链接过去会 404，这里退化成纯文本。 #}
+    {% if ancestor.extra.no_page is defined and ancestor.extra.no_page -%}
+    <li><span class="breadcrumb-static"><bdi>{{ ancestor.title }}</bdi></span></li>
+    {%- else -%}
     <li><a href="{{ ancestor.permalink }}"><bdi>{{ ancestor.title }}</bdi></a></li>
+    {%- endif %}
     {% endfor %}
   </ol>
 </nav>
