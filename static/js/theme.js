@@ -3,8 +3,8 @@
  * Everything the reference site hydrates client-side, as plain ES2020 with no
  * build step: appearance switch, mobile nav screen, sidebar drawer, flyouts,
  * the nav-bar overflow engine, the outline scroll spy, code-block copy
- * buttons, last-updated formatting and image zoom. The server-rendered markup
- * is complete; this file only adds state and behaviour.
+ * buttons, last-updated formatting, image captions and zoom. The
+ * server-rendered markup is complete; this file only adds state and behaviour.
  */
 (function () {
   'use strict';
@@ -103,44 +103,85 @@
   }
 
   /* ------------------------------------------------------------------------
-   * Appearance
+   * 外观（浅色 / 跟随系统 / 深色）
+   *
+   * 存储值只认 light、auto、dark，其余一律按 auto 处理，与 base.html 内联脚本
+   * 的规则相同。auto 跟随 prefers-color-scheme，并在系统主题变化时实时更新；
+   * 显式选择的 light / dark 不受系统影响。
    * --------------------------------------------------------------------- */
+
+  var systemDark = mq('(prefers-color-scheme: dark)');
+  var appearanceTriggers = document.querySelectorAll('[data-appearance-toggle]');
+  var appearanceOptions = document.querySelectorAll('[data-appearance-option]');
+  var currentAppearance = 'auto';
+
+  function optionLabel(value) {
+    var option = document.querySelector('[data-appearance-option="' + value + '"]');
+    return option ? option.textContent.trim() : '';
+  }
+
+  var appearanceLabels = {
+    light: optionLabel('light'),
+    auto: optionLabel('auto'),
+    dark: optionLabel('dark')
+  };
+  // 触发按钮的名字由控件名与当前模式拼成，如“主题：跟随系统”。
+  // 中日文用全角冒号，其余语言用半角冒号加空格。
+  var appearanceSeparator = /^(zh|ja)/i.test(root.lang || '') ? '：' : ': ';
 
   function storedAppearance() {
     try {
-      return localStorage.getItem(APPEARANCE_KEY) || 'auto';
+      var value = localStorage.getItem(APPEARANCE_KEY);
+      return value === 'light' || value === 'dark' ? value : 'auto';
     } catch (e) {
       return 'auto';
     }
   }
 
   function isDark(value) {
-    return value === 'dark' || (value !== 'light' && mq('(prefers-color-scheme: dark)').matches);
+    return value === 'dark' || (value === 'auto' && systemDark.matches);
+  }
+
+  // 开关滑块显示的是生效的主题（日或月）；模式本身写在按钮的名字里，
+  // 并在菜单项、分段按钮上以 aria-checked 标出。
+  function renderAppearance() {
+    var state = appearanceLabels[currentAppearance] || '';
+    each(appearanceTriggers, function (button) {
+      var label = button.getAttribute('data-appearance-label');
+      var name = label ? (state ? label + appearanceSeparator + state : label) : state;
+      if (name) {
+        button.setAttribute('aria-label', name);
+        button.setAttribute('title', name);
+      }
+    });
+    each(appearanceOptions, function (option) {
+      var checked = option.getAttribute('data-appearance-option') === currentAppearance;
+      option.setAttribute('aria-checked', String(checked));
+      // 分段按钮（role="radio"）是漫游 Tab 位：只有当前项留在 Tab 序列里
+      if (option.getAttribute('role') === 'radio') option.tabIndex = checked ? 0 : -1;
+    });
   }
 
   function applyAppearance(value) {
+    currentAppearance = value;
     var dark = isDark(value);
     root.classList.toggle('dark', dark);
     root.style.colorScheme = dark ? 'dark' : 'light';
-    each(document.querySelectorAll('[data-appearance-toggle]'), function (btn) {
-      btn.setAttribute('aria-checked', String(dark));
-      btn.setAttribute('title', dark ? btn.getAttribute('data-light-title') : btn.getAttribute('data-dark-title'));
-    });
+    renderAppearance();
   }
 
+  function setAppearance(value) {
+    try { localStorage.setItem(APPEARANCE_KEY, value); } catch (e) {}
+    applyAppearance(value);
+  }
+
+  // base.html 的内联脚本已在首次绘制前应用过存储值；这里重新读一次，让各个
+  // 控件与之一致，其间系统主题若已变化也一并跟上。
   applyAppearance(storedAppearance());
 
-  each(document.querySelectorAll('[data-appearance-toggle]'), function (btn) {
-    btn.addEventListener('click', function () {
-      var next = root.classList.contains('dark') ? 'light' : 'dark';
-      try { localStorage.setItem(APPEARANCE_KEY, next); } catch (e) {}
-      applyAppearance(next);
-    });
-  });
-
-  var colorSchemeQuery = mq('(prefers-color-scheme: dark)');
-  if (colorSchemeQuery.addEventListener) {
-    colorSchemeQuery.addEventListener('change', function () {
+  if (systemDark.addEventListener) {
+    systemDark.addEventListener('change', function () {
+      // 只有跟随系统时才跟着变，显式选择不受影响
       if (storedAppearance() === 'auto') applyAppearance('auto');
     });
   }
@@ -373,7 +414,8 @@
   });
 
   /* ------------------------------------------------------------------------
-   * Flyouts (VPFlyout: nav language switch and the `⋯` menu)
+   * Flyouts (VPFlyout: nav language switch, the `⋯` menu and the appearance
+   * trigger)
    * --------------------------------------------------------------------- */
 
   each(document.querySelectorAll('.VPFlyout'), function (flyout) {
@@ -424,6 +466,158 @@
     });
     menu.addEventListener('click', function (event) {
       if (event.target.closest('a')) close();
+    });
+  });
+
+  /* ------------------------------------------------------------------------
+   * 第二行分类下拉在窄屏的定位
+   *
+   * 窄屏的分类行要横向滚动，`overflow-x: auto` 同时裁掉纵向溢出的绝对定位
+   * 面板，所以样式表把它改成 fixed 通栏面板。顶栏在 60rem 以下不吸顶，
+   * `top: 109px` 只在页面顶部正确；展开时按分类行的实际底边重算一次，
+   * 页面滚动过也能贴住按钮。
+   * --------------------------------------------------------------------- */
+
+  each(document.querySelectorAll('.VPNavBarSections .VPFlyout'), function (flyout) {
+    var button = flyout.querySelector(':scope > .button');
+    var menu = flyout.querySelector(':scope > .menu');
+    if (!button || !menu) return;
+    function place() {
+      if (window.matchMedia('(min-width: 48rem)').matches) {
+        menu.style.removeProperty('top');
+        return;
+      }
+      var bottom = flyout.getBoundingClientRect().bottom;
+      menu.style.top = Math.max(0, Math.round(bottom)) + 'px';
+    }
+    button.addEventListener('pointerenter', place);
+    button.addEventListener('focus', place);
+    button.addEventListener('click', place);
+  });
+
+  /* ------------------------------------------------------------------------
+   * 外观菜单与分段按钮
+   *
+   * 触发按钮与面板是上面那段弹出层逻辑处理的 VPFlyout，悬停、点击、Escape 与
+   * 点击外部收起都已经生效，这里不再重复。补的是 menubutton 的键盘约定
+   * （WAI-ARIA APG）：键盘展开后焦点落在当前项，方向键在各项间移动，Enter 或
+   * 空格选中焦点所在项，Tab 离开时收起，收起后焦点回到触发按钮。
+   *
+   * 本段必须排在上面那段 VPFlyout 循环之后：触发按钮的 click 监听依赖那边的
+   * 监听先执行，读到 aria-expanded 的最新值再决定是否移动焦点。
+   * --------------------------------------------------------------------- */
+
+  function focusedIndex(list) {
+    var index = -1;
+    each(list, function (el, i) {
+      if (el === document.activeElement) index = i;
+    });
+    return index;
+  }
+
+  each(document.querySelectorAll('[data-appearance-menu]'), function (flyout) {
+    var button = flyout.querySelector(':scope > .button');
+    var menu = flyout.querySelector(':scope > .menu');
+    var items = menu ? menu.querySelectorAll('[data-appearance-option]') : [];
+    if (!button || !items.length) return;
+
+    function isOpen() {
+      return button.getAttribute('aria-expanded') === 'true';
+    }
+
+    function checkedIndex() {
+      var index = 0;
+      each(items, function (item, i) {
+        if (item.getAttribute('aria-checked') === 'true') index = i;
+      });
+      return index;
+    }
+
+    function moveTo(index) {
+      items[(index + items.length) % items.length].focus();
+    }
+
+    button.addEventListener('click', function (event) {
+      // 键盘触发的 click（Enter、空格）没有坐标：菜单展开后把焦点交给当前项。
+      // 鼠标点开时焦点留在按钮上，按方向键再进入菜单。
+      if (event.detail === 0 && isOpen()) moveTo(checkedIndex());
+    });
+
+    button.addEventListener('keydown', function (event) {
+      if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
+      // 方向键在按钮上直接展开菜单：向下进入当前项，向上进入最后一项
+      event.preventDefault();
+      button.setAttribute('aria-expanded', 'true');
+      moveTo(event.key === 'ArrowDown' ? checkedIndex() : items.length - 1);
+    });
+
+    menu.addEventListener('keydown', function (event) {
+      var index = focusedIndex(items);
+      var target = null;
+      if (event.key === 'ArrowDown') target = index < 0 ? 0 : index + 1;
+      else if (event.key === 'ArrowUp') target = index < 0 ? items.length - 1 : index - 1;
+      else if (event.key === 'Home') target = 0;
+      else if (event.key === 'End') target = items.length - 1;
+      if (target === null) return;
+      event.preventDefault();
+      moveTo(target);
+    });
+
+    // Tab 离开按钮与面板时收起菜单（菜单项不在 Tab 序列里）
+    flyout.addEventListener('focusout', function (event) {
+      if (!flyout.contains(event.relatedTarget)) button.setAttribute('aria-expanded', 'false');
+    });
+
+    // 悬停展开的面板在指针移出时由上面的通用逻辑收起；若此时焦点还在菜单项
+    // 上，随 visibility 隐藏的项会丢焦点，把它交还触发按钮。
+    flyout.addEventListener('pointerleave', function () {
+      if (!isOpen() && menu.contains(document.activeElement)) button.focus();
+    });
+
+    each(items, function (item) {
+      item.addEventListener('click', function () {
+        setAppearance(item.getAttribute('data-appearance-option'));
+        // 选完收起菜单，焦点回到触发按钮
+        button.setAttribute('aria-expanded', 'false');
+        button.focus();
+      });
+    });
+  });
+
+  // 导航屏幕里的分段按钮（radiogroup）：方向键在选项间移动并直接切换，当前项
+  // 独占 Tab 位，与原生单选按钮的键盘行为一致。
+  each(document.querySelectorAll('[data-appearance-group]'), function (group) {
+    var radios = group.querySelectorAll('[data-appearance-option]');
+    if (!radios.length) return;
+
+    group.addEventListener('keydown', function (event) {
+      var index = focusedIndex(radios);
+      // 焦点不在任何一项上时，以当前项为起点
+      if (index < 0) {
+        each(radios, function (radio, i) {
+          if (radio.getAttribute('aria-checked') === 'true') index = i;
+        });
+      }
+      // 从右到左书写的页面里，左右方向键的含义对调
+      var rtl = root.dir === 'rtl';
+      var forward = event.key === 'ArrowDown' || event.key === (rtl ? 'ArrowLeft' : 'ArrowRight');
+      var backward = event.key === 'ArrowUp' || event.key === (rtl ? 'ArrowRight' : 'ArrowLeft');
+      var target = null;
+      if (forward) target = index + 1;
+      else if (backward) target = index - 1;
+      else if (event.key === 'Home') target = 0;
+      else if (event.key === 'End') target = radios.length - 1;
+      if (target === null) return;
+      event.preventDefault();
+      var radio = radios[(target + radios.length) % radios.length];
+      radio.focus();
+      setAppearance(radio.getAttribute('data-appearance-option'));
+    });
+
+    each(radios, function (radio) {
+      radio.addEventListener('click', function () {
+        setAppearance(radio.getAttribute('data-appearance-option'));
+      });
     });
   });
 
@@ -764,6 +958,7 @@
       copy.type = 'button';
       copy.className = 'copy';
       copy.title = copyLabel;
+      copy.textContent = copyLabel;
       copy.setAttribute('data-copied', copiedLabel);
       copy.setAttribute('aria-label', copyLabel);
       pre.appendChild(copy);
@@ -773,7 +968,11 @@
         var text = clone.textContent;
         var done = function () {
           copy.classList.add('copied');
-          setTimeout(function () { copy.classList.remove('copied'); }, 1500);
+          copy.textContent = copiedLabel;
+          setTimeout(function () {
+            copy.classList.remove('copied');
+            copy.textContent = copyLabel;
+          }, 1500);
         };
         if (navigator.clipboard && navigator.clipboard.writeText) {
           navigator.clipboard.writeText(text).then(done, done);
@@ -791,6 +990,122 @@
       });
     });
   }
+
+  /* ------------------------------------------------------------------------
+   * 图片题注
+   *
+   * 正文里独立成段的图片，只要 alt 非空，就包成 <figure class="vp-figure">，
+   * 题注取 alt。以下图片保持原样：链接里的图片、作者已经放进 <figure> 的
+   * 图片、声明了 data-no-caption 的图片，以及行内表情、徽标这类小图。
+   * 必须排在下面的 mediumZoom 初始化之前，放大才作用到包好的图片上。
+   * --------------------------------------------------------------------- */
+
+  var CAPTION_MIN_WIDTH = 64;
+  // 这些容器只允许短语内容，或者图片必须留在原位（链接的点击区域、
+  // <picture> 的 source 兄弟节点），其中的图片不改成 figure
+  var CAPTION_EXCLUDES = 'a, figure, figcaption, picture, button, label, summary, h1, h2, h3, h4, h5, h6';
+
+  // 段落里只有图片与空白：这些图片各占一行，可以整体改成 figure
+  function isImageParagraph(p) {
+    for (var node = p.firstChild; node; node = node.nextSibling) {
+      if (node.nodeType === 8) continue;
+      if (node.nodeType === 3 && !node.nodeValue.trim()) continue;
+      if (node.nodeType === 1 && node.tagName === 'IMG') continue;
+      return false;
+    }
+    return true;
+  }
+
+  // 渲染宽度优先：原图很大、被缩成行内表情大小的图片不算插图
+  function captionWidth(img) {
+    var rendered = img.getBoundingClientRect().width;
+    if (rendered > 0) return rendered;
+    if (img.naturalWidth) return img.naturalWidth;
+    // 图片未加载时用 width 属性兜底
+    var declared = parseInt(img.getAttribute('width') || '', 10);
+    return isNaN(declared) ? 0 : declared;
+  }
+
+  // true / false 表示现在就能判断，null 表示要等图片加载后再量
+  function captionSized(img) {
+    // 加载失败的图片（complete 为真却没有固有尺寸）浏览器会直接显示 alt 文字，
+    // 再加题注就是重复一遍
+    if (img.complete && !img.naturalWidth) return false;
+    var width = captionWidth(img);
+    if (width > 0) return width >= CAPTION_MIN_WIDTH;
+    return img.complete ? false : null;
+  }
+
+  // 段落里的图片换成了 figure，而 <p> 不允许包含 figure 这样的块级元素：
+  // 用这些块级节点顶替整个段落，没得到题注的图片原样包回 <p>
+  function splitImageParagraph(p) {
+    var parent = p.parentNode;
+    if (!parent) return;
+    var fragment = document.createDocumentFragment();
+    var rest = null;
+    function flush() {
+      if (rest && rest.querySelector('img')) fragment.appendChild(rest);
+      rest = null;
+    }
+    var paragraphClass = p.getAttribute('class');
+    while (p.firstChild) {
+      var node = p.firstChild;
+      p.removeChild(node);
+      if (node.nodeType === 1 && node.tagName === 'FIGURE') {
+        if (paragraphClass) node.className += ' ' + paragraphClass;
+        flush();
+        fragment.appendChild(node);
+      } else {
+        if (!rest) rest = p.cloneNode(false);
+        rest.appendChild(node);
+      }
+    }
+    flush();
+    // 整个段落只变成一个 figure 时，段落上的其余属性（锚点 id、data-* 等）
+    // 一并移交，原始 HTML 里指向段落的锚点不至于失效
+    var only = fragment.firstChild;
+    if (only && only === fragment.lastChild) {
+      each(p.attributes, function (attr) {
+        if (attr.name !== 'class') only.setAttribute(attr.name, attr.value);
+      });
+    }
+    parent.replaceChild(fragment, p);
+  }
+
+  function wrapInFigure(img) {
+    // 等待加载的图片可能在加载前就被别的脚本移走了
+    if (!img.parentNode) return;
+    var figure = document.createElement('figure');
+    figure.className = 'vp-figure';
+    var caption = document.createElement('figcaption');
+    caption.textContent = img.alt;
+    img.parentNode.insertBefore(figure, img);
+    figure.appendChild(img);
+    figure.appendChild(caption);
+    var p = figure.parentNode;
+    if (p && p.tagName === 'P') splitImageParagraph(p);
+  }
+
+  // 先把所有图片量完再动手改文档，避免每包一张图都强制一次重排
+  var captionReady = [];
+  var captionPending = [];
+  each(document.querySelectorAll('.vp-doc img'), function (img) {
+    if (img.closest(CAPTION_EXCLUDES) || !img.alt.trim() || img.hasAttribute('data-no-caption')) return;
+    // 与文字或其它元素同处一个段落的图片是行内插图，块级题注会把句子拆开
+    var parent = img.parentElement;
+    if (parent && parent.tagName === 'P' && !isImageParagraph(parent)) return;
+    var sized = captionSized(img);
+    if (sized === true) captionReady.push(img);
+    else if (sized === null) captionPending.push(img);
+  });
+  each(captionReady, wrapInFigure);
+  // 图片还没加载，也没有 width 属性可用：等加载完再量
+  each(captionPending, function (img) {
+    img.addEventListener('load', function onLoad() {
+      img.removeEventListener('load', onLoad);
+      if (captionWidth(img) >= CAPTION_MIN_WIDTH) wrapInFigure(img);
+    });
+  });
 
   /* ------------------------------------------------------------------------
    * Image zoom (mediumZoom on standalone prose images; linked images keep

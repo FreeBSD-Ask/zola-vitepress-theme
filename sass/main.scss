@@ -12,6 +12,7 @@
 @use "vendor/vp-code";
 @use "vendor/vp-doc";
 @use "nav";
+@use "section-nav";
 @use "sidebar";
 @use "localnav";
 @use "doc";
@@ -21,3 +22,4 @@
 @use "vendor/search";
 @use "zola";
 @use "custom";
+@use "appearance-menu";

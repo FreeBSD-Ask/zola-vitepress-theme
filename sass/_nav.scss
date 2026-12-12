@@ -116,7 +116,7 @@
   justify-content: space-between;
   margin: 0 auto;
   max-width: calc(var(--vp-layout-max-width) - 4rem);
-  height: var(--vp-nav-height);
+  height: var(--vp-nav-bar-height);
   pointer-events: none;
 }
 
@@ -171,7 +171,7 @@
   display: flex;
   justify-content: flex-end;
   align-items: center;
-  height: var(--vp-nav-height);
+  height: var(--vp-nav-bar-height);
 }
 
 @media (min-width: 48rem) {
@@ -266,7 +266,7 @@
   display: flex;
   align-items: center;
   width: 100%;
-  height: var(--vp-nav-height);
+  height: var(--vp-nav-bar-height);
   font-size: 1rem;
   font-weight: 600;
   color: var(--vp-c-text-1);
@@ -303,6 +303,7 @@
 .VPNavBarTitle > .title > .logo {
   flex: none;
   margin-inline-end: 0.5rem;
+  width: auto;
   height: var(--vp-nav-logo-height);
 }
 
@@ -381,7 +382,7 @@ html.dark .VPImage.light {
 .VPNavBarMenuLink {
   display: flex;
   align-items: center;
-  min-height: var(--vp-nav-height);
+  min-height: var(--vp-nav-bar-height);
   padding: 0 0.75rem;
   line-height: 1.5;
 }
@@ -438,7 +439,7 @@ html.dark .VPImage.light {
   display: flex;
   align-items: center;
   padding: 0 0.75rem;
-  height: var(--vp-nav-height);
+  height: var(--vp-nav-bar-height);
   color: var(--vp-c-text-1);
   transition: color 0.5s;
 }
@@ -469,7 +470,7 @@ html.dark .VPImage.light {
 
 .VPFlyout .menu {
   position: absolute;
-  top: calc(var(--vp-nav-height) / 2 + 1.25rem);
+  top: calc(var(--vp-nav-bar-height) / 2 + 1.25rem);
   inset-inline-end: 0;
   opacity: 0;
   visibility: hidden;
@@ -932,7 +933,7 @@ html.dark .VPImage.light {
   justify-content: center;
   align-items: center;
   width: 3rem;
-  height: var(--vp-nav-height);
+  height: var(--vp-nav-bar-height);
 }
 
 @media (min-width: 48rem) {

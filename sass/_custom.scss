@@ -31,6 +31,11 @@
 
   --vp-font-family-base: "Inter", -apple-system, BlinkMacSystemFont, sans-serif, "Apple Color Emoji", "Segoe UI Emoji", "Segoe UI Symbol", "Noto Color Emoji";
   --vp-font-family-mono: "LXGW WenKai Mono GB Screen";
+  // 参考站页头 Logo 为 32×32（默认主题是 24×24）。
+  --vp-nav-logo-height: 2rem;
+  // 右侧目录当前项：日间为浅粉底 + 品牌色文字。
+  --book-outline-active-bg: #ffe0e7;
+  --book-outline-active-fg: #ff0072;
 }
 
 // zh-CN：霞鹜文楷屏幕阅读版打头。
@@ -101,6 +106,8 @@ b {
   --vp-c-brand-1: #3dd68c;
   --vp-c-brand-2: #30a46c;
   --vp-c-brand-3: #298459;
+  --book-outline-active-bg: rgba(61, 214, 140, 0.16);
+  --book-outline-active-fg: #3dd68c;
 
   // 夜间背景不再是纯黑，而是带青绿色的深色层次（与 book.bsdcn.org 夜间
   // 渐变同色）：正文、浮层与代码块都在同一色系里，靠明度差与描边分层。
@@ -256,13 +263,22 @@ body {
 // 间距，使命中区域连续。
 .VPNavBarMenuGroup > .menu {
   top: 100%;
-  padding-top: calc(var(--vp-nav-height) / 2 + 1.25rem - 2.4375rem);
+  padding-top: calc(var(--vp-nav-bar-height) / 2 + 1.25rem - 2.4375rem);
 }
 
-// 正文链接：去掉下划线，使用季节配色
-.vp-doc a {
-  text-decoration: none;
-  color: #ff0072;
+// 正文链接：季节配色 + 下划线（与参考站一致：1px、下划线偏移 2px，
+// 默认用 60% 透明度的链接色，悬停时转为实色）。锚点与图片链接不参与，
+// 避免标题旁的 # 和图片下沿多出一条线。
+.vp-doc a:not(.header-anchor):not(:has(> img)) {
+  text-decoration: underline;
+  text-decoration-thickness: max(0.07em, 1px);
+  text-underline-offset: 2px;
+  text-decoration-color: color-mix(in oklab, currentColor 60%, transparent);
+  color: var(--vp-c-brand-1);
+}
+
+.vp-doc a:not(.header-anchor):not(:has(> img)):hover {
+  text-decoration-color: currentColor;
 }
 
 // 正文段落首行缩进两个字符
@@ -560,9 +576,9 @@ mjx-container[jax="SVG"] {
     margin: 1.25rem 0 0;
   }
 
-  // 参考站引用块：4px 左侧竖线、上下 12px、左 24px。
+  // 参考站引用块：2px 左侧竖线、上下 12px、左 24px。
   blockquote {
-    border-inline-start-width: 0.25rem;
+    border-inline-start-width: 0.125rem;
     line-height: 1.625;
     margin: 1.25rem 0 0;
     padding: 0.75rem 0 0.75rem 1.5rem;
@@ -570,6 +586,11 @@ mjx-container[jax="SVG"] {
 
   blockquote p {
     margin: 0;
+  }
+
+  // 正文图片统一 4px 圆角，与参考站一致。
+  img {
+    border-radius: 0.25rem;
   }
 
   // 参考站正文链接为常规字重（主题默认 500）。
@@ -615,29 +636,19 @@ mjx-container[jax="SVG"] {
   th,
   td {
     border: 0;
-    padding: 0.571429em;
+    padding: 0.5rem 0.75rem;
   }
 
   th {
     text-align: start;
     font-size: inherit;
-    font-weight: 600;
+    font-weight: 500;
     color: var(--vp-c-text-1);
     background-color: transparent;
   }
 
   td {
     font-size: inherit;
-  }
-
-  th:first-child,
-  td:first-child {
-    padding-inline-start: 0;
-  }
-
-  th:last-child,
-  td:last-child {
-    padding-inline-end: 0;
   }
 
   hr {
