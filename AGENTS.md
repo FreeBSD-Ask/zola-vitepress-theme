@@ -130,7 +130,8 @@ Zola 的模板引擎就是 Tera，本仓库的 `.html` 模板全部由 Tera 2.4.
 - 界面文案的查找顺序是 `extra.i18n.<lang>.<key>` → `extra.<key>` → 模板内置默认表。新增文案键必须同时更新 `templates/components/i18n.html` 的默认表，否则脱离 `theme.toml` 复制模板时会缺键。
 - 配置类型必须与 `theme.toml` 默认值一致：Zola 递归合并时**不做联合类型**。字符串默认值不能被子站改成布尔/表（例如 `site_title` 不能写 `false`，要用 `show_site_title = false`；`logo` 不能写表，要用 `logo_dark`/`logo_alt`）。新增选项时先确认默认值类型，需要“关闭/多值”语义就增加独立键。
 - 导航条目支持 `items`（下拉/手风琴/溢出分组）、`activeMatch`、`target`、`rel`、`noIcon`；`nav.active` 是唯一实现 activeMatch 与精确路径回退的组件。新增导航形态时同时补 bar、screen、menu 三处标记与样式。
-- 文档布局选项：`outline_level = false` 关闭大纲；`toc.json` 的 `group.collapsed`/`item.collapsed` 控制初始折叠（当前页所在分组自动展开）；`[extra.footer]` 只在无侧栏页面渲染，页面可用 `[extra] footer = false` 关闭。
+- 顶栏第二行图书分类导航：`[extra] section_nav` 非空时 `partials/section-nav.html` 渲染分类行，`base.html` 同时给 `<html>` 加 `has-section-nav`。第一行的高度一律用 `--vp-nav-bar-height`（恒为 64px）；正文、侧栏与右侧目录的顶部偏移用 `--vp-nav-height`（有第二行时为 64 + 45 = 109px），不要把第一行的尺寸改回依赖 `--vp-nav-height`。带 `link` 的分类渲染为直接链接，其余是复用 `.VPFlyout` 的下拉，不另写脚本。
+- 文档布局选项：`outline_level = false` 关闭大纲；`toc.json` 的 `group.collapsed`/`item.collapsed` 控制初始折叠（当前页所在分组自动展开）；`[extra.footer]` 配置后在首页与文档页（含带侧栏的页面）都渲染，页面可用 `[extra] footer = false` 关闭，404 页不显示。
 - 首页布局：根 section 的 `[extra] layout = "home"` 或 `[extra.hero]` 启用 `partials/home.html`；支持 `hero.name/text/tagline/image/imageAlt/actions` 与 `features[].title/details/icon/link/linkText`。
 - Badge 组件仅适用于启用内容模板的页面（`skip_content_templating` 未排除）；书稿页面默认跳过 Tera，需要 Badge 时先在转换器里展开。
 - `last_updated_date_style`/`last_updated_time_style` 使用 `Intl.DateTimeFormat` 的 `dateStyle`/`timeStyle`（`none` 表示省略），`last_updated_locale` 为空时用浏览器语言；服务端只输出兜底时间。

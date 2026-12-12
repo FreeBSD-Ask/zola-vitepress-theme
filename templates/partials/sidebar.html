@@ -43,12 +43,24 @@
     {% if not sidebar_doc_home and nav_key_bare %}
     {% set sidebar_doc_home = "@/" ~ (nav_key_bare | split(pat="/") | first) ~ "/_index.md" %}
     {% endif %}
+    {% set sidebar_doc_href = "" %}
+    {% set sidebar_doc_key = "" %}
     {% if sidebar_doc_title %}
+    {# 书名行的地址解析后交给下面的目录组件：toc.groups 往往把同一本书的标题项
+       再列一遍（如根组首项“FreeBSD 从入门到跑路”→ `@/book/_index.md`），组件据此
+       跳过重复项。两边都经 nav.href 解析成地址再比较；书名行因目标页不存在而
+       不渲染时地址为空，目录条目照常保留。 #}
     {% set sidebar_doc_href %}{{<nav.href link={sidebar_doc_home} />}}{% endset %}
-    {% if sidebar_doc_href | trim %}<a class="VPSidebarDocTitle" href="{{ sidebar_doc_href | trim | safe }}"><bdi>{{ sidebar_doc_title }}</bdi></a>{% endif %}
+    {% set sidebar_doc_href = sidebar_doc_href | trim %}
+    {# 比较用的键另存一份：`get_url` 给出的地址没有末尾斜杠（`home` 写成
+       `/book` 时得到 `…/book`），而 `_index.md` 解析出的 permalink 有
+       （`…/book/`），两者其实是同一页。渲染书名行仍用原地址，不改写站点
+       给出的链接。 #}
+    {% set sidebar_doc_key = sidebar_doc_href | trim_end(pat="/") %}
+    {% if sidebar_doc_href %}<a class="VPSidebarDocTitle" href="{{ sidebar_doc_href | safe }}"><bdi>{{ sidebar_doc_title }}</bdi></a>{% endif %}
     {% endif %}
     {% endif %}
-    {% if has_toc %}{% for group in toc.groups %}{{<sidebar.group group={group} nav_key={nav_key} nav_key_bare={nav_key_bare} />}}{% endfor %}{% else %}{{<sidebar.auto_root root={root_section} nav_key={nav_key} nav_key_bare={nav_key_bare} />}}{% endif %}
+    {% if has_toc %}{% for group in toc.groups %}{{<sidebar.group group={group} nav_key={nav_key} nav_key_bare={nav_key_bare} doc_home={sidebar_doc_key} doc_title={sidebar_doc_title} />}}{% endfor %}{% else %}{{<sidebar.auto_root root={root_section} nav_key={nav_key} nav_key_bare={nav_key_bare} />}}{% endif %}
   </nav>
 </aside>
 {% endif %}

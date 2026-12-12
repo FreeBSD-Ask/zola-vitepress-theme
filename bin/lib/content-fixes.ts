@@ -151,8 +151,29 @@ export function softenEmptyLinks(contentRoot: string) {
   return count;
 }
 
-/** SUMMARY.md 不是站点页面；把指向它的链接改到所在目录的首页。 */
-export function fixSummaryLinks(contentRoot: string) {
+/**
+ * GitBook 的 HTML 导出常在标题与段落末尾留下零宽空格（U+200B），有时还带
+ * BOM（U+FEFF）。它们肉眼不可见，却进入 H1、面包屑与搜索索引；标题末尾的
+ * 零宽字符还会让锚点与目录对不上。只删这两个码点，保留 U+200C/U+200D——
+ * 后者是 emoji 组合序列的一部分，删掉会把 👨‍👩‍👧 拆开。
+ */
+export function stripZeroWidth(contentRoot: string) {
+  let files = 0;
+  let removed = 0;
+  for (const file of walkFiles(contentRoot, (f) => f.endsWith(".md"))) {
+    const text = fs.readFileSync(file, "utf8");
+    const next = text.replace(/[\u200B\uFEFF]/g, "");
+    const count = text.length - next.length;
+    if (count > 0) {
+      files++;
+      removed += count;
+      fs.writeFileSync(file, next);
+    }
+  }
+  return { files, removed };
+}
+
+/** SUMMARY.md 不是站点页面；把指向它的链接改到所在目录的首页。 */export function fixSummaryLinks(contentRoot: string) {
   let fixed = 0;
   for (const file of walkFiles(contentRoot, (f) => f.endsWith(".md"))) {
     const text = fs.readFileSync(file, "utf8");

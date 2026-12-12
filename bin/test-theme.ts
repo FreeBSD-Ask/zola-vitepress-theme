@@ -70,6 +70,19 @@ function page(site: string, rel: string) {
     : "";
 }
 
+// 只取侧栏 `<nav>` 内部的片段：页内翻页链接、导航栏与页脚不在其中，
+// 下面的链接计数不会被它们干扰。
+function sidebarNav(html: string) {
+  const start = html.indexOf('id="VPSidebarNav"');
+  if (start < 0) return "";
+  const end = html.indexOf("</nav>", start);
+  return html.slice(start, end < 0 ? undefined : end);
+}
+
+function count(text: string, needle: string) {
+  return text.split(needle).length - 1;
+}
+
 /* -------------------------------------------------------------------------
  * Fixture: nav group, outline=false, collapsed sidebar, footer, home, badge.
  * ----------------------------------------------------------------------- */
@@ -196,7 +209,7 @@ check("outline=false hides the aside", !a.includes("VPDocAside"));
 check("default outline still renders", b.includes("VPDocAside"));
 check("collapsed group is closed on an unrelated page", other.includes("VPSidebarItem level-0 collapsible collapsed"));
 check("active page expands the sidebar group", a.includes("VPSidebarItem level-0 collapsible has-active"));
-check("doc pages with a sidebar skip the site footer", !a.includes("VPFooter"));
+check("doc pages with a sidebar render the site footer", a.includes("VPFooter"));
 check("badge component renders", b.includes("VPBadge tip"));
 check("SRI is emitted by default", home.includes('integrity="sha384-'));
 check("unsafe feed_url is dropped", !home.includes("javascript:alert('feed')"));
@@ -385,6 +398,240 @@ check("bare toc key still matches a .md nav_key", v1Legacy.includes('aria-curren
 check("other book shows only its own sidebar", v1Other.includes("Other Page") && !v1Other.includes("Book Page"));
 check("root falls back to toc.json", v1Root.includes("Global Home"));
 check("empty site_title falls back to config.title", v1Root.includes('<span dir="auto">V1</span>'));
+
+/* -------------------------------------------------------------------------
+ * Fixture: 侧栏书名去重与右侧目录去编号。
+ *
+ * 多书站点的 partials/sidebar.html 会在分组上方先渲染书名行
+ * （`VPSidebarDocTitle`，链接到 `toc.home`）。toc.groups 根组的首项往往就是
+ * 同一本书的标题项，不能重复渲染；但同名而指向另一页的条目必须保留。
+ * 同一 fixture 里有一页的标题带节号，右侧 aside 与移动端下拉都应去掉节号显示。
+ * ----------------------------------------------------------------------- */
+const docTitle = "doc-title";
+write(docTitle, "zola.toml", `base_url = "http://example.com/"
+title = "Doc Title"
+compile_sass = false
+theme = "${themeName}"
+generate_feeds = false
+
+[extra]
+site_title = ""
+pagefind = false
+`);
+write(docTitle, "content/_index.md", `+++
+title = "Doc Title"
+template = "index.html"
++++
+# Doc Title
+`);
+// 分节索引页与普通页面的 front matter。
+const dtSection = (title: string, navKey: string, weight: number) => `+++
+title = "${title}"
+template = "section.html"
+sort_by = "weight"
+weight = ${weight}
+[extra]
+nav_key = "${navKey}"
++++
+# ${title}
+`;
+const dtPage = (title: string, navKey: string, weight: number, body = "") => `+++
+title = "${title}"
+template = "page.html"
+weight = ${weight}
+[extra]
+nav_key = "${navKey}"
++++
+# ${title}
+${body}`;
+
+// book：真实书稿的形态。根组首项就是书名，且指向本书首页；`home` 与条目的
+// 写法不同（`/book` 对 `@/book/_index.md`），解析后只差一个末尾斜杠，应视为
+// 同一页。首项还带子项且默认折叠。
+write(docTitle, "content/book/_index.md", dtSection("Example Book", "book/_index", 1));
+write(docTitle, "content/book/intro.md", dtPage("Intro Page", "book/intro", 1));
+write(docTitle, "content/book/same-name.md", dtPage("Same Name Page", "book/same-name", 2));
+write(docTitle, "content/book/child.md", dtPage("Child Page", "book/child", 3));
+write(docTitle, "toc.doc.book.json", JSON.stringify({
+  title: "Example Book",
+  home: "/book",
+  groups: [{
+    title: "Table of contents",
+    collapsed: true,
+    keys: ["book/_index", "book/child", "book/same-name", "book/intro"],
+    items: [
+      {
+        title: "Example Book",
+        path: "@/book/_index.md",
+        key: "book/README",
+        collapsed: true,
+        children: [{ title: "Child Page", path: "@/book/child.md", key: "book/child" }]
+      },
+      // 与书名相同，但指向另一页：对应真实书稿里的“FreeBSD 中文手册”→ freebsd-shou-ce。
+      { title: "Example Book", path: "@/book/same-name.md", key: "book/same-name" },
+      { title: "Intro Page", path: "@/book/intro.md", key: "book/intro" }
+    ]
+  }]
+}, null, 2) + "\n");
+
+// other：没有 `title`/`home`（单书站点的数据形态），根组标题是中文“目录”，
+// 另有一个标题同为“目录”的普通条目。
+write(docTitle, "content/other/_index.md", dtSection("Other Book", "other/_index", 2));
+write(docTitle, "content/other/page.md", dtPage("Other Page", "other/page", 1, `
+## 3.1 乔治·贝克莱与 BSD 文化传统
+
+### 7.2.1 I/O 重定向
+
+## 第 7 章 UNIX 历史
+
+## 2024
+
+## 4.4BSD 文档
+
+## 无编号标题
+`));
+write(docTitle, "content/other/toc-page.md", dtPage("目录", "other/toc-page", 2));
+write(docTitle, "toc.doc.other.json", JSON.stringify({
+  groups: [{
+    title: "目录",
+    keys: ["other/_index", "other/page", "other/toc-page"],
+    items: [
+      { title: "Other Book", path: "@/other/_index.md", key: "other/README" },
+      { title: "目录", path: "@/other/toc-page.md", key: "other/toc-page" },
+      { title: "Other Page", path: "@/other/page.md", key: "other/page" }
+    ]
+  }]
+}, null, 2) + "\n");
+
+// gamma：只靠路径认定的两种情形。`home` 写成 `/gamma`，条目写 `@/gamma/_index.md`，
+// 解析后只差一个末尾斜杠。首项指向首页但标题不是书名（对应“FreeBSD 中文
+// 翻译文章”→“FreeBSD 网络文章集锦”）；第二个条目与书名同名但指向另一页，必须
+// 保留；深层还有一个链回首页的条目。
+write(docTitle, "content/gamma/_index.md", dtSection("Gamma Guide", "gamma/_index", 3));
+write(docTitle, "content/gamma/more.md", dtPage("More", "gamma/more", 2));
+write(docTitle, "content/gamma/nested.md", dtPage("Nested Page", "gamma/nested", 3));
+write(docTitle, "toc.doc.gamma.json", JSON.stringify({
+  title: "Gamma Guide",
+  home: "/gamma",
+  groups: [{
+    title: "Table of contents",
+    keys: ["gamma/more", "gamma/nested"],
+    items: [
+      { title: "Cover Page", path: "@/gamma/_index.md", key: "gamma/README" },
+      { title: "Gamma Guide", path: "@/gamma/more.md", key: "gamma/more" },
+      {
+        title: "Nested Page",
+        path: "@/gamma/nested.md",
+        key: "gamma/nested",
+        children: [{ title: "Back to Home", path: "@/gamma/_index.md", key: "gamma/README" }]
+      }
+    ]
+  }]
+}, null, 2) + "\n");
+
+// delta：路径对不上，只能凭标题认定。首项与书名同名，应隐藏；第二个同名条目
+// 不是首项，必须保留。
+write(docTitle, "content/delta/_index.md", dtSection("Delta Notes", "delta/_index", 4));
+write(docTitle, "content/delta/intro.md", dtPage("Intro", "delta/intro", 1));
+write(docTitle, "content/delta/more.md", dtPage("More", "delta/more", 2));
+write(docTitle, "toc.doc.delta.json", JSON.stringify({
+  title: "Delta Notes",
+  home: "@/delta/_index.md",
+  groups: [{
+    title: "Table of contents",
+    keys: ["delta/intro", "delta/more"],
+    items: [
+      { title: "Delta Notes", path: "@/delta/intro.md", key: "delta/intro" },
+      { title: "Delta Notes", path: "@/delta/more.md", key: "delta/more" }
+    ]
+  }]
+}, null, 2) + "\n");
+linkTheme(docTitle);
+build(docTitle);
+
+const dtBookNav = sidebarNav(page(docTitle, "book/intro/index.html"));
+check(
+  "根组首项等于书名时不重复渲染",
+  count(dtBookNav, 'href="http://example.com/book"') === 1 &&
+    count(dtBookNav, 'href="http://example.com/book/"') === 0 &&
+    dtBookNav.includes('<a class="VPSidebarDocTitle" href="http://example.com/book"><bdi>Example Book</bdi></a>'),
+  "侧栏里只应剩书名行这一个指向本书首页的链接",
+);
+check(
+  "被隐藏的重复项保留子项，且不再折叠",
+  dtBookNav.includes('href="http://example.com/book/child/"') &&
+    dtBookNav.includes("VPSidebarItem level-2 collapsible is-link") &&
+    !dtBookNav.includes("VPSidebarItem level-2 collapsible is-link collapsed"),
+);
+check(
+  "同名但指向另一页的条目不被隐藏",
+  count(dtBookNav, "<bdi>Example Book</bdi>") === 2 &&
+    dtBookNav.includes('href="http://example.com/book/same-name/"'),
+);
+const dtGammaNav = sidebarNav(page(docTitle, "gamma/nested/index.html"));
+check(
+  "标题不是书名、但链接到本书首页的条目按路径隐藏",
+  !dtGammaNav.includes("<bdi>Cover Page</bdi>") &&
+    !dtGammaNav.includes("<bdi>Back to Home</bdi>") &&
+    count(dtGammaNav, 'href="http://example.com/gamma/"') === 0 &&
+    count(dtGammaNav, 'href="http://example.com/gamma"') === 1,
+  "书名行与这些条目只差末尾斜杠，应视为同一页；深层链回首页的条目同样隐藏",
+);
+check(
+  "与书名同名、但不是首项的条目保留",
+  dtGammaNav.includes('href="http://example.com/gamma/more/"') &&
+    count(dtGammaNav, "<bdi>Gamma Guide</bdi>") === 2,
+);
+const dtDeltaNav = sidebarNav(page(docTitle, "delta/intro/index.html"));
+check(
+  "路径对不上时仅根组首项可按标题认定为重复",
+  !dtDeltaNav.includes('href="http://example.com/delta/intro/"') &&
+    dtDeltaNav.includes('href="http://example.com/delta/more/"') &&
+    count(dtDeltaNav, "<bdi>Delta Notes</bdi>") === 2,
+  "首项按标题隐藏，第二个同名条目保留",
+);
+const dtOther = page(docTitle, "other/page/index.html");
+const dtOtherNav = sidebarNav(dtOther);
+check(
+  "没有 toc.title 时不隐藏任何条目",
+  !dtOther.includes("VPSidebarDocTitle") && dtOtherNav.includes("<p class=\"text\"><bdi>Other Book</bdi></p>"),
+);
+check(
+  "根组标题为“目录”时同样标记为根组",
+  dtOtherNav.includes("VPSidebarItem level-0 collapsible is-root") &&
+    dtOtherNav.includes("<h2 class=\"text\"><bdi>目录</bdi></h2>"),
+);
+check(
+  "标题为“目录”的普通条目不受影响",
+  dtOtherNav.includes("<p class=\"text\"><bdi>目录</bdi></p>") &&
+    dtOtherNav.includes('href="http://example.com/other/toc-page/"'),
+);
+
+// 目录的 HTML 在 document.html 里只渲染一次，右侧 aside 与移动端下拉共用。
+const dtAsideAt = dtOther.indexOf("<div class=\"VPDocAside\">");
+const dtLocalAt = dtOther.indexOf('id="vp-local-outline"');
+const dtAsideOutline = dtAsideAt >= 0 ? dtOther.slice(dtAsideAt) : "";
+const dtLocalOutline = dtLocalAt >= 0 ? dtOther.slice(dtLocalAt, dtAsideAt > dtLocalAt ? dtAsideAt : undefined) : "";
+const dtNumbered = [
+  'title="7.2.1 I/O 重定向"><bdi>I/O 重定向</bdi></a>',
+  'title="3.1 乔治·贝克莱与 BSD 文化传统"><bdi>乔治·贝克莱与 BSD 文化传统</bdi></a>'
+];
+check(
+  "目录去编号：可见文本去掉节号，title 保留完整标题",
+  dtNumbered.every((needle) => count(dtAsideOutline, needle) === 1),
+);
+check(
+  "移动端下拉的目录同样去编号",
+  dtNumbered.every((needle) => count(dtLocalOutline, needle) === 1),
+);
+check(
+  "目录去编号不误伤其他标题",
+  ["第 7 章 UNIX 历史", "2024", "4.4BSD 文档", "无编号标题"].every(
+    (title) =>
+      count(dtAsideOutline, `title="${title}"><bdi>${title}</bdi></a>`) === 1 &&
+      count(dtLocalOutline, `title="${title}"><bdi>${title}</bdi></a>`) === 1
+  ),
+);
 
 /* -------------------------------------------------------------------------
  * Fixture: chapter-level sidebar (`toc.doc.<book>.<chapter>.json`) for very
@@ -669,11 +916,114 @@ check(
 );
 
 /* -------------------------------------------------------------------------
+ * Fixture: second navigation row from `group` + site footer passthrough.
+ * ----------------------------------------------------------------------- */
+const sections = "sections";
+for (const [slug, title, page] of [
+  ["alpha", "Alpha", "one"],
+  ["beta", "Beta", "two"],
+  ["gamma", "Gamma", "three"],
+] as const) {
+  write(sections, `sources/${slug}/SUMMARY.md`, `# ${title}\n\n* [${title}](README.md)\n`);
+  write(sections, `sources/${slug}/README.md`, `# ${title}\u200b\n\nBody.\n`);
+  write(sections, `sources/${slug}/favicon.ico`, "ICO\n");
+}
+fs.writeFileSync(
+  path.join(work, sections, "docs.json"),
+  JSON.stringify([
+    { slug: "alpha", dir: "alpha", title: "Alpha", group: "Docs", repo: "x/alpha" },
+    { slug: "beta", dir: "beta", title: "Beta", group: "Docs", repo: "x/beta" },
+    { slug: "gamma", dir: "gamma", title: "Gamma", group: "Solo", repo: "x/gamma" },
+  ]),
+  null,
+  2,
+);
+write(sections, "site.toml", `title = "Sections"
+nav_docs_title = "Documents"
+[[nav_extra]]
+text = "Community"
+link = "https://example.com/community"
+[footer]
+message = "Docs"
+copyright = "© Example"
+`);
+const sectionsOut = path.join(work, sections, "out");
+const sectionsResult = run([
+  process.execPath,
+  path.join(root, "bin", "build-multidoc-demo.ts"),
+  "--sources", path.join(work, sections, "sources"),
+  "--output", sectionsOut,
+  "--theme-path", root,
+  "--config", path.join(work, sections, "docs.json"),
+  "--site-config", path.join(work, sections, "site.toml"),
+  "--base-url", "https://example.com",
+], root);
+check("section-nav build succeeds", sectionsResult.code === 0, sectionsResult.err.trim());
+const sectionsToml = fs.existsSync(path.join(sectionsOut, "zola.toml"))
+  ? Bun.TOML.parse(fs.readFileSync(path.join(sectionsOut, "zola.toml"), "utf8"))
+  : ({} as any);
+const sectionExtra = sectionsToml.extra ?? {};
+const sectionNav = Array.isArray(sectionExtra.section_nav) ? sectionExtra.section_nav : [];
+check(
+  "section-nav groups follow first appearance",
+  sectionNav.length === 2 && sectionNav[0]?.title === "Docs" && sectionNav[1]?.title === "Solo",
+  "expected Docs then Solo",
+);
+check(
+  "section-nav marks active paths for every book",
+  sectionNav[0]?.activeMatch === "^/(alpha|beta)/" &&
+    sectionNav[0]?.items?.length === 2 &&
+    sectionNav[0]?.items?.every((item: any) => /^\^\/(alpha|beta)\/$/.test(item.activeMatch)),
+  "expected one activeMatch per book",
+);
+check(
+  "single-book section is a direct link",
+  sectionNav[1]?.link === "@/gamma/_index.md" && !sectionNav[0]?.link,
+  "expected a link only on the single-book group",
+);
+check(
+  "section-nav replaces the document dropdown",
+  Array.isArray(sectionExtra.nav) &&
+    !sectionExtra.nav.some((item: any) => item.text === "Documents") &&
+    sectionExtra.nav.some((item: any) => item.text === "Community"),
+  "expected nav_extra only",
+);
+check(
+  "footer table is passed through to extra",
+  sectionExtra.footer?.message === "Docs" && sectionExtra.footer?.copyright === "© Example",
+  "expected footer message and copyright",
+);
+const sectionsBuild = run([zola, "build", "--force"], sectionsOut);
+check("section-nav site builds", sectionsBuild.code === 0, sectionsBuild.err.trim());
+const sectionsHtml = fs.existsSync(path.join(sectionsOut, "public", "alpha", "index.html"))
+  ? fs.readFileSync(path.join(sectionsOut, "public", "alpha", "index.html"), "utf8")
+  : "";
+check(
+  "section-nav renders the category row",
+  sectionsHtml.includes('class="has-section-nav"') &&
+    sectionsHtml.includes("VPNavBarSections") &&
+    sectionsHtml.includes("section-toggle") &&
+    sectionsHtml.includes('class="section-link"'),
+  "expected the class, row, dropdown and direct link",
+);
+check(
+  "section-nav marks the current category and book",
+  /class="button section-toggle active"/.test(sectionsHtml) &&
+    sectionsHtml.includes('href="https://example.com/beta/"'),
+  "expected the Docs category and the Beta item highlighted",
+);
+check(
+  "site footer renders on a document page",
+  sectionsHtml.includes("VPFooter") && sectionsHtml.includes("© Example"),
+  "expected the configured footer",
+);
+
+/* -------------------------------------------------------------------------
  * Fixture: converter path/scheme guards.
  * ----------------------------------------------------------------------- */
 const conv = "conv";
 write(conv, "src/SUMMARY.md", "# Test\n\n* [Home](README.md)\n* [Bad](javascript:alert(1))\n");
-write(conv, "src/README.md", "# Test\n\n[bad](javascript:alert(1))\n\n[good](https://example.com)\n");
+write(conv, "src/README.md", "# Test\u200b\n\n[bad](javascript:alert(1))\n\n[good](https://example.com)\n");
 write(conv, "src/logo.svg", '<svg xmlns="http://www.w3.org/2000/svg"/>\n');
 write(conv, "src/favicon.ico", "ICO\n");
 const convOut = path.join(work, conv, "out");
@@ -699,6 +1049,7 @@ const convIndex = fs.existsSync(path.join(convOut, "content", "_index.md"))
   ? fs.readFileSync(path.join(convOut, "content", "_index.md"), "utf8")
   : "";
 check("converter drops javascript: links", !convIndex.includes("javascript:") && convIndex.includes("](#"));
+check("converter strips zero-width spaces from headings", !convIndex.includes("\u200b"));
 check("converter keeps safe external links", convIndex.includes("https://example.com"));
 check(
   "converter copies root-level brand assets",

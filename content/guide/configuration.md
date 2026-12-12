@@ -44,6 +44,12 @@ edit_path = "guide/configuration.md"
 | `dark_mode_switch_label` | `主题` |
 | `light_mode_switch_title` | `切换到浅色模式` |
 | `dark_mode_switch_title` | `切换到深色模式` |
+| `auto_mode_switch_title` | `跟随系统` |
+| `light_mode_option` | `浅色` |
+| `auto_mode_option` | `跟随系统` |
+| `dark_mode_option` | `深色` |
+| `breadcrumb_label` | `面包屑` |
+| `section_nav_label` | `图书分类` |
 | `lang_menu_label` | `多语言` |
 | `search_label` | `搜索` |
 | `search_placeholder` | `搜索文档` |
@@ -59,7 +65,7 @@ edit_path = "guide/configuration.md"
 | `last_updated_text` | `最后更新于` |
 | `prev_text` | `上一页` |
 | `next_text` | `下一页` |
-| `copy_code_label` | `复制代码` |
+| `copy_code_label` | `复制` |
 | `copied_label` | `已复制` |
 | `toggle_section_label` | `展开或收起本节` |
 | `sidebar_nav_label` | `侧栏导航` |
@@ -70,6 +76,7 @@ edit_path = "guide/configuration.md"
 ## 导航、侧栏与布局
 
 - `nav` 条目支持 `text`/`link`/`texts`，也支持 `items`（下拉分组）、`activeMatch`（相对当前路径的正则）、`target`、`rel` 与 `noIcon`。下拉在桌面端是浮层，移动端是手风琴，空间不足时整组收进 `⋯` 菜单。
+- `section_nav` 是顶栏第二行的图书分类导航。每项写 `title`、`activeMatch`（匹配当前路径的正则）与 `items`（书目，含 `text`、`link`、可选 `activeMatch`）；只有一本书的分类可再写顶层 `link`，渲染为直接链接，其余分类点击展开书目。该数组非空时，`<html>` 会带 `has-section-nav` 类，顶栏总高度从 64px 变为 64 + 45 = 109px，第一行的高度变量 `--vp-nav-bar-height` 保持不变。多书构建器会根据 `docs.json` 的 `group` 自动生成这份配置。
 - `outline_level` 支持 `deep`、单个数字、`[min, max]` 与 `false`（完全隐藏右侧大纲与移动端大纲按钮）。
 - `toc.json` 的分组与条目支持 `collapsed: true` 初始折叠；当前页所在的分组会自动展开。
 - Logo 使用 `logo`、`logo_dark`、`logo_alt`、`logo_link`、`logo_width`、`logo_height`；`show_site_title = false` 隐藏标题文字。这些是独立键而不是嵌套表，因为 Zola 拒绝把字符串主题默认值与布尔/表覆盖合并。
@@ -84,7 +91,7 @@ edit_path = "guide/configuration.md"
 | `last_updated_date_style` | 字符串 | `full` | “最后更新于”的 Intl `dateStyle`（`full/long/medium/short/none`） |
 | `last_updated_time_style` | 字符串 | `full` | “最后更新于”的 Intl `timeStyle`（`none` 只显示日期） |
 | `last_updated_locale` | 字符串 | 空 | 强制时间戳语言；留空使用浏览器语言 |
-| `footer.message` | 字符串 | 空 | 站点页脚说明；仅无侧栏页面渲染 |
+| `footer.message` | 字符串 | 空 | 站点页脚说明；首页与文档页（含带侧栏的页面）都渲染，404 不显示 |
 | `footer.copyright` | 字符串 | 空 | 站点页脚版权行 |
 | `not_found.code` | 字符串 | `404 - 页面未找到` | 404 页面顶部代码 |
 | `not_found.title` | 字符串 | `页面未找到` | 404 页面标题 |
@@ -99,11 +106,13 @@ edit_path = "guide/configuration.md"
 | ---- | ---- | ------ | ---- |
 | `math` | 布尔 | `true` | 是否启用 MathJax；页面/分区 `[extra] math = false/true` 可覆盖，正文检测到公式分隔符才加载 |
 | `lightbox` | 布尔 | `true` | 是否启用图片缩放；页面/分区可覆盖；链接图片不接管，`data-no-zoom` 可单独关闭 |
-| `copy_code` | 布尔 | `true` | 是否为代码块追加复制按钮；页面/分区可覆盖 |
+| `copy_code` | 布尔 | `true` | 是否为代码块追加复制按钮；页面/分区可覆盖。按钮是常驻的文字按钮，文案取 `copy_code_label` / `copied_label`；启用后代码块不再显示语言标签 |
 | `integrity` | 布尔 | `true` | 为本地 CSS/JS 输出 SRI；CDN 或代理会改写资源时设为 `false` |
 | `pagefind` | 布尔 | `false` | 是否渲染搜索界面；启用后需在 `zola build` 之后运行 `pagefind --site public` |
 | `analytics_google` | 字符串 | 空 | Google Analytics 的 `G-` id；空则不加载 |
 | `analytics_google_loader` | 字符串 | 空 | gtag 加载脚本的 id；空则同 `analytics_google` |
+
+正文里 `alt` 非空、不位于链接内的独立图片会以 `alt` 生成 `figcaption`（包在 `figure.vp-figure` 中）。个别图片不需要题注时，在 Markdown 的图片属性里加 `data-no-caption`。
 
 ## 安全
 

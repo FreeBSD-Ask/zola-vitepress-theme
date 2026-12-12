@@ -27,6 +27,7 @@ import {
   fixSummaryLinks,
   normalizeAnchors,
   softenEmptyLinks,
+  stripZeroWidth,
 } from "./lib/content-fixes";
 
 type NavItem = {
@@ -1419,11 +1420,17 @@ class Converter {
       last_updated_text: "最后更新于",
       prev_text: "上一页",
       next_text: "下一页",
-      copy_code_label: "复制代码",
+      copy_code_label: "复制",
       copied_label: "已复制",
       toggle_section_label: "展开或收起本节",
       sidebar_nav_label: "侧栏导航",
-      pager_label: "翻页"
+      pager_label: "翻页",
+      auto_mode_switch_title: "跟随系统",
+      light_mode_option: "浅色",
+      auto_mode_option: "跟随系统",
+      dark_mode_option: "深色",
+      breadcrumb_label: "面包屑",
+      section_nav_label: "图书分类"
     };
     const pickBool = (key: string, fallback: boolean) =>
       preset[key] === undefined ? fallback : Boolean(preset[key]);
@@ -1682,6 +1689,7 @@ async function main() {
   // 单书转换也要做旧书稿修复：GitBook 的 `#id-2.8.6.-…` 锚点、空链接、
   // SUMMARY.md 链接和列表内围栏缩进都会让 `zola build` 的链接检查失败。
   const contentRoot = path.join(output, "content");
+  const zeroWidth = stripZeroWidth(contentRoot);
   const fences = fixFencedCodeBlocks(contentRoot);
   const summaryLinks = fixSummaryLinks(contentRoot);
   const anchors = normalizeAnchors(contentRoot);
@@ -1690,7 +1698,7 @@ async function main() {
   // 旧书稿链接时设 GITBOOK_VERBOSE=1。
   if (process.env.GITBOOK_VERBOSE === "1") {
     console.log(
-      `\nPost-process: fences ${fences}; anchors fixed ${anchors.fixed}, stripped ${anchors.stripped}, unmatched ${anchors.unmatched}; SUMMARY links ${summaryLinks}; empty links ${empty}`,
+      `\nPost-process: zero-width ${zeroWidth.removed} in ${zeroWidth.files} files; fences ${fences}; anchors fixed ${anchors.fixed}, stripped ${anchors.stripped}, unmatched ${anchors.unmatched}; SUMMARY links ${summaryLinks}; empty links ${empty}`,
     );
     if (anchors.samples.length) {
       console.log("Unmatched anchor samples:");

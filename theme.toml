@@ -20,8 +20,8 @@ logo_dark = ""
 logo_alt = ""
 # Where the logo/title links; "/" is the site root.
 logo_link = "/"
-logo_width = 24
-logo_height = 24
+logo_width = 32
+logo_height = 32
 # 主题只附带 logo.svg；默认指向 favicon.ico 会让未显式配置图标的站点
 # 在每个页面请求 404。部署方可在自己的 theme/config 里覆盖。
 favicon = "logo.svg"
@@ -52,7 +52,21 @@ feed_url = ""
 # ]
 nav = []
 
-# Social links shown next to the appearance switch. `icon` is a Simple Icons
+# Second navigation row: book category tabs. Each entry is
+# { title, activeMatch, items = [{ text, link, activeMatch }] }; a category with
+# a single book may also carry a top-level `link` and renders as a direct link.
+# A non-empty list adds `has-section-nav` to <html> and raises the header from
+# 64px to 64 + 45 = 109px. The multi-document builder generates this from
+# `docs.json` `group` fields; a site can also write it by hand.
+# Example:
+# section_nav = [
+#   { title = "官方文档", activeMatch = "^/(handbook|porter)/", items = [
+#     { text = "FreeBSD 中文手册", link = "@/handbook/_index.md", activeMatch = "^/handbook/" },
+#   ] },
+# ]
+section_nav = []
+
+# Social links shown next to the three-state appearance switch. `icon` is a Simple Icons
 # name the theme precompiles (bilibili, discord, github, gitlab, gitee,
 # mastodon, rss, telegram, x, youtube) or an inline `{ svg = "<svg …>" }`.
 # Example: social_links = [{ icon = "rss", link = "/feed.rss", label = "RSS" }]
@@ -71,9 +85,17 @@ outline_label = "此页目录"
 outline_level = "deep"
 sidebar_menu_label = "目录"
 return_to_top_label = "回到顶部"
+# 外观切换是三态（浅色 / 跟随系统 / 深色）：dark_mode_switch_label 是控件名，
+# *_mode_option 是三个选项的文字，*_mode_switch_title 是各选项的悬停提示。
 dark_mode_switch_label = "主题"
 light_mode_switch_title = "切换到浅色模式"
 dark_mode_switch_title = "切换到深色模式"
+auto_mode_switch_title = "跟随系统"
+light_mode_option = "浅色"
+auto_mode_option = "跟随系统"
+dark_mode_option = "深色"
+breadcrumb_label = "面包屑"
+section_nav_label = "图书分类"
 lang_menu_label = "多语言"
 search_label = "搜索"
 search_placeholder = "搜索文档"
@@ -89,7 +111,8 @@ search_navigate = "to navigate"
 not_found = { code = "404 - 页面未找到", title = "页面未找到", quote = "哎呀，抱歉！您访问的页面好像去“捉迷藏”了，没找着呀！", link_text = "返回首页", link = "", link_label = "go to home" }
 
 # Document page -------------------------------------------------------------
-# Site footer. Only rendered when the page has no sidebar; per-page opt-out is
+# Site footer. Rendered on the home page and document pages (including pages
+# with a sidebar); the 404 page omits it. Per-page opt-out is
 # `[extra] footer = false` in front matter.
 # footer = { message = "用 Zola 构建", copyright = "© 2026 Example" }
 edit_link_text = "在 GitHub 上编辑此页面"
@@ -104,7 +127,7 @@ last_updated_time_style = "full"
 last_updated_locale = ""
 prev_text = "上一页"
 next_text = "下一页"
-copy_code_label = "复制代码"
+copy_code_label = "复制"
 copied_label = "已复制"
 toggle_section_label = "展开或收起本节"
 sidebar_nav_label = "侧栏导航"
@@ -164,6 +187,12 @@ return_to_top_label = "Return to top"
 dark_mode_switch_label = "Theme"
 light_mode_switch_title = "Switch to light mode"
 dark_mode_switch_title = "Switch to dark mode"
+auto_mode_switch_title = "Use system theme"
+light_mode_option = "Light"
+auto_mode_option = "System"
+dark_mode_option = "Dark"
+breadcrumb_label = "Breadcrumb"
+section_nav_label = "Sections"
 lang_menu_label = "Languages"
 search_label = "Search"
 search_placeholder = "Search docs"
@@ -180,7 +209,7 @@ edit_link_text = "Edit this page on GitHub"
 last_updated_text = "Last updated"
 prev_text = "Previous"
 next_text = "Next"
-copy_code_label = "Copy code"
+copy_code_label = "Copy"
 copied_label = "Copied"
 toggle_section_label = "Toggle section"
 sidebar_nav_label = "Sidebar navigation"
@@ -197,6 +226,12 @@ return_to_top_label = "回到顶部"
 dark_mode_switch_label = "主题"
 light_mode_switch_title = "切换到浅色模式"
 dark_mode_switch_title = "切换到深色模式"
+auto_mode_switch_title = "跟随系统"
+light_mode_option = "浅色"
+auto_mode_option = "跟随系统"
+dark_mode_option = "深色"
+breadcrumb_label = "面包屑"
+section_nav_label = "图书分类"
 lang_menu_label = "多语言"
 search_label = "搜索"
 search_placeholder = "搜索文档"
@@ -213,7 +248,7 @@ edit_link_text = "在 GitHub 上编辑此页面"
 last_updated_text = "最后更新于"
 prev_text = "上一页"
 next_text = "下一页"
-copy_code_label = "复制代码"
+copy_code_label = "复制"
 copied_label = "已复制"
 toggle_section_label = "展开或收起本节"
 sidebar_nav_label = "侧栏导航"

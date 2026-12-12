@@ -31,12 +31,12 @@
               {# VitePress 语义：只配一个 logo 时两套主题共用；light/dark 都配
                  时才按主题切换。否则深色模式下 light 版被 CSS 隐藏，logo 会消失。 #}
               {% if logo_light and logo_dark %}
-              <img class="VPImage logo light" src="{{ get_url(path=logo_light) }}" width="{{ config.extra.logo_width | default(value=24) }}" height="{{ config.extra.logo_height | default(value=24) }}" alt="{{ logo_alt }}">
-              <img class="VPImage logo dark" src="{{ get_url(path=logo_dark) }}" width="{{ config.extra.logo_width | default(value=24) }}" height="{{ config.extra.logo_height | default(value=24) }}" alt="{{ logo_alt }}">
+              <img class="VPImage logo light" src="{{ get_url(path=logo_light) }}" width="{{ config.extra.logo_width | default(value=32) }}" height="{{ config.extra.logo_height | default(value=32) }}" alt="{{ logo_alt }}">
+              <img class="VPImage logo dark" src="{{ get_url(path=logo_dark) }}" width="{{ config.extra.logo_width | default(value=32) }}" height="{{ config.extra.logo_height | default(value=32) }}" alt="{{ logo_alt }}">
               {% elif logo_light %}
-              <img class="VPImage logo" src="{{ get_url(path=logo_light) }}" width="{{ config.extra.logo_width | default(value=24) }}" height="{{ config.extra.logo_height | default(value=24) }}" alt="{{ logo_alt }}">
+              <img class="VPImage logo" src="{{ get_url(path=logo_light) }}" width="{{ config.extra.logo_width | default(value=32) }}" height="{{ config.extra.logo_height | default(value=32) }}" alt="{{ logo_alt }}">
               {% elif logo_dark %}
-              <img class="VPImage logo" src="{{ get_url(path=logo_dark) }}" width="{{ config.extra.logo_width | default(value=24) }}" height="{{ config.extra.logo_height | default(value=24) }}" alt="{{ logo_alt }}">
+              <img class="VPImage logo" src="{{ get_url(path=logo_dark) }}" width="{{ config.extra.logo_width | default(value=32) }}" height="{{ config.extra.logo_height | default(value=32) }}" alt="{{ logo_alt }}">
               {% endif %}
               {% if show_site_title %}<span dir="auto">{{ site_title }}</span>{% endif %}
             </a>
@@ -77,6 +77,7 @@
         </div>
       </div>
     </div>
+    {% include "partials/section-nav.html" %}
     <div class="divider"><div class="divider-line"></div></div>
   </div>
   <div class="VPNavScreen" id="VPNavScreen" hidden>

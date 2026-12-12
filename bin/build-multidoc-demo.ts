@@ -23,6 +23,7 @@ import {
   fixSummaryLinks,
   normalizeAnchors,
   softenEmptyLinks,
+  stripZeroWidth,
   walkFiles,
 } from "./lib/content-fixes";
 
@@ -34,7 +35,13 @@ type DocSpec = {
   /** 编辑链接指向的分支；缺省为 main。 */
   branch?: string;
   assets?: "all" | "referenced";
+  /** 顶栏第二行的图书分类（首尾空白已去除，至多 40 个字符）；
+   *  省略时归入以 nav_docs_title 命名的组。 */
+  group?: string;
 };
+
+/** slug 可用的字符：它会成为目录名、toc 文件名，还会拼进 activeMatch 的正则。 */
+const SAFE_SLUG_RE = /^[A-Za-z0-9][A-Za-z0-9_-]*$/;
 
 /** 演示站收录的文档。顺序同时用于顶部导航与首页。 */
 const DOCS: DocSpec[] = [
@@ -82,7 +89,7 @@ function loadDocs(configPath?: string): DocSpec[] {
     seen.add(doc.slug);
     // slug becomes a directory under content/static and a toc file name;
     // dir is joined under --sources. Reject separators and dot segments.
-    if (!/^[A-Za-z0-9][A-Za-z0-9_-]*$/.test(doc.slug)) {
+    if (!SAFE_SLUG_RE.test(doc.slug)) {
       throw new Error(`${configPath}: docs[${index}].slug must be a single safe path segment`);
     }
     if (
@@ -101,6 +108,24 @@ function loadDocs(configPath?: string): DocSpec[] {
     }
     if (doc.assets && doc.assets !== "all" && doc.assets !== "referenced") {
       throw new Error(`${configPath}: docs[${index}].assets must be "all" or "referenced"`);
+    }
+    if (doc.group !== undefined) {
+      // 分类名会原样成为顶栏第二行的标题：去掉首尾空白后必须非空、保持
+      // 短小且不含控制字符。归一化后的值写回 doc，分组与输出都以它为准。
+      const group = typeof doc.group === "string" ? doc.group.trim() : "";
+      if (!group) {
+        throw new Error(`${configPath}: docs[${index}].group must be a non-empty string`);
+      }
+      // 按码点计数，中文与 emoji 都算一个字符。
+      if ([...group].length > 40) {
+        throw new Error(`${configPath}: docs[${index}].group must be at most 40 characters`);
+      }
+      if (/\p{Cc}/u.test(group)) {
+        throw new Error(
+          `${configPath}: docs[${index}].group must not contain control characters`,
+        );
+      }
+      doc.group = group;
     }
     return doc;
   });
@@ -257,6 +282,8 @@ function normalizeSourceCase(sourceDir: string) {
 
 type SiteNavItem = { text: string; link: string };
 type SiteSocialLink = { icon: string; link: string; label: string };
+/** 站点页脚的两个文案；至少给出其一，由主题渲染为站点页脚。 */
+type SiteFooter = { message?: string; copyright?: string };
 
 /** 站点级配置（`--site-config`，TOML）。主题仓库不保存任何站点专属值：
  *  标题、导航、统计与首页正文都由部署它的仓库提供。 */
@@ -273,11 +300,14 @@ type SiteConfig = {
   analytics_google_loader: string;
   /** 首页 Markdown；`{{docs}}` 会替换成文档列表。 */
   home: string;
-  /** 顶栏文档菜单的标题；所有文档收进这个点击展开的菜单。 */
+  /** 顶栏文档菜单的标题；所有文档收进这个点击展开的菜单。启用了图书分类
+   *  （section_nav）后菜单让位给第二行导航，它改作未分组文档所在分组的名字。 */
   nav_docs_title: string;
   /** 文档列表之后追加的顶部导航项。 */
   nav_extra: SiteNavItem[];
   social_links: SiteSocialLink[];
+  /** 站点配置的 `[footer]` 表；未配置时为 undefined。 */
+  footer?: SiteFooter;
 };
 
 const DEFAULT_SITE: SiteConfig = {
@@ -286,8 +316,8 @@ const DEFAULT_SITE: SiteConfig = {
   site_title: "",
   default_language: "zh-CN",
   logo: "logo.svg",
-  logo_width: 24,
-  logo_height: 24,
+  logo_width: 32,
+  logo_height: 32,
   favicon: "favicon.ico",
   analytics_google: "",
   analytics_google_loader: "",
@@ -321,6 +351,22 @@ function loadSiteConfig(configPath?: string): SiteConfig {
           label: typeof item.label === "string" ? item.label : "",
         }))
     : DEFAULT_SITE.social_links;
+  const footerTable: Record<string, unknown> =
+    raw.footer && typeof raw.footer === "object" && !Array.isArray(raw.footer)
+      ? (raw.footer as Record<string, unknown>)
+      : {};
+  // 两个文案都是可选字符串，空白值视同未配置；全都没有时保持 undefined，
+  // 生成的 zola.toml 也就不输出 footer。
+  const footerText = (key: string) => {
+    const value = footerTable[key];
+    return typeof value === "string" && value.trim() ? value.trim() : undefined;
+  };
+  const footerMessage = footerText("message");
+  const footerCopyright = footerText("copyright");
+  const footer: SiteFooter | undefined =
+    footerMessage !== undefined || footerCopyright !== undefined
+      ? { message: footerMessage, copyright: footerCopyright }
+      : undefined;
   return {
     title: text("title", DEFAULT_SITE.title),
     description: text("description", DEFAULT_SITE.description),
@@ -336,7 +382,65 @@ function loadSiteConfig(configPath?: string): SiteConfig {
     nav_docs_title: text("nav_docs_title", DEFAULT_SITE.nav_docs_title),
     nav_extra: navExtra,
     social_links: socialLinks,
+    footer,
   };
+}
+
+/** 顶栏第二行的一个图书分类。`items` 是组内书目；只有一本书的分类另带
+ *  `link`，模板据此渲染成直接链接而不是下拉菜单。 */
+type SectionNavGroup = {
+  title: string;
+  activeMatch: string;
+  link?: string;
+  items: Array<SiteNavItem & { activeMatch: string }>;
+};
+
+/**
+ * 顶栏第二行的图书分类。只要有一本书声明了 `group` 就启用：分组按在 docs
+ * 中首次出现的顺序排列，没有 `group` 的书归入以 `docsTitle` 命名的组，保证
+ * 书目一本不丢。没有书分组时返回空数组，顶栏维持原来的“文档”菜单。
+ */
+function buildSectionNav(docs: DocSpec[], docsTitle: string): SectionNavGroup[] {
+  if (!docs.some((doc) => doc.group?.trim())) return [];
+  const fallback = docsTitle.trim() || DEFAULT_SITE.nav_docs_title;
+  const members = new Map<string, DocSpec[]>();
+  for (const doc of docs) {
+    const title = doc.group?.trim() || fallback;
+    const list = members.get(title);
+    if (list) list.push(doc);
+    else members.set(title, [doc]);
+  }
+  return [...members].map(([title, list]) => {
+    const slugs = list.map((doc) => {
+      // slug 会拼进正则的 alternation：字符集受限时连字符与下划线都是
+      // 字面量。内置 DOCS 不经过 loadDocs 的校验，所以这里再查一次。
+      if (!SAFE_SLUG_RE.test(doc.slug)) {
+        throw new Error(`docs: slug "${doc.slug}" must be a single safe path segment`);
+      }
+      return doc.slug;
+    });
+    // 每本书也带 activeMatch，菜单里当前书目的高亮才能覆盖到书内页面。
+    const items = list.map((doc) => ({
+      text: doc.title,
+      link: `@/${doc.slug}/_index.md`,
+      activeMatch: `^/${doc.slug}/`,
+    }));
+    return {
+      title,
+      activeMatch: `^/(${slugs.join("|")})/`,
+      // 组里只有一本书时，分类本身就是这本书的入口。
+      ...(list.length === 1 ? { link: items[0].link } : {}),
+      items,
+    };
+  });
+}
+
+/** `[footer]` 透传为 `[extra] footer` 内联表；两个文案只写存在的那些。 */
+function footerToml(footer: SiteFooter): string {
+  const fields: string[] = [];
+  if (footer.message !== undefined) fields.push(`message = ${escapeToml(footer.message)}`);
+  if (footer.copyright !== undefined) fields.push(`copyright = ${escapeToml(footer.copyright)}`);
+  return fields.length ? `footer = { ${fields.join(", ")} }\n` : "";
 }
 
 function writeSiteFiles(options: {
@@ -368,16 +472,45 @@ function writeSiteFiles(options: {
         `    { text = ${escapeToml(doc.title)}, link = ${escapeToml(`@/${doc.slug}/_index.md`)} },`,
     )
     .join("\n");
-  // 所有文档收进一个点击展开的菜单，顶栏只留一个“文档”按钮；其余站点链接
-  // 平铺在它右侧。避免十几本书把顶栏挤成一排、在中等宽度下全部折进 ⋯。
-  const navLines = [
-    `  { text = ${escapeToml(site.nav_docs_title)}, items = [`,
-    docMenuItems,
-    `  ] },`,
-    ...site.nav_extra.map(
-      (item) => `  { text = ${escapeToml(item.text)}, link = ${escapeToml(item.link)} },`,
-    ),
-  ].join("\n");
+  const sectionNav = buildSectionNav(docs, site.nav_docs_title);
+  const navExtraLines = site.nav_extra.map(
+    (item) => `  { text = ${escapeToml(item.text)}, link = ${escapeToml(item.link)} },`,
+  );
+  // 默认所有文档收进一个点击展开的菜单，顶栏只留一个“文档”按钮；其余站点
+  // 链接平铺在它右侧。避免十几本书把顶栏挤成一排、在中等宽度下全部折进 ⋯。
+  // 启用第二行分类导航后书目都在第二行，第一行只留 nav_extra 的平铺项。
+  const navLines = sectionNav.length
+    ? navExtraLines
+    : [
+        `  { text = ${escapeToml(site.nav_docs_title)}, items = [`,
+        docMenuItems,
+        `  ] },`,
+        ...navExtraLines,
+      ];
+  // 每个分类是一个内联表：首行是标题、activeMatch（单本书的分类再加 link），
+  // 其后逐行列出书目。内联表跨行与上面 nav 的写法一致，Zola 的解析器接受。
+  const sectionNavLines = sectionNav
+    .map((group) => {
+      const head = [
+        `title = ${escapeToml(group.title)}`,
+        `activeMatch = ${escapeToml(group.activeMatch)}`,
+        ...(group.link ? [`link = ${escapeToml(group.link)}`] : []),
+      ];
+      const items = group.items
+        .map(
+          (item) =>
+            // 每行都以逗号结尾（TOML 数组允许尾随逗号），否则多本书的分组无法解析。
+            `      { text = ${escapeToml(item.text)}, link = ${escapeToml(item.link)}, activeMatch = ${escapeToml(item.activeMatch)} },`,
+        )
+        .join("\n");
+      return `  { ${head.join(", ")}, items = [\n${items}\n  ] },`;
+    })
+    .join("\n");
+  const navToml = navLines.length ? `nav = [\n${navLines.join("\n")}\n]\n` : "nav = []\n";
+  const sectionNavToml = sectionNav.length
+    ? `section_nav = [\n${sectionNavLines}\n]\n`
+    : "";
+  const footerLine = site.footer ? footerToml(site.footer) : "";
   const socialLines = site.social_links
     .map(
       (item) =>
@@ -468,13 +601,10 @@ pagefind = true
 math = true
 lightbox = true
 copy_code = true
-${analyticsToml ? `${analyticsToml}\n` : ""}nav = [
-${navLines}
-]
-social_links = [
+${analyticsToml ? `${analyticsToml}\n` : ""}${navToml}${sectionNavToml}social_links = [
 ${socialLines}
 ]
-`;
+${footerLine}`;
   fs.writeFileSync(path.join(output, "zola.toml"), zola);
 
   ensureDir(path.join(output, "themes"));
@@ -603,6 +733,7 @@ async function main() {
       if (fs.existsSync(file)) fs.copyFileSync(file, path.join(output, "static", name));
     }
 
+    const zeroWidth = stripZeroWidth(path.join(output, "content"));
     const fences = fixFencedCodeBlocks(path.join(output, "content"));
     const summaryLinks = fixSummaryLinks(path.join(output, "content"));
     const anchors = normalizeAnchors(path.join(output, "content"));
@@ -610,7 +741,7 @@ async function main() {
     // 汇总统计只在显式开启调试时输出；正常构建保持控制台干净。
     if (process.env.GITBOOK_VERBOSE === "1") {
       console.log(
-        `\nFences fixed: ${fences}; anchors: fixed ${anchors.fixed}, stripped ${anchors.stripped}, unmatched ${anchors.unmatched}; SUMMARY links fixed: ${summaryLinks}; empty links softened: ${empty}`,
+        `\nZero-width removed: ${zeroWidth.removed} in ${zeroWidth.files} files; fences fixed: ${fences}; anchors: fixed ${anchors.fixed}, stripped ${anchors.stripped}, unmatched ${anchors.unmatched}; SUMMARY links fixed: ${summaryLinks}; empty links softened: ${empty}`,
       );
       if (anchors.samples.length) {
         console.log("Unmatched anchor samples:");

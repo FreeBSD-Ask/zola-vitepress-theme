@@ -109,11 +109,17 @@ last_updated_time_style = "full"
 last_updated_locale = ""
 prev_text = "上一页"
 next_text = "下一页"
-copy_code_label = "复制代码"
+copy_code_label = "复制"
 copied_label = "已复制"
 toggle_section_label = "展开或收起本节"
 sidebar_nav_label = "侧栏导航"
 pager_label = "翻页"
+auto_mode_switch_title = "跟随系统"
+light_mode_option = "浅色"
+auto_mode_option = "跟随系统"
+dark_mode_option = "深色"
+breadcrumb_label = "面包屑"
+section_nav_label = "图书分类"
 not_found = { code = "404 - 页面未找到", title = "页面未找到", quote = "哎呀，抱歉！您访问的页面好像去“捉迷藏”了，没找着呀！", link_text = "返回首页", link = "", link_label = "go to home" }
 
 # 文档页脚 ------------------------------------------------------------------

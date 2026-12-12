@@ -3,11 +3,11 @@
 把 [FreeBSD 中文社区](https://bsdcn.org) 使用的 VitePress 2 默认主题迁移到 [Zola](https://www.getzola.org/) 的主题。版式、字体、配色、数学公式、代码块与移动端交互按该站的 VitePress 配置逐项复刻，并提供从 GitBook（`SUMMARY.md`）项目导入内容的转换器。
 
 - 固定导航栏、左侧栏、右侧页内目录、文档页脚与 404 页面
-- 优先级溢出导航（`⋯` 菜单；外观开关与社交链接常驻顶栏）、导航下拉/手风琴、`activeMatch`、语言切换浮层与移动端抽屉
-- `outline_level = false`、侧栏初始折叠、站点页脚、明暗双 Logo、`show_site_title`
+- 优先级溢出导航（`⋯` 菜单；三态外观切换与社交链接常驻顶栏）、导航下拉/手风琴、`activeMatch`、语言切换浮层与移动端抽屉
+- 顶栏第二行图书分类导航、正文面包屑、图片题注、`outline_level = false`、侧栏初始折叠、站点页脚、明暗双 Logo、`show_site_title`
 - 首页 hero/features 布局、Badge 组件、Intl 可配置的“最后更新于”格式
 - 品牌色、`book.bsdcn.org` 同款右上角背景渐变、粉色/夜间墨绿导航胶囊与 H1–H4 标题配色
-- MathJax 数学公式、行号、语言标签与复制按钮、medium-zoom 图片缩放
+- MathJax 数学公式、行号、常驻文字复制按钮（`复制` / `已复制`）、medium-zoom 图片缩放
 - Pagefind 中文搜索、`Ctrl K` 快捷键与模态结果面板
 - 原生 Zola 多语言：`config.languages`、`page.translations` 与逐语言字体栈
 - 读取 `SUMMARY.md` 生成侧栏；没有 `toc.json` 时从 Zola section 树自动生成
@@ -293,7 +293,7 @@ v1 与当前 TS 转换器的**主要差异**（`key` 带 `.md`、`referenced` �
 | `static/<slug>/` | 该书的图片与附件；页面里的相对路径随 URL 前缀自然生效 |
 | `toc.doc.<slug>.json` | 该书独立的侧栏；主题按当前页面的顶层目录选择 |
 
-根 `content/_index.md` 和 `toc.json` 作为文档入口；导航里的 `@/<slug>/_index.md` 指向各书首页。主题优先读取 `toc.doc.<slug>.json`，没有时回退 `toc.<lang>.json` 或 `toc.json`，所以单文档站点不受影响。所有文档默认收进顶栏的“文档”点击菜单，避免十几本书把导航栏挤成一排。
+根 `content/_index.md` 和 `toc.json` 作为文档入口；导航里的 `@/<slug>/_index.md` 指向各书首页。主题优先读取 `toc.doc.<slug>.json`，没有时回退 `toc.<lang>.json` 或 `toc.json`，所以单文档站点不受影响。所有文档默认收进顶栏的“文档”点击菜单，避免十几本书把导航栏挤成一排；给文档标上分类后，书目改由顶栏下方的第二行分类导航承载（见下文）。
 
 仓库里的 `bin/build-multidoc-demo.ts` 是现成实现，默认转换 `book/`、`handbook/`、`journal/` 三本，也可以用 `--config` 指定任意文档清单，用 `--site-config` 提供站点级配置：
 
@@ -307,7 +307,17 @@ bun run bin/build-multidoc-demo.ts \
   --site-config theme.toml
 ```
 
-`docs.json` 是文档数组，每项写 `slug`、`dir`（`--sources` 下的目录名）、`title`、`repo`，可选 `assets`（`all` 或 `referenced`）。`theme.toml` 保存部署方自己的站点信息：`title`、`description`、`site_title`、`default_language`、`logo`/`logo_width`/`logo_height`/`favicon`、`analytics_google` 与 `analytics_google_loader`、`nav_docs_title`、`nav_extra`、`social_links`，以及可选的首页 Markdown。主题仓库不内置任何站点值；不传 `--site-config` 时只生成通用占位内容。脚本会分别转换、合并 `content/` 与 `static/`、重写 `@/` 链接、生成每本书的 `toc.doc.<slug>.json`，并把旧书稿里的 GitBook 锚点映射到转换器生成的标题 ID；随后 `sh build.sh` 执行 Zola 构建与 Pagefind 全站索引。
+`docs.json` 是文档数组，每项写 `slug`、`dir`（`--sources` 下的目录名）、`title`、`repo`，可选 `branch`（编辑链接指向的分支，缺省为 `main`）、`assets`（`all` 或 `referenced`）与 `group`。`theme.toml` 保存部署方自己的站点信息：`title`、`description`、`site_title`、`default_language`、`logo`/`logo_width`/`logo_height`/`favicon`、`analytics_google` 与 `analytics_google_loader`、`nav_docs_title`、`nav_extra`、`social_links`、`[footer]`，以及可选的首页 Markdown。主题仓库不内置任何站点值；不传 `--site-config` 时只生成通用占位内容。脚本会分别转换、合并 `content/` 与 `static/`、重写 `@/` 链接、生成每本书的 `toc.doc.<slug>.json`，并把旧书稿里的 GitBook 锚点映射到转换器生成的标题 ID；随后 `sh build.sh` 执行 Zola 构建与 Pagefind 全站索引。
+
+文档较多时，给 `docs.json` 里的文档加上 `group`（至多 40 个字符），顶栏下方就会出现第二行分类导航，例如聚合站点的“FreeBSD 从入门到跑路 / 期刊 / 官方文档 / 文章与书籍”。分类按 `group` 在清单中首次出现的顺序排列，没有写 `group` 的文档归入以 `nav_docs_title` 命名的分类，书目不会丢失；只含一个文档的分类直接链接到该文档，其余分类点击后展开书目。只要有文档写了 `group`，顶栏第一行就不再输出“文档”菜单，`nav` 只保留 `nav_extra` 的平铺项；全部文档都没有 `group` 时维持原样。这份数据写在生成站点 `zola.toml` 的 `[extra] section_nav` 里。
+
+`theme.toml` 的 `[footer]` 表会写入生成站点的 `[extra] footer`，由主题渲染为站点页脚。`message` 与 `copyright` 都是可选的：
+
+```toml
+[footer]
+message = "用 Zola 构建"
+copyright = "© 2026 Example"
+```
 
 正式的多文档聚合站使用 `FreeBSD-Ask.github.io` 仓库：`docs.json` 列出全部中文文档，CI 负责同步子模块与构建，Vercel 负责发布。主题仓库的 Pages 只保留单书测试，避免把全部文档的部署体积压到 GitHub Pages 上。
 
@@ -318,7 +328,7 @@ bun run bin/build-multidoc-demo.ts \
 - 代码块的包装元素由 CSS 直接作用在 `pre.giallo` 上（Zola 不提供包装钩子），复制按钮由脚本追加；行号由 CSS 计数器生成并在横向滚动时固定，复制按钮与语言标签通过 `--giallo-scroll-x` 反向平移，始终贴住代码块右边框。
 - 导航栏搜索框左缘与 H1 左缘（正文列左缘）重合，不随段落 2em 首行缩进右移。
 - 窄屏下“在 GitHub 上编辑此页”渲染为整行描边按钮（最小 44px 触控高度）；桌面端保持 VitePress 的 14px 行内文字链接。
-- 桌面端空间不足时，只把菜单项与语言切换收进 `⋯` 菜单；外观开关与社交链接（含 RSS 入口）常驻顶栏，不会随其他内容折叠。
+- 桌面端空间不足时，只把菜单项与语言切换收进 `⋯` 菜单；外观切换与社交链接（含 RSS 入口）常驻顶栏，不会随其他内容折叠。
 - 主题按 FreeBSD 中文社区的配置只渲染一个 RSS 入口，不复刻该站由插件叠加出的重复图标。
 - `feed_url` 只用于默认语言的自动发现地址（例如主机层的 `/feed.rss` 别名）；其他语言自动发现指向 Zola 为各自生成的 `/<lang>/feed.xml`。
 - `main.css`、`fonts.css`、`theme.js`、`search.js` 与 medium-zoom 通过 `get_url(cachebust=true)` 附加内容哈希，部署后无需手动清浏览器缓存；同时输出 sha384 SRI（`extra.integrity`，默认开启）。若 CDN/反向代理会改写资源，或站点会以与 `base_url` 不同的域名访问，请把 `integrity` 设为 `false`，否则浏览器会按 CORS 规则拒绝加载。

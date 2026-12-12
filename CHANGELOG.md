@@ -2,6 +2,11 @@
 
 ## 未发布
 
+- 正文样式向 `book.bsdcn.org` 收口：正文链接改为带下划线（1px、偏移 2px，默认 60% 透明度，悬停实色）；引用块左竖线 4px → 2px；图片统一 4px 圆角；页头 Logo 24 → 32px；翻页卡片 12px 圆角、16px 内边距、标题 16px；表格单元格 8px 12px 内边距、表头 500 字重，保留三线表；右侧目录当前项改为浅粉底 + 品牌色 + 600 字重。代码块复制按钮从“悬停出现的图标”改为常驻文字按钮“复制 / 已复制”（28px 高、8px 圆角），启用复制后不再显示语言标签，`copy_code_label` 默认值由“复制代码”改为“复制”。
+- 文档页新增面包屑与全站页脚：H1 上方按 `doc.ancestors` 渲染祖先分节（12px，站点根不进入），书首页回退到本书标题；配置 `[extra.footer]` 后，带侧栏的文档页也在最底部渲染通栏页脚（页面级 `[extra] footer = false` 仍可关闭，404 不显示），桌面端页脚层级高于固定侧栏，侧栏与右侧目录补出底部滚动留白。正文里 `alt` 非空、不位于链接内的独立图片会以 `alt` 生成 `figcaption`，`data-no-caption` 可关闭。
+- 外观切换改为三态：浅色 / 跟随系统 / 深色。存储值仍是 `light` / `auto` / `dark`，未知值按 `auto`；`auto` 跟随系统并实时响应。顶栏触发按钮展开带勾选的三项菜单，移动端导航屏幕里是三个分段按钮，均支持方向键、Home/End、Escape 与焦点回收。新增 `auto_mode_switch_title`、`light_mode_option`、`auto_mode_option`、`dark_mode_option`、`breadcrumb_label`、`section_nav_label` 六个文案键。
+- 顶栏第二行图书分类导航：`docs.json` 的文档可写 `group`（至多 40 字符），构建器据此在生成站点 `zola.toml` 的 `[extra] section_nav` 写入分类、`activeMatch` 与组内书目；单本书的分类直接链接，多本书的分类点击展开书目并高亮当前书。只要有文档分组，第一行不再输出“文档”下拉，未分组文档归入以 `nav_docs_title` 命名的分类；`<html>` 增加 `has-section-nav`，顶栏总高度由 64px 变为 64 + 45 = 109px，第一行继续使用独立的 `--vp-nav-bar-height`。构建后处理同时删除书稿里的零宽空格与 BOM（保留 emoji 组合用的 U+200D），避免它们进入 H1、面包屑与搜索索引。
+- 侧栏与右侧目录：书名行与根组首项重复时只保留一个；根组标题识别 “Table of contents”“目录”以及等于书名的情况，均不显示该标题行。右侧目录与移动端“在本页”下拉的条目去掉开头的数字节号（如 `7.2.1 `），`title` 属性保留完整标题。
 - 多书站点补“在 GitHub 上编辑此页”：聚合构建原先只认站点级 `edit_link_pattern`，无法表示 17 个分属不同仓库的书，页脚因此始终没有编辑入口。`bin/build-multidoc-demo.ts` 现在按 `docs.json` 的 `repo`（可选 `branch`，缺省 `main`）与页面 `[extra] edit_path` 为每页写入绝对地址 `[extra] edit_link`，主题优先使用该字段、单书站点继续走 `edit_link_pattern`；`branch` 按 git ref 规则校验，`edit_link` 仍经过危险协议过滤。`docs.json` 的 `branch` 字段与页脚契约同步写入文档。
 - 侧栏顶部显示当前文档标题：多书站点桌面端隐藏了带站点名的抽屉头部，读者只看得到一堆章节，不知道自己在哪本书里。构建器现在把 `docs.json` 的 `title` 与本书首页写入 `toc.doc.<slug>.json` 的 `title`/`home`，主题在导航列表上方渲染一行书名（`.VPSidebarDocTitle`，链接到本书首页，链接经 `nav.href` 丢弃危险协议）；单书站点没有这两个字段时不渲染，行为不变。`schema/toc.schema.json` 补充字段与模式，主题测试覆盖每本书各自的编辑链接、书名行数据与渲染结果。
 - 修复代码块复制按钮位置：按钮与语言标签原本随代码一起横向滚动，滚动长行时会离开右边框、跟着内容向左移，移动端甚至被滚出可视区。`theme.js` 现在把滚动偏移写进 `--giallo-scroll-x`，样式表据此反向平移两者，按钮始终贴在代码块右上角的边框内侧；单行代码块的按钮此前被下边框裁掉一截，现随按钮尺寸（2.5rem → 2rem）收进边框内。

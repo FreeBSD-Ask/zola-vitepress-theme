@@ -6,7 +6,7 @@
 {% set seo_is_404 = true %}
 {% if page is defined or section is defined %}{% set seo_is_404 = false %}{% endif %}
 <!DOCTYPE html>
-<html dir="{{ text_direction(lang=lang) }}" lang="{{ lang }}" data-copy-code="{{ copy_code_raw | trim }}" data-copy-code-label="{{<t key="copy_code_label" />}}" data-copied-label="{{<t key="copied_label" />}}">
+<html dir="{{ text_direction(lang=lang) }}" lang="{{ lang }}" class="{% if config.extra.section_nav is defined and config.extra.section_nav and (config.extra.section_nav | length) > 0 %}has-section-nav{% endif %}" data-copy-code="{{ copy_code_raw | trim }}" data-copy-code-label="{{<t key="copy_code_label" />}}" data-copied-label="{{<t key="copied_label" />}}">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
@@ -68,8 +68,10 @@
     (function () {
       var stored = null;
       try { stored = localStorage.getItem('zola-theme-appearance'); } catch (e) {}
+      // 未知或缺失的值一律按“跟随系统”处理，避免旧值把页面锁在错误主题。
+      var value = stored === 'light' || stored === 'dark' ? stored : 'auto';
       var prefersDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
-      if (!stored || stored === 'auto' ? prefersDark : stored === 'dark') {
+      if (value === 'dark' || (value === 'auto' && prefersDark)) {
         document.documentElement.classList.add('dark');
       }
     })();

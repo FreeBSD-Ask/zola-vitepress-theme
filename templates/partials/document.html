@@ -129,6 +129,7 @@
       <div class="content">
         <div class="content-container">
           <main class="main">
+            {% include "partials/breadcrumb.html" %}
             <div style="position:relative;" class="vp-doc {{ page_name }}">
               <div data-pagefind-body="true"{% if doc_updated %} data-pagefind-meta="date:{{ doc_updated | date(format="%s") }}"{% endif %}>{{ doc.content | safe }}</div>
             </div>
