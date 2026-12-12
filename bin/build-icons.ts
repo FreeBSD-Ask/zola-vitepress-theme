@@ -22,9 +22,9 @@ import path from "node:path";
 
 const root = path.dirname(path.dirname(Bun.fileURLToPath(import.meta.url)));
 const CACHE = path.join(root, ".cache", "icons");
-const SPEC = "@iconify-json/simple-icons@1.2.99";
-const TARBALL = "https://registry.npmjs.org/@iconify-json/simple-icons/-/simple-icons-1.2.99.tgz";
-const INTEGRITY = "sha512-kouZhqvUoNdxEe+lZksbJJZMCZv4b4Ob62O1GW3fcpz/I0mVPzM+9/Qf/DUuv5ns8l6c46D8M/ubhJjjbLp9HQ==";
+const SPEC = "@iconify-json/simple-icons@1.2.106";
+const TARBALL = "https://registry.npmjs.org/@iconify-json/simple-icons/-/simple-icons-1.2.106.tgz";
+const INTEGRITY = "sha512-vN9TaRtJC/tF+reZQplrgRjHn3M88End8R0+vX6Oe+eY9j+MkM+PZoLKOe/F3azT3F4mMeYZUCcMzIC66uSrSA==";
 const OUT = path.join(root, "sass", "vendor", "_simple-icons.scss");
 
 function verifyTarball(file: string, integrity: string) {
