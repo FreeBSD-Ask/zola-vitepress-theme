@@ -1,0 +1,126 @@
+//! `xtask` — 主题构建链的 Rust 任务入口。
+//!
+//! 把原先由 Bun/TypeScript 承担的资源生成脚本与站点构建入口移植到 Rust，使整条
+//! 构建链不依赖 Node / Bun / Python（CI 只需 Rust 工具链 + `zola` + `pagefind`）。
+//!
+//! 设计约束：
+//!
+//! * **逐字节一致**：`sync-vendor-css` / `build-fonts` 的产物必须与原 TS 脚本完全
+//!   相同，`--check` 就是这条约束的可执行形式；
+//! * **确定性**：不写时间戳、不依赖 `HashMap` 迭代顺序（只用 `BTreeMap`/`BTreeSet`
+//!   或显式顺序）、文件写入顺序固定；
+//! * **`--check` 只读**：比较与报告之外绝不落盘；
+//! * **不引入运行时**：只用 Rust 生态（`ureq` + rustls，不用 openssl）。
+//!
+//! 命令一览：
+//!
+//! ```text
+//! cargo xtask sync-vendor-css [--check]
+//! cargo xtask build-icons    [--check]
+//! cargo xtask build-fonts    [--check]
+//! cargo xtask check-ui-strings
+//! cargo xtask build
+//! ```
+
+mod build_site;
+mod check;
+mod fetch;
+mod fonts;
+mod icons;
+mod integrity;
+mod js;
+mod paths;
+mod ui_strings;
+mod vendor_css;
+
+use std::path::PathBuf;
+use std::process::ExitCode;
+
+use anyhow::Result;
+use clap::{Parser, Subcommand};
+
+use crate::paths::Repo;
+
+/// 命令行接口。
+#[derive(Debug, Parser)]
+#[command(
+    name = "xtask",
+    version,
+    about = "主题构建链的 Rust 任务入口（替代 build.ts 与 bin/*.ts 资源脚本）",
+    disable_help_subcommand = true
+)]
+struct Cli {
+    /// 仓库根目录；默认自当前目录向上查找含 theme.toml 与 tools/Cargo.toml 的目录。
+    #[arg(long, global = true, value_name = "PATH")]
+    root: Option<PathBuf>,
+
+    /// 要执行的任务。
+    #[command(subcommand)]
+    command: Command,
+}
+
+/// 子命令。
+#[derive(Debug, Subcommand)]
+enum Command {
+    /// 把上游默认主题的样式表同步到 sass/vendor/。
+    SyncVendorCss {
+        /// 只比较不写盘；产物陈旧时退出 1。
+        #[arg(long)]
+        check: bool,
+    },
+    /// 生成 sass/vendor/_simple-icons.scss。
+    BuildIcons {
+        /// 只比较不写盘；产物陈旧时退出 1。
+        #[arg(long)]
+        check: bool,
+    },
+    /// 生成 static/css/fonts.css 与 static/fonts/。
+    BuildFonts {
+        /// 只比较不写盘；产物陈旧时退出 1。
+        #[arg(long)]
+        check: bool,
+    },
+    /// 校验界面文案键集在各副本间一致。
+    CheckUiStrings,
+    /// 构建演示站点：zola build → feed.rss → pagefind。
+    Build,
+}
+
+fn main() -> ExitCode {
+    install_crypto_provider();
+    let cli = Cli::parse();
+    match dispatch(cli) {
+        Ok(code) => ExitCode::from(u8::try_from(code).unwrap_or(1)),
+        Err(err) => {
+            eprintln!("error: {err:#}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+/// 把 ring 装成 rustls 的进程级默认 `CryptoProvider`。
+///
+/// `ureq` 只启用 `rustls-no-provider`（见 workspace 的依赖注释：默认的 aws-lc-rs
+/// 在 windows-gnu 上需要 CMake/nasm 级别的 C 工具链），因此 TLS 后端必须由我们
+/// 自己声明。选 ring 而不是 aws-lc-rs，同时保证不引入 openssl。
+///
+/// upstream 从 rustls 0.23.48 起把 `ring::default_provider` 标为 deprecated，理由是
+/// ring 后端没有后量子密钥交换算法。对本任务（从固定 integrity 的 npm 源下载公开
+/// tarball）这不构成风险，而 aws-lc-rs 会重新引入需要完整 C 工具链的构建依赖，所以
+/// 这里显式允许该 deprecation。
+#[allow(deprecated)]
+fn install_crypto_provider() {
+    // 已经装过（例如被嵌入为库时）就复用现有 provider，不算错误。
+    let _ = rustls::crypto::ring::default_provider().install_default();
+}
+
+fn dispatch(cli: Cli) -> Result<i32> {
+    let repo = Repo::discover(cli.root.as_deref())?;
+    match cli.command {
+        Command::SyncVendorCss { check } => vendor_css::run(&repo, check),
+        Command::BuildIcons { check } => icons::run(&repo, check),
+        Command::BuildFonts { check } => fonts::run(&repo, check),
+        Command::CheckUiStrings => ui_strings::run(&repo),
+        Command::Build => build_site::run(&repo),
+    }
+}

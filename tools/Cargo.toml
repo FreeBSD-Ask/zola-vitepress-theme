@@ -4,6 +4,7 @@ members = [
     "crates/zola-toc",
     "crates/gitbook2zola-core",
     "crates/gitbook2zola",
+    "crates/xtask",
 ]
 
 [workspace.package]
@@ -15,14 +16,25 @@ repository = "https://github.com/FreeBSD-Ask/zola-vitepress-theme"
 
 [workspace.dependencies]
 anyhow = "1"
+base64 = "0.23"
 clap = { version = "4", features = ["derive"] }
+flate2 = "1.1"
 gitbook2zola-core = { path = "crates/gitbook2zola-core" }
 regex = "1"
+# TLS 只走 rustls + ring：不引入 openssl，也不用 aws-lc-rs（后者需要 CMake/nasm
+# 级别的 C 工具链，在 windows-gnu 上一装就炸）。ureq 3.6 的 `rustls` feature 默认
+# 塞 aws-lc-rs，因此这里显式关闭默认 feature，改用 rustls-no-provider 并由本进程
+# 安装 ring 作为 rustls 的默认 CryptoProvider（见 main.rs）。
+rustls = { version = "0.23", default-features = false, features = ["logging", "ring", "std", "tls12"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+sha2 = "0.11"
+tar = "0.4"
 tempfile = "3"
 thiserror = "2"
+toml = "1.2"
 unicode-normalization = "0.1"
+ureq = { version = "3.6", default-features = false, features = ["gzip", "rustls-no-provider", "rustls-webpki-roots"] }
 walkdir = "2"
 zola-toc = { path = "crates/zola-toc" }
 
