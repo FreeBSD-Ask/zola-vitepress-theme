@@ -680,25 +680,47 @@ html:not(.dark) .vp-doc :not(pre) > code {
   line-height: 1.4286;
 }
 
-// GitBook 的正文标题在窄屏降一级；桌面 1280 下为 36/30/24。
-@media (max-width: 29.999rem) {
+// GitBook 的正文标题按视口分三档：<360 为 24/20/18，360–743 为 30/24/20，
+// ≥744 为 36/30/24。旧规则把前两档的起点放在 480/1024，导致手机上 H1 偏小，
+// 且 H3 仍是桌面的 24px，反而比 H2 的 20px 还大。
+@media (max-width: 22.499rem) {
   .vp-doc h1 {
     font-size: 1.5rem;
   }
 
   .vp-doc h2 {
     font-size: 1.25rem;
+    line-height: 1.4;
+  }
+
+  .vp-doc h3 {
+    font-size: 1.125rem;
+    line-height: 1.5556;
   }
 }
 
-@media (min-width: 30rem) and (max-width: 63.999rem) {
+@media (min-width: 22.5rem) and (max-width: 46.499rem) {
   .vp-doc h1 {
     font-size: 1.875rem;
   }
 
   .vp-doc h2 {
     font-size: 1.5rem;
+    line-height: 1.3333;
   }
+
+  .vp-doc h3 {
+    font-size: 1.25rem;
+    line-height: 1.4;
+  }
+}
+
+// 顶栏改为全宽常驻后，锚点还要避开吸顶的第二行；≥80rem 时该行为 0。
+.vp-doc [id] {
+  scroll-margin-top: calc(
+    var(--vp-nav-height) + var(--vp-local-nav-height) +
+      var(--vp-layout-top-height, 0px) + 1.5rem
+  );
 }
 
 // 代码块行高见上方 14px/20px 的规则；这里不再重复覆盖，避免源序反转。

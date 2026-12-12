@@ -29,10 +29,7 @@
 }
 
 @media (min-width: 60rem) {
-  .VPContent {
-    padding-top: var(--vp-nav-height);
-  }
-
+  // 顶栏改为 sticky 后仍占据文档流，正文不再需要复制一份导航高度。
   .VPContent.has-sidebar {
     margin: var(--vp-layout-top-height, 0px) 0 0;
     padding-inline-start: var(--vp-sidebar-width);
@@ -50,13 +47,14 @@
 // VPDoc ------------------------------------------------------------------------
 
 .VPDoc {
-  padding: 2rem 1.5rem 6rem;
+  // 参考站手机上每侧 16px，744 宽起 24px；旧值在手机上多留了 8px。
+  padding: 2rem 1rem 6rem;
   width: 100%;
 }
 
-@media (min-width: 48rem) {
+@media (min-width: 40rem) {
   .VPDoc {
-    padding: 3rem 2rem 8rem;
+    padding: 3rem 1.5rem 8rem;
   }
 }
 

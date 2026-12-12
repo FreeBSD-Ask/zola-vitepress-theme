@@ -12,17 +12,27 @@
 :root {
   --vp-nav-bar-height: 4rem;
   --vp-section-nav-height: 2.8125rem;
+  // 刘海屏安全区：导航总高度把它算进去，容器再把这段留白补回来。
+  --vp-safe-top: env(safe-area-inset-top, 0px);
 }
 
-html.has-section-nav {
-  --vp-nav-height: calc(var(--vp-nav-bar-height) + var(--vp-section-nav-height));
+html:not(.hide-nav) {
+  --vp-nav-height: calc(var(--vp-nav-bar-height) + var(--vp-safe-top));
+}
+
+html.has-section-nav:not(.hide-nav) {
+  --vp-nav-height: calc(var(--vp-nav-bar-height) + var(--vp-section-nav-height) + var(--vp-safe-top));
+}
+
+.VPNavBar > .wrapper {
+  padding-top: var(--vp-safe-top);
 }
 
 .VPNavBarSections {
   position: relative;
   z-index: 2;
   height: var(--vp-section-nav-height);
-  padding-inline: 0.75rem;
+  padding-inline: max(0.75rem, env(safe-area-inset-left)) max(0.75rem, env(safe-area-inset-right));
   // `.VPNavBar` 本身是 pointer-events: none，第一行的容器单独放开了；
   // 第二行在容器之外，需要自己放开。
   pointer-events: auto;
@@ -30,7 +40,7 @@ html.has-section-nav {
 
 @media (min-width: 48rem) {
   .VPNavBarSections {
-    padding-inline: 1.25rem;
+    padding-inline: max(1.25rem, env(safe-area-inset-left)) max(1.25rem, env(safe-area-inset-right));
   }
 }
 

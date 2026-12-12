@@ -9,7 +9,11 @@
 <html dir="{{ text_direction(lang=lang) }}" lang="{{ lang }}" class="{% if config.extra.section_nav is defined and config.extra.section_nav and (config.extra.section_nav | length) > 0 %}has-section-nav{% endif %}" data-copy-code="{{ copy_code_raw | trim }}" data-copy-code-label="{{<t key="copy_code_label" />}}" data-copied-label="{{<t key="copied_label" />}}">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="color-scheme" content="light dark">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="{{ config.extra.apple_mobile_web_app_title | default(value=config.title) }}">
+  <meta name="apple-mobile-web-app-status-bar-style" content="{{ config.extra.apple_mobile_web_app_status_bar_style | default(value='default') }}">
   <title>{% block title %}{{ config.title }}{% endblock %}</title>
   <meta name="description" content="{% block description %}{{ config.description }}{% endblock %}">
   {% if canonical is defined %}<link rel="canonical" href="{{ canonical }}">{% elif current_url is defined %}<link rel="canonical" href="{{ current_url }}">{% endif %}

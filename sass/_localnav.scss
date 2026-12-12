@@ -2,9 +2,20 @@
 // toggle and a page-outline dropdown. Ported from the reference site's default
 // theme (MIT).
 
+:root {
+  // 吸顶第二行的实际高度，供锚点 scroll-margin 计算；≥80rem 时该行隐藏。
+  --vp-local-nav-height: 3rem;
+}
+
+@media (min-width: 80rem) {
+  :root {
+    --vp-local-nav-height: 0px;
+  }
+}
+
 .VPLocalNav {
   position: sticky;
-  top: 0;
+  top: var(--vp-nav-height);
   inset-inline-start: 0;
   z-index: var(--vp-z-index-local-nav);
   border-bottom: 1px solid var(--vp-local-nav-divider-color);
@@ -19,7 +30,10 @@
 .VPLocalNav::before {
   content: "";
   position: absolute;
-  inset: 0;
+  // 顶栏在移动端也常驻，这一层背景向上延伸，盖住顶栏与第二行之间的接缝。
+  top: calc(-1 * var(--vp-nav-height));
+  inset-inline: 0;
+  bottom: 0;
   z-index: -1;
   background-color: var(--vp-local-nav-bg-color);
   -webkit-backdrop-filter: var(--vp-nav-backdrop-filter);
@@ -32,14 +46,6 @@
 }
 
 @media (min-width: 60rem) {
-  .VPLocalNav {
-    top: var(--vp-nav-height);
-  }
-
-  .VPLocalNav::before {
-    top: calc(-1 * var(--vp-nav-height));
-  }
-
   .VPLocalNav.has-sidebar {
     padding-inline-start: var(--vp-sidebar-width);
   }
