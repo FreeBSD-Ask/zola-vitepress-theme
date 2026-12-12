@@ -1052,6 +1052,14 @@ class Converter {
         }
       }
 
+      // 书内目标不存在时，挂着的 `.md` 链接在站点里一定是 404
+      // （例如 5.x 发行说明里早已删除的分架构页面）。退化成纯文本，
+      // 比留下死链干净；指向书稿之外的目标仍保留原样。
+      if (!isImage && resolvedAbs && MD_RE.test(clean)) {
+        this.warn(`unresolved markdown link: ${clean} (in ${sourceRel})`);
+        return null;
+      }
+
       // 相对链接可能指向书稿之外（跨书或站点根）。这类目标在浏览器里按
       // 页面深度解析，转换器无从判断，保留原样即可；无法解析的图片退化
       // 为替代文字，避免生成 404 与无意义的告警。
@@ -1074,6 +1082,15 @@ class Converter {
         const isImage = bang === "!";
         const rewritten = rewriteTarget(target, isImage);
         // 找不到的图片退化为替代文字，比留下 404 的 <img> 更干净。
+        if (rewritten === null) return alt;
+        return `${bang}[${alt}](${rewritten}${title || ""})`;
+      });
+
+      // 徽章之类“链接文字里再嵌一个链接/图片”的写法，上面的正则按
+      // 最内层匹配，外层目标会漏掉。这里只补处理文字里含方括号对的外层。
+      protectedLine = protectedLine.replace(/(!?)\[((?:[^\[\]]*\[[^\[\]]*\][^\[\]]*)+)\]\(([^)\s]*)(\s+"[^"]*")?\)/g, (all, bang, alt, target, title) => {
+        const isImage = bang === "!";
+        const rewritten = rewriteTarget(target, isImage);
         if (rewritten === null) return alt;
         return `${bang}[${alt}](${rewritten}${title || ""})`;
       });

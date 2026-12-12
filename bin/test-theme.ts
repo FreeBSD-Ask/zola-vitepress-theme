@@ -1045,7 +1045,7 @@ const conv = "conv";
 write(conv, "src/SUMMARY.md", "# Test\n\n* [Home](README.md)\n* [中文](zh.md)\n* [Bad](javascript:alert(1))\n\n## Chapter 1\n\n* [One](ch1/one.md)\n");
 write(conv, "src/README.md", "# Test\u200b\n\n[bad](javascript:alert(1))\n\n[good](https://example.com)\n");
 write(conv, "src/zh.md", "# 中文标题？\n\n伯克利与全角标点：测试。\n");
-write(conv, "src/ch1/one.md", "# One\n\n* outer\n    * nested：[Two](two.md)\n");
+write(conv, "src/ch1/one.md", "# One\n\n* outer\n    * nested：[Two](two.md)\n\n[![badge](https://example.com/b.svg)](two.md)\n\n[gone](missing.md)\n");
 write(conv, "src/ch1/two.md", "# Two\n\nBody.\n");
 write(conv, "src/logo.svg", '<svg xmlns="http://www.w3.org/2000/svg"/>\n');
 write(conv, "src/favicon.ico", "ICO\n");
@@ -1085,6 +1085,16 @@ check(
 const convOne = fs.existsSync(path.join(convOut, "content", "ch1", "one.md"))
   ? fs.readFileSync(path.join(convOut, "content", "ch1", "one.md"), "utf8")
   : "";
+check(
+  "converter rewrites the target of an image-wrapped badge link",
+  convOne.includes("](@/ch1/two.md)") && !convOne.includes("](two.md)"),
+  convOne.split("\n").filter((line) => line.includes("badge")).join(" | ") || "missing",
+);
+check(
+  "converter demotes unresolved in-book .md links to text",
+  convOne.includes("gone") && !convOne.includes("missing.md"),
+  convOne.split("\n").filter((line) => line.includes("gone")).join(" | ") || "missing",
+);
 check(
   "converter rewrites links in four-space nested list items",
   convOne.includes("@/ch1/two.md") && !convOne.includes("(two.md)"),
