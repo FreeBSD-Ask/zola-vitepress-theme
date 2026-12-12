@@ -360,12 +360,7 @@
    * --------------------------------------------------------------------- */
 
   function closeOutline() {
-    var panel = document.querySelector('[data-outline-toggle]');
-    if (!panel) return;
-    var items = document.getElementById('vp-local-outline');
-    if (items) items.hidden = true;
-    panel.classList.remove('open');
-    panel.setAttribute('aria-expanded', 'false');
+    setOutline(false);
   }
 
   document.addEventListener('keydown', function (event) {
@@ -379,31 +374,76 @@
   });
 
   /* ------------------------------------------------------------------------
-   * Local nav outline dropdown
+   * Local nav outline: desktop dropdown / mobile right-hand sheet
    * --------------------------------------------------------------------- */
 
-  var outlineToggle = document.querySelector('[data-outline-toggle]');
-  var outlinePanel = outlineToggle && document.getElementById('vp-local-outline');
-  if (outlineToggle && outlinePanel) {
-    outlineToggle.addEventListener('click', function (event) {
-      event.stopPropagation();
-      var open = outlinePanel.hidden;
-      if (open) {
-        var dropdown = document.querySelector('.VPLocalNavOutlineDropdown');
-        if (dropdown) dropdown.style.setProperty('--vp-vh', window.innerHeight + 'px');
-        transition(outlinePanel, 'flyout', true);
-      } else {
-        transition(outlinePanel, 'flyout', false);
+  var outlineToggles = document.querySelectorAll('[data-outline-toggle]');
+  var outlinePanel = document.getElementById('vp-local-outline');
+  var outlineBackdrop = document.querySelector('[data-outline-backdrop]');
+  var outlineOpen = false;
+  var outlineLocked = false;
+  var outlineOpener = null;
+
+  function setOutline(open) {
+    if (!outlinePanel || open === outlineOpen) return;
+    outlineOpen = open;
+    var localNav = outlinePanel.closest('.VPLocalNav');
+    if (localNav) localNav.classList.toggle('outline-open', open);
+    if (open) {
+      outlineOpener = document.activeElement;
+      var dropdown = outlinePanel.closest('.VPLocalNavOutlineDropdown');
+      if (dropdown) dropdown.style.setProperty('--vp-vh', window.innerHeight + 'px');
+      transition(outlinePanel, 'flyout', true);
+      if (outlineBackdrop) outlineBackdrop.hidden = false;
+      // 抽屉形态才需要锁住正文；桌面的小下拉不锁。
+      if (!mq(BREAKPOINT_XL).matches) {
+        lockBody();
+        outlineLocked = true;
       }
-      outlineToggle.classList.toggle('open', open);
-      outlineToggle.setAttribute('aria-expanded', String(open));
+      if (typeof updateOutline === 'function') updateOutline();
+      var closeButton = outlinePanel.querySelector('[data-outline-close]');
+      if (closeButton) closeButton.focus();
+    } else {
+      transition(outlinePanel, 'flyout', false);
+      if (outlineBackdrop) outlineBackdrop.hidden = true;
+      if (outlineLocked) {
+        unlockBody();
+        outlineLocked = false;
+      }
+      if (outlineOpener && document.contains(outlineOpener)) outlineOpener.focus();
+      outlineOpener = null;
+    }
+    each(outlineToggles, function (button) {
+      button.classList.toggle('open', open);
+      button.setAttribute('aria-expanded', String(open));
+    });
+  }
+
+  if (outlineToggles.length && outlinePanel) {
+    each(outlineToggles, function (button) {
+      button.addEventListener('click', function (event) {
+        event.stopPropagation();
+        setOutline(!outlineOpen);
+      });
     });
     document.addEventListener('click', function (event) {
-      if (!outlinePanel.hidden && !outlinePanel.contains(event.target) && event.target !== outlineToggle) closeOutline();
+      if (!outlineOpen) return;
+      if (outlinePanel.contains(event.target)) return;
+      if (event.target instanceof Element && event.target.closest('[data-outline-toggle]')) return;
+      closeOutline();
     });
     outlinePanel.addEventListener('click', function (event) {
+      if (event.target.closest('[data-outline-close]')) {
+        closeOutline();
+        return;
+      }
       if (event.target.closest('a')) closeOutline();
     });
+    if (outlineBackdrop) {
+      outlineBackdrop.addEventListener('click', function () {
+        closeOutline();
+      });
+    }
   }
 
   each(document.querySelectorAll('[data-return-top]'), function (el) {
@@ -760,9 +800,10 @@
    * Outline scroll spy (port of composables/outline.ts useActiveAnchor)
    * --------------------------------------------------------------------- */
 
-  var outlineLinks = Array.prototype.slice.call(document.querySelectorAll('.VPDocAside .outline-link'));
+  // 桌面右侧栏与移动端抽屉共用同一份目录链接；两边都要跟随滚动高亮。
+  var outlineLinks = Array.prototype.slice.call(document.querySelectorAll('.outline-link'));
   var marker = document.querySelector('.VPDocAside .outline-marker');
-  var prevActiveLink = null;
+  var activeOutlineLinks = [];
   var ignoreScrollOnce = false;
 
   function absoluteTop(element) {
@@ -790,37 +831,46 @@
   }
 
   function activateOutlineLink(hash) {
-    var activeLink = null;
+    var matched = [];
     if (hash != null) {
       var id = hash.replace(/^#/, '');
       try { id = decodeURIComponent(id); } catch (e) { /* keep the raw fragment */ }
       for (var i = 0; i < outlineLinks.length; i++) {
-        if (outlineLinks[i].getAttribute('href') === '#' + id) {
-          activeLink = outlineLinks[i];
-          break;
-        }
+        if (outlineLinks[i].getAttribute('href') === '#' + id) matched.push(outlineLinks[i]);
       }
     }
-    if (activeLink === prevActiveLink) return;
-    if (prevActiveLink) prevActiveLink.classList.remove('active');
-    prevActiveLink = activeLink;
-    if (activeLink) {
-      activeLink.classList.add('active');
-      if (marker) {
-        var parentTop = activeLink.offsetParent ? activeLink.offsetParent.offsetTop : 0;
-        marker.style.top = (activeLink.offsetTop + parentTop + (activeLink.offsetHeight - marker.offsetHeight) / 2) + 'px';
+    var same = matched.length === activeOutlineLinks.length;
+    for (var j = 0; same && j < matched.length; j++) {
+      if (matched[j] !== activeOutlineLinks[j]) same = false;
+    }
+    if (same) return;
+    each(activeOutlineLinks, function (link) { link.classList.remove('active'); });
+    activeOutlineLinks = matched;
+    each(activeOutlineLinks, function (link) { link.classList.add('active'); });
+
+    var asideLink = null;
+    for (var k = 0; k < activeOutlineLinks.length; k++) {
+      if (activeOutlineLinks[k].closest('.VPDocAside')) {
+        asideLink = activeOutlineLinks[k];
+        break;
+      }
+    }
+    if (marker) {
+      if (asideLink) {
+        var parentTop = asideLink.offsetParent ? asideLink.offsetParent.offsetTop : 0;
+        marker.style.top = (asideLink.offsetTop + parentTop + (asideLink.offsetHeight - marker.offsetHeight) / 2) + 'px';
         marker.style.opacity = '1';
+      } else {
+        marker.style.top = '';
+        marker.style.opacity = '0';
       }
-      activeLink.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
-    } else if (marker) {
-      marker.style.top = '';
-      marker.style.opacity = '0';
     }
+    var scrollTarget = asideLink || (outlineOpen ? activeOutlineLinks[0] : null);
+    if (scrollTarget) scrollTarget.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
   }
 
   function updateOutline() {
     if (!outlineLinks.length) return;
-    if (!mq(BREAKPOINT_XL).matches) return;
     if (ignoreScrollOnce) {
       ignoreScrollOnce = false;
       return;

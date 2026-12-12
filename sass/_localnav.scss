@@ -23,6 +23,11 @@
   width: 100%;
 }
 
+// 抽屉是 sticky 栏的子元素，打开时抬高父级，才能盖住 z-index 更高的顶栏。
+.VPLocalNav.outline-open {
+  z-index: 50;
+}
+
 // the background surface — below 60rem it covers just this bar; from 60rem
 // the bar is pinned under the fixed navbar, so the surface extends up
 // behind it and one element carries the backdrop filter for both bars
@@ -202,4 +207,110 @@
 .VPLocalNavOutlineDropdown .outline {
   padding: 0.5rem 0;
   background-color: var(--vp-c-bg-soft);
+}
+
+.VPLocalNavOutlineDropdown .header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.VPLocalNavOutlineDropdown .header .title {
+  padding-inline: 1rem;
+  font-size: 0.875rem;
+  font-weight: 600;
+  color: var(--vp-c-text-1);
+}
+
+.VPLocalNavOutlineDropdown .header .close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 2.5rem;
+  height: 2.5rem;
+  margin-inline-end: 0.5rem;
+  border-radius: 0.375rem;
+  font-size: 1.25rem;
+  line-height: 1;
+  color: var(--vp-c-text-2);
+}
+
+.VPLocalNavOutlineDropdown .header .close:hover {
+  background-color: var(--vp-c-bg-soft);
+  color: var(--vp-c-text-1);
+}
+
+.VPLocalNavOutlineBackdrop {
+  display: none;
+}
+
+// 80rem 以下没有右侧栏，页内目录改为参考站那样的右侧抽屉：宽 256px、
+// 占满视口高度，带遮罩与显式关闭按钮；桌面下拉的定位规则在媒体查询外不受影响。
+@media (max-width: 79.999rem) {
+  #vp-local-outline {
+    position: fixed;
+    inset-block: 0;
+    inset-inline: auto 0;
+    display: flex;
+    flex-direction: column;
+    width: 16rem;
+    max-width: calc(100vw - 4.5rem);
+    max-height: none;
+    height: 100vh;
+    height: 100dvh;
+    padding-top: env(safe-area-inset-top);
+    padding-bottom: env(safe-area-inset-bottom);
+    border: 0;
+    border-inline-start: 1px solid var(--vp-c-border);
+    border-radius: 0;
+    background-color: var(--vp-c-bg);
+    box-shadow: var(--vp-shadow-3);
+    z-index: 41;
+    overflow: hidden;
+  }
+
+  #vp-local-outline[hidden] {
+    display: none;
+  }
+
+  #vp-local-outline .header {
+    flex: none;
+    padding-block: 0.5rem;
+    border-bottom: 1px solid var(--vp-c-divider);
+    background-color: var(--vp-c-bg);
+  }
+
+  #vp-local-outline .outline {
+    flex: 1 1 auto;
+    min-height: 0;
+    padding: 0.5rem 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+
+  #vp-local-outline .top-link {
+    line-height: 2.5;
+  }
+
+  .VPLocalNavOutlineBackdrop {
+    display: block;
+    position: fixed;
+    inset: 0;
+    z-index: 40;
+    background-color: rgb(0 0 0 / 0.32);
+    -webkit-backdrop-filter: blur(2px);
+    backdrop-filter: blur(2px);
+  }
+
+  .VPLocalNavOutlineBackdrop[hidden] {
+    display: none;
+  }
+
+  // 右侧抽屉从右缘滑入，不再沿用桌面下拉的纵向位移。
+  #vp-local-outline.flyout-enter-from,
+  #vp-local-outline.flyout-leave-to {
+    transform: translateX(100%);
+  }
 }

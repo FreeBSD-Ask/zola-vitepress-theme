@@ -39,6 +39,7 @@ edit_path = "guide/configuration.md"
 | `extra_menu_label` | `More options` |
 | `skip_to_content_label` | `Skip to content` |
 | `outline_label` | `此页目录` |
+| `outline_close_label` | `关闭` |
 | `sidebar_menu_label` | `目录` |
 | `return_to_top_label` | `回到顶部` |
 | `dark_mode_switch_label` | `主题` |
