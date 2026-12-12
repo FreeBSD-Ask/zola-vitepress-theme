@@ -44,7 +44,10 @@
      parsed, so on a cold cache the first CJK glyphs paint in a fallback face
      and swap seconds later. Preloading the few LXGW GB Screen subsets that
      carry most of the glyphs on a page (0 = ASCII/Latin, 3/26/4 = the dense
-     common-hanzi blocks) starts those downloads during HTML parsing instead.
+     common-hanzi blocks, 256 = fullwidth punctuation) starts those downloads
+     during HTML parsing instead. 256 carries U+FF0x/U+FF1x (including the
+     fullwidth question mark U+FF1F used in headings), so leaving it out made
+     the first paint of a heading fall back just for its punctuation.
      `crossorigin` is required: font fetches are always CORS-mode, and a
      preload without it does not match the later @font-face request (the
      browser would download the file twice). The rest of the 259 subsets still
@@ -55,7 +58,8 @@
     "fonts/lxgw-wenkai-gb-screen/0.woff2",
     "fonts/lxgw-wenkai-gb-screen/3.woff2",
     "fonts/lxgw-wenkai-gb-screen/26.woff2",
-    "fonts/lxgw-wenkai-gb-screen/4.woff2"
+    "fonts/lxgw-wenkai-gb-screen/4.woff2",
+    "fonts/lxgw-wenkai-gb-screen/256.woff2"
   ] %}
   {% set font_preload = config.extra.font_preload | default(value=font_preload_default) %}
   {% for font in font_preload %}
