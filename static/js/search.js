@@ -480,12 +480,11 @@
     btn.addEventListener('click', close);
   });
 
-  /* On phones the wrapper covers the whole viewport, so the mask never gets a
-     tap of its own and there is no visible backdrop: tapping blank space in
-     the dialog has to act as the way back. Treat a click as a dismissal when
-     it neither lands on a control nor ends a drag (scrolling the result list
-     must not close the dialog). */
-  var narrowDialog = window.matchMedia('(max-width: 560px)');
+  /* On phones the panel is a full-width sheet pinned under the header, so a
+     tap on its blank space (not on a control) should dismiss it; scrolling the
+     result list must not. The same gesture closes the dialog on wider screens
+     through the mask click below. */
+  var narrowDialog = window.matchMedia('(max-width: 767px)');
 
   function isInteractive(node) {
     while (node && node !== modal) {

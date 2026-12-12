@@ -359,6 +359,96 @@ html:not(.dark) .blog-search > .nav-search-btn-wait:hover {
   border-radius: 0.75rem;
 }
 
+// 移动端搜索：命令面板改为“头部内联输入 + 头部下方的结果面板”。
+// 输入框仍复用 #VPSearchModal 里的同一个 input，查询与键盘导航逻辑不变；
+// 打开时首行覆盖导航首行，结果面板紧贴其下，页面只留一层浅色遮罩。
+@media (max-width: 47.999rem) {
+  #VPSearchModal [command-dialog-mask] {
+    background-color: rgb(0 0 0 / 0.12);
+  }
+
+  .dark #VPSearchModal [command-dialog-mask] {
+    background-color: rgb(0 0 0 / 0.4);
+  }
+
+  #VPSearchModal [command-dialog-wrapper] {
+    position: fixed;
+    inset: 0 0 auto;
+    display: flex;
+    flex-direction: column;
+    width: 100%;
+    max-width: none;
+    height: auto;
+    margin: 0;
+    padding-top: env(safe-area-inset-top);
+    border-radius: 0;
+    background-color: var(--vp-c-bg);
+    box-shadow: none;
+  }
+
+  #VPSearchModal [command-dialog-header] {
+    flex: none;
+    padding: 0.75rem max(0.75rem, env(safe-area-inset-right)) 0.75rem max(0.75rem, env(safe-area-inset-left));
+    border-bottom: 1px solid var(--vp-c-divider);
+    background-color: var(--vp-c-bg);
+  }
+
+  // 40px 高的输入条：12px 上下内边距合起来正好是导航首行的 64px。
+  #VPSearchModal .search-bar {
+    height: 2.5rem;
+    border: 1px solid var(--vp-c-divider);
+    border-radius: 0.5rem;
+    background-color: var(--vp-c-bg-alt);
+  }
+
+  #VPSearchModal .search-bar input {
+    min-width: 0;
+    height: 2.5rem;
+    padding: 0 0.5rem;
+    font-size: 1rem;
+    background-color: transparent;
+  }
+
+  #VPSearchModal .search-actions {
+    padding-inline-end: 0.125rem;
+  }
+
+  // 561–767px 之间 vendor 把返回按钮藏了起来，但这一区间仍是头部内联面板，
+  // 需要保留显式的关闭入口。
+  #VPSearchModal .search-actions.before {
+    display: flex;
+  }
+
+  #VPSearchModal .search-actions button,
+  #VPSearchModal .back-button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 2.5rem;
+    height: 2.5rem;
+    padding: 0;
+    border-radius: 0.375rem;
+  }
+
+  #VPSearchModal [command-dialog-body] {
+    flex: 0 1 auto;
+    min-height: 0;
+    padding: 0 0.75rem 0.75rem;
+    border-bottom: 1px solid var(--vp-c-divider);
+    background-color: var(--vp-c-bg);
+    box-shadow: var(--vp-shadow-3);
+  }
+
+  #VPSearchModal [command-list] {
+    max-height: calc(100dvh - var(--vp-nav-height) - 4rem);
+  }
+
+  // 触屏没有键盘快捷键，隐藏底部的 Pagefind 快捷键提示条。
+  #VPSearchModal [command-dialog-footer] {
+    display: none;
+  }
+}
+
 // 右侧目录长条目换行
 .outline-link {
   white-space: normal !important;
