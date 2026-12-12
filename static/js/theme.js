@@ -961,9 +961,33 @@
       var date = new Date(el.getAttribute('datetime'));
       if (isNaN(date.getTime())) return;
       var formatLang = el.getAttribute('data-locale') || navigator.language || pageLang;
-      var options = {};
       var dateStyle = el.getAttribute('data-date-style') || 'full';
       var timeStyle = el.getAttribute('data-time-style') || 'full';
+      // `relative` 不按日期排印，改成“5 个月前”这类相对时间；原日期留在 title
+      // 里，悬停仍能看到准确时间。
+      if (dateStyle === 'relative') {
+        var diff = date.getTime() - Date.now();
+        var units = [['year', 31536e6], ['month', 2592e6], ['week', 6048e5], ['day', 864e5], ['hour', 36e5], ['minute', 6e4]];
+        var relative = '';
+        try {
+          var relativeFormat = new Intl.RelativeTimeFormat(formatLang, { numeric: 'auto' });
+          for (var i = 0; i < units.length; i++) {
+            var amount = diff / units[i][1];
+            if (Math.abs(amount) >= 1) {
+              relative = relativeFormat.format(Math.round(amount), units[i][0]);
+              break;
+            }
+          }
+          if (!relative) relative = relativeFormat.format(0, 'day');
+          el.title = new Intl.DateTimeFormat(formatLang, { dateStyle: 'long' }).format(date);
+        } catch (e) {
+          // 不支持 RelativeTimeFormat 时保留服务端给出的绝对时间
+        }
+        if (relative) el.textContent = relative;
+        if (formatLang !== pageLang) el.setAttribute('lang', formatLang);
+        return;
+      }
+      var options = {};
       if (dateStyle && dateStyle !== 'none') options.dateStyle = dateStyle;
       if (timeStyle && timeStyle !== 'none') options.timeStyle = timeStyle;
       var formatter;

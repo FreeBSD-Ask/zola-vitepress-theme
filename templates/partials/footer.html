@@ -2,13 +2,27 @@
    （包括带侧栏的页面）都在最底部显示通栏页脚，位于翻页导航下方，与参考站
    一致。页面级关闭用 front matter 的 `[extra] footer = false`；404 页不
    显示。`message` 与 `copyright` 是纯文本，照常自动转义；需要 HTML 链接时
-   请写在页面正文里。 #}
+   请写在页面正文里。
+
+   参考站的页脚还会给出站点图标、三态主题开关与社交链接：主题开关复用导航屏
+   幕里的分段按钮（`data-appearance-group` 由 theme.js 统一处理），社交链接
+   复用顶栏的 `nav.social_list`。三者都按需渲染，未配置时不占位。 #}
 {% set footer = config.extra.footer | default(value=false) %}
 {% set footer_disabled = doc.extra.footer is defined and doc.extra.footer == false %}
 {% if footer and not footer_disabled and not (seo_is_404 is defined and seo_is_404) %}
-{% if footer.message is defined or footer.copyright is defined %}
+{% set footer_logo = footer.logo | default(value="") %}
+{% set footer_logo_alt = footer.logo_alt | default(value="") %}
+{% set footer_social = config.extra.social_links | default(value=[]) %}
+{% set footer_theme = footer.theme_switch is not defined or footer.theme_switch %}
+{% set footer_has_extras = footer_logo or footer_theme or (footer_social | length > 0) %}
+{% if footer.message is defined or footer.copyright is defined or footer_has_extras %}
 <footer class="VPFooter">
   <div class="container">
+    {% if footer_logo %}<img class="VPFooterLogo" src="{{ get_url(path=footer_logo) }}" height="32" alt="{{ footer_logo_alt }}">{% endif %}
+    {% if footer_theme %}
+    <div class="VPAppearanceGroup VPFooterAppearance" role="radiogroup" aria-label="{{<t key="dark_mode_switch_label" />}}" data-appearance-group>{{<appearance.option value="light" place="group" />}}{{<appearance.option value="auto" place="group" />}}{{<appearance.option value="dark" place="group" />}}</div>
+    {% endif %}
+    {% if footer_social | length > 0 %}{{<nav.social_list links={footer_social} extra_class="VPFooterSocialLinks social-links" />}}{% endif %}
     {% if footer.message is defined and footer.message %}<p class="message">{{ footer.message }}</p>{% endif %}
     {% if footer.copyright is defined and footer.copyright %}<p class="copyright">{{ footer.copyright }}</p>{% endif %}
   </div>
