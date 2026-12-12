@@ -353,9 +353,12 @@ version = "0.1.0"
 dependencies = [
  "ammonia",
  "regex",
+ "serde",
  "serde_json",
+ "sha2",
  "tempfile",
  "thiserror",
+ "toml",
  "unicode-normalization",
  "walkdir",
  "zola-toc",

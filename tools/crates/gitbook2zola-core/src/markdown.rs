@@ -23,11 +23,26 @@ use unicode_normalization::UnicodeNormalization;
 
 use crate::parse::strip_inline_markdown;
 
+/// Outcome of rewriting one link target.
+///
+/// The three cases are the reference implementation's three return values:
+/// a replacement string, the original target (kept verbatim) and `null`, which
+/// degrades `[text](target)` into its link text. Images degrade to their alt
+/// text because a broken `<img>` is worse than a missing picture.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Rewrite {
+    /// Replace the target with this value.
+    Replace(String),
+    /// Keep the original target.
+    Keep,
+    /// Drop the link/image and keep only its text.
+    Degrade,
+}
+
 /// Decides whether one Markdown link target is rewritten.
 pub trait TargetRewriter {
-    /// Return `Some(replacement)` to replace `raw_target`, or `None` to keep it
-    /// verbatim. `line` is the one-based line in the page body.
-    fn rewrite(&mut self, raw_target: &str, is_image: bool, line: usize) -> Option<String>;
+    /// Classify `raw_target`. `line` is the one-based line in the page body.
+    fn rewrite(&mut self, raw_target: &str, is_image: bool, line: usize) -> Rewrite;
 }
 
 /// Split a Markdown document the way `markdown.split(/\r?\n/)` does: CRLF is
@@ -359,7 +374,9 @@ pub fn rewrite_markdown(markdown: &str, rewriter: &mut dyn TargetRewriter) -> St
 }
 
 fn rewrite_line(line: &str, line_number: usize, rewriter: &mut dyn TargetRewriter) -> String {
-    // Indented code blocks are not parsed for links.
+    // Indented code blocks are not parsed for links. A four-space indent that
+    // still carries a list marker is a nested list item, not code, so its links
+    // must be rewritten too.
     if is_indented_code(line) {
         return line.to_string();
     }
@@ -368,15 +385,15 @@ fn rewrite_line(line: &str, line_number: usize, rewriter: &mut dyn TargetRewrite
 
     result = inline_link_regex()
         .replace_all(&result, |captures: &Captures<'_>| {
-            let whole = captures.get(0).map_or("", |m| m.as_str());
-            let prefix = captures.get(1).map_or("", |m| m.as_str());
-            let target = captures.get(2).map_or("", |m| m.as_str());
-            let title = captures.get(3).map_or("", |m| m.as_str());
-            let is_image = prefix.starts_with('!');
-            match rewriter.rewrite(target, is_image, line_number) {
-                Some(rewritten) => format!("{prefix}{rewritten}{title})"),
-                None => whole.to_string(),
-            }
+            rewrite_link(captures, rewriter, line_number)
+        })
+        .into_owned();
+
+    // "Badge" links: the link text itself contains a bracket pair, so the first
+    // pass only matched the inner link. Rewrite the outer target here.
+    result = badge_link_regex()
+        .replace_all(&result, |captures: &Captures<'_>| {
+            rewrite_link(captures, rewriter, line_number)
         })
         .into_owned();
 
@@ -386,49 +403,82 @@ fn rewrite_line(line: &str, line_number: usize, rewriter: &mut dyn TargetRewrite
             let prefix = captures.get(1).map_or("", |m| m.as_str());
             let target = captures.get(2).map_or("", |m| m.as_str());
             let rest = captures.get(3).map_or("", |m| m.as_str());
+            // A reference definition is never degraded: the target stays.
             match rewriter.rewrite(target, false, line_number) {
-                Some(rewritten) => format!("{prefix}{rewritten}{rest}"),
-                None => whole.to_string(),
+                Rewrite::Replace(rewritten) => format!("{prefix}{rewritten}{rest}"),
+                Rewrite::Keep | Rewrite::Degrade => whole.to_string(),
             }
         })
         .into_owned();
 
-    result = html_attribute_regex()
+    // Only real HTML tags are scanned, so a body sentence like `src = value` or
+    // an URL parameter such as `&src=typd` is never mistaken for an attribute.
+    result = tag_regex()
         .replace_all(&result, |captures: &Captures<'_>| {
-            let whole = captures.get(0).map_or("", |m| m.as_str());
-            let attribute = captures.get(1).map_or("", |m| m.as_str());
-            let double = captures.get(2);
-            let single = captures.get(3);
-            let bare = captures.get(4);
-            let target = double.or(single).or(bare).map_or("", |m| m.as_str()).trim();
-            if target.is_empty()
-                || target.starts_with("http")
-                || target.starts_with("//")
-                || target.starts_with('#')
-                || target.starts_with("mailto:")
-                || target.starts_with("@/")
-            {
-                return whole.to_string();
-            }
-            let quote = if double.is_some() {
-                "\""
-            } else if single.is_some() {
-                "'"
-            } else {
-                "\""
-            };
-            let is_image = attribute.eq_ignore_ascii_case("src");
-            match rewriter.rewrite(target, is_image, line_number) {
-                Some(rewritten) => format!("{attribute}={quote}{rewritten}{quote}"),
-                None => whole.to_string(),
-            }
+            let tag = captures.get(0).map_or("", |m| m.as_str());
+            html_attribute_regex()
+                .replace_all(tag, |attributes: &Captures<'_>| {
+                    let whole = attributes.get(0).map_or("", |m| m.as_str());
+                    let attribute = attributes.get(1).map_or("", |m| m.as_str());
+                    let double = attributes.get(2);
+                    let single = attributes.get(3);
+                    let bare = attributes.get(4);
+                    let target = double.or(single).or(bare).map_or("", |m| m.as_str()).trim();
+                    if target.is_empty()
+                        || target.starts_with("http")
+                        || target.starts_with("//")
+                        || target.starts_with('#')
+                        || target.starts_with("mailto:")
+                        || target.starts_with("@/")
+                    {
+                        return whole.to_string();
+                    }
+                    let quote = if double.is_some() {
+                        "\""
+                    } else if single.is_some() {
+                        "'"
+                    } else {
+                        "\""
+                    };
+                    let is_image = attribute.eq_ignore_ascii_case("src");
+                    match rewriter.rewrite(target, is_image, line_number) {
+                        Rewrite::Replace(rewritten) => {
+                            format!("{attribute}={quote}{rewritten}{quote}")
+                        }
+                        Rewrite::Keep | Rewrite::Degrade => whole.to_string(),
+                    }
+                })
+                .into_owned()
         })
         .into_owned();
 
     restore_inline_code(&result, &inline_code)
 }
 
+/// Apply the reference link transformation to one matched link or image.
+fn rewrite_link(
+    captures: &Captures<'_>,
+    rewriter: &mut dyn TargetRewriter,
+    line_number: usize,
+) -> String {
+    let whole = captures.get(0).map_or("", |m| m.as_str());
+    let bang = captures.get(1).map_or("", |m| m.as_str());
+    let alt = captures.get(2).map_or("", |m| m.as_str());
+    let target = captures.get(3).map_or("", |m| m.as_str());
+    let title = captures.get(4).map_or("", |m| m.as_str());
+    let is_image = bang.starts_with('!');
+    match rewriter.rewrite(target, is_image, line_number) {
+        Rewrite::Replace(rewritten) => format!("{bang}[{alt}]({rewritten}{title})"),
+        Rewrite::Keep => whole.to_string(),
+        // `null` in the reference implementation: keep the text, drop the link.
+        Rewrite::Degrade => alt.to_string(),
+    }
+}
+
 /// `true` for a line that starts an indented code block (`    code`).
+///
+/// A four-space indent followed by a list marker (`    * item`) is a nested list
+/// item in CommonMark, so its links must still be rewritten.
 fn is_indented_code(line: &str) -> bool {
     let mut spaces = 0usize;
     let mut rest = line;
@@ -436,7 +486,38 @@ fn is_indented_code(line: &str) -> bool {
         spaces += 1;
         rest = stripped;
     }
-    spaces >= 4 && rest.chars().next().is_some_and(|c| !c.is_whitespace())
+    if spaces < 4 {
+        return false;
+    }
+    if list_marker_start(rest) {
+        return false;
+    }
+    rest.chars().next().is_some_and(|c| !c.is_whitespace())
+}
+
+/// `true` when `rest` starts with a CommonMark list marker (`* `, `1. `, `1) `).
+fn list_marker_start(rest: &str) -> bool {
+    let rest = rest.trim_start_matches([' ', '\t']);
+    let mut chars = rest.chars();
+    match chars.next() {
+        Some('*') | Some('+') | Some('-') => chars.next().is_some_and(char::is_whitespace),
+        Some(first) if first.is_ascii_digit() => {
+            let digits = rest
+                .char_indices()
+                .take_while(|(_, character)| character.is_ascii_digit())
+                .count();
+            let after = &rest[rest
+                .char_indices()
+                .nth(digits)
+                .map_or(rest.len(), |(index, _)| index)..];
+            let mut after_chars = after.chars();
+            match after_chars.next() {
+                Some('.') | Some(')') => after_chars.next().is_some_and(char::is_whitespace),
+                _ => false,
+            }
+        }
+        _ => false,
+    }
 }
 
 /// Replace inline code spans with NUL-delimited placeholders.
@@ -532,9 +613,24 @@ fn fence_regex() -> &'static Regex {
 fn inline_link_regex() -> &'static Regex {
     static RE: OnceLock<Regex> = OnceLock::new();
     RE.get_or_init(|| {
-        Regex::new(r#"(!?\[[^\]]*\]\()([^)\s]+)(\s+"[^"]*")?\)"#)
+        Regex::new(r#"(!?)\[([^\]]*)\]\(([^)\s]*)(\s+"[^"]*")?\)"#)
             .expect("inline link regex is valid")
     })
+}
+
+/// Links whose text contains a nested bracket pair, e.g. `[![alt](img)](url)`.
+fn badge_link_regex() -> &'static Regex {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    RE.get_or_init(|| {
+        Regex::new(r#"(!?)\[((?:[^\[\]]*\[[^\[\]]*\][^\[\]]*)+)\]\(([^)\s]*)(\s+"[^"]*")?\)"#)
+            .expect("badge link regex is valid")
+    })
+}
+
+/// A whole HTML tag, so attributes are only rewritten inside real tags.
+fn tag_regex() -> &'static Regex {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    RE.get_or_init(|| Regex::new(r"<[^<>]+>").expect("tag regex is valid"))
 }
 
 fn reference_definition_regex() -> &'static Regex {
@@ -758,8 +854,8 @@ mod tests {
     struct KeepTargets;
 
     impl TargetRewriter for KeepTargets {
-        fn rewrite(&mut self, _target: &str, _is_image: bool, _line: usize) -> Option<String> {
-            None
+        fn rewrite(&mut self, _target: &str, _is_image: bool, _line: usize) -> Rewrite {
+            Rewrite::Keep
         }
     }
 
@@ -837,8 +933,8 @@ mod tests {
     fn inline_links_and_images_call_the_rewriter() {
         struct Prefix;
         impl TargetRewriter for Prefix {
-            fn rewrite(&mut self, target: &str, is_image: bool, _line: usize) -> Option<String> {
-                Some(format!(
+            fn rewrite(&mut self, target: &str, is_image: bool, _line: usize) -> Rewrite {
+                Rewrite::Replace(format!(
                     "{}{target}",
                     if is_image { "img:" } else { "link:" }
                 ))
@@ -852,11 +948,68 @@ mod tests {
     }
 
     #[test]
+    fn badge_links_rewrite_the_outer_target() {
+        struct Prefix;
+        impl TargetRewriter for Prefix {
+            fn rewrite(&mut self, target: &str, _is_image: bool, _line: usize) -> Rewrite {
+                Rewrite::Replace(format!("X{target}"))
+            }
+        }
+        // The first pass sees the inner image, the second the outer link.
+        assert_eq!(
+            rewrite_markdown("[![alt](img.png)](a.md)\n", &mut Prefix),
+            "[![alt](Ximg.png)](Xa.md)\n"
+        );
+        // Spaces inside the link text are fine too.
+        assert_eq!(
+            rewrite_markdown("[ ![alt](img.png) ](a.md)\n", &mut Prefix),
+            "[ ![alt](Ximg.png) ](Xa.md)\n"
+        );
+    }
+
+    #[test]
+    fn badge_links_degrade_when_the_outer_target_is_rejected() {
+        struct Degrade;
+        impl TargetRewriter for Degrade {
+            fn rewrite(&mut self, target: &str, is_image: bool, _line: usize) -> Rewrite {
+                if is_image {
+                    Rewrite::Keep
+                } else {
+                    let _ = target;
+                    Rewrite::Degrade
+                }
+            }
+        }
+        // The first pass already matches `[![alt](img.png)` (its text stops at
+        // the first `]`), so the outer link is degraded there and the badge pass
+        // never sees it. The reference implementation behaves the same way.
+        assert_eq!(
+            rewrite_markdown("[![alt](img.png)](dead.md)\n", &mut Degrade),
+            "![alt](dead.md)\n"
+        );
+    }
+
+    #[test]
+    fn nested_list_items_still_get_their_links_rewritten() {
+        struct Prefix;
+        impl TargetRewriter for Prefix {
+            fn rewrite(&mut self, target: &str, _is_image: bool, _line: usize) -> Rewrite {
+                Rewrite::Replace(format!("X{target}"))
+            }
+        }
+        let source = "    * [nested](n.md)\n\n    [code](c.md)\n";
+        assert_eq!(
+            rewrite_markdown(source, &mut Prefix),
+            "    * [nested](Xn.md)\n\n    [code](c.md)\n"
+        );
+    }
+
+    #[test]
     fn fences_indented_code_and_inline_code_are_skipped() {
         struct Mark;
         impl TargetRewriter for Mark {
-            fn rewrite(&mut self, target: &str, _is_image: bool, _line: usize) -> Option<String> {
-                Some(format!("X{target}"))
+            fn rewrite(&mut self, target: &str, _is_image: bool, _line: usize) -> Rewrite {
+                Rewrite::Replace(format!("X{target}"))
             }
         }
         let source =
@@ -871,8 +1024,8 @@ mod tests {
     fn reference_definitions_and_html_attributes_are_rewritten() {
         struct Prefix;
         impl TargetRewriter for Prefix {
-            fn rewrite(&mut self, target: &str, _is_image: bool, _line: usize) -> Option<String> {
-                Some(format!("X{target}"))
+            fn rewrite(&mut self, target: &str, _is_image: bool, _line: usize) -> Rewrite {
+                Rewrite::Replace(format!("X{target}"))
             }
         }
         let source = "[id]: ref.md \"Ref\"\n\n<img src=\"p.png\" alt=\"p\"> <a href='a.md'>x</a> <a href=\"https://example.com\">e</a>\n";
@@ -901,9 +1054,9 @@ mod tests {
     fn line_numbers_are_one_based() {
         struct Record(std::cell::RefCell<Vec<(usize, String)>>);
         impl TargetRewriter for Record {
-            fn rewrite(&mut self, target: &str, _is_image: bool, line: usize) -> Option<String> {
+            fn rewrite(&mut self, target: &str, _is_image: bool, line: usize) -> Rewrite {
                 self.0.borrow_mut().push((line, target.to_string()));
-                None
+                Rewrite::Keep
             }
         }
         let mut record = Record(std::cell::RefCell::new(Vec::new()));

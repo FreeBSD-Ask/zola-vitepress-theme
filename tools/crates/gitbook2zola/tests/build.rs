@@ -314,7 +314,9 @@ fn build_rewrites_links_assets_headings_and_unlisted_pages() {
     assert!(stderr.contains("GB006"), "stderr: {stderr}");
 
     let readme = read(&fixture.site().join("content/_index.md"));
-    assert!(readme.contains("Read [A](@/guide/a.md) and [missing](missing.md)."));
+    // A `.md` link that resolves inside the book but has no file is a dead link;
+    // it degrades to plain text, matching the reference converter.
+    assert!(readme.contains("Read [A](@/guide/a.md) and missing."));
     assert!(readme.contains("\n# Linked Home {#linked-home}\n"));
 
     let a = read(&fixture.site().join("content/guide/a.md"));
@@ -345,7 +347,11 @@ fn build_rewrites_links_assets_headings_and_unlisted_pages() {
     assert!(orphan.contains("weight = 6\n"));
     assert!(orphan.contains("nav_key = \"extra/orphan.md\"\n"));
     assert!(orphan.contains("[Home](@/_index.md)"));
-    assert!(orphan.contains("[License](LICENSE.md)"));
+    assert!(orphan.contains(
+        "[Home](@/_index.md)
+
+License"
+    ));
     assert!(!orphan.contains("prev = "));
 
     // An unlisted README becomes a real section index, not render=false.
@@ -434,6 +440,70 @@ fn generated_site_rewrites_links_assets_and_anchors() {
     assert!(numbered.contains("id=\"_2-3-b\""));
     assert!(numbered.contains("id=\"setup\""));
     assert!(numbered.contains("id=\"deep\""));
+}
+
+#[test]
+fn build_degrades_dead_in_book_markdown_links() {
+    // A `.md` target that resolves inside the book but does not exist is a
+    // guaranteed 404: the reference converter drops the link and keeps the text.
+    let fixture = Fixture::new(&[
+        ("SUMMARY.md", "* [A](a.md)\n"),
+        ("a.md", "# A\n\n[gone](gone.md)\n"),
+    ]);
+    let result = run_build(fixture.book(), fixture.site(), &[]);
+    assert_eq!(
+        result.status.code(),
+        Some(0),
+        "stderr: {}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    let stderr = String::from_utf8_lossy(&result.stderr);
+    assert!(
+        stderr.contains("unresolved markdown link: gone.md (in a.md)"),
+        "stderr: {stderr}"
+    );
+    let page = read(&fixture.site().join("content/a.md"));
+    assert!(page.contains("\n\ngone\n"), "{page}");
+}
+
+#[test]
+fn build_degrades_unresolvable_image_links_only() {
+    // A missing image becomes its alt text; a missing plain link keeps its text
+    // and its target, which is what the reference implementation does.
+    let fixture = Fixture::new(&[
+        ("SUMMARY.md", "* [A](a.md)\n"),
+        ("a.md", "# A\n\n![shot](missing.png)\n"),
+    ]);
+    let result = run_build(fixture.book(), fixture.site(), &[]);
+    assert_eq!(result.status.code(), Some(0));
+    let page = read(&fixture.site().join("content/a.md"));
+    assert!(page.contains("\n\nshot\n"), "{page}");
+}
+
+#[test]
+fn build_rewrites_badge_outer_links() {
+    let fixture = Fixture::new(&[
+        ("SUMMARY.md", "* [A](a.md)\n"),
+        (
+            "a.md",
+            "# A\n\n[![badge](badge.svg)](https://example.com)\n",
+        ),
+        ("badge.svg", "<svg></svg>"),
+    ]);
+    let result = run_build(fixture.book(), fixture.site(), &[]);
+    assert_eq!(
+        result.status.code(),
+        Some(0),
+        "stderr: {}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    let page = read(&fixture.site().join("content/a.md"));
+    // The badge image gets the usual relative asset path; the outer target is
+    // external and stays exactly as written.
+    assert!(
+        page.contains("[![badge](../badge.svg)](https://example.com)"),
+        "{page}"
+    );
 }
 
 #[test]

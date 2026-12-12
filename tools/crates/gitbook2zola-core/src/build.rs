@@ -22,7 +22,7 @@ use crate::diagnostic::Diagnostic;
 use crate::langs::LangSpec;
 use crate::markdown::{
     first_heading, heading_ids, internal_link_anchors, rewrite_headings, rewrite_markdown,
-    sanitize_raw_html, TargetRewriter,
+    sanitize_raw_html, Rewrite, TargetRewriter,
 };
 use crate::resolve::{content_path_for_source, scheme_of};
 use crate::{PageEntry, ParsedSummary};
@@ -108,6 +108,11 @@ pub struct BuildOptions<'a> {
     pub asset_mode: AssetMode,
     pub html_mode: HtmlMode,
     pub force: bool,
+    /// Import `LICENSE`/`COPYING` Markdown files as pages.
+    ///
+    /// The v1 contract excludes them, but the reference converter publishes
+    /// every `.md` file, and the multi-book pipeline must match its output.
+    pub include_license_files: bool,
 }
 
 /// What [`materialize`] wrote, for the CLI summary.
@@ -298,7 +303,7 @@ pub fn materialize(
         if options.multilingual.is_some() && is_langs_file(source_rel) {
             continue;
         }
-        if is_license_file(source_rel) {
+        if is_license_file(source_rel) && !options.include_license_files {
             diagnostics.push(Diagnostic::warning(
                 "GB008",
                 source_rel,
@@ -1788,14 +1793,14 @@ impl<'a, 'b> PageLinkRewriter<'a, 'b> {
         raw_target: &str,
         is_image: bool,
         line: usize,
-    ) -> Result<Option<String>, BuildError> {
+    ) -> Result<Rewrite, BuildError> {
         let line = line + self.line_offset;
         let target = raw_target.trim();
         if target.is_empty() {
-            return Ok(None);
+            return Ok(Rewrite::Keep);
         }
         if target.starts_with('#') || target.starts_with("@/") {
-            return Ok(None);
+            return Ok(Rewrite::Keep);
         }
 
         let (path_part, fragment) = match target.find('#') {
@@ -1803,7 +1808,7 @@ impl<'a, 'b> PageLinkRewriter<'a, 'b> {
             None => (target, ""),
         };
         if path_part.is_empty() {
-            return Ok(None);
+            return Ok(Rewrite::Keep);
         }
 
         let clean = decode_uri(path_part);
@@ -1827,14 +1832,14 @@ impl<'a, 'b> PageLinkRewriter<'a, 'b> {
                 format!("危险链接 scheme 已替换为 #: {clean}"),
             );
             return Ok(if is_image {
-                None
+                Rewrite::Degrade
             } else {
-                Some("#".to_string())
+                Rewrite::Replace("#".to_string())
             });
         }
 
         if is_external(&clean) {
-            return Ok(None);
+            return Ok(Rewrite::Keep);
         }
 
         // A backslash in a local target is either a Markdown escape or a
@@ -1845,7 +1850,7 @@ impl<'a, 'b> PageLinkRewriter<'a, 'b> {
                 line,
                 format!("链接目标含反斜杠，已保留原样: {clean}"),
             );
-            return Ok(None);
+            return Ok(unresolved(is_image));
         }
 
         if let Some((before, _)) = clean.split_once('?') {
@@ -1855,7 +1860,7 @@ impl<'a, 'b> PageLinkRewriter<'a, 'b> {
                     line,
                     format!("带查询串的页面链接未改写，已保留原样: {clean}"),
                 );
-                return Ok(None);
+                return Ok(unresolved(is_image));
             }
         }
 
@@ -1863,7 +1868,7 @@ impl<'a, 'b> PageLinkRewriter<'a, 'b> {
             Some(resolved) => resolved,
             None => {
                 self.error("GB001", line, format!("链接路径越界，已保留原样: {clean}"));
-                return Ok(None);
+                return Ok(unresolved(is_image));
             }
         };
 
@@ -1872,14 +1877,14 @@ impl<'a, 'b> PageLinkRewriter<'a, 'b> {
         }
 
         match self.file_index.lookup(&resolved) {
-            CaseLookup::Exact(actual) => return self.copy_asset(&actual, fragment),
+            CaseLookup::Exact(actual) => return self.copy_asset(&actual, fragment, is_image),
             CaseLookup::Normalized(actual) => {
                 self.warn(
                     "GB007",
                     line,
                     format!("链接大小写已按磁盘文件名归一化: {resolved} → {actual}"),
                 );
-                return self.copy_asset(&actual, fragment);
+                return self.copy_asset(&actual, fragment, is_image);
             }
             CaseLookup::Ambiguous(candidates) => {
                 self.error(
@@ -1890,7 +1895,7 @@ impl<'a, 'b> PageLinkRewriter<'a, 'b> {
                         candidates.join(", ")
                     ),
                 );
-                return Ok(None);
+                return Ok(unresolved(is_image));
             }
             CaseLookup::Missing => {}
         }
@@ -1902,7 +1907,7 @@ impl<'a, 'b> PageLinkRewriter<'a, 'b> {
                 CaseLookup::Exact(actual) => {
                     let actual_rel = actual.strip_prefix("public/").unwrap_or(public_rel);
                     if self.assets.ensure_public_file(actual_rel)? {
-                        return Ok(Some(format!(
+                        return Ok(Rewrite::Replace(format!(
                             "{}{}{}{}",
                             relative_prefix(self.depth),
                             self.asset_prefix,
@@ -1910,7 +1915,7 @@ impl<'a, 'b> PageLinkRewriter<'a, 'b> {
                             fragment
                         )));
                     }
-                    return Ok(None);
+                    return Ok(unresolved(is_image));
                 }
                 CaseLookup::Normalized(actual) => {
                     let actual_rel = actual.strip_prefix("public/").unwrap_or(public_rel);
@@ -1920,7 +1925,7 @@ impl<'a, 'b> PageLinkRewriter<'a, 'b> {
                         format!("public/ 路径大小写已按磁盘文件名归一化: {candidate} → {actual}"),
                     );
                     if self.assets.ensure_public_file(actual_rel)? {
-                        return Ok(Some(format!(
+                        return Ok(Rewrite::Replace(format!(
                             "{}{}{}{}",
                             relative_prefix(self.depth),
                             self.asset_prefix,
@@ -1928,7 +1933,7 @@ impl<'a, 'b> PageLinkRewriter<'a, 'b> {
                             fragment
                         )));
                     }
-                    return Ok(None);
+                    return Ok(unresolved(is_image));
                 }
                 CaseLookup::Ambiguous(candidates) => {
                     self.error(
@@ -1939,7 +1944,7 @@ impl<'a, 'b> PageLinkRewriter<'a, 'b> {
                             candidates.join(", ")
                         ),
                     );
-                    return Ok(None);
+                    return Ok(unresolved(is_image));
                 }
                 CaseLookup::Missing => {}
             }
@@ -1950,7 +1955,7 @@ impl<'a, 'b> PageLinkRewriter<'a, 'b> {
             line,
             format!("链接目标不存在，已保留原样: {resolved}"),
         );
-        Ok(None)
+        Ok(unresolved(is_image))
     }
 
     fn rewrite_page_link(
@@ -1958,9 +1963,9 @@ impl<'a, 'b> PageLinkRewriter<'a, 'b> {
         resolved: &str,
         fragment: &str,
         line: usize,
-    ) -> Result<Option<String>, BuildError> {
+    ) -> Result<Rewrite, BuildError> {
         match self.page_index.lookup(resolved) {
-            CaseLookup::Exact(actual) => Ok(Some(page_url(
+            CaseLookup::Exact(actual) => Ok(Rewrite::Replace(page_url(
                 &actual,
                 fragment,
                 self.lang_dir.as_deref(),
@@ -1972,7 +1977,7 @@ impl<'a, 'b> PageLinkRewriter<'a, 'b> {
                     line,
                     format!("页面链接大小写已按磁盘文件名归一化: {resolved} → {actual}"),
                 );
-                Ok(Some(page_url(
+                Ok(Rewrite::Replace(page_url(
                     &actual,
                     fragment,
                     self.lang_dir.as_deref(),
@@ -1988,23 +1993,44 @@ impl<'a, 'b> PageLinkRewriter<'a, 'b> {
                         candidates.join(", ")
                     ),
                 );
-                Ok(None)
+                Ok(Rewrite::Keep)
             }
             CaseLookup::Missing => {
+                // The file may exist without being imported (a license page, or
+                // `SUMMARY.md`). The reference converter resolves it against the
+                // book tree, so keep the link and let the post-processing step
+                // decide what to do with it.
+                if matches!(self.file_index.lookup(resolved), CaseLookup::Exact(_)) {
+                    return Ok(Rewrite::Replace(page_url(
+                        resolved,
+                        fragment,
+                        self.lang_dir.as_deref(),
+                        self.book.as_deref(),
+                    )));
+                }
+                // Otherwise it is a guaranteed 404; degrade it to plain text.
                 self.warn(
                     "GB006",
                     line,
-                    format!("页面链接目标不存在，已保留原样: {resolved}"),
+                    format!(
+                        "unresolved markdown link: {resolved} (in {})",
+                        self.source_rel
+                    ),
                 );
-                Ok(None)
+                Ok(Rewrite::Degrade)
             }
         }
     }
 
-    fn copy_asset(&mut self, actual: &str, fragment: &str) -> Result<Option<String>, BuildError> {
+    fn copy_asset(
+        &mut self,
+        actual: &str,
+        fragment: &str,
+        is_image: bool,
+    ) -> Result<Rewrite, BuildError> {
         if let Some(relative) = asset_relative(actual, self.lang_dir.is_some()) {
             if self.assets.ensure_asset(actual, relative)? {
-                return Ok(Some(format!(
+                return Ok(Rewrite::Replace(format!(
                     "{}{}assets/{}{}",
                     relative_prefix(self.depth),
                     self.asset_prefix,
@@ -2012,10 +2038,10 @@ impl<'a, 'b> PageLinkRewriter<'a, 'b> {
                     fragment
                 )));
             }
-            return Ok(None);
+            return Ok(unresolved(is_image));
         }
         if self.assets.ensure_book_file(actual)? {
-            return Ok(Some(format!(
+            return Ok(Rewrite::Replace(format!(
                 "{}{}{}{}",
                 relative_prefix(self.depth),
                 self.asset_prefix,
@@ -2023,7 +2049,7 @@ impl<'a, 'b> PageLinkRewriter<'a, 'b> {
                 fragment
             )));
         }
-        Ok(None)
+        Ok(unresolved(is_image))
     }
 
     fn resolve_path(&self, clean: &str) -> Option<String> {
@@ -2057,17 +2083,26 @@ impl<'a, 'b> PageLinkRewriter<'a, 'b> {
 }
 
 impl TargetRewriter for PageLinkRewriter<'_, '_> {
-    fn rewrite(&mut self, raw_target: &str, is_image: bool, line: usize) -> Option<String> {
+    fn rewrite(&mut self, raw_target: &str, is_image: bool, line: usize) -> Rewrite {
         if self.error.is_some() {
-            return None;
+            return Rewrite::Keep;
         }
         match self.rewrite_target(raw_target, is_image, line) {
             Ok(result) => result,
             Err(error) => {
                 self.error = Some(error);
-                None
+                Rewrite::Keep
             }
         }
+    }
+}
+
+/// An unresolvable target: images disappear, links keep their text.
+fn unresolved(is_image: bool) -> Rewrite {
+    if is_image {
+        Rewrite::Degrade
+    } else {
+        Rewrite::Keep
     }
 }
 

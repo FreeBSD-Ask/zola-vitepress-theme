@@ -14,9 +14,13 @@
 
 pub mod assets;
 pub mod build;
+pub mod content_fixes;
 pub mod diagnostic;
+pub mod font_preload;
+pub mod json;
 pub mod langs;
 pub mod markdown;
+pub mod multidoc;
 pub mod parse;
 pub mod resolve;
 

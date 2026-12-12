@@ -1,0 +1,431 @@
+#![forbid(unsafe_code)]
+
+//! `docs.json` loading and validation, ported from `loadDocs` in
+//! `bin/build-multidoc-demo.ts`.
+//!
+//! Every field ends up in a directory name, a `toc.doc.<slug>.json` file name
+//! or an `activeMatch` regular expression, so the shapes are validated instead
+//! of trusted. The messages keep the reference implementation's wording so
+//! existing CI logs stay comparable.
+
+use std::path::Path;
+
+use regex::Regex;
+use serde_json::Value;
+use thiserror::Error;
+
+/// One book of the aggregate site.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DocSpec {
+    /// Top-level directory under `content/`/`static/`; also the toc file name.
+    pub slug: String,
+    /// Book checkout directory, relative to `--sources`.
+    pub dir: String,
+    /// Sidebar heading and navigation label.
+    pub title: String,
+    /// `owner/repo`, used for the per-page edit link.
+    pub repo: String,
+    /// Branch the edit link points at; `main` when absent.
+    pub branch: Option<String>,
+    /// Asset copy mode; `None` keeps the reference default (`all`).
+    pub assets: Option<AssetMode>,
+    /// Top-bar section label; absent books fall back to `nav_docs_title`.
+    pub group: Option<String>,
+}
+
+/// How `.gitbook/assets/**` is copied into `static/`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AssetMode {
+    All,
+    Referenced,
+}
+
+impl AssetMode {
+    fn parse(value: &str) -> Option<Self> {
+        match value {
+            "all" => Some(AssetMode::All),
+            "referenced" => Some(AssetMode::Referenced),
+            _ => None,
+        }
+    }
+
+    /// CLI spelling.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            AssetMode::All => "all",
+            AssetMode::Referenced => "referenced",
+        }
+    }
+}
+
+/// Errors raised while loading the document list.
+#[derive(Debug, Error)]
+pub enum DocsError {
+    #[error("无法读取 {path}: {source}")]
+    Read {
+        path: String,
+        #[source]
+        source: std::io::Error,
+    },
+    #[error("{path}: 不是合法 JSON: {source}")]
+    Json {
+        path: String,
+        #[source]
+        source: serde_json::Error,
+    },
+    #[error("{path}: {message}")]
+    Invalid { path: String, message: String },
+}
+
+/// Load and validate a `docs.json` file.
+pub fn load_docs(path: &Path) -> Result<Vec<DocSpec>, DocsError> {
+    let text = std::fs::read_to_string(path).map_err(|source| DocsError::Read {
+        path: path.display().to_string(),
+        source,
+    })?;
+    parse_docs(&text, &path.display().to_string())
+}
+
+/// Validate `docs.json` text. `label` is echoed in diagnostics, normally the
+/// path the user passed.
+pub fn parse_docs(text: &str, label: &str) -> Result<Vec<DocSpec>, DocsError> {
+    let raw: Value = serde_json::from_str(text).map_err(|source| DocsError::Json {
+        path: label.to_string(),
+        source,
+    })?;
+    let list = match &raw {
+        Value::Array(items) => items.clone(),
+        Value::Object(map) => match map.get("docs") {
+            Some(Value::Array(items)) => items.clone(),
+            _ => Vec::new(),
+        },
+        _ => Vec::new(),
+    };
+    if list.is_empty() {
+        return Err(invalid(
+            label,
+            "expected a non-empty array or a \"docs\" array",
+        ));
+    }
+
+    let mut docs: Vec<DocSpec> = Vec::with_capacity(list.len());
+    let mut seen: Vec<String> = Vec::new();
+    for (index, entry) in list.iter().enumerate() {
+        let object = entry
+            .as_object()
+            .ok_or_else(|| invalid(label, &format!("docs[{index}] must be an object")))?;
+        for key in ["slug", "dir", "title", "repo"] {
+            match object.get(key) {
+                Some(Value::String(value)) if !value.is_empty() => {}
+                _ => return Err(invalid(label, &format!("docs[{index}].{key} is required"))),
+            }
+        }
+        let string = |key: &str| -> String {
+            object
+                .get(key)
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_string()
+        };
+        let slug = string("slug");
+        let dir = string("dir");
+        let title = string("title");
+        let repo = string("repo");
+
+        if seen.contains(&slug) {
+            return Err(invalid(label, &format!("duplicate slug \"{slug}\"")));
+        }
+        seen.push(slug.clone());
+        // The slug becomes a directory under content/static and a toc file
+        // name; dir is joined under --sources. Reject separators and dot
+        // segments.
+        if !is_safe_slug(&slug) {
+            return Err(invalid(
+                label,
+                &format!("docs[{index}].slug must be a single safe path segment"),
+            ));
+        }
+        if !is_safe_dir(&dir) {
+            return Err(invalid(
+                label,
+                &format!("docs[{index}].dir must stay under --sources"),
+            ));
+        }
+        // `repo` is spliced into `https://github.com/<repo>/edit/...`; the
+        // reference implementation accepts any non-empty string, but an unsafe
+        // value would only produce a broken link, so keep the same leniency and
+        // validate the shape loosely.
+        if !is_safe_repo(&repo) {
+            return Err(invalid(
+                label,
+                &format!("docs[{index}].repo must be an owner/repo pair"),
+            ));
+        }
+
+        let branch = match object.get("branch") {
+            None | Some(Value::Null) => None,
+            Some(Value::String(value)) => {
+                if !is_safe_branch(value) {
+                    return Err(invalid(
+                        label,
+                        &format!("docs[{index}].branch must be a safe git ref"),
+                    ));
+                }
+                Some(value.clone())
+            }
+            Some(_) => {
+                return Err(invalid(
+                    label,
+                    &format!("docs[{index}].branch must be a safe git ref"),
+                ))
+            }
+        };
+
+        let assets = match object.get("assets") {
+            None | Some(Value::Null) => None,
+            Some(Value::String(value)) => match AssetMode::parse(value) {
+                Some(mode) => Some(mode),
+                None => {
+                    return Err(invalid(
+                        label,
+                        &format!("docs[{index}].assets must be \"all\" or \"referenced\""),
+                    ))
+                }
+            },
+            Some(_) => {
+                return Err(invalid(
+                    label,
+                    &format!("docs[{index}].assets must be \"all\" or \"referenced\""),
+                ))
+            }
+        };
+
+        let group = match object.get("group") {
+            None | Some(Value::Null) => None,
+            Some(Value::String(value)) => {
+                let group = value.trim().to_string();
+                if group.is_empty() {
+                    return Err(invalid(
+                        label,
+                        &format!("docs[{index}].group must be a non-empty string"),
+                    ));
+                }
+                // Counted by code point: CJK and emoji both count as one.
+                if group.chars().count() > 40 {
+                    return Err(invalid(
+                        label,
+                        &format!("docs[{index}].group must be at most 40 characters"),
+                    ));
+                }
+                if group.chars().any(is_control) {
+                    return Err(invalid(
+                        label,
+                        &format!("docs[{index}].group must not contain control characters"),
+                    ));
+                }
+                Some(group)
+            }
+            Some(_) => {
+                return Err(invalid(
+                    label,
+                    &format!("docs[{index}].group must be a non-empty string"),
+                ))
+            }
+        };
+
+        docs.push(DocSpec {
+            slug,
+            dir,
+            title,
+            repo,
+            branch,
+            assets,
+            group,
+        });
+    }
+    Ok(docs)
+}
+
+fn invalid(label: &str, message: &str) -> DocsError {
+    DocsError::Invalid {
+        path: label.to_string(),
+        message: message.to_string(),
+    }
+}
+
+/// Unicode `\p{Cc}`: C0 and C1 control characters.
+fn is_control(character: char) -> bool {
+    let cp = character as u32;
+    (0x00..=0x1f).contains(&cp) || (0x7f..=0x9f).contains(&cp)
+}
+
+fn slug_regex() -> &'static Regex {
+    static RE: std::sync::OnceLock<Regex> = std::sync::OnceLock::new();
+    RE.get_or_init(|| Regex::new(r"^[A-Za-z0-9][A-Za-z0-9_-]*$").expect("slug regex"))
+}
+
+fn dir_regex() -> &'static Regex {
+    static RE: std::sync::OnceLock<Regex> = std::sync::OnceLock::new();
+    RE.get_or_init(|| {
+        Regex::new(r"^[A-Za-z0-9][A-Za-z0-9._-]*(?:/[A-Za-z0-9][A-Za-z0-9._-]*)*$")
+            .expect("dir regex")
+    })
+}
+
+fn branch_regex() -> &'static Regex {
+    static RE: std::sync::OnceLock<Regex> = std::sync::OnceLock::new();
+    RE.get_or_init(|| Regex::new(r"^[A-Za-z0-9][A-Za-z0-9._/-]*$").expect("branch regex"))
+}
+
+fn repo_regex() -> &'static Regex {
+    static RE: std::sync::OnceLock<Regex> = std::sync::OnceLock::new();
+    RE.get_or_init(|| {
+        Regex::new(r"^[A-Za-z0-9](?:[A-Za-z0-9._-]*)/(?:[A-Za-z0-9._-]+)$").expect("repo regex")
+    })
+}
+
+/// `^[A-Za-z0-9][A-Za-z0-9_-]*$`: a single path segment, no separators.
+pub fn is_safe_slug(value: &str) -> bool {
+    slug_regex().is_match(value)
+}
+
+/// Segmented path with no `.`/`..`/empty segment.
+pub fn is_safe_dir(value: &str) -> bool {
+    if !dir_regex().is_match(value) {
+        return false;
+    }
+    !value
+        .split('/')
+        .any(|part| part.is_empty() || part == "." || part == "..")
+}
+
+/// Safe git ref: letters/digits/`. _ / -`, no empty, `.` or `..` segment.
+pub fn is_safe_branch(value: &str) -> bool {
+    if !branch_regex().is_match(value) {
+        return false;
+    }
+    !value
+        .split('/')
+        .any(|part| part.is_empty() || part == "." || part == "..")
+}
+
+/// `owner/repo`, both segments non-empty and free of URL separators.
+pub fn is_safe_repo(value: &str) -> bool {
+    repo_regex().is_match(value) && !value.contains("..")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn doc(slug: &str, dir: &str) -> String {
+        format!(r#"{{"slug":"{slug}","dir":"{dir}","title":"书名","repo":"owner/repo"}}"#)
+    }
+
+    #[test]
+    fn accepts_a_top_level_array() {
+        let docs = parse_docs(&format!("[{}]", doc("book", "book")), "docs.json").expect("docs");
+        assert_eq!(docs.len(), 1);
+        assert_eq!(docs[0].slug, "book");
+        assert_eq!(docs[0].branch, None);
+        assert_eq!(docs[0].assets, None);
+    }
+
+    #[test]
+    fn accepts_a_docs_object() {
+        let docs =
+            parse_docs(&format!(r#"{{"docs":[{}]}}"#, doc("book", "book")), "d").expect("docs");
+        assert_eq!(docs.len(), 1);
+    }
+
+    #[test]
+    fn rejects_empty_and_missing_lists() {
+        assert!(parse_docs("[]", "docs.json").is_err());
+        assert!(parse_docs("{}", "docs.json").is_err());
+        assert!(parse_docs(r#"{"docs":[]}"#, "docs.json").is_err());
+    }
+
+    #[test]
+    fn rejects_missing_required_fields() {
+        let error = parse_docs(r#"[{"slug":"a","dir":"a","title":"t"}]"#, "docs.json")
+            .expect_err("missing repo");
+        assert_eq!(error.to_string(), "docs.json: docs[0].repo is required");
+    }
+
+    #[test]
+    fn rejects_duplicate_and_unsafe_slugs() {
+        let duplicate = parse_docs(
+            &format!("[{},{}]", doc("a", "a"), doc("a", "b")),
+            "docs.json",
+        )
+        .expect_err("duplicate");
+        assert!(duplicate.to_string().contains("duplicate slug \"a\""));
+        for slug in ["a/b", "../a", ".a", "-a", "a b", ""] {
+            let text = format!(r#"[{{"slug":"{slug}","dir":"a","title":"t","repo":"o/r"}}]"#);
+            assert!(parse_docs(&text, "docs.json").is_err(), "slug {slug}");
+        }
+    }
+
+    #[test]
+    fn rejects_dirs_that_escape_sources() {
+        for dir in ["..", "./a", "a/../b", "/abs", "a//b", "a b"] {
+            let text = format!(r#"[{{"slug":"a","dir":"{dir}","title":"t","repo":"o/r"}}]"#);
+            assert!(parse_docs(&text, "docs.json").is_err(), "dir {dir}");
+        }
+        let ok = r#"[{"slug":"a","dir":"a/b.c","title":"t","repo":"o/r"}]"#.to_string();
+        assert!(parse_docs(&ok, "docs.json").is_ok());
+    }
+
+    #[test]
+    fn validates_branch_assets_and_group() {
+        let branch = r#"[{"slug":"a","dir":"a","title":"t","repo":"o/r","branch":"release/1.0"}]"#;
+        assert_eq!(
+            parse_docs(branch, "d").expect("branch").remove(0).branch,
+            Some("release/1.0".to_string())
+        );
+        let bad_branch = r#"[{"slug":"a","dir":"a","title":"t","repo":"o/r","branch":"a//b"}]"#;
+        assert!(parse_docs(bad_branch, "d").is_err());
+
+        let assets = r#"[{"slug":"a","dir":"a","title":"t","repo":"o/r","assets":"referenced"}]"#;
+        assert_eq!(
+            parse_docs(assets, "d").expect("assets").remove(0).assets,
+            Some(AssetMode::Referenced)
+        );
+        let bad_assets = r#"[{"slug":"a","dir":"a","title":"t","repo":"o/r","assets":"none"}]"#;
+        assert!(parse_docs(bad_assets, "d").is_err());
+
+        let group = r#"[{"slug":"a","dir":"a","title":"t","repo":"o/r","group":" 官方文档 "}]"#;
+        assert_eq!(
+            parse_docs(group, "d").expect("group").remove(0).group,
+            Some("官方文档".to_string())
+        );
+        let blank = r#"[{"slug":"a","dir":"a","title":"t","repo":"o/r","group":"  "}]"#;
+        assert!(parse_docs(blank, "d").is_err());
+    }
+
+    #[test]
+    fn counts_group_length_by_code_point() {
+        let emoji = "🎉".repeat(40);
+        let text =
+            format!(r#"[{{"slug":"a","dir":"a","title":"t","repo":"o/r","group":"{emoji}"}}]"#);
+        assert!(parse_docs(&text, "d").is_ok());
+        let long = "🎉".repeat(41);
+        let text =
+            format!(r#"[{{"slug":"a","dir":"a","title":"t","repo":"o/r","group":"{long}"}}]"#);
+        assert!(parse_docs(&text, "d").is_err());
+    }
+
+    #[test]
+    fn rejects_control_characters_in_group() {
+        let text = "[{\"slug\":\"a\",\"dir\":\"a\",\"title\":\"t\",\"repo\":\"o/r\",\"group\":\"a\\u0007b\"}]";
+        assert!(parse_docs(text, "d").is_err());
+    }
+
+    #[test]
+    fn rejects_unpaired_repo() {
+        let text = r#"[{"slug":"a","dir":"a","title":"t","repo":"owner"}]"#;
+        assert!(parse_docs(text, "d").is_err());
+        let text = r#"[{"slug":"a","dir":"a","title":"t","repo":"owner/re po"}]"#;
+        assert!(parse_docs(text, "d").is_err());
+    }
+}

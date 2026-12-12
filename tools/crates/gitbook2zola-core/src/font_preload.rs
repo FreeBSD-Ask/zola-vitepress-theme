@@ -1,0 +1,414 @@
+#![forbid(unsafe_code)]
+
+//! First-screen font subset preloading, ported from `bin/lib/font-subsets.ts`.
+//!
+//! The theme vendors 259 `unicode-range` subsets of LXGW WenKai GB Screen and
+//! preloads five of them for every page. A page usually needs a few more (its
+//! heading, the first paragraph, the visible head of the sidebar), so the
+//! converter writes a per-page `font_preload` list. Preloading subsets the page
+//! would fetch during layout anyway costs no extra bytes and removes the
+//! first-paint font fallback.
+//!
+//! Everything here is pure: CSS text in, subset indices out. The caller reads
+//! `static/css/fonts.css` once and reuses the parsed table for every page.
+
+use std::sync::OnceLock;
+
+use regex::Regex;
+
+/// Subsets `base.html` preloads for every page: 0 = Latin, 3/4/26 = common
+/// hanzi, 256 = fullwidth punctuation.
+pub const DEFAULT_PRELOAD: [u32; 5] = [0, 3, 4, 26, 256];
+
+/// One vendored `@font-face` subset.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FontSubset {
+    /// Number in `fonts/lxgw-wenkai-gb-screen/<index>.woff2`.
+    pub index: u32,
+    /// Inclusive code point ranges from `unicode-range`.
+    pub ranges: Vec<(u32, u32)>,
+}
+
+/// Bracket-expression body matching exactly the characters JavaScript's `\s`
+/// matches, for use in regular expressions that must behave like the TS
+/// reference implementation.
+pub const JS_WS_CLASS: &str = "\\s\\u{feff}";
+
+/// Characters JavaScript's `\s` matches (and Rust's `char::is_whitespace`
+/// does not, and vice versa). Parity depends on this exact set.
+pub fn is_js_whitespace(character: char) -> bool {
+    matches!(
+        character,
+        '\t' | '\n' | '\u{b}' | '\u{c}' | '\r' | ' ' | '\u{a0}' | '\u{1680}'
+    ) || matches!(character as u32, 0x2000..=0x200a)
+        || matches!(
+            character,
+            '\u{2028}' | '\u{2029}' | '\u{202f}' | '\u{205f}' | '\u{3000}' | '\u{feff}'
+        )
+}
+
+fn face_regex() -> &'static Regex {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    RE.get_or_init(|| Regex::new(r"@font-face\s*\{([^}]*)\}").expect("font-face regex"))
+}
+
+fn url_regex() -> &'static Regex {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    RE.get_or_init(|| {
+        Regex::new(r"fonts/lxgw-wenkai-gb-screen/(\d+)\.woff2").expect("subset url regex")
+    })
+}
+
+fn range_regex() -> &'static Regex {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    RE.get_or_init(|| Regex::new(r"unicode-range:\s*([^;]+);").expect("unicode-range regex"))
+}
+
+/// Parse the `@font-face` rules of the vendored GB Screen family.
+///
+/// Blocks without a subset URL or without a `unicode-range` are ignored, which
+/// mirrors the reference implementation and keeps a hand-edited `fonts.css`
+/// from producing bogus preloads.
+pub fn load_font_subsets(css: &str) -> Vec<FontSubset> {
+    let mut subsets = Vec::new();
+    for face in face_regex().captures_iter(css) {
+        let Some(body) = face.get(1).map(|m| m.as_str()) else {
+            continue;
+        };
+        let Some(url) = url_regex().captures(body) else {
+            continue;
+        };
+        let Some(range) = range_regex().captures(body) else {
+            continue;
+        };
+        // `Number(url[1])`, not `parseInt(..., 16)`: the file name is decimal.
+        let index = match url.get(1).and_then(|m| m.as_str().parse::<u32>().ok()) {
+            Some(index) => index,
+            None => continue,
+        };
+        let mut ranges: Vec<(u32, u32)> = Vec::new();
+        for part in range[1].split(',') {
+            let value = part.trim();
+            let value = strip_u_plus(value);
+            if value.is_empty() {
+                continue;
+            }
+            match value.split_once('-') {
+                Some((start, end)) => {
+                    let start = parse_js_hex(start.trim());
+                    let end = parse_js_hex(end.trim());
+                    if let (Some(start), Some(end)) = (start, end) {
+                        ranges.push((start, end));
+                    }
+                }
+                None => {
+                    if let Some(cp) = parse_js_hex(value) {
+                        ranges.push((cp, cp));
+                    }
+                }
+            }
+        }
+        if !ranges.is_empty() {
+            subsets.push(FontSubset { index, ranges });
+        }
+    }
+    subsets
+}
+
+fn strip_u_plus(value: &str) -> &str {
+    if value.len() >= 2 && value.is_char_boundary(2) && value[..2].eq_ignore_ascii_case("U+") {
+        &value[2..]
+    } else {
+        value
+    }
+}
+
+/// Leading hexadecimal digits of `value`, like `parseInt(value, 16)`.
+fn parse_js_hex(value: &str) -> Option<u32> {
+    let digits: String = value
+        .chars()
+        .take_while(|character| character.is_ascii_hexdigit())
+        .collect();
+    if digits.is_empty() {
+        return None;
+    }
+    u32::from_str_radix(&digits, 16).ok()
+}
+
+/// Subset indices whose `unicode-range` covers at least one character.
+///
+/// Whitespace is ignored because it never renders glyphs, and the result is
+/// sorted so the emitted `font_preload` list is deterministic.
+pub fn subsets_for_text(text: &str, subsets: &[FontSubset]) -> Vec<u32> {
+    let mut used: Vec<u32> = Vec::new();
+    for character in text.chars() {
+        if is_js_whitespace(character) {
+            continue;
+        }
+        let cp = character as u32;
+        for subset in subsets {
+            if used.contains(&subset.index) {
+                continue;
+            }
+            if subset
+                .ranges
+                .iter()
+                .any(|(start, end)| cp >= *start && cp <= *end)
+            {
+                used.push(subset.index);
+            }
+        }
+    }
+    used.sort_unstable();
+    used
+}
+
+/// Approximate the rendered text of a Markdown page.
+///
+/// Code is excluded because it renders in LXGW WenKai Mono GB Screen and would
+/// only cause useless preloads of the proportional family. Over-inclusion is
+/// harmless, under-inclusion would leave a visible fallback, so link text and
+/// headings are kept.
+pub fn rendered_markdown_text(markdown: &str) -> String {
+    let ws = JS_WS_CLASS;
+    // The front-matter rule in the reference implementation has no `g` flag, so
+    // only its *first* match is removed. That matters for books that use `---`
+    // as a horizontal rule: the second rule pair is left in place, and the text
+    // between it stays visible.
+    let front_matter =
+        Regex::new(&format!("(?ms)^---.*?---[{ws}]*")).expect("front matter text regex");
+    let patterns: [(&str, &str); 12] = [
+        (r"(?s)```.*?```", " "),
+        (r"(?s)~~~.*?~~~", " "),
+        (r"`[^`\n]*`", " "),
+        (r"(?s)<!--.*?-->", " "),
+        (r"<[^>]+>", " "),
+        (r"!\[[^\]]*\]\([^)]*\)", " "),
+        (r"\[([^\]]*)\]\([^)]*\)", "$1"),
+        (r"\[([^\]]*)\]\[[^\]]*\]", "$1"),
+        (&format!("(?m)^[{ws}]*\\[[^\\]]+\\]:[{ws}]*\\S+.*$"), " "),
+        (r"https?://\S+", " "),
+        (&format!("(?m)^[{ws}]*\\|?[{ws}:|-]+\\|[{ws}:|-]*$"), " "),
+        (r"[|>*_~#-]+", " "),
+    ];
+
+    let mut text = front_matter.replace(markdown, "").into_owned();
+    for (pattern, replacement) in patterns {
+        let regex = Regex::new(pattern).expect("markdown text regex");
+        text = regex.replace_all(&text, replacement).into_owned();
+    }
+    text
+}
+
+/// Collapse JavaScript whitespace runs into single spaces and trim.
+pub fn normalize_js_whitespace(value: &str) -> String {
+    let mut out = String::with_capacity(value.len());
+    let mut pending_space = false;
+    for character in value.chars() {
+        if is_js_whitespace(character) {
+            pending_space = !out.is_empty();
+            continue;
+        }
+        if pending_space {
+            out.push(' ');
+            pending_space = false;
+        }
+        out.push(character);
+    }
+    out
+}
+
+/// First-screen text: page title, the opening paragraphs, outline headings, the
+/// visible head of the sidebar and any site-wide chrome labels.
+///
+/// `body_limit` counts UTF-16 code units, not `char`s, because that is what
+/// `String.prototype.slice` does; a cut that would split a surrogate pair stops
+/// one unit earlier.
+pub fn first_screen_text(
+    title: &str,
+    body: &str,
+    headings: &[String],
+    sidebar: &[String],
+    extra: &[String],
+    body_limit: usize,
+) -> String {
+    let body = normalize_js_whitespace(&rendered_markdown_text(body));
+    let body = slice_utf16_units(&body, body_limit);
+    let mut parts: Vec<String> = Vec::with_capacity(3 + headings.len() + sidebar.len());
+    parts.push(title.to_string());
+    parts.push(body);
+    parts.extend(headings.iter().cloned());
+    parts.extend(sidebar.iter().cloned());
+    parts.extend(extra.iter().cloned());
+    parts.join("\n")
+}
+
+/// `value.slice(0, units)` over UTF-16 code units, never splitting a pair.
+pub fn slice_utf16_units(value: &str, units: usize) -> String {
+    let mut used = 0usize;
+    let mut end = 0usize;
+    for (index, character) in value.char_indices() {
+        let width = character.len_utf16();
+        if used + width > units {
+            break;
+        }
+        used += width;
+        end = index + character.len_utf8();
+    }
+    value[..end].to_string()
+}
+
+/// Subset indices to add to a page-level preload list: first-screen subsets
+/// minus the ones `base.html` already preloads.
+pub fn page_preload_subsets(subsets: &[FontSubset], text: &str, already: &[u32]) -> Vec<u32> {
+    if subsets.is_empty() {
+        return Vec::new();
+    }
+    subsets_for_text(text, subsets)
+        .into_iter()
+        .filter(|index| !already.contains(index))
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const CSS: &str = r"
+@font-face {
+  font-family: 'LXGW WenKai GB Screen';
+  src: url(fonts/lxgw-wenkai-gb-screen/0.woff2) format('woff2');
+  unicode-range: U+0000-00FF, U+0131;
+}
+@font-face {
+  font-family: 'LXGW WenKai GB Screen';
+  src: url(fonts/lxgw-wenkai-gb-screen/256.woff2) format('woff2');
+  unicode-range: U+3000-303F;
+}
+@font-face {
+  font-family: 'Other';
+  src: url(fonts/other.woff2) format('woff2');
+}
+";
+
+    #[test]
+    fn parses_subsets_and_ranges() {
+        let subsets = load_font_subsets(CSS);
+        assert_eq!(subsets.len(), 2);
+        assert_eq!(subsets[0].index, 0);
+        assert_eq!(subsets[0].ranges, vec![(0x0000, 0x00ff), (0x0131, 0x0131)]);
+        assert_eq!(subsets[1].index, 256);
+        assert_eq!(subsets[1].ranges, vec![(0x3000, 0x303f)]);
+    }
+
+    #[test]
+    fn subsets_for_text_ignores_whitespace_and_sorts() {
+        let subsets = load_font_subsets(CSS);
+        assert_eq!(subsets_for_text("a　、 \n\t", &subsets), vec![0, 256]);
+        assert_eq!(subsets_for_text(" \n\t", &subsets), Vec::<u32>::new());
+    }
+
+    #[test]
+    fn page_preload_drops_theme_defaults() {
+        let subsets = load_font_subsets(CSS);
+        assert_eq!(page_preload_subsets(&subsets, "a、", &[0]), vec![256]);
+        // 256 is itself a theme default, so nothing is added on top.
+        assert_eq!(
+            page_preload_subsets(&subsets, "a、", &DEFAULT_PRELOAD),
+            Vec::<u32>::new()
+        );
+        assert_eq!(
+            page_preload_subsets(&[], "a", &DEFAULT_PRELOAD),
+            Vec::<u32>::new()
+        );
+    }
+
+    #[test]
+    fn rendered_text_drops_code_and_keeps_link_text() {
+        let text = rendered_markdown_text(
+            "---\ntitle: hidden\n---\n# 标题\n\n`code` [链接](https://x) ![图片](a.png)\n```\ncode\n```\n",
+        );
+        assert!(!text.contains("hidden"));
+        assert!(!text.contains("code"));
+        assert!(text.contains("标题"));
+        assert!(text.contains("链接"));
+        assert!(!text.contains("图片"));
+    }
+
+    #[test]
+    fn debug_real_body() {
+        let path =
+            "D:/zola-vitepress-theme/tmp/parity/ts-m1/content/quarter/mix/Attached_Photos.md";
+        let Ok(text) = std::fs::read_to_string(path) else {
+            return;
+        };
+        let body = match text.find("\n+++\n") {
+            Some(index) => &text[index + 5..],
+            None => return,
+        };
+        let rendered = rendered_markdown_text(body);
+        println!(
+            "keeps paragraph: {}",
+            rendered.contains("Debbie Scherrer 与 Teus Hagen")
+        );
+        println!(
+            "rule lines: {}",
+            body.lines().filter(|line| *line == "---").count()
+        );
+        let re = Regex::new(r"(?ms)^---.*?---[\s\u{feff}]*").expect("re");
+        println!("raw matches: {}", re.find_iter(body).count());
+        let js_like = Regex::new(r"(?m)^---[\s\S]*?---[\s\u{feff}]*").expect("re2");
+        println!("js-like matches: {}", js_like.find_iter(body).count());
+    }
+
+    #[test]
+    fn removes_only_the_first_horizontal_rule_pair() {
+        // The reference rule has no `g` flag: only the first `---`…`---` span
+        // goes away. Later rules and the text after them stay visible.
+        let text = rendered_markdown_text("前\n\n---\n\n中间\n\n---\n\n后\n\n---\n\n末");
+        assert!(!text.contains("中间"), "{text:?}");
+        assert!(text.contains('后'), "{text:?}");
+        assert!(text.contains('末'), "{text:?}");
+    }
+
+    #[test]
+    fn removes_text_between_horizontal_rules_like_the_reference() {
+        // The YAML-front-matter rule is greedy-by-accident: `^---` matches a
+        // horizontal rule, and the lazy body then swallows everything up to the
+        // next rule. Parity keeps that behaviour instead of "fixing" it.
+        assert_eq!(
+            rendered_markdown_text("前\n\n---\n\n中间\n\n---\n\n后"),
+            "前\n\n后"
+        );
+    }
+
+    #[test]
+    fn first_screen_text_joins_parts_with_newlines() {
+        let text = first_screen_text(
+            "标题",
+            "# 标题\n\n正文",
+            &["标题 {#biao-ti}".to_string()],
+            &["侧栏".to_string()],
+            &[],
+            600,
+        );
+        assert_eq!(text, "标题\n标题 正文\n标题 {#biao-ti}\n侧栏");
+    }
+
+    #[test]
+    fn slice_counts_utf16_units_and_keeps_pairs_whole() {
+        assert_eq!(slice_utf16_units("abc", 2), "ab");
+        // 😀 is two UTF-16 units, so a limit of two stops before it.
+        assert_eq!(slice_utf16_units("a😀b", 2), "a");
+        assert_eq!(slice_utf16_units("a😀b", 3), "a😀");
+        assert_eq!(slice_utf16_units("a😀b", 4), "a😀b");
+    }
+
+    #[test]
+    fn js_whitespace_matches_the_javascript_set() {
+        assert!(is_js_whitespace('\u{feff}'));
+        assert!(is_js_whitespace('\u{3000}'));
+        assert!(is_js_whitespace('\u{a0}'));
+        assert!(!is_js_whitespace('\u{200b}'));
+    }
+}

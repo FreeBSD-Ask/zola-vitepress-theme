@@ -298,7 +298,9 @@ fn inline_link_regex() -> &'static Regex {
 
 fn emphasis_regex() -> &'static Regex {
     static RE: OnceLock<Regex> = OnceLock::new();
-    RE.get_or_init(|| Regex::new(r"[*_~`]").expect("emphasis regex is valid"))
+    // Only `*`, `~` and backticks: underscores usually belong to identifiers
+    // (`mpo_init`), so the reference implementation keeps them.
+    RE.get_or_init(|| Regex::new(r"[*~`]").expect("emphasis regex is valid"))
 }
 
 fn html_regex() -> &'static Regex {
@@ -306,16 +308,22 @@ fn html_regex() -> &'static Regex {
     RE.get_or_init(|| Regex::new(r"<[^>]+>").expect("html regex is valid"))
 }
 
+fn unescape_regex() -> &'static Regex {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    RE.get_or_init(|| Regex::new(r"\\([\\`*_{}\[\]()#+\-.!])").expect("unescape regex is valid"))
+}
+
 /// Strip inline Markdown from a title, keeping only plain text.
 ///
 /// This mirrors the reference converter: images become their alt text, links
-/// become their text, emphasis markers and HTML tags disappear, and the
-/// result is trimmed.
+/// become their text, emphasis markers and HTML tags disappear, GitBook's
+/// `\_`-style escapes are undone, and the result is trimmed.
 pub fn strip_inline_markdown(text: &str) -> String {
     let text = image_regex().replace_all(text, "$1");
     let text = inline_link_regex().replace_all(&text, "$1");
     let text = emphasis_regex().replace_all(&text, "");
     let text = html_regex().replace_all(&text, "");
+    let text = unescape_regex().replace_all(&text, "$1");
     text.trim().to_string()
 }
 

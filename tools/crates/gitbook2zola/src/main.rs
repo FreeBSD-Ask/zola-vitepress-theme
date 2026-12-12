@@ -19,6 +19,7 @@ use gitbook2zola_core::build::{
     MultilingualBuild,
 };
 use gitbook2zola_core::langs::{parse_langs, LangSpec};
+use gitbook2zola_core::multidoc;
 use gitbook2zola_core::{
     parse_summary_with_options, Diagnostic, ParseOptions, ParsedSummary, Severity,
 };
@@ -39,8 +40,31 @@ struct Cli {
 enum Command {
     /// 解析 SUMMARY.md 并写出 TOC v1 文档。
     Nav(NavArgs),
-    /// 把 SUMMARY.md 书稿物化成 stock Zola 能构建的最小站点。
-    Build(BuildArgs),
+    /// 把 SUMMARY.md 书稿物化成 stock Zola 能构建的最小站点；
+    /// 给出 `--config` 时切换为多书聚合模式。
+    Build(Box<BuildArgs>),
+    /// 生成或校验逐文件 sha256 清单（parity 基线）。
+    Parity(ParityArgs),
+}
+
+#[derive(Args)]
+struct ParityArgs {
+    /// `manifest`：为目录生成清单到 stdout；`check`：按清单校验目录。
+    #[arg(value_enum)]
+    mode: ParityMode,
+    /// `manifest` 模式为被扫描的目录；`check` 模式为清单文件。
+    input: PathBuf,
+    /// `check` 模式为被比较的目录。
+    directory: Option<PathBuf>,
+    /// `check` 模式：先统一换行再比较。
+    #[arg(long)]
+    normalize_eol: bool,
+}
+
+#[derive(Clone, Copy, Debug, ValueEnum)]
+enum ParityMode {
+    Manifest,
+    Check,
 }
 
 #[derive(Args)]
@@ -73,9 +97,9 @@ struct NavArgs {
 
 #[derive(Args)]
 struct BuildArgs {
-    /// 书稿根目录（只读）。
+    /// 书稿根目录（只读）；多书模式改用 --config/--sources。
     #[arg(long)]
-    source: PathBuf,
+    source: Option<PathBuf>,
     /// SUMMARY.md 路径；相对路径按 --source 解析。
     #[arg(long, default_value = "SUMMARY.md")]
     summary: PathBuf,
@@ -83,7 +107,7 @@ struct BuildArgs {
     #[arg(long)]
     output: PathBuf,
     /// 站点 base_url，写入生成的 zola.toml。
-    #[arg(long)]
+    #[arg(long, default_value = "")]
     base_url: String,
     /// 多书 slug，写入 toc.json 的 book 字段（P2b2 再做路径前缀）。
     #[arg(long)]
@@ -106,9 +130,36 @@ struct BuildArgs {
     /// 输出目录非空时清掉本命令生成的条目（不删 themes/ 等其它内容）。
     #[arg(long)]
     force: bool,
-    /// 已预留：P2b2 用它跳过来自 Git 提交时间的 date/updated。
+    /// 跳过来自 Git 提交时间的 date/updated。
     #[arg(long)]
     no_git: bool,
+    /// 多书模式：docs.json 路径（顶层数组或 {"docs": [...]}）。
+    #[arg(long)]
+    config: Option<PathBuf>,
+    /// 多书模式：各书 checkout 的父目录。
+    #[arg(long)]
+    sources: Option<PathBuf>,
+    /// 多书模式：主题根目录（提供 fonts.css、pagefind.yml 与 themes 挂载源）。
+    #[arg(long)]
+    theme_path: Option<PathBuf>,
+    /// 多书模式：站点配置 TOML（标题、导航、社交链接、页脚、首页正文）。
+    #[arg(long)]
+    site_config: Option<PathBuf>,
+    /// 多书模式：转换器预设；只用于无 README 书稿的兜底标题。
+    #[arg(long)]
+    preset: Option<PathBuf>,
+    /// 多书模式：不生成首屏内嵌字体（Rust 侧暂无字体子集化，等同始终跳过）。
+    #[arg(long)]
+    no_critical_fonts: bool,
+    /// 多书模式：并行书目数；当前顺序执行以保证确定性。
+    #[arg(long, default_value_t = 1)]
+    jobs: usize,
+    /// 多书模式：构建后与参考产物逐文件比对（sha256），有差异时退出 1。
+    #[arg(long)]
+    parity: Option<PathBuf>,
+    /// 多书比对：先统一换行再比较（跨平台复算用）。
+    #[arg(long)]
+    parity_eol: bool,
 }
 
 #[derive(Clone, Copy, Debug, ValueEnum)]
@@ -162,7 +213,8 @@ fn main() {
 fn run(cli: Cli) -> Result<i32> {
     match cli.command {
         Command::Nav(args) => run_nav(args),
-        Command::Build(args) => run_build(args),
+        Command::Build(args) => run_build(*args),
+        Command::Parity(args) => run_parity(args),
     }
 }
 
@@ -348,6 +400,12 @@ fn run_nav(args: NavArgs) -> Result<i32> {
 }
 
 fn run_build(args: BuildArgs) -> Result<i32> {
+    if args.config.is_some() {
+        return run_multidoc(args);
+    }
+    if args.source.is_none() {
+        return usage("单书模式必须给 --source，或多书模式给 --config");
+    }
     if let Some(book) = &args.book {
         if !is_identifier(book) {
             return usage(format!(
@@ -379,7 +437,7 @@ fn run_build(args: BuildArgs) -> Result<i32> {
         ));
     }
 
-    let source = args.source.clone();
+    let source = args.source.clone().expect("checked above");
     if !source.is_dir() {
         return usage(format!("源目录不存在或不是目录: {}", source.display()));
     }
@@ -758,6 +816,135 @@ fn run_build(args: BuildArgs) -> Result<i32> {
     Ok(exit_code(&all_diagnostics).max(status_code))
 }
 
+/// `parity manifest` / `parity check`.
+fn run_parity(args: ParityArgs) -> Result<i32> {
+    match args.mode {
+        ParityMode::Manifest => {
+            print!("{}", multidoc::parity::manifest(&args.input)?);
+            Ok(0)
+        }
+        ParityMode::Check => {
+            let Some(directory) = args.directory else {
+                return usage("parity check 需要 <manifest> <dir>");
+            };
+            let rules = multidoc::Normalizers {
+                normalize_eol: args.normalize_eol,
+            };
+            // A manifest comparison has no `base_url` masking; check it with the
+            // tree comparator only when a reference directory is given.
+            let _ = rules;
+            let report = multidoc::parity::check_manifest(&args.input, &directory)?;
+            println!("{}", report.summary());
+            let mut unexpected: Vec<_> = report.unexpected().collect();
+            unexpected.sort_by(|left, right| left.path.cmp(&right.path));
+            for diff in unexpected.iter().take(20) {
+                println!(
+                    "diff: {} {:?} expected={} actual={}",
+                    diff.path,
+                    diff.kind,
+                    diff.reference_sha256.as_deref().unwrap_or("-"),
+                    diff.actual_sha256.as_deref().unwrap_or("-")
+                );
+            }
+            if report.is_clean() {
+                Ok(0)
+            } else {
+                println!("parity: FAILED ({} unexpected)", unexpected.len());
+                Ok(1)
+            }
+        }
+    }
+}
+
+/// Multi-book build (`build --config docs.json`).
+fn run_multidoc(args: BuildArgs) -> Result<i32> {
+    let config = args.config.clone().expect("checked by caller");
+    let sources = args
+        .sources
+        .clone()
+        .unwrap_or_else(|| PathBuf::from("sources"));
+    let theme_path = args
+        .theme_path
+        .clone()
+        .unwrap_or_else(|| PathBuf::from("."));
+    // The reference implementation strips one trailing slash so
+    // `https://example.com/` and `https://example.com` build the same file.
+    let base_url = args.base_url.trim_end_matches('/').to_string();
+    let options = multidoc::MultiDocOptions {
+        config,
+        sources,
+        output: args.output.clone(),
+        base_url,
+        theme_path,
+        preset: args.preset.clone(),
+        site_config: args.site_config.clone(),
+        no_critical_fonts: args.no_critical_fonts,
+        force: args.force,
+        git_dates: !args.no_git,
+    };
+
+    if args.jobs > 1 {
+        eprintln!("提示: --jobs 目前按顺序执行，以保证产物确定性");
+    }
+
+    match multidoc::build(&options) {
+        Ok(report) => {
+            for diagnostic in &report.diagnostics {
+                eprintln!("{diagnostic}");
+            }
+            println!("books: {}", report.books);
+            println!("pages: {}", report.pages);
+            println!("unlisted pages: {}", report.unlisted);
+            println!("static files: {}", report.static_files);
+            if report.case_fixes > 0 {
+                println!("case-insensitive links: {}", report.case_fixes);
+            }
+            if report.critical_fonts_skipped {
+                println!("critical fonts: skipped (字体子集化未移植，保留 critical_text)");
+            }
+            println!("wrote: {}", args.output.display());
+
+            if let Some(reference) = &args.parity {
+                let rules = multidoc::Normalizers {
+                    normalize_eol: args.parity_eol,
+                };
+                let parity = multidoc::compare_trees(reference, &report.output, &rules)?;
+                println!("{}", parity.summary());
+                let mut unexpected: Vec<_> = parity.unexpected().collect();
+                unexpected.sort_by(|left, right| left.path.cmp(&right.path));
+                for diff in unexpected.iter().take(20) {
+                    println!(
+                        "diff: {} {:?} reference={} actual={}",
+                        diff.path,
+                        diff.kind,
+                        diff.reference_sha256.as_deref().unwrap_or("-"),
+                        diff.actual_sha256.as_deref().unwrap_or("-")
+                    );
+                }
+                if !parity.is_clean() {
+                    println!("parity: FAILED ({} unexpected)", unexpected.len());
+                    return Ok(1);
+                }
+                println!("parity: ok");
+            }
+            Ok(0)
+        }
+        Err(multidoc::MultiDocError::OutputNotEmpty(path)) => {
+            usage(format!("输出目录非空，必须显式 --force: {path}"))
+        }
+        Err(multidoc::MultiDocError::UnsafeOutput(path)) => {
+            unsafe_usage(format!("拒绝删除不安全的输出目录: {path}"))
+        }
+        Err(multidoc::MultiDocError::ThemeSource(path)) => {
+            unsafe_usage(format!("拒绝删除主题源目录: {path}"))
+        }
+        Err(error) => {
+            eprintln!("error: {error:#}");
+            Ok(1)
+        }
+    }
+}
+
 /// One language parsed from `LANGS.md` + `<dir>/SUMMARY.md`.
 struct ParsedLanguage {
     spec: LangSpec,
@@ -787,6 +974,7 @@ fn build_options<'a>(
         asset_mode: args.assets.into(),
         html_mode: args.html.into(),
         force: args.force,
+        include_license_files: false,
     }
 }
 
