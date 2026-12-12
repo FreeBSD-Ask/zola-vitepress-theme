@@ -13,6 +13,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { normalizeAnchors } from "./lib/content-fixes";
+import { loadFontSubsets, pagePreloadSubsets, renderedMarkdownText, subsetsForText } from "./lib/font-subsets";
 
 const root = path.dirname(path.dirname(Bun.fileURLToPath(import.meta.url)));
 const work = path.join(root, ".cache", "theme-tests");
@@ -63,6 +64,23 @@ function build(site: string) {
   check(`build ${site}`, result.code === 0, result.err.trim());
   return result;
 }
+
+/* -------------------------------------------------------------------------
+ * Fixture-less checks: mapping first-screen text to vendored font subsets.
+ * ---------------------------------------------------------------------- */
+const fontCss = path.join(root, "static", "css", "fonts.css");
+const fontSubsets = loadFontSubsets(fontCss);
+check("font subsets: @font-face table parsed", fontSubsets.length >= 259, String(fontSubsets.length));
+check("font subsets: fullwidth question mark maps to 256", subsetsForText("？", fontSubsets).includes(256));
+check("font subsets: 伯 maps to 6", subsetsForText("伯", fontSubsets).includes(6));
+check(
+  "font subsets: default preloads are not repeated per page",
+  !pagePreloadSubsets(fontCss, "？").includes(256),
+);
+check(
+  "font subsets: fenced code is ignored",
+  subsetsForText(renderedMarkdownText("```\n伯？\n```"), fontSubsets).length === 0,
+);
 
 function page(site: string, rel: string) {
   return fs.existsSync(path.join(work, site, "public", rel))
@@ -1022,8 +1040,9 @@ check(
  * Fixture: converter path/scheme guards.
  * ----------------------------------------------------------------------- */
 const conv = "conv";
-write(conv, "src/SUMMARY.md", "# Test\n\n* [Home](README.md)\n* [Bad](javascript:alert(1))\n");
+write(conv, "src/SUMMARY.md", "# Test\n\n* [Home](README.md)\n* [中文](zh.md)\n* [Bad](javascript:alert(1))\n");
 write(conv, "src/README.md", "# Test\u200b\n\n[bad](javascript:alert(1))\n\n[good](https://example.com)\n");
+write(conv, "src/zh.md", "# 中文标题？\n\n伯克利与全角标点：测试。\n");
 write(conv, "src/logo.svg", '<svg xmlns="http://www.w3.org/2000/svg"/>\n');
 write(conv, "src/favicon.ico", "ICO\n");
 const convOut = path.join(work, conv, "out");
@@ -1051,6 +1070,14 @@ const convIndex = fs.existsSync(path.join(convOut, "content", "_index.md"))
 check("converter drops javascript: links", !convIndex.includes("javascript:") && convIndex.includes("](#"));
 check("converter strips zero-width spaces from headings", !convIndex.includes("\u200b"));
 check("converter keeps safe external links", convIndex.includes("https://example.com"));
+const convZh = fs.existsSync(path.join(convOut, "content", "zh.md"))
+  ? fs.readFileSync(path.join(convOut, "content", "zh.md"), "utf8")
+  : "";
+check(
+  "converter writes per-page font preloads",
+  convZh.includes("font_preload = [6, 27]"),
+  convZh.split("\n").filter((line) => line.includes("font_preload")).join(" | ") || "missing",
+);
 check(
   "converter copies root-level brand assets",
   fs.existsSync(path.join(convOut, "static", "logo.svg")) &&

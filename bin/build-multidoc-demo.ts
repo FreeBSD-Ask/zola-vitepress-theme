@@ -26,6 +26,7 @@ import {
   stripZeroWidth,
   walkFiles,
 } from "./lib/content-fixes";
+import { DEFAULT_PRELOAD, firstScreenText, loadFontSubsets, pagePreloadSubsets, renderedMarkdownText, subsetsForText } from "./lib/font-subsets";
 
 type DocSpec = {
   slug: string;
@@ -466,6 +467,10 @@ function writeSiteFiles(options: {
   const home = (
     site.home || `# ${site.title}\n\n这里汇总以下文档：\n\n{{docs}}\n`
   ).replace("{{docs}}", docList);
+  const homePreload = pagePreloadSubsets(
+    path.join(themeRoot, "static", "css", "fonts.css"),
+    firstScreenText({ title: site.title, body: home, headings: [], sidebar: [] }),
+  );
   const docMenuItems = docs
     .map(
       (doc) =>
@@ -524,7 +529,7 @@ function writeSiteFiles(options: {
 title = ${escapeToml(site.title)}
 sort_by = "weight"
 template = "index.html"
-+++
+${homePreload.length ? `[extra]\nfont_preload = [${homePreload.join(", ")}]\n` : ""}+++
 ${home.trim()}
 `,
   );
@@ -661,6 +666,22 @@ async function main() {
   const workRoot = path.join(output, ".build");
   ensureDir(workRoot);
 
+  // 顶栏的站点名、第二行分类名与书目标题在每一页都可见；把它们的子集并进
+  // 每页的预加载列表，避免这些固定文案在首屏单独回退。界面文案（搜索、
+  // 目录、主题等）不来自文档，单独列一份。
+  const chromeText = [
+    site.title,
+    site.site_title,
+    site.nav_docs_title,
+    ...docs.flatMap((doc) => [doc.title, doc.group || ""]),
+    ...site.nav_extra.map((item) => item.text),
+    "搜索 目录 本页目录 主题 浅色 深色 跟随系统 复制 已复制 上一页 下一页 编辑此页 最后修改于",
+  ].join(" ");
+  const chromeSubsets = subsetsForText(
+    renderedMarkdownText(chromeText),
+    loadFontSubsets(path.join(themeRoot, "static", "css", "fonts.css")),
+  ).filter((index) => !DEFAULT_PRELOAD.includes(index));
+
   try {
     for (const doc of docs) {
       const source = path.join(sources, doc.dir);
@@ -687,6 +708,8 @@ async function main() {
         preset,
         "--theme-path",
         themeRoot,
+        "--font-preload-extra",
+        chromeSubsets.join(","),
       ];
       if (doc.assets) command.push("--assets", doc.assets);
       const proc = Bun.spawn(["bun", ...command], {

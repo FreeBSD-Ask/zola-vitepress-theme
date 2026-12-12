@@ -66,8 +66,24 @@
     "fonts/lxgw-wenkai-gb-screen/256.woff2"
   ] %}
   {% set font_preload = config.extra.font_preload | default(value=font_preload_default) %}
+  {# 站点级补充（分类导航等固定文案）与转换器写入每页 front matter 的
+     `font_preload`（该页首屏用到的子集）都追加在默认列表之后。重复的链接
+     由浏览器的 preload 缓存合并，不会重复下载。 #}
+  {% set font_preload_extra = config.extra.font_preload_extra | default(value=[]) %}
+  {% set page_font_preload = [] %}
+  {% if page is defined and page.extra is defined and page.extra.font_preload is defined %}
+  {% set_global page_font_preload = page.extra.font_preload %}
+  {% elif section is defined and section.extra is defined and section.extra.font_preload is defined %}
+  {% set_global page_font_preload = section.extra.font_preload %}
+  {% endif %}
   {% for font in font_preload %}
   <link rel="preload" href="{{ get_url(path=font) }}" as="font" type="font/woff2" crossorigin="anonymous">
+  {% endfor %}
+  {% for index in font_preload_extra %}
+  <link rel="preload" href="{{ get_url(path='fonts/lxgw-wenkai-gb-screen/' ~ index ~ '.woff2') }}" as="font" type="font/woff2" crossorigin="anonymous">
+  {% endfor %}
+  {% for index in page_font_preload %}
+  <link rel="preload" href="{{ get_url(path='fonts/lxgw-wenkai-gb-screen/' ~ index ~ '.woff2') }}" as="font" type="font/woff2" crossorigin="anonymous">
   {% endfor %}
   <link rel="stylesheet" href="{{ get_url(path='css/fonts.css', cachebust=true) }}" {% if integrity_enabled %}integrity="sha384-{{ get_hash(path='css/fonts.css', sha_type=384, base64=true) }}" crossorigin="anonymous"{% endif %}>
   <link rel="stylesheet" href="{{ get_url(path='main.css', cachebust=true) }}" {% if integrity_enabled %}integrity="sha384-{{ get_hash(path='main.css', sha_type=384, base64=true) }}" crossorigin="anonymous"{% endif %}>

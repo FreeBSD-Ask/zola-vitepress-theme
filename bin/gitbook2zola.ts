@@ -21,6 +21,7 @@
 
 import fs from "node:fs";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { GENERATED_BUILD_SH } from "./lib/build-script";
 import {
   fixFencedCodeBlocks,
@@ -29,6 +30,7 @@ import {
   softenEmptyLinks,
   stripZeroWidth,
 } from "./lib/content-fixes";
+import { firstScreenText, pagePreloadSubsets } from "./lib/font-subsets";
 
 type NavItem = {
   title: string;
@@ -471,6 +473,10 @@ class Converter {
   themeName: string;
   themePath?: string;
   preset: Record<string, any>;
+  /** Site-wide subsets (section-nav labels) added to every page. */
+  fontPreloadExtra: number[] = [];
+  /** Vendored @font-face table used to map first-screen text to subsets. */
+  fontCssPath = "";
   copiedAssets = new Set<string>();
   warnings: string[] = [];
   pages = new Map<string, PageRecord>();
@@ -498,6 +504,7 @@ class Converter {
     assetMode: "all" | "referenced";
     useGit: boolean;
     preset: Record<string, any>;
+    fontPreloadExtra?: number[];
   }) {
     this.source = path.resolve(options.source);
     this.output = path.resolve(options.output);
@@ -509,6 +516,10 @@ class Converter {
     this.assetMode = options.assetMode;
     this.useGit = options.useGit;
     this.preset = options.preset;
+    this.fontPreloadExtra = options.fontPreloadExtra ?? [];
+    // The vendored @font-face table is shipped by this theme, not by the book.
+    const themeRoot = this.themePath ?? path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+    this.fontCssPath = path.join(themeRoot, "static", "css", "fonts.css");
   }
 
   /** Language code of the book's default language (file names carry it). */
@@ -871,6 +882,9 @@ class Converter {
   }
 
   writePages() {
+    // The sidebar renders the whole book, but only its first entries are in
+    // the initial viewport. Those titles seed the per-page font preloads.
+    const sidebarTitles = this.orderedPages.slice(0, 20).map((record) => record.title);
     for (const record of this.pages.values()) {
       const physical = record.physicalRel || record.contentRel;
       const absOut = resolveInside(this.contentDir, physical);
@@ -882,12 +896,23 @@ class Converter {
       const depth = urlDepth(physical);
       const rewritten = this.rewriteMarkdown(raw, record.sourceRel, depth);
       const numbered = rewriteHeadings(rewritten);
-      const front = this.frontMatter(record);
+      const headings = [...numbered.matchAll(/^#{1,6}\s+(.+)$/gm)].map((match) => match[1]);
+      const preload = this.pageFontPreload(record, numbered, headings, sidebarTitles);
+      const front = this.frontMatter(record, preload);
       fs.writeFileSync(absOut, `${front}\n${numbered.trimStart()}`);
     }
   }
 
-  frontMatter(record: PageRecord) {
+  /** Subsets needed by the page's first screen, minus the theme defaults. */
+  pageFontPreload(record: PageRecord, body: string, headings: string[], sidebar: string[]) {
+    if (!this.fontCssPath) return [];
+    const text = firstScreenText({ title: record.title, body, headings, sidebar });
+    const subsets = pagePreloadSubsets(this.fontCssPath, text);
+    const extra = this.fontPreloadExtra.filter((index) => Number.isInteger(index) && index >= 0);
+    return [...new Set([...subsets, ...extra])].sort((a, b) => a - b);
+  }
+
+  frontMatter(record: PageRecord, fontPreload: number[] = []) {
     const isSection = /(^|\/)_index(\.[\w-]+)?\.md$/.test(record.physicalRel || record.contentRel);
     const isRoot = /^_index(\.[\w-]+)?\.md$/.test(record.physicalRel || record.contentRel);
     const lines: string[] = ["+++"];
@@ -926,6 +951,7 @@ class Converter {
     if (item.next) {
       lines.push(`next = { title = ${escapeToml(item.next.title)}, path = ${escapeToml(item.next.path)} }`);
     }
+    if (fontPreload.length) lines.push(`font_preload = [${fontPreload.join(", ")}]`);
     lines.push("+++");
     return lines.join("\n");
   }
@@ -1683,7 +1709,11 @@ async function main() {
     themePath: themePath || undefined,
     assetMode: args.assets === "referenced" ? "referenced" : "all",
     useGit: !args["no-git"],
-    preset
+    preset,
+    fontPreloadExtra: String(args["font-preload-extra"] || "")
+      .split(",")
+      .map((value) => Number.parseInt(value.trim(), 10))
+      .filter((value) => Number.isInteger(value) && value >= 0),
   });
   converter.run();
 
