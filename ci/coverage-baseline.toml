@@ -1,0 +1,129 @@
+# 行覆盖率基线（`cargo llvm-cov --workspace`）。
+# 键是相对 `tools/crates/` 的路径；由 `cargo xtask coverage-gate --update` 生成。
+# 只允许上调：覆盖率回退时门会失败，不要为了让门变绿而下调数值。
+
+[workspace]
+lines = 66.33
+
+[files."gitbook2zola-core/src/assets.rs"]
+lines = 21.47
+
+[files."gitbook2zola-core/src/build.rs"]
+lines = 15.59
+
+[files."gitbook2zola-core/src/content_fixes.rs"]
+lines = 90.33
+
+[files."gitbook2zola-core/src/diagnostic.rs"]
+lines = 100.00
+
+[files."gitbook2zola-core/src/font_preload.rs"]
+lines = 95.63
+
+[files."gitbook2zola-core/src/json.rs"]
+lines = 97.83
+
+[files."gitbook2zola-core/src/langs.rs"]
+lines = 92.12
+
+[files."gitbook2zola-core/src/lib.rs"]
+lines = 38.46
+
+[files."gitbook2zola-core/src/markdown.rs"]
+lines = 84.91
+
+[files."gitbook2zola-core/src/multidoc/book.rs"]
+lines = 81.94
+
+[files."gitbook2zola-core/src/multidoc/docs.rs"]
+lines = 87.68
+
+[files."gitbook2zola-core/src/multidoc/emit.rs"]
+lines = 97.03
+
+[files."gitbook2zola-core/src/multidoc/mod.rs"]
+lines = 18.50
+
+[files."gitbook2zola-core/src/multidoc/nav.rs"]
+lines = 99.51
+
+[files."gitbook2zola-core/src/multidoc/parity.rs"]
+lines = 92.73
+
+[files."gitbook2zola-core/src/multidoc/rewrite.rs"]
+lines = 82.60
+
+[files."gitbook2zola-core/src/multidoc/site.rs"]
+lines = 94.06
+
+[files."gitbook2zola-core/src/parse.rs"]
+lines = 99.71
+
+[files."gitbook2zola-core/src/resolve.rs"]
+lines = 91.24
+
+[files."gitbook2zola/src/main.rs"]
+lines = 0.00
+
+[files."xtask/src/build_site.rs"]
+lines = 81.25
+
+[files."xtask/src/check.rs"]
+lines = 100.00
+
+[files."xtask/src/fetch.rs"]
+lines = 78.03
+
+[files."xtask/src/fonts.rs"]
+lines = 62.50
+
+[files."xtask/src/icons.rs"]
+lines = 68.42
+
+[files."xtask/src/integrity.rs"]
+lines = 96.84
+
+[files."xtask/src/js.rs"]
+lines = 100.00
+
+[files."xtask/src/main.rs"]
+lines = 0.00
+
+[files."xtask/src/paths.rs"]
+lines = 65.59
+
+[files."xtask/src/ui_strings.rs"]
+lines = 86.93
+
+[files."xtask/src/vendor_css.rs"]
+lines = 52.44
+
+[files."zola-sep-audit/src/config.rs"]
+lines = 91.18
+
+[files."zola-sep-audit/src/css.rs"]
+lines = 95.21
+
+[files."zola-sep-audit/src/html.rs"]
+lines = 88.93
+
+[files."zola-sep-audit/src/lines.rs"]
+lines = 100.00
+
+[files."zola-sep-audit/src/main.rs"]
+lines = 44.90
+
+[files."zola-sep-audit/src/refs.rs"]
+lines = 98.93
+
+[files."zola-sep-audit/src/report.rs"]
+lines = 86.42
+
+[files."zola-sep-audit/src/strict.rs"]
+lines = 97.90
+
+[files."zola-sep-audit/src/walk.rs"]
+lines = 95.77
+
+[files."zola-toc/src/lib.rs"]
+lines = 90.91

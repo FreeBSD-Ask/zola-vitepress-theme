@@ -1,0 +1,60 @@
+# 允许出现脚本运行时依赖字样的文件清单（逐行精确匹配，排序后比较）。
+#
+# 规则：**只减不增**。这个列表是 S5「彻底去除脚本运行时依赖」的进度条——
+# 删掉一个运行时依赖时，必须同时删掉这里的对应行，门禁才算真的往前走。
+# 任何新增条目都需要维护者显式执行 `cargo xtask guard --write-whitelist` 并
+# review diff，因此普通提交无法悄悄把运行时依赖加回来。
+#
+# 精确命中的词：bun / node / npm / npx / python / python3 / pip / fonttools /
+# playwright（大小写不敏感、按词边界匹配；二进制文件与 >4 MiB 的文件不参与扫描）。
+#
+# 豁免：
+#   * static/js/  主题运行时资源（MathJax 等第三方 bundle），不参与词扫描；
+#   * 本文件自身不参与扫描（否则它列出的路径会把自己也带进来）。
+#
+# 由 `cargo xtask guard --write-whitelist` 生成；手改会被 --check 判为漂移。
+.github/CODEOWNERS
+.github/ISSUE_TEMPLATE/bug_report.yml
+.github/ISSUE_TEMPLATE/feature_request.yml
+.github/dependabot.yml
+.github/pull_request_template.md
+.github/workflows/ci.yml
+.github/workflows/pages.yml
+.gitignore
+AGENTS.md
+CHANGELOG.md
+CONTRIBUTING.md
+README.md
+THIRD-PARTY-NOTICES.md
+bin/audit-build.ts
+bin/build-fonts.ts
+bin/build-icons.ts
+bin/build-multidoc-demo.ts
+bin/check-ui-strings.ts
+bin/flamegraph.mjs
+bin/gitbook2zola.ts
+bin/lib/build-script.ts
+bin/lib/content-fixes.ts
+bin/lib/critical-fonts.py
+bin/lib/critical-fonts.ts
+bin/lib/font-subsets.ts
+bin/profile-runtime.mjs
+bin/sync-vendor-css.ts
+bin/test-theme.ts
+build.ts
+bun.lock
+content/guide/configuration.md
+content/guide/getting-started.md
+content/guide/gitbook.md
+docs/contracts/gitbook.md
+docs/contracts/no-node.md
+docs/performance/runtime-2026-12-10.md
+docs/upgrade-playbook.md
+package.json
+sass/vendor/_search.scss
+tools/crates/gitbook2zola-core/src/markdown.rs
+tools/crates/gitbook2zola-core/src/multidoc/book.rs
+tools/crates/gitbook2zola-core/src/multidoc/rewrite.rs
+tools/crates/gitbook2zola-core/src/parse.rs
+tools/crates/gitbook2zola-core/src/resolve.rs
+tools/crates/xtask/src/guard.rs

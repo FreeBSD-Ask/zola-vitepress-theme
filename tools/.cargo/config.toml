@@ -1,0 +1,6 @@
+# 让 `cargo xtask <cmd>` 直接可用（等价于 `cargo run -p xtask -- <cmd>`）。
+#
+# 只做别名，不放任何与平台相关的配置：链接器 / 镜像源等仍由机器级
+# `~/.cargo/config.toml` 提供，cargo 会按键合并，这里的文件不会覆盖它们。
+[alias]
+xtask = "run --package xtask --"

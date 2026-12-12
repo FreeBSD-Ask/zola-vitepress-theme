@@ -24,8 +24,10 @@
 
 mod build_site;
 mod check;
+mod coverage;
 mod fetch;
 mod fonts;
+mod guard;
 mod icons;
 mod integrity;
 mod js;
@@ -84,6 +86,33 @@ enum Command {
     CheckUiStrings,
     /// 构建演示站点：zola build → feed.rss → pagefind。
     Build,
+    /// 防止 Node/Bun/Python 回潮的仓库门。
+    Guard {
+        /// 跑全部五项检查；任一失败退出 1。
+        #[arg(long)]
+        check: bool,
+        /// 三条篡改负例：证明 --check 真的会拦住回潮（结束后逐字节复原）。
+        #[arg(long = "self-test")]
+        self_test: bool,
+        /// 按当前实际命中重写白名单（仅维护者显式调用）。
+        #[arg(long = "write-whitelist")]
+        write_whitelist: bool,
+    },
+    /// 行覆盖率回退门（读 `cargo llvm-cov --lcov` 的产物）。
+    CoverageGate {
+        /// lcov 文件路径。
+        #[arg(long, value_name = "PATH")]
+        lcov: PathBuf,
+        /// 基线文件；默认 `ci/coverage-baseline.toml`。
+        #[arg(long, value_name = "PATH", default_value = coverage::DEFAULT_BASELINE)]
+        baseline: PathBuf,
+        /// 允许的抖动（百分点）。
+        #[arg(long, value_name = "PP", default_value_t = 0.5)]
+        tolerance: f64,
+        /// 用当前实测值重写基线（仅维护者显式调用，CI 永不调用）。
+        #[arg(long)]
+        update: bool,
+    },
 }
 
 fn main() -> ExitCode {
@@ -122,5 +151,28 @@ fn dispatch(cli: Cli) -> Result<i32> {
         Command::BuildFonts { check } => fonts::run(&repo, check),
         Command::CheckUiStrings => ui_strings::run(&repo),
         Command::Build => build_site::run(&repo),
+        Command::Guard {
+            check,
+            self_test,
+            write_whitelist,
+        } => {
+            let mode = match (check, self_test, write_whitelist) {
+                (true, false, false) => guard::Mode::Check,
+                (false, true, false) => guard::Mode::SelfTest,
+                (false, false, true) => guard::Mode::WriteWhitelist,
+                _ => {
+                    anyhow::bail!(
+                        "guard 需要且只需要一个动作：--check、--self-test 或 --write-whitelist"
+                    )
+                }
+            };
+            guard::run(&repo, mode)
+        }
+        Command::CoverageGate {
+            lcov,
+            baseline,
+            tolerance,
+            update,
+        } => coverage::run(&repo, &lcov, &baseline, tolerance, update),
     }
 }

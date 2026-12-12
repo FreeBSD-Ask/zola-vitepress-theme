@@ -5,6 +5,7 @@ members = [
     "crates/gitbook2zola-core",
     "crates/gitbook2zola",
     "crates/xtask",
+    "crates/zola-sep-audit",
 ]
 
 [workspace.package]
@@ -35,6 +36,8 @@ thiserror = "2"
 toml = "1.2"
 unicode-normalization = "0.1"
 ureq = { version = "3.6", default-features = false, features = ["gzip", "rustls-no-provider", "rustls-webpki-roots"] }
+# WHATWG URL 解析（同源判定、pathname 提取）。gitbook2zola-core 已经间接依赖它。
+url = "2"
 walkdir = "2"
 zola-toc = { path = "crates/zola-toc" }
 

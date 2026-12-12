@@ -1,0 +1,343 @@
+//! `zola-sep-audit` — Zola 构建产物审计（替代 `bin/audit-build.ts`）。
+//!
+//! ```text
+//! zola-sep-audit [SITE] [--config=PATH] [--json PATH] [--strict]
+//! ```
+//!
+//! 默认审计 `public/`，读 `zola.toml`。退出码：0 通过，1 有失败项（或产物不可审计）。
+//!
+//! # 规则映射：`bin/audit-build.ts` → 本 crate
+//!
+//! "等价优先"：失败项集合、退出码、人类可读输出文案与原实现一致，新增的
+//! `--json`／`--strict` 只做**附加**，不改变默认行为。
+//!
+//! | TS 里的位置 | 判定 | Rust 位置 | 规则编号 |
+//! |---|---|---|---|
+//! | `readConfig()` | `base_url` / `integrity` / `analytics_google` 三条正则 + `[extra]` 切片 | [`config::parse`](crate::config::parse) | `config/invalid-base-url` |
+//! | `walk()` | 收集 `.html` / `.css` | [`walk::collect`](crate::walk::collect) | `site/no-html` |
+//! | `existsExact()` / `insideSite()` / `entriesOf()` | 逐段大小写精确、拒绝 `..` 越界 | [`refs::SiteFs::exists_exact`](crate::refs::SiteFs::exists_exact) | `css/path-escape` |
+//! | `resolveLocal()` | 绝对/相对 → `[p, p/index.html, p.html]` 候选 | [`refs::Resolver::resolve`](crate::refs::Resolver::resolve) | `link/missing-target`、`asset/missing-file` |
+//! | `split()`（`#`→`?`→scheme） | 引用拆分 | [`refs::split_ref`](crate::refs::split_ref) | — |
+//! | `decodeURIComponent` + try/catch | 解码失败退回原文 | [`refs::decode_uri_component`](crate::refs::decode_uri_component) | — |
+//! | `isUnsafeScheme()` | 先删 `U+0000..U+0020` 再判前缀 | [`refs::is_unsafe_scheme`](crate::refs::is_unsafe_scheme) | `link/unsafe-scheme`、`asset/unsafe-scheme` |
+//! | `/h[1-6]\b/gi` + h1 计数 + 跳级 | 标题 | [`html::HtmlAudit::check_headings`](crate::html::HtmlAudit) | `html/heading-count`、`html/heading-order` |
+//! | `\sid\s*=\s*"..."` | id 重复 | [`html::HtmlAudit::check_duplicate_ids`](crate::html::HtmlAudit) | `html/duplicate-id` |
+//! | `<a>` 分支（锚点/协议/存在性） | 链接 | [`html::HtmlAudit`]（`check_anchor`） | `link/*` |
+//! | 资源标签分支（外联/媒体/alt/SRI/锚点） | 资源 | [`html::HtmlAudit`]（`check_asset`） | `asset/*` |
+//! | `url(...)` / `@import` 两条正则 | CSS 引用 | [`css::scan`](crate::css::scan)、[`css::CssAudit`] | `css/*` |
+//! | 末尾 `errors` 汇总与退出码 | 输出 | [`report::Report`](crate::report::Report) | — |
+//! | ——（新增，默认关闭） | `--strict` 三条规范规则 | [`strict::check`](crate::strict::check) | `html/doctype-first`、`html/no-empty-class`、`html/line-endings` |
+//!
+//! # 与 TS 版的两处差异（都是"更严格地正确"，不是放宽）
+//!
+//! 1. **CSS 扫描器**：TS 用正则，会把 `/* url(a) */` 这类注释内容也算引用、也会在
+//!    `url("a\)b.png")` 的转义括号处截断。这里改成按 CSS 词法扫描（跳过注释、正确处理
+//!    引号与转义），合法 CSS 上结果集与 TS 一致。
+//! 2. **遍历顺序**：TS 依赖 `readdirSync` 的 OS 顺序；这里显式排序，保证问题顺序与
+//!    `--json` 输出在任意平台上可复现（问题**集合**不受影响）。
+//!
+//! # 性能
+//!
+//! **审计必须用 release 运行**（`cargo run --release -p zola-sep-audit -- …`）；
+//! debug 构建只用于调试单条规则。实测（3372 页 / 1.1 GB 产物）：
+//!
+//! | 构建 | 耗时 | 峰值 RSS |
+//! |---|---|---|
+//! | release | 13.6 s | 18.2 MB |
+//! | debug | 4 分 39 秒 | —— |
+//!
+//! 差 20 倍的原因是瓶颈在 `regex` 的扫描循环，debug 下没有优化。内存与语料规模无关：
+//! 逐页读取、逐页丢弃，只保留 id 缓存（跨页锚点要用）。
+
+mod config;
+mod css;
+mod html;
+mod lines;
+mod refs;
+mod report;
+mod strict;
+mod walk;
+
+use std::path::{Path, PathBuf};
+use std::process::ExitCode;
+
+use anyhow::{Context, Result};
+use clap::Parser;
+use url::Url;
+
+use crate::config::Config;
+use crate::html::HtmlAudit;
+use crate::refs::SiteFs;
+use crate::report::{count_by_rule, rule, Issue, Report};
+
+/// 命令行接口。
+#[derive(Debug, Parser)]
+#[command(
+    name = "zola-sep-audit",
+    version,
+    about = "Zola 构建产物审计：自包含性、可解析性、锚点/alt/SRI",
+    disable_help_subcommand = true
+)]
+struct Cli {
+    /// 要审计的站点目录（默认 public）。
+    #[arg(value_name = "SITE", default_value = "public")]
+    site: PathBuf,
+
+    /// 读取的 Zola 配置（默认 zola.toml）。
+    #[arg(long, value_name = "PATH", default_value = "zola.toml")]
+    config: PathBuf,
+
+    /// 把机器可读报告写到该路径（JSON，2 空格缩进）。
+    #[arg(long, value_name = "PATH")]
+    json: Option<PathBuf>,
+
+    /// 启用规范规则（doctype-first / no-empty-class / line-endings）。
+    #[arg(long)]
+    strict: bool,
+}
+
+fn main() -> ExitCode {
+    let cli = Cli::parse();
+    match run(&cli) {
+        Ok(code) => ExitCode::from(code),
+        Err(err) => {
+            eprintln!("error: {err:#}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn run(cli: &Cli) -> Result<u8> {
+    let site_dir = absolute(&cli.site)?;
+    let config_path = absolute(&cli.config)?;
+
+    let mut report = base_report(cli, &site_dir, &config_path);
+    let config = config::load(&config_path)?;
+    report.base_url = config.base_url.clone();
+
+    let Some(base) = parse_base(&config, &mut report) else {
+        emit_json(cli, &report)?;
+        eprintln!("zola.toml 的 base_url 无法解析：{}", config.base_url);
+        return Ok(1);
+    };
+    report.base_path = base.path().to_string();
+
+    let files = walk::collect(&site_dir)?;
+    report.pages = files.html.len();
+    report.stylesheets = files.css.len();
+    if files.html.is_empty() {
+        report.issues.push(Issue::new(
+            rule::SITE_NO_HTML,
+            ".",
+            None,
+            format!("没有在 {} 找到 HTML，请先构建站点", site_dir.display()),
+        ));
+        emit_json(cli, &report)?;
+        eprintln!("没有在 {} 找到 HTML，请先构建站点", site_dir.display());
+        return Ok(1);
+    }
+
+    let site = SiteFs::new(site_dir.clone());
+
+    let mut html_audit = HtmlAudit::new(&site, &base, &config);
+    for page in &files.html {
+        let html = read_page(&page.path)?;
+        html_audit.scan(page, &html);
+        if cli.strict {
+            html_audit.issues.extend(strict_check(&page.label(), &html));
+        }
+    }
+    report.asset_refs = html_audit.asset_refs;
+    report.external_media = html_audit.external_media.len();
+    report.issues.extend(html_audit.issues);
+
+    let mut css_audit = css::CssAudit::new(&site, &base);
+    for page in &files.css {
+        let css = read_page(&page.path)?;
+        css_audit.scan_file(page, &css);
+    }
+    report.issues.extend(css_audit.issues);
+
+    report.by_rule = count_by_rule(&report.issues);
+    emit_json(cli, &report)?;
+
+    if report.error_count() > 0 {
+        eprintln!("构建产物审计失败，共 {} 项：", report.error_count());
+        for issue in report.issues.iter().take(100) {
+            eprintln!("  - {}", issue.to_line());
+        }
+        if report.error_count() > 100 {
+            eprintln!("  ……另有 {} 项", report.error_count() - 100);
+        }
+        return Ok(1);
+    }
+
+    println!("{}", report.success_line());
+    if report.external_media > 0 {
+        println!("{}", report.media_line());
+    }
+    Ok(0)
+}
+
+fn strict_check(label: &str, html: &str) -> Vec<Issue> {
+    strict::check(label, html)
+}
+
+/// 报告骨架（尚未审计时也保证字段齐全、可序列化）。
+///
+/// `site` / `config` 记录**命令行给出的原样路径**而不是展开后的绝对路径：JSON 报告
+/// 要能跨机器、跨检出目录做 diff，绝对路径会让每次比较都不同。
+fn base_report(cli: &Cli, _site_dir: &Path, _config_path: &Path) -> Report {
+    Report {
+        site: cli.site.display().to_string(),
+        config: cli.config.display().to_string(),
+        base_url: String::new(),
+        base_path: String::new(),
+        integrity: true,
+        allow_ga: false,
+        strict: cli.strict,
+        pages: 0,
+        stylesheets: 0,
+        asset_refs: 0,
+        external_media: 0,
+        by_rule: Default::default(),
+        issues: Vec::new(),
+    }
+}
+
+/// 复刻 `new URL(baseUrl.endsWith("/") ? baseUrl : baseUrl + "/")`。
+fn parse_base(config: &Config, report: &mut Report) -> Option<Url> {
+    let candidate = if config.base_url.ends_with('/') {
+        config.base_url.clone()
+    } else {
+        format!("{}/", config.base_url)
+    };
+    report.integrity = config.integrity;
+    report.allow_ga = config.allow_ga;
+    match Url::parse(&candidate) {
+        Ok(url) => Some(url),
+        Err(_) => {
+            report.issues.push(Issue::new(
+                rule::CONFIG_BASE_URL,
+                "zola.toml",
+                None,
+                format!("base_url 无法解析：{}", config.base_url),
+            ));
+            report.by_rule = count_by_rule(&report.issues);
+            None
+        }
+    }
+}
+
+fn emit_json(cli: &Cli, report: &Report) -> Result<()> {
+    let Some(path) = cli.json.as_ref() else {
+        return Ok(());
+    };
+    let json = report
+        .to_json()
+        .context("无法序列化审计报告（这属于实现缺陷）")?;
+    if let Some(parent) = path.parent() {
+        if !parent.as_os_str().is_empty() {
+            std::fs::create_dir_all(parent)
+                .with_context(|| format!("无法创建 {}", parent.display()))?;
+        }
+    }
+    std::fs::write(path, json.as_bytes()).with_context(|| format!("无法写入 {}", path.display()))
+}
+
+/// 读取页面/样式表源码，非法 UTF-8 按替换字符处理（对齐 `readFileSync(…, "utf8")`）。
+fn read_page(path: &Path) -> Result<String> {
+    let bytes = std::fs::read(path).with_context(|| format!("无法读取 {}", path.display()))?;
+    Ok(String::from_utf8_lossy(&bytes).into_owned())
+}
+
+/// `path.resolve()` 的等价：相对当前目录展开成绝对路径（不做符号链接解析）。
+fn absolute(path: &Path) -> Result<PathBuf> {
+    if path.is_absolute() {
+        return Ok(path.to_path_buf());
+    }
+    let cwd = std::env::current_dir().context("无法取得当前工作目录")?;
+    Ok(cwd.join(path))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn absolute_keeps_absolute_paths() {
+        let path = if cfg!(windows) {
+            Path::new("C:\\site\\public")
+        } else {
+            Path::new("/site/public")
+        };
+        assert_eq!(absolute(path).expect("ok"), path);
+    }
+
+    #[test]
+    fn absolute_joins_relative_paths_onto_the_cwd() {
+        let resolved = absolute(Path::new("public")).expect("ok");
+        assert!(resolved.is_absolute());
+        assert!(resolved.ends_with("public"));
+    }
+
+    #[test]
+    fn base_url_error_is_reported_as_an_issue() {
+        let mut report = Report {
+            site: "public".to_string(),
+            config: "zola.toml".to_string(),
+            base_url: String::new(),
+            base_path: String::new(),
+            integrity: true,
+            allow_ga: false,
+            strict: false,
+            pages: 0,
+            stylesheets: 0,
+            asset_refs: 0,
+            external_media: 0,
+            by_rule: Default::default(),
+            issues: Vec::new(),
+        };
+        let config = Config {
+            base_url: "not a url".to_string(),
+            integrity: false,
+            allow_ga: true,
+        };
+        assert!(parse_base(&config, &mut report).is_none());
+        assert_eq!(report.issues.len(), 1);
+        assert_eq!(report.issues[0].rule, rule::CONFIG_BASE_URL);
+        assert!(!report.integrity);
+        assert!(report.allow_ga);
+    }
+
+    #[test]
+    fn trailing_slash_is_added_before_parsing() {
+        let mut report = base_report_for_test();
+        let config = Config {
+            base_url: "http://localhost:1111".to_string(),
+            integrity: true,
+            allow_ga: false,
+        };
+        let url = parse_base(&config, &mut report).expect("可解析");
+        assert_eq!(url.path(), "/");
+        assert!(report.issues.is_empty());
+    }
+
+    fn base_report_for_test() -> Report {
+        Report {
+            site: "public".to_string(),
+            config: "zola.toml".to_string(),
+            base_url: String::new(),
+            base_path: String::new(),
+            integrity: true,
+            allow_ga: false,
+            strict: false,
+            pages: 0,
+            stylesheets: 0,
+            asset_refs: 0,
+            external_media: 0,
+            by_rule: Default::default(),
+            issues: Vec::new(),
+        }
+    }
+}

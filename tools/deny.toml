@@ -1,0 +1,67 @@
+# 供应链门配置（cargo-deny 0.22）。
+#
+# 位置说明：本文件放在 **workspace 根**（`tools/`）。CI 的所有 cargo 命令都在
+# `tools/` 下执行，cargo-deny 从当前目录向上查找 deny.toml，因此
+# `cd tools && cargo deny check` 正好命中它；仓库根不再放第二份，避免"改错文件"。
+#
+# 跑法：`cd tools && cargo deny check`
+
+[graph]
+targets = []
+
+[advisories]
+# 已知漏洞库（RustSec）。
+db-urls = ["https://github.com/rustsec/advisory-db"]
+# 目前没有需要豁免的公告。加豁免必须写 reason，并在 PR 里说明为什么不能升级。
+ignore = []
+
+[licenses]
+# 只允许宽松 / 文件级许可证。新增条目要单独评审：允许一个 copyleft 许可证等于
+# 允许这份代码以同样条款分发，不是"配置细节"。
+allow = [
+    "MIT",
+    "MIT-0",
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "ISC",
+    "Unicode-3.0",
+    "Zlib",
+    "CC0-1.0",
+    "MPL-2.0",
+    "OFL-1.1",
+    "Unlicense",
+    "0BSD",
+    "BSL-1.0",
+    # webpki-roots 的根证书数据（Mozilla CA bundle）用 CDLA-Permissive-2.0，
+    # 是数据文件专用、非 copyleft 的许可；ureq 只经它拿根证书。
+    "CDLA-Permissive-2.0",
+]
+confidence-threshold = 0.8
+# 按 crate 逐个豁免时必须写清原因；当前无豁免。
+exceptions = []
+
+[licenses.private]
+# 公开项目不该出现私有 crate：出现就说明有人加了本地 path 依赖。
+ignore = false
+
+[bans]
+# 同一 crate 出现多个版本只警告（windows-sys / getrandom 等必然重复）；
+# 具体要 deny 的重复项留空，等真的出现不安全重复再逐条加。
+multiple-versions = "warn"
+wildcards = "allow"
+highlight = "all"
+workspace-default-features = "allow"
+external-default-features = "allow"
+allow = []
+deny = []
+skip = []
+skip-tree = []
+
+[sources]
+# 只允许 crates.io；出现 git / 私有 registry 依赖直接失败（供应链风险 + 可复现性）。
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]
+allow-git = []
