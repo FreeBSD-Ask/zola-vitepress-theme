@@ -31,6 +31,7 @@
   var active = -1;
   var query = '';
   var timer = null;
+  var composing = false;
   var detail = false;
   try { detail = localStorage.getItem('pagefind-search-showDetail') === 'true'; } catch (e) {}
 
@@ -45,6 +46,17 @@
      to paint. 15 keeps the palette responsive and still fills the visible
      list (the dialog scrolls well before that); deepen it later if needed. */
   var RESULT_PAGE_LIMIT = 15;
+
+  /* Chinese, Japanese, Korean and Thai have no word delimiters, and Pagefind
+     matches the query's segments with AND semantics. A query like 文件系统
+     therefore matches every page containing 文件 and 系统, which on a large
+     documentation site is most of the corpus, and long pages with many
+     headings outrank the section that actually discusses the phrase. For these
+     queries we fetch a deeper candidate set, then re-rank by exact phrase and
+     by title/heading hits, with a penalty for long pages. */
+  var CJK_CANDIDATE_LIMIT = 40;
+  var CJK_QUERY_RE = /[\u0E00-\u0E7F\u3040-\u30FF\u3400-\u4DBF\u4E00-\u9FFF\uAC00-\uD7AF\uF900-\uFAFF]/;
+  var META_PAGE_RE = /(^|\/)(agents|changelog|readme|contributing|security|code_of_conduct|license)(\.md)?(\/|$)/i;
 
   var segmenter = null;
   var pageLang = document.documentElement.lang || undefined;
@@ -103,6 +115,53 @@
     });
   }
 
+  function isCjkQuery(text) {
+    return CJK_QUERY_RE.test(text);
+  }
+
+  /* Pagefind's own tokens are not available on the client, so compare the
+     raw query against each candidate's plain text. Whitespace is removed so
+     that "安装 FreeBSD" matches "安装FreeBSD" as well as "安装 FreeBSD". */
+  function compactText(value) {
+    return String(value || '').replace(/\s+/g, '').toLowerCase();
+  }
+
+  function countOccurrences(haystack, needle) {
+    if (!haystack || !needle) return 0;
+    var count = 0;
+    var index = 0;
+    while ((index = haystack.indexOf(needle, index)) !== -1) {
+      count++;
+      index += needle.length;
+    }
+    return count;
+  }
+
+  /* Pagefind ranks pages, not sections, and gives every heading a boost. A
+     long status report with dozens of headings therefore outranks the one
+     page that is actually about the query. This score keeps Pagefind's order
+     as a prior, then rewards the exact phrase in the title, headings and body
+     and penalises long pages and repository meta files. */
+  function cjkScore(data, rank, text) {
+    var needle = compactText(text);
+    var content = compactText((data.content || data.raw_content || data.plain_excerpt || data.excerpt || '').replace(/<[^>]*>/g, ''));
+    var title = compactText(data.meta && data.meta.title);
+    var headings = (data.anchors || []).map(function (anchor) {
+      return compactText(anchor.text);
+    }).join('');
+    var bodyCount = countOccurrences(content, needle);
+    var titleHit = needle && title.indexOf(needle) !== -1;
+    var headingHit = needle && headings.indexOf(needle) !== -1;
+    var score = (CJK_CANDIDATE_LIMIT - rank) * 1.5;
+    if (titleHit) score += 120;
+    if (headingHit) score += 40;
+    score += Math.min(bodyCount, 20) * 3;
+    score -= Math.log(Math.max(data.word_count || 10, 10)) / Math.LN10 * 15;
+    if (!bodyCount && !titleHit && !headingHit) score -= 80;
+    if (META_PAGE_RE.test(data.url || '') || /\.md$/i.test(title)) score -= 150;
+    return score;
+  }
+
   /* Port of formatPagefindResult() from the plugin's search.ts: keep the
      highest-weighted sub-result of each page, build its heading trail from the
      anchors and use the excerpt as the description. */
@@ -146,9 +205,19 @@
     };
   }
 
-  function formatPagefindResult(result, count) {
+  function formatPagefindResult(result, count, matchQuery) {
     var subResults = result.sub_results || [];
     var anchors = result.anchors || [];
+    var needle = matchQuery ? compactText(matchQuery) : '';
+    if (needle) {
+      // Show the section that contains the phrase the reader typed, not just
+      // the highest-weighted section of the page.
+      var matching = subResults.find(function (sub) {
+        var excerptText = String(sub.plain_excerpt || sub.excerpt || '').replace(/<[^>]*>/g, '');
+        return compactText(excerptText).indexOf(needle) !== -1;
+      });
+      if (matching) return [parseSubResult(matching, anchors, result)];
+    }
     var weighted = (result.weighted_locations || []).slice().sort(function (a, b) {
       if (b.weight === a.weight) return a.location - b.location;
       return b.weight - a.weight;
@@ -317,6 +386,7 @@
       return;
     }
     var tokens = queryTokens(text);
+    var cjk = isCjkQuery(text);
     // Show progress immediately: the first query has to fetch the wasm index
     // and one fragment per result, which took several seconds on a cold cache.
     setEmpty(loadingText);
@@ -328,18 +398,31 @@
     }).then(function (response) {
       if (text !== query) return null;
       if (!response || !response.results || !response.results.length) return [];
-      return Promise.allSettled(response.results.slice(0, RESULT_PAGE_LIMIT).map(function (item) {
+      var limit = cjk ? CJK_CANDIDATE_LIMIT : RESULT_PAGE_LIMIT;
+      return Promise.allSettled(response.results.slice(0, limit).map(function (item, index) {
         return item.data().then(function (data) {
+          if (cjk) return { data: data, score: cjkScore(data, index, text) };
           if (!hasRelevantMark(data, tokens)) return null;
-          return formatPagefindResult(data, 1);
+          return { formatted: formatPagefindResult(data, 1) };
         });
       }));
     }).then(function (settled) {
       if (text !== query || settled === null) return;
-      results = settled.reduce(function (all, outcome) {
-        if (outcome.status !== 'fulfilled' || !outcome.value) return all;
-        return all.concat(outcome.value);
-      }, []);
+      if (cjk) {
+        results = settled.reduce(function (all, outcome) {
+          if (outcome.status === 'fulfilled' && outcome.value && outcome.value.data) all.push(outcome.value);
+          return all;
+        }, []).sort(function (a, b) {
+          return b.score - a.score;
+        }).slice(0, RESULT_PAGE_LIMIT).reduce(function (all, item) {
+          return all.concat(formatPagefindResult(item.data, 1, text));
+        }, []);
+      } else {
+        results = settled.reduce(function (all, outcome) {
+          if (outcome.status !== 'fulfilled' || !outcome.value) return all;
+          return all.concat(outcome.value.formatted);
+        }, []);
+      }
       active = results.length ? 0 : -1;
       render();
     }).catch(function () {
@@ -433,8 +516,7 @@
     if (narrowDialog.matches || event.target === mask) close();
   });
 
-  input.addEventListener('input', function () {
-    clearBtn.disabled = !input.value;
+  function scheduleSearch() {
     clearTimeout(timer);
     // Show progress as soon as the user types, not 120 ms later when the
     // debounce fires: that gap still painted "空空如也", which reads as
@@ -442,6 +524,25 @@
     if (input.value.trim()) setEmpty(loadingText);
     else setEmpty(emptyText);
     timer = setTimeout(function () { search(input.value); }, 120);
+  }
+
+  input.addEventListener('input', function () {
+    clearBtn.disabled = !input.value;
+    // IME composition (pinyin, kana, hangul) fires input for every keystroke.
+    // Searching those intermediate strings wastes fragment requests and can
+    // flash unrelated Latin results; wait for compositionend instead.
+    if (composing) return;
+    scheduleSearch();
+  });
+
+  input.addEventListener('compositionstart', function () {
+    composing = true;
+    clearTimeout(timer);
+  });
+
+  input.addEventListener('compositionend', function () {
+    composing = false;
+    scheduleSearch();
   });
 
   clearBtn.addEventListener('click', function () {
