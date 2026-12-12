@@ -50,6 +50,43 @@ html.has-section-nav:not(.hide-nav) {
   height: 100%;
 }
 
+// 滚动按钮默认不占位；窄屏溢出时才显示（见下方媒体查询）。
+.VPNavBarSections .section-scroll {
+  position: absolute;
+  top: 0;
+  z-index: 3;
+  display: none;
+  align-items: center;
+  justify-content: center;
+  width: 1.75rem;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  color: var(--vp-c-text-2);
+  background-color: var(--vp-c-bg);
+  cursor: pointer;
+}
+
+.VPNavBarSections .section-scroll.prev {
+  left: 0;
+  border-start-end-radius: 0.5rem;
+  border-end-end-radius: 0.5rem;
+}
+
+.VPNavBarSections .section-scroll.next {
+  right: 0;
+  border-start-start-radius: 0.5rem;
+  border-end-start-radius: 0.5rem;
+}
+
+.VPNavBarSections .section-scroll:hover {
+  color: var(--vp-c-text-1);
+}
+
+.VPNavBarSections .section-scroll:active {
+  color: var(--vp-c-brand-1);
+}
+
 .VPNavBarSections .list {
   display: flex;
   align-items: center;
@@ -150,6 +187,17 @@ html.has-section-nav:not(.hide-nav) {
   }
 
   .VPNavBarSections .list::-webkit-scrollbar {
+    display: none;
+  }
+
+  // 分类多到放不下时，两端的滚动按钮提示还有内容（参考站的左右箭头）。
+  // 按钮只在真正溢出时由脚本加上 is-scrollable 后出现，到顶/到底各自隐藏。
+  .VPNavBarSections.is-scrollable .section-scroll {
+    display: inline-flex;
+  }
+
+  .VPNavBarSections.at-start .section-scroll.prev,
+  .VPNavBarSections.at-end .section-scroll.next {
     display: none;
   }
 

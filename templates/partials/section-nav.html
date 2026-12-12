@@ -10,6 +10,8 @@
 {% set section_nav = config.extra.section_nav | default(value=[]) %}
 {% if section_nav is iterable and section_nav | length > 0 %}
 <div class="VPNavBarSections" data-section-nav>
+  <button type="button" class="section-scroll prev" data-section-scroll="prev" aria-label="{{<t key="section_scroll_prev" />}}" tabindex="-1"><span class="vpi-arrow-left" aria-hidden="true"></span></button>
+  <button type="button" class="section-scroll next" data-section-scroll="next" aria-label="{{<t key="section_scroll_next" />}}" tabindex="-1"><span class="vpi-arrow-right" aria-hidden="true"></span></button>
   <nav class="section-nav" aria-label="{{<t key="section_nav_label" />}}">
     <ul class="list">
       {% for section in section_nav %}

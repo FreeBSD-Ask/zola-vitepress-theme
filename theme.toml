@@ -133,6 +133,8 @@ copied_label = "已复制"
 toggle_section_label = "展开或收起本节"
 sidebar_nav_label = "侧栏导航"
 pager_label = "翻页"
+section_scroll_prev = "向后滚动"
+section_scroll_next = "向前滚动"
 
 # Localisation --------------------------------------------------------------
 # Display names for the language switcher, keyed by Zola language code.
@@ -216,6 +218,8 @@ copied_label = "Copied"
 toggle_section_label = "Toggle section"
 sidebar_nav_label = "Sidebar navigation"
 pager_label = "Pager"
+section_scroll_prev = "Scroll backward"
+section_scroll_next = "Scroll forward"
 
 [extra.i18n.zh-CN]
 nav_menu_label = "Main Navigation"
@@ -256,6 +260,8 @@ copied_label = "已复制"
 toggle_section_label = "展开或收起本节"
 sidebar_nav_label = "侧栏导航"
 pager_label = "翻页"
+section_scroll_prev = "向后滚动"
+section_scroll_next = "向前滚动"
 
 [author]
 name = "FreeBSD 中文社区"

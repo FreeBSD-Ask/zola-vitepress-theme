@@ -330,6 +330,35 @@
     if (event.matches) setSidebar(false);
   });
 
+  /* 分类行溢出时显示两端的滚动按钮，并按滚动位置切换箭头。 */
+  each(document.querySelectorAll('[data-section-nav]'), function (bar) {
+    var list = bar.querySelector('.list');
+    var buttons = bar.querySelectorAll('[data-section-scroll]');
+    if (!list || !buttons.length) return;
+    var frame = 0;
+    function update() {
+      frame = 0;
+      var max = list.scrollWidth - list.clientWidth;
+      var scrollable = max > 1;
+      bar.classList.toggle('is-scrollable', scrollable);
+      if (!scrollable) return;
+      bar.classList.toggle('at-start', list.scrollLeft <= 1);
+      bar.classList.toggle('at-end', list.scrollLeft >= max - 1);
+    }
+    function schedule() {
+      if (!frame) frame = requestAnimationFrame(update);
+    }
+    each(buttons, function (button) {
+      button.addEventListener('click', function () {
+        var forward = button.getAttribute('data-section-scroll') === 'next';
+        list.scrollBy({ left: (forward ? 1 : -1) * Math.max(96, list.clientWidth * 0.7), behavior: 'smooth' });
+      });
+    });
+    list.addEventListener('scroll', schedule, { passive: true });
+    window.addEventListener('resize', schedule);
+    schedule();
+  });
+
   /* Sidebar item collapse / active trail. */
   each(document.querySelectorAll('.VPSidebarItem.collapsible > .item'), function (item) {
     var box = item.parentElement;
