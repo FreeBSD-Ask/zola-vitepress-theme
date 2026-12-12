@@ -54,7 +54,7 @@
      headings outrank the section that actually discusses the phrase. For these
      queries we fetch a deeper candidate set, then re-rank by exact phrase and
      by title/heading hits, with a penalty for long pages. */
-  var CJK_CANDIDATE_LIMIT = 40;
+  var CJK_CANDIDATE_LIMIT = 25;
   var CJK_QUERY_RE = /[\u0E00-\u0E7F\u3040-\u30FF\u3400-\u4DBF\u4E00-\u9FFF\uAC00-\uD7AF\uF900-\uFAFF]/;
   var META_PAGE_RE = /(^|\/)(agents|changelog|readme|contributing|security|code_of_conduct|license)(\.md)?(\/|$)/i;
 
