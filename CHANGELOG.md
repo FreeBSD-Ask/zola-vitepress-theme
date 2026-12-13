@@ -2,6 +2,18 @@
 
 ## 未发布
 
+- 工具链全面 Rust 化，仓库不再有 Node.js、Bun 或 Python。资源生成（vendor CSS、字体、图标）、界面文案键集校验、主题 fixture 验收、产物审计、GitBook 导入与多书聚合都变成 `tools/` 下的 Rust 二进制；`ci.yml`、`pages.yml` 与部署仓 `sync_deploy.yml` 只安装 Rust 工具链。契约里的 P1–P5 全部落地，`docs/contracts/no-node.md` 补了状态表。
+- 新增 `cargo xtask guard`：白名单逐行相等、工作流禁令、生成脚本纯净度、冻结哈希、脚本清单，以及「Rust 代码里真的去启动 node/npm/bun/python 子进程」的硬规则；自测用三条篡改负例证明门会红（内存快照 + `Drop` 复原，不动别人的未提交改动）。
+- 新增 `cargo xtask coverage-gate`：以 `ci/coverage-baseline.toml` 为棘轮基线，workspace 行覆盖率只升不降，每个源文件单独设下限。
+- 新增 `zola-sep-qa`：把 fixture 验收从 Bun 脚本移植为 Rust（111 条断言，覆盖导航分组、`outline=false`、折叠侧栏、页脚、首页布局、徽章、SRI、危险协议、多书 TOC、章节侧栏、多语言回退与转换器的路径/scheme 防护）。
+- 新增 `zola-sep-audit`：产物审计的 Rust 实现（19 条规则 + `--strict` 的三条规范规则 + `--json` 报告）。与 1.x 实现逐条等价：3372 页实测页数、样式表数、资源引用数、外链媒体数与 13 条错误全部一致，13.6 秒、峰值内存 18 MB。
+- 多书聚合落到 `gitbook2zola build --config docs.json`：17 本书产物与 1.x 实现**逐字节一致**（3522 页 / 1633 个静态文件 / 17 份侧栏），清单见 `tests/parity/manifest.sha256`。为此修掉三处根因：SUMMARY 重复条目占槽位、嵌套列表的遍历顺序（先条目后子项）、目录页的 `nav_key` 取源文件名。
+- 单书转换器补齐与参考实现的行为差异：书稿后处理（零宽字符、围栏代码块、SUMMARY 链接、锚点规范化）、根索引不带 `nav_key` 与 `weight`、单书 `toc.json` 只写 `groups`、合成 section 的 `no_page` 是布尔值、危险 scheme 在正文里降级为警告、`font_preload` 与 `critical_text`、主题链接与主题源码目录保护。
+- 主题自身的规范修复：`<!DOCTYPE html>` 提到首行（此前每个页面前有 7 个空行），`<html>` 不再输出空 `class` 属性。
+- 无障碍（WCAG 2.1 AA，明暗两套配色）：品牌色 `#ff0072` 压深为 `#cc0066`（浅粉底与按钮底色原本只有 3.11–3.82:1），代码高亮改用 `github-*-high-contrast`；焦点环覆盖链接、`role="button"` 的搜索按钮与侧栏箭头；`prefers-reduced-motion` 下停掉过渡；搜索按钮与 404 链接满足「Label in Name」；MathJax 公式与任务列表复选框补上可访问名称。axe-core 4.14.1 对演示站 9 页 × 明暗 2 套共 18 个组合测量，四类违规全部归零。
+- 新增 `scripts/install-pagefind.sh`：按平台下载并校验 sha256 的 `pagefind_extended` 独立二进制，不再依赖 npm 包装器。
+- 供应链与版本：`cargo-deny`（许可证/漏洞/重复依赖/来源）、`cargo-llvm-cov` 覆盖率门、依赖自动更新；`taiki-e/install-action` 升到 2.91.1，其余 action 保持当前最新版本的 commit SHA。
+
 - 中文搜索重排：CJK 查询额外取前 25 个候选，按原始查询的精确短语、标题/小节命中与页面长度打分，并优先展示命中短语的小节；英文等空格分词语言保持原顺序。Pagefind 按词 AND 匹配时，“文件系统”会命中大量只含“系统”的长页面，重排后在 257 页测试站上前 6 条全部为文件系统章节，“内核模块”能定位到各页对应小节。代价是 CJK 查询首次最多取 25 个 fragment。
 
 - 修复中文搜索：部署与生成的 `build.sh` 改用 `pagefind_extended`。标准版 Pagefind 只在空格处分词，整段汉字会被索引成一个巨型词，中文查询因此召回大量整页、高亮一大片。聚合站 `install-pagefind.sh` 改下载扩展版资产（校验和同步更新），并把扩展版同时挂到 `pagefind` 名下兼容旧脚本；转换器生成的 `build.sh` 优先调用 `pagefind_extended`，只有标准版时告警后退回；README 与 AGENTS.md 补充“中文必须用 extended 构建”的说明。npm 的 `npx pagefind` 默认就是扩展版，本地演示站不受影响。

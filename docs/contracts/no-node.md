@@ -2,6 +2,20 @@
 
 本文件冻结“构建、部署、测试、浏览器验收全链路不依赖 Node.js/npm/npx/Bun”的目标边界、迁移映射与 CI 防回潮机制。P0 只冻结契约，不修改任何构建脚本；P1 起按映射表逐项替换，替换完成前现状按“过渡期”如实记录。
 
+## 0. 当前状态（2026-12-13）
+
+契约的 P1–P5 已经落地，仓库不再有 Node.js、Bun 或 Python：
+
+| 阶段 | 状态 | 落点 |
+| ---- | ---- | ---- |
+| P1 `gitbook2zola` Rust CLI（单书 + 多书） | 完成 | `tools/crates/gitbook2zola`；17 本书产物与 1.x 实现逐字节一致，清单见 `tests/parity/manifest.sha256` |
+| P2 `xtask` 资源子命令 | 完成 | `tools/crates/xtask`：vendor CSS、字体、图标、文案键集，另有 `guard` 与 `coverage-gate` |
+| P3 `zola-sep-qa` / `zola-sep-audit` | 完成 | `tools/crates/zola-sep-qa`（111 条断言）、`tools/crates/zola-sep-audit`（19 条规则 + `--strict`） |
+| P4 CI 去 Bun | 完成 | `.github/workflows/ci.yml` 与 `pages.yml` 只用 Rust 工具链；部署仓 `sync_deploy.yml` 改用 Rust 构建器 |
+| P5 删除 TS/Bun 脚本 | 完成 | `bin/`、`package.json`、`bun.lock`、`build.ts` 已删除；`AGENTS.md`、`README.md`、`CONTRIBUTING.md` 改写为 Rust 命令 |
+
+仍然在计划内的一项：**浏览器验收（WebDriver/axe-core）尚未落地**。`zola-sep-e2e`（自建 CDP 客户端，替代 Playwright）还没写，因此“浏览器验收不依赖 Node/Bun”这条目前只由 `guard` 的静态检查保证，没有运行时回归。构建、部署、测试、审计四条链路已经零 Node/Bun/Python。
+
 ## 目标边界
 
 **允许的运行时与工具**：
@@ -10,7 +24,7 @@
 | ---- | ---- | ---- |
 | Zola | 0.23.6（以 `theme.toml` 的 `min_version` 为准） | 站点构建、`zola check`、`zola serve` |
 | Rust stable | 版本由 `rust-toolchain.toml` 固定（P1 创建） | 导入器、`xtask`、QA/审计二进制 |
-| Pagefind | 1.6.0（独立二进制） | 搜索索引，构建后执行；当前 Pages 部署仍通过 `node_modules/.bin` 的 Node 包装器调用，P1 换独立二进制 |
+| Pagefind | 1.6.0（独立二进制） | 搜索索引，构建后执行；`scripts/install-pagefind.sh` 按平台下载并校验 sha256，不再有 Node 包装器 |
 | WebDriver | 由验收环境提供，版本随 CI 镜像 digest 锁定 | 浏览器端到端验收 |
 | axe-core | 固定版本，由验收环境注入 | 无障碍扫描 |
 
@@ -24,7 +38,7 @@
 - 审计产物：审计二进制检查外联、缺失资源、alt、SRI、锚点；
 - 浏览器验收：WebDriver + axe-core，不经过 Playwright。
 
-主题使用者与导入器生成的站点属于**运行时零依赖**范围：站点自带 POSIX `build.sh`，只调用 `zola` 与 `pagefind`。生成物本身不依赖 Node API；但当前 Pages 的 `pagefind` 来自 `node_modules/.bin`，底层是 `#!/usr/bin/env node` 的包装器，因此“部署链路零 Node”尚未达标，P1 改为安装官方独立二进制。不要把“生成物不依赖 Node”与“当前部署不依赖 Node”混为一谈。
+主题使用者与导入器生成的站点属于**运行时零依赖**范围：站点自带 POSIX `build.sh`，只调用 `zola` 与 `pagefind`。生成物本身不依赖 Node API；Pages 与 Vercel 的部署链路现在也都只安装官方独立二进制，“生成物不依赖 Node”与“部署不依赖 Node”已经一致。
 
 ## 现状盘点
 

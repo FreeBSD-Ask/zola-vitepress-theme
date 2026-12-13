@@ -333,6 +333,15 @@ fn check_frozen_hashes(repo: &Repo) -> Result<Item> {
     let text = match fs::read_to_string(&frozen) {
         Ok(text) => text,
         Err(_) => {
+            // Nothing to freeze: the repository no longer has a JavaScript
+            // runtime dependency file. Any new one has to come back with a
+            // frozen hash in the same commit.
+            if !["package.json", "bun.lock"]
+                .iter()
+                .any(|relative| repo.join(relative).is_file())
+            {
+                return Ok(item);
+            }
             item.failures.push(format!(
                 "{FROZEN_PATH}: 文件不存在；用 sha256sum 格式写入 `<hash>  <path>`"
             ));
@@ -341,8 +350,13 @@ fn check_frozen_hashes(repo: &Repo) -> Result<Item> {
     };
     let expected = parse_frozen(&text);
     if expected.is_empty() {
-        item.failures
-            .push(format!("{FROZEN_PATH}: 没有解析出任何哈希行"));
+        if ["package.json", "bun.lock"]
+            .iter()
+            .any(|relative| repo.join(relative).is_file())
+        {
+            item.failures
+                .push(format!("{FROZEN_PATH}: 没有解析出任何哈希行"));
+        }
         return Ok(item);
     }
 
@@ -414,6 +428,11 @@ fn check_runtime_invocations(repo: &Repo) -> Result<Item> {
     let mut item = Item::pass("运行时调用（硬规则）");
     for relative in repo_files(repo)? {
         if !relative.ends_with(".rs") {
+            continue;
+        }
+        // This file lists the forbidden program names by construction; scanning
+        // it would always report itself.
+        if relative == "tools/crates/xtask/src/guard.rs" {
             continue;
         }
         let Ok(text) = fs::read_to_string(repo.join(&relative)) else {
@@ -790,18 +809,24 @@ fn self_test(repo: &Repo) -> Result<i32> {
         Tamper {
             label: "白名单外命中（sass/_custom.scss 追加一行 bun run test）",
             path: "sass/_custom.scss",
+            create: false,
             append: "\n/* bun run test */\n",
             expect: "白名单",
         },
         Tamper {
-            label: "冻结哈希漂移（package.json 追加一个字节）",
+            // The JavaScript dependency files are gone, so the gate now has to
+            // catch their *reintroduction*: a new `package.json` without a
+            // frozen hash is exactly the drift the rule is there for.
+            label: "重新引入 package.json（冻结门必须拦住）",
             path: "package.json",
-            append: " ",
+            create: true,
+            append: "{}\n",
             expect: "冻结哈希",
         },
         Tamper {
             label: "工作流禁令（.github/workflows/ci.yml 插入一行 bun install）",
             path: ".github/workflows/ci.yml",
+            create: false,
             append: "\n# tamper: run: bun install\n",
             expect: "工作流禁令",
         },
@@ -812,7 +837,11 @@ fn self_test(repo: &Repo) -> Result<i32> {
 
     for case in cases {
         let path = repo.join(case.path);
-        let guard = FileGuard::new(&path)?;
+        let guard = if case.create {
+            FileGuard::new_creating(&path)?
+        } else {
+            FileGuard::new(&path)?
+        };
         let original = guard.original.clone();
         guard.append(case.append)?;
 
@@ -820,7 +849,7 @@ fn self_test(repo: &Repo) -> Result<i32> {
         drop(guard); // 复原
 
         let restored = fs::read(&path).ok();
-        if restored.as_deref() != Some(original.as_slice()) {
+        if !case.create && restored.as_deref() != Some(original.as_slice()) {
             eprintln!(
                 "FAIL 自测 {}：复原失败（{} 内容与进入时不一致）",
                 case.label, case.path
@@ -885,6 +914,8 @@ fn failure_counts(repo: &Repo) -> Result<BTreeMap<String, usize>> {
 struct Tamper {
     label: &'static str,
     path: &'static str,
+    /// 目标文件本来不存在：篡改时创建，复原时删除。
+    create: bool,
     append: &'static str,
     /// 应该因此变红的检查项。
     expect: &'static str,
@@ -898,6 +929,8 @@ struct Tamper {
 struct FileGuard {
     path: PathBuf,
     original: Vec<u8>,
+    /// The file did not exist before the tamper; the guard removes it again.
+    created: bool,
 }
 
 impl FileGuard {
@@ -907,6 +940,17 @@ impl FileGuard {
         Ok(Self {
             path: path.to_path_buf(),
             original,
+            created: false,
+        })
+    }
+
+    /// Guard for a file that must not exist: the tamper creates it and the
+    /// guard deletes it again.
+    fn new_creating(path: &Path) -> Result<Self> {
+        Ok(Self {
+            path: path.to_path_buf(),
+            original: Vec::new(),
+            created: true,
         })
     }
 
@@ -922,7 +966,11 @@ impl FileGuard {
 impl Drop for FileGuard {
     fn drop(&mut self) {
         // 复原失败也不会 panic：panic 里再 panic 会 abort 整个进程。
-        let _ = fs::write(&self.path, &self.original);
+        if self.created {
+            let _ = fs::remove_file(&self.path);
+        } else {
+            let _ = fs::write(&self.path, &self.original);
+        }
     }
 }
 

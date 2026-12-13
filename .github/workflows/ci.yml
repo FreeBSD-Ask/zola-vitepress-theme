@@ -9,74 +9,92 @@ on:
 permissions:
   contents: read
 
+env:
+  CARGO_TERM_COLOR: always
+  ZOLA_VERSION: 0.23.6
+
 jobs:
-  rust-tools:
+  rust:
+    name: Rust 工具链
     runs-on: ubuntu-latest
     defaults:
       run:
         working-directory: tools
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
+        with:
+          toolchain: 1.100.1
+          components: rustfmt, clippy
       - name: Format
         run: cargo fmt --all --check
       - name: Clippy
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - name: Test
         run: cargo test --workspace --locked
+      - uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2.91.1
+        with:
+          tool: cargo-llvm-cov@0.9.4
+      - name: Coverage
+        run: |
+          cargo llvm-cov --workspace --locked --lcov --output-path lcov.info
+          cargo run --release -p xtask -- coverage-gate --lcov lcov.info
+      - uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2.91.1
+        with:
+          tool: cargo-deny@0.22.3
+      - name: Supply chain
+        run: cargo deny check
 
-  build:
+  site:
+    name: 构建与审计
     runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: tools
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-
-      - name: Install Zola
-        uses: taiki-e/install-action@ddbdb3c12fbe943b2930a6348dda5ca57d70454f # v2.90.18
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
         with:
-          tool: zola@0.23.6
-
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+          toolchain: 1.100.1
+      - uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2.91.1
         with:
-          bun-version: 1.4.5
-
-      - name: Install dependencies
-        run: bun install --frozen-lockfile
-
+          tool: zola@${{ env.ZOLA_VERSION }}
+      - name: Install Pagefind
+        working-directory: .
+        run: bash scripts/install-pagefind.sh
       - name: Cache vendored sources
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
-            .cache/fonts
-            .cache/icons
-            .cache/vendor-css
-          key: vendored-${{ hashFiles('bin/build-fonts.ts', 'bin/build-icons.ts', 'bin/sync-vendor-css.ts') }}
-
+            ../.cache/fonts
+            ../.cache/icons
+            ../.cache/vendor-css
+          key: vendored-${{ hashFiles('tools/crates/xtask/src/fonts.rs', 'tools/crates/xtask/src/icons.rs', 'tools/crates/xtask/src/vendor_css.rs') }}
       - name: Verify generated assets are current
         run: |
-          bun run bin/sync-vendor-css.ts --check
-          bun run bin/build-fonts.ts --check
-          bun run bin/build-icons.ts --check
-
+          cargo run -p xtask -- sync-vendor-css --check
+          cargo run -p xtask -- build-icons --check
+          cargo run -p xtask -- build-fonts --check
       - name: Check UI string key sets
-        run: bun run bin/check-ui-strings.ts
-
+        run: cargo run -p xtask -- check-ui-strings
+      - name: Check the no-Node gate
+        run: cargo run -p xtask -- guard --check
       - name: Test theme fixtures
-        run: bun run bin/test-theme.ts
-
-      - name: Check links
+        run: cargo run --release -p zola-sep-qa
+      - name: Build the demo site
+        run: cargo run --release -p xtask -- build
+      - name: Audit the built output
+        run: cargo run --release -p zola-sep-audit -- ../public --config=../zola.toml
+      - name: Audit the built output (strict rules)
+        run: cargo run --release -p zola-sep-audit -- ../public --config=../zola.toml --strict
+      - name: Check internal links
+        working-directory: .
         run: zola check --skip-external-links
-
-      - name: Build
-        run: bun run build
-
-      - name: Audit built output
-        run: bun run bin/audit-build.ts
-
-      - name: Upload site
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: site
           path: public

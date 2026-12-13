@@ -214,7 +214,7 @@ pub fn zola_toml(
     let footer = site.footer.as_ref().map(footer_toml).unwrap_or_default();
 
     let mut out = String::new();
-    out.push_str("# 由 bin/build-multidoc-demo.ts 生成，请勿手工修改。\n");
+    out.push_str("# 由 gitbook2zola 生成，请勿手工修改。\n");
     out.push_str(&format!("base_url = {}\n", escape_json_string(base_url)));
     out.push_str(&format!("title = {}\n", escape_json_string(&site.title)));
     out.push_str(&format!(
@@ -378,7 +378,7 @@ mod tests {
         let docs = vec![doc("a", "甲")];
         let site = SiteConfig::default();
         let toml = zola_toml("https://example.com", &site, &docs, &[]);
-        assert!(toml.starts_with("# 由 bin/build-multidoc-demo.ts 生成，请勿手工修改。\nbase_url = \"https://example.com\"\ntitle = \"多文档站点\"\n"));
+        assert!(toml.starts_with("# 由 gitbook2zola 生成，请勿手工修改。\nbase_url = \"https://example.com\"\ntitle = \"多文档站点\"\n"));
         assert!(toml.contains("\n[link_checker]\ninternal_level = \"error\"\n"));
         assert!(toml.contains("feed_url = \"https://example.com/feed.rss\"\n"));
         assert!(toml.ends_with(

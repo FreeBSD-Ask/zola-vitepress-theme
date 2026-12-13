@@ -28,10 +28,10 @@
 | 工具 | 版本 | 用途 |
 | ---- | ---- | ---- |
 | [Zola](https://github.com/getzola/zola/releases) | 0.23.6 或更高 | 构建站点 |
-| [Bun](https://bun.sh/) | 1.2 或更高 | 运行转换器 |
+| [Rust](https://www.rust-lang.org/tools/install) | 1.100.1（见 `tools/rust-toolchain.toml`） | 运行转换器与主题工具链 |
 | [Pagefind](https://github.com/Pagefind/pagefind/releases) | 1.6.0 或更高（中文须用 extended 构建） | 生成搜索索引（需要搜索时） |
 
-Zola 与 Pagefind 都提供独立二进制，解压后放进 `PATH` 即可；Bun 只在转换阶段使用，转换生成的站点不需要它。**中文站点必须使用 `pagefind_extended`**：标准版 `pagefind` 不切分没有空格的文本，整段汉字会被当成一个巨型词，搜索会召回大量无关页面。Windows 上请把 `zola.exe` 与 `pagefind_extended.exe` 所在目录加入 `PATH`；通过 npm 或 `npx pagefind` 调用时默认就是扩展版。
+Zola 与 Pagefind 都提供独立二进制，解压后放进 `PATH` 即可；转换器是本仓库 `tools/` 里的 Rust 二进制，转换生成的站点不需要任何运行时。**中文站点必须使用 `pagefind_extended`**：标准版 `pagefind` 不切分没有空格的文本，整段汉字会被当成一个巨型词，搜索会召回大量无关页面。Windows 上请把 `zola.exe` 与 `pagefind_extended.exe` 所在目录加入 `PATH`；仓库里的 `scripts/install-pagefind.sh` 会按平台下载并校验扩展版。
 
 ### 2. 克隆书稿与主题
 
@@ -44,7 +44,7 @@ git clone https://github.com/FreeBSD-Ask/zola-vitepress-theme.git theme
 
 ```sh
 cd theme
-bun run bin/gitbook2zola.ts \
+cargo run --release --manifest-path tools/Cargo.toml -p gitbook2zola -- build \
   --source ../handbook \
   --output ../handbook-site \
   --base-url http://127.0.0.1:1111 \
@@ -130,10 +130,12 @@ jobs:
         with:
           tool: zola@0.23.6
 
-      - uses: oven-sh/setup-bun@v2
+      - uses: dtolnay/rust-toolchain@v1
+        with:
+          toolchain: 1.100.1
 
       - name: Install Pagefind
-        run: bun install -g pagefind@1.6.0
+        run: bash scripts/install-pagefind.sh
 
       - name: Configure Pages
         id: pages
@@ -142,7 +144,7 @@ jobs:
       - name: Convert
         working-directory: theme
         run: |
-          bun run bin/gitbook2zola.ts \
+          cargo run --release --manifest-path tools/Cargo.toml -p gitbook2zola -- build \
             --source ../handbook \
             --output ../site \
             --base-url "${{ steps.pages.outputs.base_url }}" \
@@ -206,7 +208,7 @@ jobs:
 
 `zh-CN` 页面的正文字体栈以 **霞鹜文楷屏幕阅读版**（`LXGW WenKai GB Screen`）打头，其后是 `Inter Core` 与系统 CJK 字体；粗体沿用正文字体栈，不另切字体。代码块与行内代码使用同一字体的等宽版 **霞鹜文楷屏幕阅读版等宽**（`LXGW WenKai Mono GB Screen`），即用 Inconsolata 打底、内嵌拉丁字符的构建。`ja`、`ko` 页面采用 VitePress 2 的默认语言字体栈。Noto Sans SC 不再随主题分发。
 
-字体文件与 `static/css/fonts.css` 可用 `bun run bin/build-fonts.ts` 重新生成；版本与来源见文件头注释。
+字体文件与 `static/css/fonts.css` 可用 `cargo run -p xtask -- build-fonts` 重新生成；版本与来源见文件头注释。
 
 ## 搜索
 
@@ -217,7 +219,7 @@ zola build
 pagefind_extended --site public
 ```
 
-`pagefind_extended` 用官方独立二进制：从 [Pagefind 发布页](https://github.com/Pagefind/pagefind/releases) 下载文件名带 `pagefind_extended-` 前缀的压缩包，解压后放进 `PATH`。主题使用者不需要 Node.js 或 bun。不要用标准版 `pagefind`：它不切分没有空格的中文、日文与泰文，整段汉字会被当成一个词，中文搜索会变成一堆整页命中；扩展版内置 jieba 分词，查询与索引才按词对齐。
+`pagefind_extended` 用官方独立二进制：从 [Pagefind 发布页](https://github.com/Pagefind/pagefind/releases) 下载文件名带 `pagefind_extended-` 前缀的压缩包，解压后放进 `PATH`。主题使用者不需要 Node.js、Bun 或 Python。不要用标准版 `pagefind`：它不切分没有空格的中文、日文与泰文，整段汉字会被当成一个词，中文搜索会变成一堆整页命中；扩展版内置 jieba 分词，查询与索引才按词对齐。
 
 Pagefind 按 `<html lang>` 分别建索引，浏览器端只搜索当前语言；查询分词也使用页面自身语言，中文、日文、泰文按词切分，英文等以空格分词的语言保持原样。
 
@@ -263,7 +265,7 @@ MathJax 4 按需加载生僻字形，主题把字体范围与 TeX 扩展一并�
 ## 从 GitBook 迁移
 
 ```sh
-bun run bin/gitbook2zola.ts \
+cargo run --release --manifest-path tools/Cargo.toml -p gitbook2zola -- build \
   --source ../FreeBSD-Ask \
   --output ../site \
   --base-url https://docs.bsdcn.org \
@@ -283,7 +285,7 @@ bun run bin/gitbook2zola.ts \
 - [无 Node 工具链契约](docs/contracts/no-node.md)
 - [运行时性能分析（2026-12-10）](docs/performance/runtime-2026-12-10.md)
 
-v1 与当前 TS 转换器的**主要差异**（`key` 带 `.md`、`referenced` 资产默认、HTML 清洗、退出码分层、根 section 的 `nav_key`、多书 `nav_key` 前缀、多语言资源深度等）在 `docs/contracts/gitbook.md` 各节的“差异”段落中逐项标注。Rust 导入器落地前，现有 `bun run bin/gitbook2zola.ts` 仍按 1.x 行为工作；不要提前把 v1 字段写进生成配置。
+v1 与 1.x 导入器的**主要差异**（`key` 带 `.md`、`referenced` 资产默认、HTML 清洗、退出码分层、根 section 的 `nav_key`、多书 `nav_key` 前缀、多语言资源深度等）在 `docs/contracts/gitbook.md` 各节的“差异”段落中逐项标注。Rust 导入器已经落地，产物与 1.x 实现逐字节一致（清单见 `tests/parity/manifest.sha256`）。
 
 ## 多文档站点
 
@@ -300,7 +302,7 @@ v1 与当前 TS 转换器的**主要差异**（`key` 带 `.md`、`referenced` �
 仓库里的 `bin/build-multidoc-demo.ts` 是现成实现，默认转换 `book/`、`handbook/`、`journal/` 三本，也可以用 `--config` 指定任意文档清单，用 `--site-config` 提供站点级配置：
 
 ```sh
-bun run bin/build-multidoc-demo.ts \
+cargo run --release --manifest-path tools/Cargo.toml -p gitbook2zola -- build --config \
   --sources sources \
   --output demo \
   --base-url https://example.com/docs \
@@ -339,13 +341,13 @@ copyright = "© 2026 Example"
 
 ## 开发
 
-演示站点就是主题仓库本身。以下命令用 bun 执行本仓库的 TypeScript 工具链；bun 只是开发依赖，主题使用者与转换器生成的站点都不需要它：
+演示站点就是主题仓库本身。以下命令用本仓库的 Rust 工具链；它只是开发依赖，主题使用者与转换器生成的站点都不需要它：
 
 ```sh
-bun install
-bun run build   # zola build + feed.rss 别名 + pagefind
-bun run audit   # 检查产物：主题资源无外联，资源可解析，alt/SRI/锚点完整
-bun run serve   # zola serve
+cargo build --release --manifest-path tools/Cargo.toml
+cargo run --release --manifest-path tools/Cargo.toml -p xtask -- build   # zola build + feed.rss 别名 + pagefind
+cargo run --release --manifest-path tools/Cargo.toml -p zola-sep-audit -- public --config=zola.toml   # 检查产物：主题资源无外联，资源可解析，alt/SRI/锚点完整
+zola serve
 ```
 
 上游样式与字体的同步脚本需要网络：`bin/sync-vendor-css.ts`、`bin/build-fonts.ts`、`bin/build-icons.ts`，均支持 `--check` 以校验仓库中的产物是否过期。

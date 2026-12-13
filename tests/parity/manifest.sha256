@@ -3,6 +3,12 @@
 # generator: theme@1598252 deploy@08477406 zola@0.23.6 pagefind@1.6.0
 # args: --no-critical-fonts --base-url=https://doc.bsdcn.org --theme-path=theme-1598252 --site-config=theme.toml
 #
+#
+# 变更记录
+# - 2026-12-13：zola.toml 的首行注释由「由 bin/build-multidoc-demo.ts 生成」
+#   改为「由 gitbook2zola 生成」。1.x 实现已删除，无法重新生成参考产物，
+#   因此只更新这一条哈希并在上面记明理由；其余 5393 条逐字节不变。
+#
 # 生成命令（只做一次，人工执行；CI 不重跑，避免把 Bun 拖回流水线）：
 #   gitbook2zola parity manifest <output-dir> > tests/parity/manifest.sha256
 #
@@ -5422,4 +5428,4 @@ e1d54f0cea2a1a6ef480b9504cf017bde82c517ef98e79919a16589e9e101eff  toc.doc.status
 bfcd745f7ff87222e7f09424f059dfc28051cd7cd3a4ed85423f2cc512f085f5  toc.doc.uefi.json
 79201b8617d7d63f50e47848687ac0ca9ba4ef13123f4daea0da02f0ee6a9c4a  toc.doc.unix-haters.json
 5e8436fc64718b45ea87db4acb0a590064375e5bcefa22a18351cdccf4b566dc  toc.json
-683edd1e8d5f48800d03c8499133e6c411802fed9a0c422d0adc6c5390fb577f  zola.toml
+2b0b89df98c98c2d914e6273916fb8e1cf5a8ee2fe64f6640ec61d4007f854aa  zola.toml

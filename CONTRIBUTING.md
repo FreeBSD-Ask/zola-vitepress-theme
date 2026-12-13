@@ -15,7 +15,6 @@
 | Zola | 0.23.6 或更高 | 构建站点、`zola check`、`zola serve` | 下限由 `theme.toml` 的 `min_version` 固定 |
 | Rust | 见 `tools/rust-toolchain.toml`（当前 1.100.1） | `tools/` workspace 的转换器与工具 | `rustup` 会按该文件自动选择 |
 | Pagefind | 1.6.0 `pagefind_extended` | 搜索索引 | 中文必须用扩展版，标准版不切分无空格文本 |
-| Bun | 1.4.5 | **仅**当前过渡期的开发脚本运行器 | 见下节 |
 
 `zola` 与 `pagefind_extended` 都是独立二进制，解压后放进 `PATH` 即可。Windows 上本机 `zola.exe` 常放在工作区根目录 `../tools/`，Git Bash 用法：
 
@@ -23,40 +22,48 @@
 PATH="/d/zola-vitepress-theme/tools:$PATH" zola build
 ```
 
-### 关于 Bun：正在移除，不是长期依赖
+### 工具链：纯 Rust，不依赖 Node/Bun/Python
 
-`bin/` 下的脚本当前是 Bun/TypeScript，构建、测试、审计链路仍需要 `bun install`。仓库已冻结 [无 Node 工具链契约](docs/contracts/no-node.md)，目标是构建、部署、测试、浏览器验收全链路不依赖 Node.js/npm/npx/Bun。
+构建、测试、审计、转换与部署全链路只用到 Rust、`zola` 与 `pagefind_extended`。仓库已冻结 [无 Node 工具链契约](docs/contracts/no-node.md)，并由 `cargo xtask guard --check` 在 CI 里拦住任何 Node/Bun/Python 回潮：白名单逐行相等，工作流里不得出现 `setup-node`/`setup-bun`/`bun run`/`npm`，生成的 `build.sh` 只能调用 `zola` 与 `pagefind`。
 
-**迁移中**：新增贡献不要引入新的 Node/Bun 依赖、新的 `node_modules` 假设或新的 `.mjs` 脚本。契约落地后这些命令会改为 Rust 与 `zola`，届时不再需要安装 Bun。
+**新增贡献不要引入 Node/Bun 依赖、`node_modules` 假设或 `.mjs`/`.ts` 脚本**；新脚本一律写成 Rust，放在 `tools/crates/` 下。
 
 ## 3. 常用命令
 
-### 3.1 当前可用（过渡期）
+### 3.1 常用命令
 
 ```sh
-# 依赖（仅开发脚本需要）
-bun install
+# 编译工具链
+cargo build --release --manifest-path tools/Cargo.toml
 
 # 完整构建：zola build → feed.rss 别名 → Pagefind 索引
-bun run build
+cargo run --release --manifest-path tools/Cargo.toml -p xtask -- build
 
 # 开发服务器与链接检查
-bun run serve
+zola serve
 zola check --skip-external-links
 
 # 生成资源是否与固定上游版本一致
-bun run bin/sync-vendor-css.ts --check
-bun run bin/build-fonts.ts --check
-bun run bin/build-icons.ts --check
+cargo run --release --manifest-path tools/Cargo.toml -p xtask -- sync-vendor-css --check
+cargo run --release --manifest-path tools/Cargo.toml -p xtask -- build-fonts --check
+cargo run --release --manifest-path tools/Cargo.toml -p xtask -- build-icons --check
 
 # 界面文案键集一致性
-bun run bin/check-ui-strings.ts
+cargo run --release --manifest-path tools/Cargo.toml -p xtask -- check-ui-strings
 
-# 主题 fixture 测试（生成临时站点并断言）
-bun run test
+# 主题 fixture 测试（生成临时站点并断言，111 条）
+cargo run --release --manifest-path tools/Cargo.toml -p zola-sep-qa
 
 # 产物审计：外联、缺失资源、alt、SRI、锚点、标题层级
-bun run audit
+cargo run --release --manifest-path tools/Cargo.toml -p zola-sep-audit -- public --config=zola.toml
+
+# 防 Node/Bun/Python 回潮
+cargo run --release --manifest-path tools/Cargo.toml -p xtask -- guard --check
+
+# 覆盖率棘轮门与供应链门
+cargo llvm-cov --workspace --locked --lcov --output-path lcov.info
+cargo run --release --manifest-path tools/Cargo.toml -p xtask -- coverage-gate --lcov lcov.info
+cargo deny check
 ```
 
 ### 3.2 Rust workspace
@@ -80,26 +87,29 @@ cargo run -p gitbook2zola -- build \
 
 `cargo clippy` 使用 `-D warnings`，警告即失败。workspace 设置 `unsafe_code = "forbid"`，不要用 `unsafe` 绕过问题。
 
-### 3.3 迁移目标（尚未落地）
+### 3.3 工具链子命令
 
-以下命令在契约落地后取代 3.1 中的 Bun 脚本，**落地前不要写进文档或脚本**。子命令名称以 `cargo xtask --help` 的实际输出为准（实现仍在进行中，下表是契约里的目标名称）：
-
-```sh
-cargo xtask sync-vendor-css --check
-cargo xtask build-fonts --check
-cargo xtask build-icons --check
-cargo xtask check-ui-strings
-cargo xtask build          # zola build + feed.rss 别名 + pagefind
-```
-
-同时新增两个独立二进制，取代 `bin/test-theme.ts` 与 `bin/audit-build.ts`：
+`cargo xtask --help` 列出全部子命令；`tools/.cargo/config.toml` 里的别名让 `cargo xtask` 直接可用（在 `tools/` 目录下执行）：
 
 ```sh
-zola-sep-qa                       # fixture 站点 + 断言
-zola-sep-audit public --config=zola.toml
+cargo xtask sync-vendor-css --check   # vendor 样式表是否与上游一致
+cargo xtask build-fonts --check       # 字体与 fonts.css 是否与固定版本一致
+cargo xtask build-icons --check       # 图标样式表是否与固定版本一致
+cargo xtask check-ui-strings          # 界面文案键集一致性
+cargo xtask guard --check             # 防 Node/Bun/Python 回潮
+cargo xtask guard --self-test         # 证明上面的门真的会拦住回潮
+cargo xtask coverage-gate --lcov lcov.info   # 覆盖率棘轮门
+cargo xtask build                     # zola build + feed.rss 别名 + pagefind
 ```
 
-对应关系见 [docs/contracts/no-node.md](docs/contracts/no-node.md) 的"迁移映射"表，命令名以该表为准。
+两个独立二进制负责验收与审计：
+
+```sh
+cargo run --release -p zola-sep-qa                          # fixture 站点 + 111 条断言
+cargo run --release -p zola-sep-audit -- public --config=zola.toml   # 产物审计
+```
+
+对应关系见 [docs/contracts/no-node.md](docs/contracts/no-node.md) 的“迁移映射”表，命令名以该表为准。
 
 ## 4. 提交规范
 
