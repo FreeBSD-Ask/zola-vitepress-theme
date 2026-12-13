@@ -71,23 +71,16 @@
      由浏览器的 preload 缓存合并，不会重复下载。 #}
   {% set font_preload_extra = config.extra.font_preload_extra | default(value=[]) %}
   {% set page_font_preload = [] %}
-  {% set critical_font = "" %}
   {% if page is defined and page.extra is defined and page.extra.font_preload is defined %}
   {% set_global page_font_preload = page.extra.font_preload %}
   {% elif section is defined and section.extra is defined and section.extra.font_preload is defined %}
   {% set_global page_font_preload = section.extra.font_preload %}
   {% endif %}
-  {% if page is defined and page.extra is defined and page.extra.critical_font is defined %}
-  {% set_global critical_font = page.extra.critical_font %}
-  {% elif section is defined and section.extra is defined and section.extra.critical_font is defined %}
-  {% set_global critical_font = section.extra.critical_font %}
-  {% endif %}
-  {# 首屏关键字体内嵌：64KB 左右的 woff2 直接随 HTML 到达，首帧即用霞鹜文楷，
-     不再依赖任何字体请求。有它时，按页子集预加载就没有意义了，跳过以省流量。 #}
-  {% if critical_font %}
-  <style>@font-face{font-family:"LXGW WenKai Critical";src:url("data:font/woff2;base64,{{ critical_font }}") format("woff2");font-weight:400;font-style:normal;font-display:block}</style>
-  {% set_global page_font_preload = [] %}
-  {% endif %}
+  {# 首屏字体内嵌（`critical_font`）已经下线：实测证明浏览器按整篇文档的文本
+     触发字体加载，内联首屏子集省不下任何分片请求，只是让每个页面的 HTML
+     多出约 74 KB、load 事件慢 15–40%。详见
+     docs/performance/font-inline-eval-2026-12-13.md。按页子集预加载是当前
+     有效的做法，保留。 #}
   {% for font in font_preload %}
   <link rel="preload" href="{{ get_url(path=font) }}" as="font" type="font/woff2" crossorigin="anonymous">
   {% endfor %}

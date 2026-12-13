@@ -12,6 +12,7 @@
 - 主题自身的规范修复：`<!DOCTYPE html>` 提到首行（此前每个页面前有 7 个空行），`<html>` 不再输出空 `class` 属性。
 - 无障碍（WCAG 2.1 AA，明暗两套配色）：品牌色 `#ff0072` 压深为 `#cc0066`（浅粉底与按钮底色原本只有 3.11–3.82:1），代码高亮改用 `github-*-high-contrast`；焦点环覆盖链接、`role="button"` 的搜索按钮与侧栏箭头；`prefers-reduced-motion` 下停掉过渡；搜索按钮与 404 链接满足「Label in Name」；MathJax 公式与任务列表复选框补上可访问名称。axe-core 4.14.1 对演示站 9 页 × 明暗 2 套共 18 个组合测量，四类违规全部归零。
 - 新增 `scripts/install-pagefind.sh`：按平台下载并校验 sha256 的 `pagefind_extended` 独立二进制，不再依赖 npm 包装器。
+- 下线首屏字体内嵌（`critical_font`）。实测（17 本书 3372 页，桌面 1440 与移动 390，Chrome + 慢 4G 模拟）：内联字体**没有减少任何字体请求**（23 → 23），却让每页 HTML 中位从 172 KB 涨到 256 KB（+48.3%）、全站多 0.25 GB，load 事件慢 15–40%。原因是浏览器按整篇文档的文本触发字体加载，内联首屏子集省不下分片请求。数据与后续方向见 `docs/performance/font-inline-eval-2026-12-13.md`。按页子集预加载（`font_preload`）保留。
 - 供应链与版本：`cargo-deny`（许可证/漏洞/重复依赖/来源）、`cargo-llvm-cov` 覆盖率门、依赖自动更新；`taiki-e/install-action` 升到 2.91.1，其余 action 保持当前最新版本的 commit SHA。
 
 - 中文搜索重排：CJK 查询额外取前 25 个候选，按原始查询的精确短语、标题/小节命中与页面长度打分，并优先展示命中短语的小节；英文等空格分词语言保持原顺序。Pagefind 按词 AND 匹配时，“文件系统”会命中大量只含“系统”的长页面，重排后在 257 页测试站上前 6 条全部为文件系统章节，“内核模块”能定位到各页对应小节。代价是 CJK 查询首次最多取 25 个 fragment。
