@@ -342,8 +342,13 @@ fn check_frozen_hashes(repo: &Repo) -> Result<Item> {
             {
                 return Ok(item);
             }
+            let present = ["package.json", "bun.lock"]
+                .into_iter()
+                .filter(|relative| repo.join(relative).is_file())
+                .collect::<Vec<_>>()
+                .join("、");
             item.failures.push(format!(
-                "{FROZEN_PATH}: 文件不存在；用 sha256sum 格式写入 `<hash>  <path>`"
+                "{FROZEN_PATH}: 文件不存在；用 sha256sum 格式写入 `<hash>  <path>`{present}"
             ));
             return Ok(item);
         }
@@ -971,6 +976,51 @@ impl Drop for FileGuard {
         } else {
             let _ = fs::write(&self.path, &self.original);
         }
+    }
+}
+
+#[cfg(test)]
+mod frozen_gate_tests {
+    use super::*;
+    use std::fs;
+
+    /// 仓库里没有 package.json / bun.lock 时，冻结哈希文件缺失不算漂移。
+    #[test]
+    fn missing_frozen_file_passes_without_runtime_files() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let repo = Repo::at(dir.path());
+        let item = check_frozen_hashes(&repo).expect("check");
+        assert!(item.failures.is_empty(), "{:?}", item.failures);
+    }
+
+    /// 重新引入 package.json 而没有冻结哈希行 → 必须红。
+    #[test]
+    fn reintroduced_package_json_without_hash_fails() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        fs::write(dir.path().join("package.json"), "{}\n").expect("write");
+        let repo = Repo::at(dir.path());
+        let item = check_frozen_hashes(&repo).expect("check");
+        assert!(
+            item.failures.iter().any(|f| f.contains("package.json")),
+            "{:?}",
+            item.failures
+        );
+    }
+
+    /// 文件在而冻结行不在 → 等于把门关掉，必须红。
+    #[test]
+    fn present_file_without_hash_line_fails() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        fs::create_dir_all(dir.path().join(".ci")).expect("mkdir .ci");
+        fs::write(dir.path().join("package.json"), "{}\n").expect("write");
+        fs::write(
+            dir.path().join(".ci/no-node-frozen.sha256"),
+            "deadbeef  package.json\n",
+        )
+        .expect("write");
+        let repo = Repo::at(dir.path());
+        let item = check_frozen_hashes(&repo).expect("check");
+        assert!(!item.failures.is_empty(), "{:?}", item.failures);
     }
 }
 

@@ -831,15 +831,16 @@ fn ensure_repo(dir: &Path, repo: Option<&str>, title: &str) -> Result<(), MultiD
             repo: repo.to_string(),
         });
     };
-    if owner.is_empty()
-        || name.is_empty()
-        || !owner
-            .chars()
-            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_' || c == '.')
-        || !name
-            .chars()
-            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_' || c == '.')
-    {
+    // "." 与 ".." 会让 URL 变成路径穿越，必须显式拒绝。
+    let is_name = |value: &str| {
+        !value.is_empty()
+            && value != "."
+            && value != ".."
+            && value
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_' || c == '.')
+    };
+    if !is_name(owner) || !is_name(name) {
         return Err(MultiDocError::InvalidRepo {
             repo: repo.to_string(),
         });
@@ -1006,6 +1007,70 @@ fn set_executable(path: &Path) {
     {
         // Windows has no executable bit.
         let _ = path;
+    }
+}
+
+#[cfg(test)]
+mod ensure_repo_tests {
+    use super::*;
+
+    /// `owner/repo` 之外的名字一律拒绝，不落到 git。
+    #[test]
+    fn ensure_repo_rejects_invalid_repo_names() {
+        let dir = std::env::temp_dir().join("g2z-ensure-repo-invalid");
+        let _ = std::fs::remove_dir_all(&dir);
+        for repo in ["dev-model", "", "a/b/c", "../escape", "a b/cd", "a/b c"] {
+            let error = ensure_repo(&dir, Some(repo), "测试书").expect_err(repo);
+            assert!(
+                matches!(error, MultiDocError::InvalidRepo { .. }),
+                "{repo} 应判为非法仓库名，实际 {error:?}"
+            );
+        }
+        assert!(!dir.exists(), "非法仓库名不得创建目录");
+    }
+
+    /// 目录已存在且有内容时拒绝，绝不删除不是自己创建的数据。
+    #[test]
+    fn ensure_repo_refuses_to_touch_a_filled_directory() {
+        let dir = std::env::temp_dir().join("g2z-ensure-repo-filled");
+        std::fs::create_dir_all(&dir).expect("mkdir");
+        std::fs::write(dir.join("something.txt"), b"x").expect("write");
+        let error = ensure_repo(&dir, Some("FreeBSD-Ask/does-not-exist-zz"), "测试书")
+            .expect_err("非空目录必须拒绝");
+        assert!(matches!(error, MultiDocError::NotABook { .. }), "{error:?}");
+        assert!(dir.join("something.txt").exists(), "目录内容必须原样保留");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// 空目录允许克隆：git 会在空目录上失败（测试环境无法真正克隆），
+    /// 这里断言的是"走到了克隆这一步"而不是目录被拒绝。
+    #[test]
+    fn ensure_repo_attempts_clone_for_an_empty_directory() {
+        let dir =
+            std::env::temp_dir().join(format!("g2z-ensure-repo-empty-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("mkdir");
+        let error = ensure_repo(&dir, Some("FreeBSD-Ask/does-not-exist-zz"), "测试书")
+            .expect_err("离线环境必然克隆失败");
+        assert!(
+            matches!(error, MultiDocError::CloneFailed { .. }),
+            "{error:?}"
+        );
+        assert!(!dir.exists(), "失败后不得留下半个目录");
+        let temporary = dir.with_extension("clone-tmp");
+        assert!(!temporary.exists(), "失败后必须清理临时目录");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// 没有 repo 字段的书稿直接按缺 SUMMARY 报错。
+    #[test]
+    fn ensure_repo_reports_missing_summary_without_repo() {
+        let dir = std::env::temp_dir().join("g2z-ensure-repo-norepo");
+        let error = ensure_repo(&dir, None, "测试书").expect_err("必须有错误");
+        assert!(
+            matches!(error, MultiDocError::MissingSummary { .. }),
+            "{error:?}"
+        );
     }
 }
 
