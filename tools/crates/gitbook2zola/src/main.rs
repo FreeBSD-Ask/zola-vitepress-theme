@@ -133,6 +133,9 @@ struct BuildArgs {
     /// 跳过来自 Git 提交时间的 date/updated。
     #[arg(long)]
     no_git: bool,
+    /// 缺少书稿时自动 `git clone --depth 1`（正常走子模块，不需要它）。
+    #[arg(long)]
+    auto_clone: bool,
     /// 多书模式：docs.json 路径（顶层数组或 {"docs": [...]}）。
     #[arg(long)]
     config: Option<PathBuf>,
@@ -936,6 +939,7 @@ fn run_multidoc(args: BuildArgs) -> Result<i32> {
         no_critical_fonts: args.no_critical_fonts,
         force: args.force,
         git_dates: !args.no_git,
+        auto_clone: args.auto_clone,
     };
 
     if args.jobs > 1 {

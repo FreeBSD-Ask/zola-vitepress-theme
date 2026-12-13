@@ -75,7 +75,10 @@ elif [ -f "$install_dir/pagefind_extended.exe" ]; then
   cp "$install_dir/pagefind_extended.exe" "$install_dir/pagefind.exe"
 fi
 
-installed="$(pagefind_extended --version 2>&1 | awk '{print $2}' || true)"
+# The install directory is not on PATH yet, so call the binary by path.
+binary="$install_dir/pagefind_extended"
+[ -x "$binary" ] || binary="$install_dir/pagefind_extended.exe"
+installed="$("$binary" --version 2>&1 | awk '{print $2}' || true)"
 if [ "$installed" != "$version" ]; then
   echo "pagefind_extended ${version} install failed, got: ${installed:-missing}" >&2
   exit 1

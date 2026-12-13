@@ -29,7 +29,6 @@ pub mod site;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 
 use thiserror::Error;
 
@@ -97,6 +96,8 @@ pub struct MultiDocOptions {
     pub force: bool,
     /// Read `date`/`updated` from git; disabled by `--no-git`.
     pub git_dates: bool,
+    /// Fetch a missing book with `git clone --depth 1`.
+    pub auto_clone: bool,
 }
 
 impl Default for MultiDocOptions {
@@ -112,6 +113,7 @@ impl Default for MultiDocOptions {
             no_critical_fonts: false,
             force: false,
             git_dates: true,
+            auto_clone: false,
         }
     }
 }
@@ -153,6 +155,12 @@ pub enum MultiDocError {
     OutputNotEmpty(String),
     #[error("拒绝删除主题源目录: {0}")]
     ThemeSource(String),
+    #[error("docs.json 的仓库名不合法: {repo}")]
+    InvalidRepo { repo: String },
+    #[error("目录存在但不是书稿: {path}（{title}）")]
+    NotABook { title: String, path: String },
+    #[error("克隆书稿失败: {repo}")]
+    CloneFailed { repo: String },
     #[error("{0}")]
     Io(String),
     #[error("{title}: SUMMARY.md not found in {path}")]
@@ -355,10 +363,17 @@ pub fn build(options: &MultiDocOptions) -> Result<MultiDocReport, MultiDocError>
             });
         }
         if !source.join("SUMMARY.md").is_file() {
-            return Err(MultiDocError::MissingSummary {
-                title: doc.title.clone(),
-                path: source.display().to_string(),
-            });
+            // A book that is not a submodule (SHA-256 object format cannot be
+            // recorded in a SHA-1 superproject) is fetched here.
+            if options.auto_clone {
+                ensure_repo(&source, Some(&doc.repo), &doc.title)?;
+            }
+            if !source.join("SUMMARY.md").is_file() {
+                return Err(MultiDocError::MissingSummary {
+                    title: doc.title.clone(),
+                    path: source.display().to_string(),
+                });
+            }
         }
         let audit = rewrite::normalize_source_case(&source)?;
         report.case_fixes += audit.fixes;
@@ -797,6 +812,83 @@ pub fn assert_output_removable(
     Ok(())
 }
 
+/// Fetch a book that is not checked out yet.
+///
+/// `docs.json` may point at a repository whose object format is SHA-256; such
+/// a repository cannot be recorded as a submodule of a SHA-1 superproject, so
+/// the build fetches it here. The clone is shallow and lands in a temporary
+/// directory that is moved into place, so an interrupted clone never leaves a
+/// half-written book behind.
+fn ensure_repo(dir: &Path, repo: Option<&str>, title: &str) -> Result<(), MultiDocError> {
+    let Some(repo) = repo else {
+        return Err(MultiDocError::MissingSummary {
+            title: title.to_string(),
+            path: dir.display().to_string(),
+        });
+    };
+    let Some((owner, name)) = repo.split_once('/') else {
+        return Err(MultiDocError::InvalidRepo {
+            repo: repo.to_string(),
+        });
+    };
+    if owner.is_empty()
+        || name.is_empty()
+        || !owner
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_' || c == '.')
+        || !name
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_' || c == '.')
+    {
+        return Err(MultiDocError::InvalidRepo {
+            repo: repo.to_string(),
+        });
+    }
+    if dir.exists() {
+        let mut entries = fs::read_dir(dir).map_err(|source| MultiDocError::Io(format!(
+            "无法读取目录 {}: {source}",
+            dir.display()
+        )))?;
+        if entries.next().is_some() {
+            // The directory exists and holds something else: refuse instead of
+            // deleting content the build does not own.
+            return Err(MultiDocError::NotABook {
+                title: title.to_string(),
+                path: dir.display().to_string(),
+            });
+        }
+        fs::remove_dir(dir).map_err(|source| MultiDocError::Io(format!(
+            "无法清理空目录 {}: {source}",
+            dir.display()
+        )))?;
+    }
+    if let Some(parent) = dir.parent() {
+        fs::create_dir_all(parent).map_err(|source| MultiDocError::Io(format!(
+            "无法创建目录 {}: {source}",
+            parent.display()
+        )))?;
+    }
+    let temporary = dir.with_extension("clone-tmp");
+    let _ = fs::remove_dir_all(&temporary);
+    let url = format!("https://github.com/{repo}.git");
+    let status = std::process::Command::new("git")
+        .args(["clone", "--depth", "1", &url])
+        .arg(&temporary)
+        .status()
+        .map_err(|source| MultiDocError::Io(format!("无法执行 git: {source}")))?;
+    if !status.success() {
+        let _ = fs::remove_dir_all(&temporary);
+        return Err(MultiDocError::CloneFailed {
+            repo: repo.to_string(),
+        });
+    }
+    fs::rename(&temporary, dir).map_err(|source| MultiDocError::Io(format!(
+        "无法移动克隆结果到 {}: {source}",
+        dir.display()
+    )))?;
+    Ok(())
+}
+
 fn copy_tree(from: &Path, to: &Path) -> Result<(), MultiDocError> {
     create_dir(to)?;
     let entries = fs::read_dir(from)
@@ -881,7 +973,7 @@ fn link_theme(theme_root: &Path, destination: &Path) -> Result<(), MultiDocError
         if std::os::windows::fs::symlink_dir(theme_root, destination).is_ok() {
             return Ok(());
         }
-        let status = Command::new("cmd")
+        let status = std::process::Command::new("cmd")
             .arg("/C")
             .arg("mklink")
             .arg("/J")
