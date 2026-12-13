@@ -845,10 +845,9 @@ fn ensure_repo(dir: &Path, repo: Option<&str>, title: &str) -> Result<(), MultiD
         });
     }
     if dir.exists() {
-        let mut entries = fs::read_dir(dir).map_err(|source| MultiDocError::Io(format!(
-            "无法读取目录 {}: {source}",
-            dir.display()
-        )))?;
+        let mut entries = fs::read_dir(dir).map_err(|source| {
+            MultiDocError::Io(format!("无法读取目录 {}: {source}", dir.display()))
+        })?;
         if entries.next().is_some() {
             // The directory exists and holds something else: refuse instead of
             // deleting content the build does not own.
@@ -857,16 +856,14 @@ fn ensure_repo(dir: &Path, repo: Option<&str>, title: &str) -> Result<(), MultiD
                 path: dir.display().to_string(),
             });
         }
-        fs::remove_dir(dir).map_err(|source| MultiDocError::Io(format!(
-            "无法清理空目录 {}: {source}",
-            dir.display()
-        )))?;
+        fs::remove_dir(dir).map_err(|source| {
+            MultiDocError::Io(format!("无法清理空目录 {}: {source}", dir.display()))
+        })?;
     }
     if let Some(parent) = dir.parent() {
-        fs::create_dir_all(parent).map_err(|source| MultiDocError::Io(format!(
-            "无法创建目录 {}: {source}",
-            parent.display()
-        )))?;
+        fs::create_dir_all(parent).map_err(|source| {
+            MultiDocError::Io(format!("无法创建目录 {}: {source}", parent.display()))
+        })?;
     }
     let temporary = dir.with_extension("clone-tmp");
     let _ = fs::remove_dir_all(&temporary);
@@ -882,10 +879,9 @@ fn ensure_repo(dir: &Path, repo: Option<&str>, title: &str) -> Result<(), MultiD
             repo: repo.to_string(),
         });
     }
-    fs::rename(&temporary, dir).map_err(|source| MultiDocError::Io(format!(
-        "无法移动克隆结果到 {}: {source}",
-        dir.display()
-    )))?;
+    fs::rename(&temporary, dir).map_err(|source| {
+        MultiDocError::Io(format!("无法移动克隆结果到 {}: {source}", dir.display()))
+    })?;
     Ok(())
 }
 
