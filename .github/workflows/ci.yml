@@ -84,7 +84,9 @@ jobs:
       - name: Check the no-Node gate
         run: cargo run -p xtask -- guard --check
       - name: Test theme fixtures
-        run: cargo run --release -p zola-sep-qa
+        run: |
+          cargo build --release -p gitbook2zola
+          cargo run --release -p zola-sep-qa
       - name: Build the demo site
         run: cargo run --release -p xtask -- build
       - name: Audit the built output
