@@ -23,7 +23,13 @@
       // copy shipped with the theme instead of the default jsDelivr URL.
       // json_encode() does not escape "<": an id containing a closing script
       // tag would end the inline script. Escape it as a JS unicode sequence.
-      loader: { paths: { fonts: {{ get_url(path='js/mathjax/fonts') | json_encode | replace(from="<", to="\\u003c") | safe }} } },
+      loader: {
+        // The semantic-enrichment extension lives in the same local bundle,
+        // so loading it costs no extra request; it gives every formula an
+        // accessible name (aria-label) on the rendered SVG.
+        load: ['a11y/semantic-enrich'],
+        paths: { fonts: {{ get_url(path='js/mathjax/fonts') | json_encode | replace(from="<", to="\\u003c") | safe }} }
+      },
       tex: {
         inlineMath: [['$', '$'], ['\\(', '\\)']],
         displayMath: [['$$', '$$'], ['\\[', '\\]']],
@@ -31,10 +37,11 @@
       },
       options: {
         skipHtmlTags: ['script', 'noscript', 'style', 'textarea', 'pre', 'code', 'annotation', 'annotation-xml'],
-        // The reference site's MathJax configuration does not load the
-        // speech/Braille workers; keep the same behaviour and save the extra
-        // download.
-        enableEnrichment: false,
+        // Enrichment only adds ARIA attributes to the rendered SVG (no extra
+        // download, unlike speech and Braille), and it is what gives the
+        // formula an accessible name. The reference site keeps it off; the
+        // accessibility requirement wins here.
+        enableEnrichment: true,
         enableSpeech: false,
         enableBraille: false,
         menuOptions: { settings: { enrich: false, speech: false, braille: false } }

@@ -20,7 +20,7 @@
     <div class="divider"></div>
     <blockquote class="quote"><bdi>{{ nf.quote | default(value="") }}</bdi></blockquote>
     <div class="action">
-      <a class="link" href="{% if nf_link %}{{ nf_link }}{% else %}{{ get_url(path='/') }}{% endif %}" aria-label="{{ nf.link_label | default(value='go to home') }}"><bdi>{{ nf.link_text | default(value="Take me home") }}</bdi></a>
+      <a class="link" href="{% if nf_link %}{{ nf_link }}{% else %}{{ get_url(path='/') }}{% endif %}" aria-label="{{ nf.link_text | default(value='Take me home') }}{% if nf.link_label and nf.link_label != nf.link_text %} ({{ nf.link_label | default(value='go to home') }}){% endif %}"><bdi>{{ nf.link_text | default(value="Take me home") }}</bdi></a>
     </div>
   </div>
 </div>

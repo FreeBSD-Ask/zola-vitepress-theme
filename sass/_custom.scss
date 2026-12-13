@@ -34,8 +34,11 @@
   // 参考站页头 Logo 为 32×32（默认主题是 24×24）。
   --vp-nav-logo-height: 2rem;
   // 右侧目录当前项：日间为浅粉底 + 品牌色文字。
+  // 品牌文字色按 WCAG AA 选：#ff0072 在 #ffe0e7 上只有 3.11:1，
+  // 压深到 #cc0066 后是 4.54:1（浅粉底），在 #fff1f4 上是 5.09:1，
+  // 在白底上是 5.59:1。色相不变，只是压深一档。
   --book-outline-active-bg: #ffe0e7;
-  --book-outline-active-fg: #ff0072;
+  --book-outline-active-fg: #cc0066;
 }
 
 // zh-CN：霞鹜文楷屏幕阅读版打头。`LXGW WenKai Critical` 是每页内嵌的首屏
@@ -96,9 +99,14 @@ b {
   }
 }
 
-// brand 配色（秋冬季配色为 #FF0072，春夏配色为 #007FFF）
+// brand 配色（秋冬季配色为 #FF0072 压深后的 #CC0066，春夏配色为 #007FFF）
+//
+// #ff0072 在白底上是 4.80:1，但落在浅粉底（侧栏当前项 #fff1f4、右侧目录
+// 当前项 #ffe0e7）上只有 3.48:1 与 3.11:1，达不到 WCAG AA 对正文的
+// 4.5:1；作为按钮底色配白字也只有 3.82:1。统一压深到 #cc0066：
+// 白字 5.59:1，浅粉底 4.54–5.09:1，白底 5.59:1。色相不变。
 :root {
-  --vp-c-brand-1: #ff0072;
+  --vp-c-brand-1: #cc0066;
   --vp-c-brand-2: #3dd68c;
   --vp-c-brand-3: #30a46c;
 }
@@ -131,10 +139,10 @@ b {
   --site-bg: #ffffff;
   // 导航项（搜索框右侧的文档菜单）用主色 9 号实心按钮：粉底白字，
   // 悬停压到 10 号，当前页再深一档。与 book.bsdcn.org 的 header 按钮一致。
-  --site-nav-pill-bg: #ff0072;
-  --site-nav-pill-bg-hover: #e7005f;
+  --site-nav-pill-bg: #cc0066;
+  --site-nav-pill-bg-hover: #b8005c;
   --site-nav-pill-fg: #ffffff;
-  --site-nav-pill-active-bg: #e7005f;
+  --site-nav-pill-active-bg: #a80055;
   --site-nav-pill-active-fg: #ffffff;
   // 正文标题（H1–H4）与 book.bsdcn.org 一致，使用 tint-12
   --vp-c-heading: #1f1d1a;
@@ -866,4 +874,58 @@ button,
 .vp-doc .vp-table-scroll.is-scrollable {
   -webkit-mask-image: linear-gradient(to right, transparent, #000 1rem, #000 calc(100% - 1rem), transparent);
   mask-image: linear-gradient(to right, transparent, #000 1rem, #000 calc(100% - 1rem), transparent);
+}
+
+
+// 无障碍 --------------------------------------------------------------------
+//
+// 明暗两套配色都要满足 WCAG 2.1 AA。下面几条只调整颜色与动效，不新增任何
+// 按钮或开关：外观切换仍是顶栏里那一个三态开关。
+
+// 1. 焦点可见：上游只给 button/input/textarea/select 画了焦点环，链接、
+//    侧栏折叠箭头、搜索按钮（role="button" 的 div）等没有统一的焦点指示。
+//    这里统一给可聚焦元素画 2px 的品牌色焦点环，明暗两套配色都能看清
+//    （焦点环属于 UI 组件，AA 要求 3:1，这里在两套配色上都超过 5:1）。
+a:focus-visible,
+button:focus-visible,
+input:focus-visible,
+textarea:focus-visible,
+select:focus-visible,
+summary:focus-visible,
+[role="button"]:focus-visible,
+[tabindex]:focus-visible,
+.nav-search-btn-wait:focus-visible,
+.VPSidebarItem > .item > .caret:focus-visible {
+  outline: 2px solid var(--vp-c-brand-1);
+  outline-offset: 2px;
+}
+
+// 2. 强制颜色模式（Windows 高对比度）：作者自定义的背景会被系统覆盖，
+//    焦点环与边框必须靠系统色，否则会整条消失。
+@media (forced-colors: active) {
+  a:focus-visible,
+  button:focus-visible,
+  [role="button"]:focus-visible,
+  [tabindex]:focus-visible {
+    outline: 2px solid CanvasText;
+  }
+}
+
+// 3. 动效偏好：上游只关掉了自己的动画，侧栏抽屉、外观菜单、目录高亮的
+//    过渡仍在播。系统声明“减少动效”时一并停掉。
+@media (prefers-reduced-motion: reduce) {
+  .VPSidebar,
+  .VPSidebar.open,
+  .VPFlyout,
+  .VPAppearanceMenu,
+  .VPLocalNavOutlineDropdown,
+  .VPDocAsideOutline,
+  .vp-doc .vp-table-scroll {
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+  }
+
+  html {
+    scroll-behavior: auto !important;
+  }
 }

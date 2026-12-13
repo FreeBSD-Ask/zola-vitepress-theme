@@ -1265,4 +1265,39 @@
   if (typeof window.mediumZoom === 'function') {
     window.mediumZoom('.vp-doc img:not(a img):not([data-no-zoom])', { background: 'transparent' });
   }
+
+  /* ------------------------------------------------------------------------
+   * Accessibility: give every rendered formula and every task-list checkbox an
+   * accessible name. Neither needs a new control, only a name.
+   * --------------------------------------------------------------------- */
+
+  // MathJax renders a formula as an SVG with `role="img"` but no name, so a
+  // screen reader announces an unlabelled image. MathJax keeps the source in
+  // `data-latex` (and its speech text in `data-semantic-speech` when the
+  // semantic enrichment is enabled); either one is a usable name.
+  function labelMathSvgs() {
+    each(document.querySelectorAll('mjx-container svg[role="img"]'), function (svg) {
+      if (svg.getAttribute('aria-label')) return;
+      var math = svg.querySelector('g[data-mml-node="math"]');
+      if (!math) return;
+      var label = math.getAttribute('data-semantic-speech') || math.getAttribute('data-latex');
+      if (label) svg.setAttribute('aria-label', label);
+    });
+  }
+
+  if (window.MathJax && window.MathJax.startup && window.MathJax.startup.promise) {
+    window.MathJax.startup.promise.then(labelMathSvgs, labelMathSvgs);
+  } else {
+    window.setTimeout(labelMathSvgs, 1200);
+  }
+
+  // A Markdown task list renders as a bare checkbox: without a name the
+  // checkbox is announced as "check box" with no state. The item text is the
+  // label.
+  each(document.querySelectorAll('.vp-doc input[type="checkbox"]'), function (input) {
+    if (input.getAttribute('aria-label') || input.getAttribute('aria-labelledby')) return;
+    var item = input.closest('li');
+    var text = item ? item.textContent.replace(/\s+/g, ' ').trim() : '';
+    if (text) input.setAttribute('aria-label', text);
+  });
 })();

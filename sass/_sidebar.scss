@@ -11,7 +11,8 @@
   --book-sidebar-strong: #1f1d1a;
   --book-sidebar-hover: #f6f2ec;
   --book-sidebar-active-bg: #fff1f4;
-  --book-sidebar-active-fg: #ff0072;
+  // 与品牌色一致地压深：#ff0072 在 #fff1f4 上只有 3.48:1，#cc0066 是 5.09:1。
+  --book-sidebar-active-fg: #cc0066;
   --book-sidebar-active-hover-bg: #ffe8ee;
   --book-sidebar-active-hover-fg: #934859;
   --book-sidebar-border: #ebe4dc;
