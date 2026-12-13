@@ -1,0 +1,27 @@
+[package]
+name = "zola-sep-qa"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "主题 fixture 验收：生成临时站点并断言模板行为，替代 bin/test-theme.ts"
+
+[[bin]]
+name = "zola-sep-qa"
+path = "src/main.rs"
+
+[dependencies]
+anyhow.workspace = true
+clap.workspace = true
+gitbook2zola-core.workspace = true
+regex.workspace = true
+serde.workspace = true
+serde_json = { workspace = true, features = ["unbounded_depth"] }
+toml.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true

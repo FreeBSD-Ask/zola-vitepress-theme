@@ -1497,6 +1497,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "zola-sep-qa"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "clap",
+ "gitbook2zola-core",
+ "regex",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "toml",
+]
+
+[[package]]
 name = "zola-toc"
 version = "0.1.0"
 dependencies = [

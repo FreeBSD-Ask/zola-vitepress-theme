@@ -544,6 +544,9 @@ fn run_build(args: BuildArgs) -> Result<i32> {
                     summary_label: &label,
                 },
             );
+            // The reference converter skips an unsafe link and keeps
+            // converting; the diagnostic stays visible.
+            Diagnostic::downgrade_unsafe_scheme(&mut parsed.diagnostics);
             if parsed.groups.is_empty() {
                 parsed.diagnostics.push(Diagnostic::error(
                     "GB008",
@@ -692,8 +695,19 @@ fn run_build(args: BuildArgs) -> Result<i32> {
                 ));
             }
         }
+        // The reference converter skips an unsafe link and keeps converting;
+        // the diagnostic stays visible.
+        Diagnostic::downgrade_unsafe_scheme(&mut parsed.diagnostics);
         if parsed.error_count() == 0 {
             let final_output = match create_output_dir(&output_abs, &source_abs, &args.output)? {
+                OutputSetup::Ready(path) => path,
+                OutputSetup::Exit(code) => return Ok(code),
+            };
+            let theme_root = args
+                .theme_path
+                .clone()
+                .unwrap_or_else(|| PathBuf::from("."));
+            let final_output = match check_theme_output(&final_output, &theme_root)? {
                 OutputSetup::Ready(path) => path,
                 OutputSetup::Exit(code) => return Ok(code),
             };
@@ -709,7 +723,24 @@ fn run_build(args: BuildArgs) -> Result<i32> {
                 None,
             );
             match materialize(&parsed, &options) {
-                Ok(built) => report = Some(built),
+                Ok(built) => {
+                    report = Some(built);
+                    // Book fix-ups: zero-width spaces, fenced blocks in
+                    // nested list items, SUMMARY links in the body and the
+                    // GitBook anchor style.
+                    if let Err(error) = gitbook2zola_core::content_fixes::post_process_content(
+                        &final_output.join("content"),
+                    ) {
+                        eprintln!("error: {error:#}");
+                        status_code = 1;
+                    }
+                    if !link_theme(&final_output, &theme_root, "zola-vitepress-theme") {
+                        eprintln!(
+                            "提示: 无法把主题链接到 {}，请手动安装主题",
+                            final_output.join("themes").display()
+                        );
+                    }
+                }
                 Err(BuildError::OutputNotEmpty(_)) => {
                     return usage(format!(
                         "输出目录非空，必须显式 --force: {}",
@@ -769,6 +800,14 @@ fn run_build(args: BuildArgs) -> Result<i32> {
         OutputSetup::Ready(path) => path,
         OutputSetup::Exit(code) => return Ok(code),
     };
+    let theme_root = args
+        .theme_path
+        .clone()
+        .unwrap_or_else(|| PathBuf::from("."));
+    let final_output = match check_theme_output(&final_output, &theme_root)? {
+        OutputSetup::Ready(path) => path,
+        OutputSetup::Exit(code) => return Ok(code),
+    };
     let _ = args.no_git;
     let options = build_options(
         &args,
@@ -780,7 +819,23 @@ fn run_build(args: BuildArgs) -> Result<i32> {
         Some(&multilingual),
     );
     match materialize(&default_language.parsed, &options) {
-        Ok(built) => report = Some(built),
+        Ok(built) => {
+            report = Some(built);
+            // Book fix-ups: zero-width spaces, fenced blocks in nested list
+            // items, SUMMARY links in the body and the GitBook anchor style.
+            if let Err(error) = gitbook2zola_core::content_fixes::post_process_content(
+                &final_output.join("content"),
+            ) {
+                eprintln!("error: {error:#}");
+                status_code = 1;
+            }
+            if !link_theme(&final_output, &theme_root, "zola-vitepress-theme") {
+                eprintln!(
+                    "提示: 无法把主题链接到 {}，请手动安装主题",
+                    final_output.join("themes").display()
+                );
+            }
+        }
         Err(BuildError::OutputNotEmpty(_)) => {
             return usage(format!(
                 "输出目录非空，必须显式 --force: {}",
@@ -967,6 +1022,7 @@ fn build_options<'a>(
         output_dir: output_abs,
         base_url,
         title,
+        site_title: gitbook2zola_core::multidoc::site::preset_site_title(args.preset.as_deref()),
         book: args.book.as_deref(),
         language,
         multilingual,
@@ -975,6 +1031,18 @@ fn build_options<'a>(
         html_mode: args.html.into(),
         force: args.force,
         include_license_files: false,
+        font_subsets: {
+            let theme_root = args
+                .theme_path
+                .clone()
+                .unwrap_or_else(|| PathBuf::from("."));
+            let subsets = load_font_subsets(&theme_root);
+            if subsets.is_empty() {
+                None
+            } else {
+                Some(subsets)
+            }
+        },
     }
 }
 
@@ -998,6 +1066,107 @@ fn create_output_dir(output_abs: &Path, source_abs: &Path, display: &Path) -> Re
         return Ok(OutputSetup::Exit(3));
     }
     Ok(OutputSetup::Ready(final_output))
+}
+
+/// Directories of a theme checkout that must never be a build output: the
+/// delete-and-rebuild step would remove the theme's own sources.
+const THEME_SOURCE_DIRS: &[&str] = &[
+    ".github",
+    "bin",
+    "content",
+    "docs",
+    "licenses",
+    "presets",
+    "sass",
+    "schema",
+    "static",
+    "templates",
+    "themes",
+    "tools",
+];
+
+/// Refuse an output directory that would clear a theme's own sources.
+///
+/// The reference implementation checks the same list: a `demo/` inside the
+/// theme checkout is fine, but `--force` must never empty `templates/`,
+/// `sass/`, `tools/` and the rest.
+fn check_theme_output(output: &Path, theme_root: &Path) -> Result<OutputSetup> {
+    if !theme_root.is_dir() {
+        return Ok(OutputSetup::Ready(output.to_path_buf()));
+    }
+    let theme_root = canonicalize_lenient(theme_root)
+        .with_context(|| format!("无法解析主题目录: {}", theme_root.display()))?;
+    let output = canonicalize_lenient(output)
+        .with_context(|| format!("无法解析输出路径: {}", output.display()))?;
+    if output == theme_root || theme_root.starts_with(&output) {
+        eprintln!(
+            "不安全输入: --output 不能包含主题目录: {}",
+            output.display()
+        );
+        return Ok(OutputSetup::Exit(3));
+    }
+    for name in THEME_SOURCE_DIRS {
+        let protected = theme_root.join(name);
+        if protected.is_dir() && output.starts_with(&protected) {
+            eprintln!(
+                "不安全输入: --output 不能位于主题源码目录内: {}",
+                output.display()
+            );
+            return Ok(OutputSetup::Exit(3));
+        }
+    }
+    Ok(OutputSetup::Ready(output))
+}
+
+/// Link the theme into the generated site.
+///
+/// Zola only finds a theme under `themes/<name>`; the reference converter
+/// creates a link so the generated site builds straight away.
+fn link_theme(output: &Path, theme_root: &Path, theme_name: &str) -> bool {
+    if !theme_root.join("theme.toml").is_file() {
+        // Not a theme checkout: linking it would break the generated site.
+        return false;
+    }
+    let dest = output.join("themes").join(theme_name);
+    if dest.exists() {
+        return true;
+    }
+    // `mklink` is a Windows command and needs a native path; a POSIX-style
+    // path would create a broken junction.
+    let theme_root = match fs::canonicalize(theme_root) {
+        Ok(resolved) => resolved,
+        Err(_) => theme_root.to_path_buf(),
+    };
+    let theme_root = theme_root.as_path();
+    if let Some(parent) = dest.parent() {
+        if fs::create_dir_all(parent).is_err() {
+            return false;
+        }
+    }
+    #[cfg(windows)]
+    {
+        // A junction needs no elevated privileges; a symlink would.
+        std::process::Command::new("cmd")
+            .args(["/C", "mklink", "/J"])
+            .arg(&dest)
+            .arg(theme_root)
+            .output()
+            .map(|output| output.status.success())
+            .unwrap_or(false)
+    }
+    #[cfg(unix)]
+    {
+        std::os::unix::fs::symlink(theme_root, &dest).is_ok()
+    }
+}
+
+/// Load the vendored font subset table of the theme.
+fn load_font_subsets(theme_root: &Path) -> Vec<gitbook2zola_core::font_preload::FontSubset> {
+    let css_path = theme_root.join("static").join("css").join("fonts.css");
+    match fs::read_to_string(&css_path) {
+        Ok(css) => gitbook2zola_core::font_preload::load_font_subsets(&css),
+        Err(_) => Vec::new(),
+    }
 }
 
 fn print_build_report(report: &BuildReport, output: &Path) {

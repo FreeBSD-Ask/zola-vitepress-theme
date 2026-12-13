@@ -260,6 +260,44 @@ fn hex_value(byte: u8) -> Option<u8> {
 /// sometimes a U+FEFF BOM. Both are invisible but end up in H1 text, breadcrumbs
 /// and the search index; a trailing zero-width character also breaks anchors.
 /// U+200C/U+200D are kept because the latter is part of emoji sequences.
+/// What the post-processing changed.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct PostProcessReport {
+    pub zero_width_removed: usize,
+    pub zero_width_files: usize,
+    pub fenced_blocks: usize,
+    pub summary_links: usize,
+    pub anchors_fixed: usize,
+    pub anchors_stripped: usize,
+    pub anchors_unmatched: usize,
+    pub empty_links: usize,
+}
+
+/// Run every book fix-up in the order the reference converter uses.
+///
+/// GitBook books carry constructs that make Zola's link checker fail:
+/// anchors like `#id-2.8.6.-...`, empty links, SUMMARY links in the body
+/// and fenced blocks inside nested list items. The order matters: the
+/// anchor rewrite runs after the fence and link fixes, because it looks
+/// at the final text.
+pub fn post_process_content(root: &Path) -> Result<PostProcessReport, FixError> {
+    let zero_width = strip_zero_width(root)?;
+    let fenced_blocks = fix_fenced_code_blocks(root)?;
+    let summary_links = fix_summary_links(root)?;
+    let anchors = normalize_anchors(root)?;
+    let empty_links = soften_empty_links(root)?;
+    Ok(PostProcessReport {
+        zero_width_removed: zero_width.removed,
+        zero_width_files: zero_width.files,
+        fenced_blocks,
+        summary_links,
+        anchors_fixed: anchors.fixed,
+        anchors_stripped: anchors.stripped,
+        anchors_unmatched: anchors.unmatched,
+        empty_links,
+    })
+}
+
 pub fn strip_zero_width(root: &Path) -> Result<ZeroWidthReport, FixError> {
     let mut report = ZeroWidthReport::default();
     for file in walk_markdown_files(root)? {

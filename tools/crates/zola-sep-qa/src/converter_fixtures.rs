@@ -1,0 +1,715 @@
+//! Converter fixtures: the GitBook importer and the multi-book builder.
+//!
+//! Ported from `bin/test-theme.ts`. The importer itself is the Rust
+//! `gitbook2zola` CLI, so these fixtures now exercise the implementation that
+//! ships, not a script that is about to be removed.
+
+use crate::{count, Harness};
+use serde_json::json;
+
+/// Locate a built binary of this workspace (`tools/target/<profile>/<name>`).
+fn binary(root: &std::path::Path, name: &str) -> Option<std::path::PathBuf> {
+    let exe = if cfg!(windows) {
+        format!("{name}.exe")
+    } else {
+        name.to_string()
+    };
+    for profile in ["release", "debug"] {
+        let candidate = root.join("tools").join("target").join(profile).join(&exe);
+        if candidate.exists() {
+            return Some(candidate);
+        }
+    }
+    None
+}
+
+fn json_text(value: &serde_json::Value) -> String {
+    format!(
+        "{}\n",
+        serde_json::to_string_pretty(value).expect("serialize fixture json")
+    )
+}
+
+/// Run the importer on a single book.
+fn convert_book(harness: &Harness, source: &str, output: &str, extra: &[&str]) -> crate::Outcome {
+    let cli = binary(&harness.root, "gitbook2zola")
+        .expect("gitbook2zola binary not found; run `cargo build --release -p gitbook2zola` first");
+    let mut args: Vec<String> = vec![
+        "build".to_string(),
+        "--source".to_string(),
+        source.to_string(),
+        "--output".to_string(),
+        output.to_string(),
+        "--base-url".to_string(),
+        "https://example.com".to_string(),
+        "--no-git".to_string(),
+        "--no-critical-fonts".to_string(),
+    ];
+    args.extend(extra.iter().map(|value| value.to_string()));
+    let borrowed: Vec<&str> = args.iter().map(String::as_str).collect();
+    harness.run(cli.to_string_lossy().as_ref(), &borrowed, &harness.root)
+}
+
+/// Run the multi-book builder.
+fn convert_multi(harness: &Harness, sources: &str, output: &str, extra: &[&str]) -> crate::Outcome {
+    let cli = binary(&harness.root, "gitbook2zola")
+        .expect("gitbook2zola binary not found; run `cargo build --release -p gitbook2zola` first");
+    let mut args: Vec<String> = vec![
+        "build".to_string(),
+        "--sources".to_string(),
+        sources.to_string(),
+        "--output".to_string(),
+        output.to_string(),
+        "--base-url".to_string(),
+        "https://example.com".to_string(),
+        "--no-critical-fonts".to_string(),
+    ];
+    args.extend(extra.iter().map(|value| value.to_string()));
+    let borrowed: Vec<&str> = args.iter().map(String::as_str).collect();
+    harness.run(cli.to_string_lossy().as_ref(), &borrowed, &harness.root)
+}
+
+pub fn run(harness: &mut Harness) {
+    multi_book(harness);
+    section_nav(harness);
+    converter_guards(harness);
+    nested_summary(harness);
+    path_guards(harness);
+    audit_guards(harness);
+}
+
+/// Multi-book merge keeps `nav_key` in sync with the toc keys.
+fn multi_book(harness: &mut Harness) {
+    let site = "multi";
+    harness.write(
+        site,
+        "sources/alpha/SUMMARY.md",
+        "# Alpha\n\n* [One](one.md)\n* [Two](two.md)\n",
+    );
+    harness.write(site, "sources/alpha/one.md", "# One\n");
+    harness.write(site, "sources/alpha/two.md", "# Two\n");
+    harness.write(
+        site,
+        "sources/beta/SUMMARY.md",
+        "# Beta\n\n* [Three](three.md)\n",
+    );
+    harness.write(site, "sources/beta/three.md", "# Three\n");
+    // The builder points the merged site at the first book's favicon; the
+    // cachebust needs the file to exist, as it would in a real book.
+    harness.write(site, "sources/alpha/favicon.ico", "ICO\n");
+    harness.write(
+        site,
+        "docs.json",
+        &json_text(&json!([
+            { "slug": "alpha", "dir": "alpha", "title": "Alpha", "repo": "x/alpha" },
+            { "slug": "beta", "dir": "beta", "title": "Beta", "repo": "x/beta" }
+        ])),
+    );
+    let out = harness.work.join(site).join("out");
+    let sources = harness.work.join(site).join("sources");
+    let docs = harness.work.join(site).join("docs.json");
+    let theme = harness.root.to_string_lossy().to_string();
+    let result = convert_multi(
+        harness,
+        &sources.to_string_lossy(),
+        &out.to_string_lossy(),
+        &["--theme-path", &theme, "--config", &docs.to_string_lossy()],
+    );
+    harness.check(
+        "multi-doc merge succeeds",
+        result.code == 0,
+        result.stderr.trim(),
+    );
+
+    let alpha_page = harness.read(site, "out/content/alpha/one.md");
+    let alpha_toc = harness.read(site, "out/toc.doc.alpha.json");
+    harness.check_with(
+        "multi-doc prefixes nav_key like toc keys",
+        alpha_page.contains("nav_key = \"alpha/one\"") && alpha_toc.contains("\"alpha/one\""),
+        "",
+        "expected nav_key and toc key to share the slug prefix",
+    );
+    harness.check_with(
+        "multi-doc writes a per-book edit link",
+        alpha_page.contains("edit_link = \"https://github.com/x/alpha/edit/main/one.md\""),
+        "",
+        "each book must link to its own repository, not the first book's",
+    );
+    harness.check(
+        "multi-doc sidebar data carries the document title and home",
+        alpha_toc.contains("\"title\": \"Alpha\"")
+            && alpha_toc.contains("\"home\": \"@/alpha/_index.md\""),
+        "",
+    );
+    let build = harness.run(
+        harness.zola.to_string_lossy().as_ref(),
+        &["build", "--force"],
+        &out,
+    );
+    harness.check(
+        "multi-doc site builds",
+        build.code == 0,
+        build.stderr.trim(),
+    );
+    let alpha_html = harness.read(site, "out/public/alpha/one/index.html");
+    harness.check_with(
+        "multi-doc active highlight matches prefixed nav_key",
+        count(&alpha_html, "aria-current=\"page\"") == 1,
+        "",
+        "expected exactly one active sidebar item",
+    );
+    harness.check(
+        "multi-doc renders the per-book edit link",
+        alpha_html.contains("href=\"https://github.com/x/alpha/edit/main/one.md\""),
+        "",
+    );
+    harness.check(
+        "multi-doc renders the sidebar document title",
+        alpha_html.contains("VPSidebarDocTitle") && alpha_html.contains(">Alpha<"),
+        "",
+    );
+}
+
+/// Second navigation row from `group` and the site footer passthrough.
+fn section_nav(harness: &mut Harness) {
+    let site = "sections";
+    for (slug, title, page) in [
+        ("alpha", "Alpha", "one"),
+        ("beta", "Beta", "two"),
+        ("gamma", "Gamma", "three"),
+    ] {
+        harness.write(
+            site,
+            &format!("sources/{slug}/SUMMARY.md"),
+            &format!("# {title}\n\n* [{title}](README.md)\n"),
+        );
+        harness.write(
+            site,
+            &format!("sources/{slug}/README.md"),
+            &format!("# {title}\u{200b}\n\nBody.\n"),
+        );
+        harness.write(site, &format!("sources/{slug}/favicon.ico"), "ICO\n");
+        let _ = page;
+    }
+    harness.write(
+        site,
+        "docs.json",
+        &json_text(&json!([
+            { "slug": "alpha", "dir": "alpha", "title": "Alpha", "group": "Docs", "repo": "x/alpha" },
+            { "slug": "beta", "dir": "beta", "title": "Beta", "group": "Docs", "repo": "x/beta" },
+            { "slug": "gamma", "dir": "gamma", "title": "Gamma", "group": "Solo", "repo": "x/gamma" }
+        ])),
+    );
+    harness.write(
+        site,
+        "site.toml",
+        "title = \"Sections\"\nnav_docs_title = \"Documents\"\n[[nav_extra]]\ntext = \"Community\"\nlink = \"https://example.com/community\"\n[footer]\nmessage = \"Docs\"\ncopyright = \"© Example\"\n",
+    );
+    let out = harness.work.join(site).join("out");
+    let sources = harness.work.join(site).join("sources");
+    let docs = harness.work.join(site).join("docs.json");
+    let site_config = harness.work.join(site).join("site.toml");
+    let theme = harness.root.to_string_lossy().to_string();
+    let result = convert_multi(
+        harness,
+        &sources.to_string_lossy(),
+        &out.to_string_lossy(),
+        &[
+            "--theme-path",
+            &theme,
+            "--config",
+            &docs.to_string_lossy(),
+            "--site-config",
+            &site_config.to_string_lossy(),
+        ],
+    );
+    harness.check(
+        "section-nav build succeeds",
+        result.code == 0,
+        result.stderr.trim(),
+    );
+
+    let toml_text = harness.read(site, "out/zola.toml");
+    let parsed: toml::Value =
+        toml::from_str(&toml_text).unwrap_or(toml::Value::Table(Default::default()));
+    let extra = parsed
+        .get("extra")
+        .cloned()
+        .unwrap_or(toml::Value::Table(Default::default()));
+    let section_nav = extra
+        .get("section_nav")
+        .and_then(toml::Value::as_array)
+        .cloned()
+        .unwrap_or_default();
+    let nav = extra
+        .get("nav")
+        .and_then(toml::Value::as_array)
+        .cloned()
+        .unwrap_or_default();
+
+    // A navigation entry carries `text`, a section group carries `title`.
+    let title_of = |value: &toml::Value| {
+        value
+            .get("text")
+            .or_else(|| value.get("title"))
+            .and_then(toml::Value::as_str)
+            .unwrap_or_default()
+            .to_string()
+    };
+    harness.check_with(
+        "section-nav groups follow first appearance",
+        section_nav.len() == 2
+            && title_of(&section_nav[0]) == "Docs"
+            && title_of(&section_nav[1]) == "Solo",
+        "",
+        "expected Docs then Solo",
+    );
+    let items = section_nav
+        .first()
+        .and_then(|group| group.get("items"))
+        .and_then(toml::Value::as_array)
+        .cloned()
+        .unwrap_or_default();
+    let active = section_nav
+        .first()
+        .and_then(|group| group.get("activeMatch"))
+        .and_then(toml::Value::as_str)
+        .unwrap_or_default()
+        .to_string();
+    harness.check_with(
+        "section-nav marks active paths for every book",
+        active == "^/(alpha|beta)/"
+            && items.len() == 2
+            && items.iter().all(|item| {
+                item.get("activeMatch")
+                    .and_then(toml::Value::as_str)
+                    .map(|value| value == "^/alpha/" || value == "^/beta/")
+                    .unwrap_or(false)
+            }),
+        "",
+        "expected one activeMatch per book",
+    );
+    harness.check_with(
+        "single-book section is a direct link",
+        section_nav
+            .get(1)
+            .and_then(|group| group.get("link"))
+            .and_then(toml::Value::as_str)
+            == Some("@/gamma/_index.md")
+            && section_nav
+                .first()
+                .and_then(|group| group.get("link"))
+                .is_none(),
+        "",
+        "expected a link only on the single-book group",
+    );
+    harness.check_with(
+        "section-nav replaces the document dropdown",
+        !nav.iter().any(|item| title_of(item) == "Documents")
+            && nav.iter().any(|item| title_of(item) == "Community"),
+        "",
+        "expected nav_extra only",
+    );
+    let footer = extra
+        .get("footer")
+        .cloned()
+        .unwrap_or(toml::Value::Table(Default::default()));
+    harness.check_with(
+        "footer table is passed through to extra",
+        footer.get("message").and_then(toml::Value::as_str) == Some("Docs")
+            && footer.get("copyright").and_then(toml::Value::as_str) == Some("© Example"),
+        "",
+        "expected footer message and copyright",
+    );
+    let build = harness.run(
+        harness.zola.to_string_lossy().as_ref(),
+        &["build", "--force"],
+        &out,
+    );
+    harness.check(
+        "section-nav site builds",
+        build.code == 0,
+        build.stderr.trim(),
+    );
+    let html = harness.read(site, "out/public/alpha/index.html");
+    harness.check_with(
+        "section-nav renders the category row",
+        html.contains("class=\"has-section-nav\"")
+            && html.contains("VPNavBarSections")
+            && html.contains("section-toggle")
+            && html.contains("class=\"section-link\""),
+        "",
+        "expected the class, row, dropdown and direct link",
+    );
+    harness.check_with(
+        "section-nav marks the current category and book",
+        regex::Regex::new(r#"class="button section-toggle active""#)
+            .unwrap()
+            .is_match(&html)
+            && html.contains("href=\"https://example.com/beta/\""),
+        "",
+        "expected the Docs category and the Beta item highlighted",
+    );
+    harness.check(
+        "site footer renders on a document page",
+        html.contains("VPFooter") && html.contains("© Example"),
+        "",
+    );
+}
+
+/// The importer on a normal book: link guards, badges, assets and fonts.
+fn converter_guards(harness: &mut Harness) {
+    let site = "conv";
+    harness.write(
+        site,
+        "src/SUMMARY.md",
+        "# Test\n\n* [Home](README.md)\n* [中文](zh.md)\n* [Bad](javascript:alert(1))\n\n## Chapter 1\n\n* [One](ch1/one.md)\n",
+    );
+    harness.write(
+        site,
+        "src/README.md",
+        "# Test\u{200b}\n\n[bad](javascript:alert(1))\n\n[good](https://example.com)\n",
+    );
+    harness.write(
+        site,
+        "src/zh.md",
+        "# 中文标题？\n\n伯克利与全角标点：测试。\n",
+    );
+    harness.write(
+        site,
+        "src/ch1/one.md",
+        "# One\n\n* outer\n    * nested：[Two](two.md)\n\n[![badge](https://example.com/b.svg)](two.md)\n\n[gone](missing.md)\n",
+    );
+    harness.write(site, "src/ch1/two.md", "# Two\n\nBody.\n");
+    harness.write(
+        site,
+        "src/logo.svg",
+        "<svg xmlns=\"http://www.w3.org/2000/svg\"/>\n",
+    );
+    harness.write(site, "src/favicon.ico", "ICO\n");
+
+    let source = harness.work.join(site).join("src");
+    let out = harness.work.join(site).join("out");
+    let theme = harness.root.to_string_lossy().to_string();
+    let result = convert_book(
+        harness,
+        &source.to_string_lossy(),
+        &out.to_string_lossy(),
+        &["--theme-path", &theme],
+    );
+    harness.check(
+        "converter succeeds on a normal book",
+        result.code == 0,
+        result.stderr.trim(),
+    );
+
+    harness.check(
+        "converter writes a bun-free build script",
+        harness.exists(site, "out/build.sh")
+            && !harness.exists(site, "out/build.ts")
+            && !harness.exists(site, "out/package.json")
+            && harness
+                .read(site, "out/build.sh")
+                .contains("pagefind --site public"),
+        "expected build.sh without build.ts/package.json",
+    );
+    let index = harness.read(site, "out/content/_index.md");
+    harness.check(
+        "converter drops javascript: links",
+        !index.contains("javascript:") && index.contains("](#"),
+        "",
+    );
+    harness.check(
+        "converter strips zero-width spaces from headings",
+        !index.contains('\u{200b}'),
+        "",
+    );
+    harness.check(
+        "converter keeps safe external links",
+        index.contains("https://example.com"),
+        "",
+    );
+    harness.check(
+        "converter marks non-rendered sections as no_page",
+        harness.exists(site, "out/content/ch1/_index.md")
+            && harness
+                .read(site, "out/content/ch1/_index.md")
+                .contains("no_page = true"),
+        "expected no_page in the generated section",
+    );
+    let one = harness.read(site, "out/content/ch1/one.md");
+    harness.check_with(
+        "converter rewrites the target of an image-wrapped badge link",
+        one.contains("](@/ch1/two.md)") && !one.contains("](two.md)"),
+        &one.lines()
+            .filter(|line| line.contains("badge"))
+            .collect::<Vec<_>>()
+            .join(" | "),
+        "",
+    );
+    harness.check_with(
+        "converter demotes unresolved in-book .md links to text",
+        one.contains("gone") && !one.contains("missing.md"),
+        &one.lines()
+            .filter(|line| line.contains("gone"))
+            .collect::<Vec<_>>()
+            .join(" | "),
+        "",
+    );
+    harness.check_with(
+        "converter rewrites links in four-space nested list items",
+        one.contains("@/ch1/two.md") && !one.contains("(two.md)"),
+        &one.lines()
+            .filter(|line| line.contains("Two"))
+            .collect::<Vec<_>>()
+            .join(" | "),
+        "",
+    );
+    let build = harness.run(
+        harness.zola.to_string_lossy().as_ref(),
+        &["build", "--force"],
+        &out,
+    );
+    harness.check(
+        "converter output builds",
+        build.code == 0,
+        build.stderr.trim(),
+    );
+    let chapter_html = harness.read(site, "out/public/ch1/one/index.html");
+    harness.check_with(
+        "breadcrumb renders a non-rendered chapter as text",
+        chapter_html.contains("class=\"breadcrumb-static\"")
+            && !chapter_html.contains("href=\"https://example.com/ch1/\""),
+        "",
+        "expected a static chapter crumb instead of a 404 link",
+    );
+    let chinese = harness.read(site, "out/content/zh.md");
+    harness.check(
+        "converter records first-screen text for the inline font",
+        chinese.contains("critical_text = "),
+        "missing critical_text",
+    );
+    harness.check(
+        "converter writes per-page font preloads",
+        chinese.contains("font_preload = [6, 27]"),
+        &chinese
+            .lines()
+            .filter(|line| line.contains("font_preload"))
+            .collect::<Vec<_>>()
+            .join(" | "),
+    );
+    harness.check(
+        "converter copies root-level brand assets",
+        harness.exists(site, "out/static/logo.svg")
+            && harness.exists(site, "out/static/favicon.ico"),
+        "expected logo.svg and favicon.ico under static/",
+    );
+}
+
+/// Deeply nested SUMMARYs must be capped instead of overflowing the stack.
+fn nested_summary(harness: &mut Harness) {
+    let site = "deep";
+    let mut summary = String::from("# Deep\n");
+    for index in 0..70 {
+        summary.push_str(&format!(
+            "{}* [N{index}](n{index}.md)\n",
+            "  ".repeat(index + 1)
+        ));
+        harness.write(site, &format!("src/n{index}.md"), &format!("# N{index}\n"));
+    }
+    harness.write(site, "src/SUMMARY.md", &summary);
+    let source = harness.work.join(site).join("src");
+    let out = harness.work.join(site).join("out");
+    let result = convert_book(
+        harness,
+        &source.to_string_lossy(),
+        &out.to_string_lossy(),
+        &[],
+    );
+    let toc_text = harness.read(site, "out/toc.json");
+    // A deeply nested SUMMARY produces a toc document deeper than
+    // serde_json's default recursion limit allows.
+    let depth = {
+        use serde::Deserialize;
+        let mut deserializer = serde_json::Deserializer::from_str(&toc_text);
+        deserializer.disable_recursion_limit();
+        serde_json::Value::deserialize(&mut deserializer)
+            .map(|toc| toc_depth(&toc))
+            .unwrap_or(0)
+    };
+    harness.check_with(
+        "converter caps SUMMARY nesting instead of overflowing",
+        result.code == 0 && depth > 0 && depth <= 64 && result.stderr.contains("嵌套超过"),
+        &format!("depth={depth} code={}", result.code),
+        "",
+    );
+}
+
+/// Depth of the deepest item in a toc document.
+fn toc_depth(toc: &serde_json::Value) -> usize {
+    fn items_depth(items: &[serde_json::Value], depth: usize) -> usize {
+        items
+            .iter()
+            .map(|item| {
+                let children = item
+                    .get("children")
+                    .and_then(serde_json::Value::as_array)
+                    .map(|children| items_depth(children, depth + 1))
+                    .unwrap_or(0);
+                depth.max(children)
+            })
+            .max()
+            .unwrap_or(0)
+    }
+    toc.get("groups")
+        .and_then(serde_json::Value::as_array)
+        .map(|groups| {
+            groups
+                .iter()
+                .map(|group| {
+                    group
+                        .get("items")
+                        .and_then(serde_json::Value::as_array)
+                        .map(|items| items_depth(items, 1))
+                        .unwrap_or(0)
+                })
+                .max()
+                .unwrap_or(0)
+        })
+        .unwrap_or(0)
+}
+
+/// The importer must refuse to write into its own source or into a theme.
+fn path_guards(harness: &mut Harness) {
+    let site = "guard";
+    harness.write(site, "src/SUMMARY.md", "# T\n\n* [Home](README.md)\n");
+    harness.write(site, "src/README.md", "# T\n");
+    harness.write(site, "keep.txt", "keep\n");
+    let source = harness.work.join(site).join("src");
+    let result = convert_book(
+        harness,
+        &source.to_string_lossy(),
+        &source.to_string_lossy(),
+        &["--force"],
+    );
+    harness.check(
+        "converter refuses to delete its source",
+        result.code != 0 && harness.exists(site, "keep.txt"),
+        "",
+    );
+
+    let theme_site = "theme-guard";
+    let fake_theme = harness.work.join(theme_site).join("theme");
+    std::fs::create_dir_all(fake_theme.join("bin")).expect("create fake theme");
+    std::fs::write(fake_theme.join("theme.toml"), "name = \"fake\"\n").expect("write theme.toml");
+    std::fs::write(fake_theme.join("bin").join("marker.sh"), "marker\n").expect("write marker");
+    harness.write(theme_site, "src/SUMMARY.md", "# T\n\n* [Home](README.md)\n");
+    harness.write(theme_site, "src/README.md", "# T\n");
+    let source = harness.work.join(theme_site).join("src");
+    let result = convert_book(
+        harness,
+        &source.to_string_lossy(),
+        &fake_theme.join("bin").to_string_lossy(),
+        &["--theme-path", &fake_theme.to_string_lossy(), "--force"],
+    );
+    harness.check_with(
+        "converter refuses to clear a theme source directory",
+        result.code != 0 && fake_theme.join("bin").join("marker.sh").exists(),
+        result.stderr.trim(),
+        "",
+    );
+
+    let multi_site = "multi-guard";
+    let fake_theme = harness.work.join(multi_site).join("theme");
+    std::fs::create_dir_all(fake_theme.join("sass")).expect("create fake theme");
+    std::fs::write(fake_theme.join("sass").join("marker.scss"), "marker\n").expect("write marker");
+    harness.write(
+        multi_site,
+        "sources/book/SUMMARY.md",
+        "# T\n\n* [Home](README.md)\n",
+    );
+    harness.write(multi_site, "sources/book/README.md", "# T\n");
+    harness.write(
+        multi_site,
+        "docs.json",
+        &json_text(&json!([{ "slug": "book", "dir": "book", "title": "T", "repo": "owner/repo" }])),
+    );
+    let sources = harness.work.join(multi_site).join("sources");
+    let docs = harness.work.join(multi_site).join("docs.json");
+    let result = convert_multi(
+        harness,
+        &sources.to_string_lossy(),
+        &fake_theme.join("sass").to_string_lossy(),
+        &[
+            "--theme-path",
+            &fake_theme.to_string_lossy(),
+            "--config",
+            &docs.to_string_lossy(),
+        ],
+    );
+    harness.check_with(
+        "multi-doc builder refuses to clear a theme source directory",
+        result.code != 0 && fake_theme.join("sass").join("marker.scss").exists(),
+        result.stderr.trim(),
+        "",
+    );
+
+    let langs = "langs";
+    harness.write(langs, "src/LANGS.md", "* [Evil](../evil/)\n");
+    harness.write(langs, "src/en/SUMMARY.md", "# En\n\n* [Home](README.md)\n");
+    harness.write(langs, "src/en/README.md", "# En\n");
+    let source = harness.work.join(langs).join("src");
+    let out = harness.work.join(langs).join("out");
+    let result = convert_book(
+        harness,
+        &source.to_string_lossy(),
+        &out.to_string_lossy(),
+        &[],
+    );
+    harness.check(
+        "converter rejects ../ language directories",
+        result.code != 0 && !out.join("evil").exists(),
+        "",
+    );
+}
+
+/// The output audit must not read files outside the site directory and must
+/// report malformed URLs instead of crashing.
+fn audit_guards(harness: &mut Harness) {
+    let Some(audit) = binary(&harness.root, "zola-sep-audit") else {
+        println!("skip audit fixtures (zola-sep-audit binary not built)");
+        return;
+    };
+    let site = "audit-bad";
+    harness.write(site, "zola.toml", "base_url = \"http://example.com/\"\n");
+    harness.write(
+        site,
+        "host.html",
+        "<!doctype html><html><body>host</body></html>\n",
+    );
+    harness.write(
+        site,
+        "public/index.html",
+        "<!doctype html><html><body><a href=\"../host.html\">leak</a><img src=\"http://[bad\" alt=\"bad\"></body></html>\n",
+    );
+    let public = harness.work.join(site).join("public");
+    let config = harness.work.join(site).join("zola.toml");
+    let result = harness.run(
+        audit.to_string_lossy().as_ref(),
+        &[
+            &public.to_string_lossy(),
+            &format!("--config={}", config.to_string_lossy()),
+        ],
+        &harness.root,
+    );
+    harness.check(
+        "output audit rejects links that escape the site directory",
+        result.code == 1 && result.stderr.contains("链接目标不存在：../host.html"),
+        result.stderr.trim(),
+    );
+    harness.check(
+        "output audit reports malformed external URLs instead of crashing",
+        result.code == 1 && result.stderr.contains("无法解析的地址"),
+        result.stderr.trim(),
+    );
+}

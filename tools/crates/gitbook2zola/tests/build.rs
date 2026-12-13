@@ -186,6 +186,15 @@ fn generated_files(root: &Path) -> BTreeMap<String, Vec<u8>> {
     out
 }
 
+/// The site-level sidebar data of a single-book site carries only the
+/// groups, like the reference converter writes it. A title would make the
+/// theme render a book-title row that links to the current section.
+fn parse_site_toc(text: &str) -> TocDocument {
+    let value: serde_json::Value = serde_json::from_str(text).expect("parse site toc");
+    let groups = serde_json::from_value(value["groups"].clone()).expect("parse site toc groups");
+    TocDocument::new(groups)
+}
+
 fn toc_page_counts(document: &TocDocument) -> (usize, usize) {
     fn walk(items: &[TocItem], pages: &mut usize, indexes: &mut usize) {
         for item in items {
@@ -224,7 +233,9 @@ fn build_materializes_front_matter_nav_keys_and_pager() {
     let root = read(&fixture.site().join("content/_index.md"));
     assert!(root.starts_with("+++\ntitle = \"Home\"\ntemplate = \"index.html\"\n"));
     assert!(root.contains("sort_by = \"weight\"\n"));
-    assert!(root.contains("nav_key = \"_index.md\"\n"));
+    // The book root is the site's index; it must not be marked as a sidebar
+    // entry, so it carries no nav_key.
+    assert!(!root.contains("nav_key"));
     assert!(root.contains("next = { title = \"Changelog\", path = \"@/CHANGELOG.md\" }\n"));
     assert!(root.contains("\n# Sample Home {#sample-home}\n"));
 
@@ -262,7 +273,7 @@ fn build_materializes_front_matter_nav_keys_and_pager() {
     assert!(deep.contains("render = false\n"));
     assert!(deep.contains("sort_by = \"weight\"\n"));
     assert!(deep.contains("weight = 4\n"));
-    assert!(deep.contains("nav_key = \"guide/deep/_index.md\"\n"));
+    assert!(deep.contains("nav_key = \"guide/deep/_index\"\n"));
 
     let c = read(&fixture.site().join("content/guide/deep/c.md"));
     assert!(c.contains("weight = 6\n"));
@@ -270,10 +281,13 @@ fn build_materializes_front_matter_nav_keys_and_pager() {
     assert!(!c.contains("next = "));
 
     let toc_text = read(&fixture.site().join("toc.json"));
-    let document = TocDocument::from_json_str(&toc_text).expect("parse toc");
+    let document = parse_site_toc(&toc_text);
     document.validate().expect("valid toc");
     assert_eq!(toc_page_counts(&document), (4, 2));
-    assert_eq!(document.title.as_deref(), Some("Fixture"));
+    // The site-level sidebar data has no title of its own.
+    assert_eq!(document.title.as_deref(), None);
+    let toc_value: serde_json::Value = serde_json::from_str(&toc_text).expect("parse site toc");
+    assert_eq!(toc_value.as_object().map(|map| map.len()), Some(1));
 
     let config = read(&fixture.site().join("zola.toml"));
     assert!(config.contains("base_url = \"https://example.com\"\n"));
@@ -870,8 +884,7 @@ fn freebsd_book_materializes_expected_shape() {
         "the full asset tree must be copied by default"
     );
 
-    let document =
-        TocDocument::from_json_str(&read(&output_dir.path().join("toc.json"))).expect("parse toc");
+    let document = parse_site_toc(&read(&output_dir.path().join("toc.json")));
     document.validate().expect("valid toc");
     assert_eq!(toc_page_counts(&document), (253, 1));
 }
@@ -1061,24 +1074,22 @@ fn multilingual_build_writes_translations_and_per_language_tocs() {
     let en_root = read(&fixture.site().join("content/_index.en.md"));
     assert!(en_root.contains("title = \"Home\"\n"));
     assert!(en_root.contains("template = \"index.html\"\n"));
-    assert!(en_root.contains("nav_key = \"_index.md\"\n"));
+    assert!(!en_root.contains("nav_key"));
     assert!(read(&fixture.site().join("content/guide/_index.en.md"))
         .contains("title = \"Guide home\"\n"));
     assert!(fixture.site().join("static/assets/pic.png").is_file());
 
-    let zh_toc =
-        TocDocument::from_json_str(&read(&fixture.site().join("toc.json"))).expect("parse toc");
+    let zh_toc = parse_site_toc(&read(&fixture.site().join("toc.json")));
     zh_toc.validate().expect("valid zh toc");
-    assert_eq!(zh_toc.title.as_deref(), Some("中文手册"));
+    assert_eq!(zh_toc.title.as_deref(), None);
     assert_eq!(zh_toc.book, None);
     let zh_a = find_document_item(&zh_toc, "guide/a.md").expect("zh guide/a");
     assert_eq!(zh_a.path.as_deref(), Some("@/guide/a.md"));
     assert_eq!(zh_a.title, "甲");
 
-    let en_toc = TocDocument::from_json_str(&read(&fixture.site().join("toc.en.json")))
-        .expect("parse en toc");
+    let en_toc = parse_site_toc(&read(&fixture.site().join("toc.en.json")));
     en_toc.validate().expect("valid en toc");
-    assert_eq!(en_toc.title.as_deref(), Some("English Manual"));
+    assert_eq!(en_toc.title.as_deref(), None);
     let en_a = find_document_item(&en_toc, "guide/a.md").expect("en guide/a");
     assert_eq!(en_a.path.as_deref(), Some("@/guide/a.md"));
     assert_eq!(en_a.title, "A");
@@ -1133,12 +1144,10 @@ fn multilingual_build_supports_default_language_selection() {
 
     let config = read(&fixture.site().join("zola.toml"));
     assert!(config.contains("default_language = \"en\"\n"));
-    let toc = TocDocument::from_json_str(&read(&fixture.site().join("toc.json")))
-        .expect("parse default toc");
-    assert_eq!(toc.title.as_deref(), Some("English Manual"));
-    let zh_toc = TocDocument::from_json_str(&read(&fixture.site().join("toc.zh.json")))
-        .expect("parse zh toc");
-    assert_eq!(zh_toc.title.as_deref(), Some("中文手册"));
+    let toc = parse_site_toc(&read(&fixture.site().join("toc.json")));
+    assert_eq!(toc.title.as_deref(), None);
+    let zh_toc = parse_site_toc(&read(&fixture.site().join("toc.zh.json")));
+    assert_eq!(zh_toc.title.as_deref(), None);
 }
 
 #[test]

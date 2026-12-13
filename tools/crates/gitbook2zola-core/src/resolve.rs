@@ -257,7 +257,7 @@ impl Resolver<'_> {
             self.error(
                 line,
                 "GB002",
-                format!("不安全的链接 scheme {scheme}:，已丢弃: {raw}"),
+                format!("不安全的链接 scheme {scheme}，已丢弃: {raw}"),
             );
             return TargetKind::Drop;
         }

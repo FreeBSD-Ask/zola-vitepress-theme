@@ -319,6 +319,10 @@ pub fn scan_book(
     // the preset, never from the chapter metadata.
     let root_title = if page_indexes.contains("_index.md") {
         String::new()
+    } else if preset_site_title.is_empty() {
+        // A book without a README still needs a root page; the reference
+        // implementation titles it after the site, or "Home" without a preset.
+        "Home".to_string()
     } else {
         preset_site_title.to_string()
     };

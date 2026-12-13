@@ -382,6 +382,7 @@ pub fn build(options: &MultiDocOptions) -> Result<MultiDocReport, MultiDocError>
                 &options.base_url
             },
             title: &doc.title,
+            site_title: site::preset_site_title(options.preset.as_deref()),
             book: None,
             language: Some(&site.default_language),
             multilingual: None,
@@ -393,8 +394,15 @@ pub fn build(options: &MultiDocOptions) -> Result<MultiDocReport, MultiDocError>
             html_mode: HtmlMode::Allow,
             force: true,
             include_license_files: true,
+            // The multi-book pipeline rewrites the front matter after the
+            // merge, when the sidebar titles of the whole site are known.
+            font_subsets: None,
         };
         materialize(&model_as_summary(&source)?, &book_options)?;
+        // The same book fix-ups the single-book converter applies, before the
+        // book is merged into the site.
+        crate::content_fixes::post_process_content(&work.join("content"))
+            .map_err(|error| MultiDocError::Io(format!("book post-processing failed: {error}")))?;
 
         let work_content = work.join("content");
         if !work_content.join("_index.md").is_file() && model.root_title.is_empty() {

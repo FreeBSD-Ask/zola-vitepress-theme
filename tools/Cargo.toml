@@ -6,6 +6,7 @@ members = [
     "crates/gitbook2zola",
     "crates/xtask",
     "crates/zola-sep-audit",
+    "crates/zola-sep-qa",
 ]
 
 [workspace.package]

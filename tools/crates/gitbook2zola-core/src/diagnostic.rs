@@ -88,6 +88,19 @@ impl Diagnostic {
     }
 
     /// Whether this diagnostic blocks a successful build.
+    /// Downgrade the unsafe-scheme diagnostics to warnings.
+    ///
+    /// The reference converter skips such a link and keeps converting; the
+    /// `nav` command stays strict because it only validates. The book still
+    /// gets the diagnostic, but it no longer stops the build.
+    pub fn downgrade_unsafe_scheme(diagnostics: &mut [Diagnostic]) {
+        for diagnostic in diagnostics {
+            if diagnostic.code == "GB002" && diagnostic.is_error() {
+                diagnostic.severity = Severity::Warning;
+            }
+        }
+    }
+
     pub fn is_error(&self) -> bool {
         self.severity == Severity::Error
     }

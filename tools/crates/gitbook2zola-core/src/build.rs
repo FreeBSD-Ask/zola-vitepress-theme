@@ -92,12 +92,16 @@ pub struct MultilingualBuild<'a> {
 
 /// Options for [`materialize`]. Paths must already be absolute and checked
 /// against the book directory by the caller.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone)]
 pub struct BuildOptions<'a> {
     pub source_root: &'a Path,
     pub output_dir: &'a Path,
     pub base_url: &'a str,
     pub title: &'a str,
+    /// Site title from the converter preset. The root page of a book without
+    /// a README uses it; without a preset the reference implementation falls
+    /// back to "Home".
+    pub site_title: String,
     pub book: Option<&'a str>,
     /// Default language written to `zola.toml`. `None` keeps Zola's `en`.
     pub language: Option<&'a str>,
@@ -113,6 +117,9 @@ pub struct BuildOptions<'a> {
     /// The v1 contract excludes them, but the reference converter publishes
     /// every `.md` file, and the multi-book pipeline must match its output.
     pub include_license_files: bool,
+    /// Vendored font subsets. `None` skips the per-page font fields; the
+    /// multi-book pipeline writes them itself after the merge.
+    pub font_subsets: Option<Vec<crate::font_preload::FontSubset>>,
 }
 
 /// What [`materialize`] wrote, for the CLI summary.
@@ -385,6 +392,13 @@ pub fn materialize(
     }
     let file_index = build_file_index(options.source_root)?;
     let asset_prefix = prefix.clone();
+    // The visible head of the sidebar is part of the first screen, so its
+    // titles take part in the font subset calculation.
+    let sidebar_titles: Vec<String> = tasks
+        .iter()
+        .take(20)
+        .map(|task| task.title.clone())
+        .collect();
 
     let mut pages = 0usize;
     let mut section_indexes = 0usize;
@@ -442,7 +456,10 @@ pub fn materialize(
         let target = content_path(&content_dir, &task.physical_key)?;
         create_parent(&target)?;
         let dir_meta = dir_metas.get(&lang_key).unwrap_or(&default_dir_meta);
-        let front_matter = task_front_matter(task, dir_meta);
+        let fonts = options.font_subsets.as_deref().map(|subsets| {
+            crate::multidoc::book::page_fonts(&task.title, &numbered, subsets, &[], &sidebar_titles)
+        });
+        let front_matter = task_front_matter(task, dir_meta, fonts.as_ref());
         write_generated(&target, &front_matter, numbered.trim_start())?;
     }
 
@@ -494,7 +511,8 @@ pub fn materialize(
                 .map(|meta| meta.title.clone())
                 .unwrap_or_else(|| dir.rsplit('/').next().unwrap_or(&dir).to_string());
             let weight = dir_meta.get(&dir).map_or(999, |meta| meta.weight);
-            let front_matter = synthetic_section_front_matter(&title, &key, weight);
+            let nav_key = format!("{dir}/_index");
+            let front_matter = synthetic_section_front_matter(&title, &nav_key, weight);
             write_generated(&target, &front_matter, "")?;
             generated_sections += 1;
         }
@@ -518,7 +536,11 @@ pub fn materialize(
             let target = content_path(&content_dir, &physical_key)?;
             create_parent(&target)?;
             let title = if run.is_default {
-                options.title
+                if options.site_title.is_empty() {
+                    "Home"
+                } else {
+                    options.site_title.as_str()
+                }
             } else {
                 run.title
             };
@@ -794,7 +816,11 @@ fn section_weight(dir: &str, meta: &BTreeMap<String, DirMeta>, fallback: usize) 
     meta.get(dir).map_or(fallback, |entry| entry.weight)
 }
 
-fn task_front_matter(task: &PageTask, dir_meta: &BTreeMap<String, DirMeta>) -> String {
+fn task_front_matter(
+    task: &PageTask,
+    dir_meta: &BTreeMap<String, DirMeta>,
+    fonts: Option<&crate::multidoc::book::PageFonts>,
+) -> String {
     if task.is_index {
         let dir = parent_dir(&task.key);
         let weight = if task.listed {
@@ -809,10 +835,12 @@ fn task_front_matter(task: &PageTask, dir_meta: &BTreeMap<String, DirMeta>) -> S
         section_front_matter(
             &task.title,
             &task.key,
+            Some(task.source_rel.as_str()),
             weight,
             &dir,
             task.prev.as_ref(),
             task.next.as_ref(),
+            fonts,
         )
     } else {
         page_front_matter(
@@ -822,6 +850,7 @@ fn task_front_matter(task: &PageTask, dir_meta: &BTreeMap<String, DirMeta>) -> S
             task.weight,
             task.prev.as_ref(),
             task.next.as_ref(),
+            fonts,
         )
     }
 }
@@ -833,6 +862,7 @@ fn page_front_matter(
     weight: usize,
     prev: Option<&(String, String)>,
     next: Option<&(String, String)>,
+    fonts: Option<&crate::multidoc::book::PageFonts>,
 ) -> String {
     let mut out = String::new();
     out.push_str("+++\n");
@@ -843,17 +873,21 @@ fn page_front_matter(
     push_key_value(&mut out, "nav_key", key);
     push_key_value(&mut out, "edit_path", source_rel);
     push_prev_next(&mut out, prev, next);
+    push_font_fields(&mut out, fonts);
     out.push_str("+++\n");
     out
 }
 
+#[allow(clippy::too_many_arguments)]
 fn section_front_matter(
     title: &str,
     key: &str,
+    source_rel: Option<&str>,
     weight: usize,
     dir: &str,
     prev: Option<&(String, String)>,
     next: Option<&(String, String)>,
+    fonts: Option<&crate::multidoc::book::PageFonts>,
 ) -> String {
     let mut out = String::new();
     out.push_str("+++\n");
@@ -864,12 +898,42 @@ fn section_front_matter(
         out.push_str("template = \"section.html\"\n");
     }
     out.push_str("sort_by = \"weight\"\n");
-    out.push_str(&format!("weight = {weight}\n"));
+    // The book root is the site's own index: it carries no weight and no
+    // sidebar key, because the README entry must not be marked active on "/".
+    if !dir.is_empty() {
+        out.push_str(&format!("weight = {weight}\n"));
+    }
     out.push_str("[extra]\n");
-    push_key_value(&mut out, "nav_key", key);
+    if !dir.is_empty() {
+        push_key_value(&mut out, "nav_key", key);
+    }
+    if let Some(source_rel) = source_rel {
+        push_key_value(&mut out, "edit_path", source_rel);
+    }
     push_prev_next(&mut out, prev, next);
+    push_font_fields(&mut out, fonts);
     out.push_str("+++\n");
     out
+}
+
+/// `font_preload` and `critical_text`: the two fields the theme reads to
+/// start the first screen's font without a fallback.
+fn push_font_fields(out: &mut String, fonts: Option<&crate::multidoc::book::PageFonts>) {
+    let Some(fonts) = fonts else {
+        return;
+    };
+    if !fonts.preload.is_empty() {
+        let list = fonts
+            .preload
+            .iter()
+            .map(|index| index.to_string())
+            .collect::<Vec<_>>()
+            .join(", ");
+        out.push_str(&format!("font_preload = [{list}]\n"));
+    }
+    if !fonts.critical_text.is_empty() {
+        push_key_value(out, "critical_text", &fonts.critical_text);
+    }
 }
 
 fn synthetic_section_front_matter(title: &str, nav_key: &str, weight: usize) -> String {
@@ -883,6 +947,10 @@ fn synthetic_section_front_matter(title: &str, nav_key: &str, weight: usize) -> 
     out.push_str("sort_by = \"weight\"\n");
     out.push_str(&format!("weight = {weight}\n"));
     out.push_str("[extra]\n");
+    // The directory exists only to keep the Zola section hierarchy; the
+    // page itself is not rendered. `no_page` is a boolean, so it must not be
+    // written as a quoted string.
+    out.push_str("no_page = true\n");
     push_key_value(&mut out, "nav_key", nav_key);
     out.push_str("+++\n");
     out
@@ -894,9 +962,10 @@ fn root_section_front_matter(title: &str) -> String {
     push_key_value(&mut out, "title", title);
     out.push_str("template = \"index.html\"\n");
     out.push_str("sort_by = \"weight\"\n");
-    out.push_str("weight = 0\n");
     out.push_str("[extra]\n");
-    push_key_value(&mut out, "nav_key", "_index.md");
+    // The root page is the site's own index; the reference implementation
+    // keys it without the file suffix.
+    push_key_value(&mut out, "nav_key", "_index");
     out.push_str("+++\n");
     out
 }
@@ -936,6 +1005,13 @@ fn write_toc(parsed: &ParsedSummary, options: &BuildOptions<'_>) -> Result<(), B
             Some(book) => format!("toc.doc.{book}.json"),
             None => "toc.json".to_string(),
         };
+        if options.book.is_none() {
+            // The site-level sidebar data of a single-book site carries only
+            // the groups. A title would make the theme render a book-title row
+            // that links to the current section, which does not exist as a
+            // page.
+            return write_site_toc(&groups, &options.output_dir.join(filename));
+        }
         return write_toc_document(&groups, options, options.title, &filename);
     };
 
@@ -949,6 +1025,10 @@ fn write_toc(parsed: &ParsedSummary, options: &BuildOptions<'_>) -> Result<(), B
             None if language.spec.code == multilingual.default => "toc.json".to_string(),
             None => format!("toc.{}.json", language.spec.code),
         };
+        if options.book.is_none() {
+            write_site_toc(&groups, &options.output_dir.join(filename))?;
+            continue;
+        }
         write_toc_document(&groups, options, language.title, &filename)?;
     }
 
@@ -972,6 +1052,18 @@ fn write_toc(parsed: &ParsedSummary, options: &BuildOptions<'_>) -> Result<(), B
     }
 
     Ok(())
+}
+
+/// Write the site-level sidebar data: the groups and nothing else.
+fn write_site_toc(groups: &[TocGroup], path: &Path) -> Result<(), BuildError> {
+    let document = serde_json::json!({ "groups": groups });
+    let mut json = serde_json::to_string_pretty(&document)
+        .map_err(|error| BuildError::InvalidToc(error.to_string()))?;
+    json.push('\n');
+    fs::write(path, json.as_bytes()).map_err(|source| BuildError::Write {
+        path: path.display().to_string(),
+        source,
+    })
 }
 
 fn write_toc_document(
@@ -1831,7 +1923,9 @@ impl<'a, 'b> PageLinkRewriter<'a, 'b> {
             || (probe_lower.starts_with("data:")
                 && !(is_image && probe_lower.starts_with("data:image/")));
         if unsafe_scheme {
-            self.error(
+            // The reference implementation keeps the link text and
+            // replaces the target with "#"; the book still converts.
+            self.warn(
                 "GB002",
                 line,
                 format!("危险链接 scheme 已替换为 #: {clean}"),
