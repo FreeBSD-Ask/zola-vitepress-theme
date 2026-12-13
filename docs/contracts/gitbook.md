@@ -1,6 +1,6 @@
 # GitBook 导入契约 v1
 
-本文件冻结 GitBook/HonKit 书稿导入 Zola 的数据契约与行为边界，供后续 Rust 导入器实现与测试逐条对照。契约本身不依赖实现语言：参考实现是 [bin/gitbook2zola.ts](../../bin/gitbook2zola.ts) 与 [bin/build-multidoc-demo.ts](../../bin/build-multidoc-demo.ts)，P1 起由 Rust CLI 取代（见 [no-node.md](no-node.md)）。
+本文件冻结 GitBook/HonKit 书稿导入 Zola 的数据契约与行为边界，供实现与测试逐条对照。契约本身不依赖实现语言。参考实现现在是 Rust CLI：[tools/crates/gitbook2zola](../../tools/crates/gitbook2zola)（单书）与同 crate 的多书模式 `build --config`；1.x 的 TypeScript 实现已于 2026-12-13 删除，删除前的产物逐字节基线固化在 [tests/parity/manifest.sha256](../../tests/parity/manifest.sha256)（见 [no-node.md](no-node.md)）。下文提到的“参考实现”一律指现在的 Rust CLI。
 
 数据形状由两份 JSON Schema 定义：
 
@@ -16,6 +16,8 @@
 - **导入器只读书稿**。构建产物写在 `target/` 或 `build/` 之类的输出目录，不得回写源仓库（参考实现有一处例外，见“确定性与 `--check`”）。
 
 范围之外：GitBook 的在线编辑体验、GitBook 插件、客户端路由、运行时脚本转换，以及下文“明确不做”列出的语法。
+
+> **状态（2026-12-13）**：1.x 的 TypeScript 实现已删除，Rust CLI 逐字节复刻了它的产物（基线见 `tests/parity/manifest.sha256`）。下文标着“差异/P1”的条目仍是**契约要求与实现现状**的差异，行为与 1.x 相同，因此优先级不变。
 
 状态说明：本文同时记录**契约要求**与**参考实现现状**。两者冲突处明确标注“差异”或“待实现”，冲突以契约为准，参考实现列入 P1 的修复清单；未标注的条目表示参考实现已经满足。
 
@@ -110,7 +112,7 @@ P1 起 `components/sidebar.html` 的站内 `path` 改走 `nav.href` 的 `get_pag
 | 模式 | 行为 | 取舍 |
 | ---- | ---- | ---- |
 | `referenced`（v1 默认） | 只复制正文实际引用的 `.gitbook/assets` 文件 | 产物最小；误删或动态拼接的资源可能漏拷，需靠诊断兜底。Rust `gitbook2zola build` 默认使用该模式；TS 单书转换器未传 `--assets` 时仍是 `all` |
-| `all`（TS 单书默认） | 整棵 `.gitbook/assets` 树复制到 `static/assets/` | 行为最稳，但体积不可控：FreeBSD 书稿实测复制 233 MB；TS 转换器仍为默认，Rust build 需显式 `--assets all` |
+| `all`（单书默认） | 整棵 `.gitbook/assets` 树复制到 `static/assets/` | 行为最稳，但体积不可控：FreeBSD 书稿实测复制 233 MB；多书模式默认即 `all`，`referenced` 需显式指定 |
 
 `public/` 与站点品牌文件始终整树复制；切换模式不改变这部分行为。
 
@@ -124,7 +126,7 @@ P1 起 `components/sidebar.html` 的站内 `path` 改走 `nav.href` 的 `get_pag
   - `#a.2.6.-…`：字母编号；
   - `#35511-…`：把编号中的点省掉的紧凑形式；
   - `#4-故障排除`：生成 ID 去掉前导下划线的形式。
-- **例外登记**：没有编号可对照的旧锚点只能显式登记别名表（参考实现是 `build-multidoc-demo.ts` 里的 `ANCHOR_ALIASES`，目前只有 `diao-shi-pxe-wen-ti` → `35.10.3` 一条）。别名表随仓库维护，新增条目必须写清来源页面。
+- **例外登记**：没有编号可对照的旧锚点只能显式登记别名表（参考实现是多书模块里的 `ANCHOR_ALIASES`，目前只有 `diao-shi-pxe-wen-ti` → `35.10.3` 一条）。别名表随仓库维护，新增条目必须写清来源页面。
 - **不得静默跳过缺失锚点**：无法映射的锚点必须计入诊断（`GB003`），并给出页面、行号与目标锚点；跨页链接保留页面链接并去掉锚点，同页链接退化为页顶，这是降级行为而不是成功。构建摘要必须打印“已修复 / 已降级 / 未匹配”三个计数，样本最多列 10 条。
 
 ## HTML 清洗
@@ -283,8 +285,8 @@ Rust `gitbook2zola nav`（P2a）已实现 `GB001`–`GB009`、行式/JSON Lines�
 
 现有实现：
 
-- [bin/gitbook2zola.ts](../../bin/gitbook2zola.ts)：单书转换器。解析 SUMMARY、生成 toc 与 front matter、改写链接与资源、按 VitePress 规则编号标题并写显式锚点、生成 `zola.toml`/`pagefind.yml`/`build.sh`。
-- [bin/build-multidoc-demo.ts](../../bin/build-multidoc-demo.ts)：多书合并。逐本调用转换器，前缀化 `@/` 链接与 toc，重映射 GitBook 旧锚点，修补围栏代码块与空链接，生成聚合站配置与 `toc.doc.<slug>.json`。
+- [bin/gitbook2zola.ts](../../tools/crates/gitbook2zola)：单书转换器。解析 SUMMARY、生成 toc 与 front matter、改写链接与资源、按 VitePress 规则编号标题并写显式锚点、生成 `zola.toml`/`pagefind.yml`/`build.sh`。
+- [bin/build-multidoc-demo.ts](../../tools/crates/gitbook2zola-core/src/multidoc)：多书合并。逐本调用转换器，前缀化 `@/` 链接与 toc，重映射 GitBook 旧锚点，修补围栏代码块与空链接，生成聚合站配置与 `toc.doc.<slug>.json`。
 - 预设：[presets/freebsd.json](../../presets/freebsd.json) 提供标题、导航、社交链接、统计与编辑链接。
 
 2026-12-08 对 FreeBSD 书稿（`freebsd-ask-src` commit `b388562`）实测，Windows，Bun 1.4.5，Zola 0.23.6：
