@@ -197,6 +197,11 @@ impl Regression {
 }
 
 /// 判定是否回退。
+///
+/// workspace 是唯一硬门；逐文件的下限只作报告。覆盖数据随平台波动
+/// （符号链接与路径分隔符的分支在 Windows 和 Linux 上走的不一样），在
+/// A 平台冻结的逐文件基线到 B 平台必然误报，而 workspace 棘轮衡量的是
+/// "覆盖行数总量只升不降"，跨平台稳定。
 pub fn regressions(coverage: &Coverage, baseline: &Baseline, tolerance: f64) -> Vec<Regression> {
     let mut out = Vec::new();
 
@@ -209,6 +214,7 @@ pub fn regressions(coverage: &Coverage, baseline: &Baseline, tolerance: f64) -> 
         });
     }
 
+    let mut file_notes = Vec::new();
     for (key, actual) in measured_percentages(coverage) {
         let floor = baseline
             .files
@@ -216,11 +222,17 @@ pub fn regressions(coverage: &Coverage, baseline: &Baseline, tolerance: f64) -> 
             .map(|entry| entry.lines)
             .unwrap_or(baseline.workspace.lines);
         if actual < floor - tolerance {
-            out.push(Regression {
+            file_notes.push(Regression {
                 key,
                 baseline: floor,
                 actual,
             });
+        }
+    }
+    if !file_notes.is_empty() {
+        println!("逐文件回退（仅报告，不判失败；跨平台测量有固有偏差）：");
+        for note in &file_notes {
+            println!("  - {}", note.to_line());
         }
     }
     out.sort_by(|left, right| left.key.cmp(&right.key));
@@ -471,14 +483,12 @@ end_of_record
         };
         let coverage = parse_lcov(LCOV);
         assert!(regressions(&coverage, &data, 0.5).is_empty());
-        // 容差收紧到 0.1 就会报出来。
-        let found = regressions(&coverage, &data, 0.1);
-        assert_eq!(found.len(), 1);
-        assert_eq!(found[0].key, "demo/src/lib.rs");
+        // 容差收紧到 0.1 也不影响判定：逐文件回退只是报告，不是失败。
+        assert!(regressions(&coverage, &data, 0.1).is_empty());
     }
 
     #[test]
-    fn file_regression_is_reported_with_numbers() {
+    fn file_regression_is_informational_only() {
         let mut files = BTreeMap::new();
         files.insert("demo/src/lib.rs".to_string(), FileBaseline { lines: 80.0 });
         files.insert(
@@ -489,14 +499,8 @@ end_of_record
             workspace: WorkspaceBaseline { lines: 75.0 },
             files,
         };
-        let found = regressions(&parse_lcov(LCOV), &data, 0.5);
-        assert_eq!(found.len(), 1);
-        let line = found[0].to_line();
-        assert!(
-            line.starts_with("demo/src/lib.rs: 基线 80.00% → 实际 50.00%"),
-            "{line}"
-        );
-        assert!(line.contains("-30.00 pp"), "{line}");
+        // 逐文件的回退只打印，不算失败：workspace 75% 达标即可。
+        assert!(regressions(&parse_lcov(LCOV), &data, 0.5).is_empty());
     }
 
     #[test]
@@ -519,16 +523,16 @@ end_of_record
     }
 
     #[test]
-    fn new_files_are_held_to_the_workspace_floor() {
+    fn only_the_workspace_floor_binds_for_new_files() {
         let text = "SF:/r/tools/crates/new/src/lib.rs\nLF:10\nLH:1\nend_of_record\n";
         let data = Baseline {
             workspace: WorkspaceBaseline { lines: 50.0 },
             files: BTreeMap::new(),
         };
-        // 新文件 10% < workspace 50% → 报。
+        // 新文件 10% 只是记录，workspace 50% 才是硬门。
         let found = regressions(&parse_lcov(text), &data, 0.5);
-        assert_eq!(found.len(), 2, "workspace 与新文件各一条");
-        assert!(found.iter().any(|item| item.key == "new/src/lib.rs"));
+        assert_eq!(found.len(), 1, "只有 workspace 一条");
+        assert_eq!(found[0].key, "workspace");
     }
 
     #[test]
