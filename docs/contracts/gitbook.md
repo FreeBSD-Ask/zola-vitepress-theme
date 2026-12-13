@@ -161,7 +161,7 @@ P1 起 `components/sidebar.html` 的站内 `path` 改走 `nav.href` 的 `get_pag
 - **一书一 SUMMARY**：多书站点的每本书仍只有一份顶层 `SUMMARY.md`（多语言时每个语言目录各一份）。书与书之间不共享 SUMMARY 条目。
 - **顶层目录前缀**：多书站点把每本书放在 `content/<slug>/` 与 `static/<slug>/`，页面 URL 带 `/<slug>/` 前缀；toc 里的 `path`、`key`、`keys` 统一加上 `slug/` 前缀，正文里的 `@/` 链接同步加前缀。
 - **`nav_key` 必须同前缀**：页面 front matter 的 `[extra] nav_key` 与 toc 条目的 `key` 必须同时带 `slug/` 前缀。只在 toc 侧加前缀、页面侧保留裸路径会让 active 高亮全部失效。P1 已在 `build-multidoc-demo.ts` 的合并阶段同步前缀化 `[extra] nav_key`，并用双书站点验证 `alpha/one` 与 `beta/three` 各有一个 `aria-current`；Rust 导入器在 P2 必须保持同一规则，不能只前缀化 toc。
-- **每书一份侧栏**：多书站点写 `toc.doc.<slug>.json`（v1 顶层 `book = <slug>`）；主题按当前页面 `doc.relative_path` 的首段选择侧栏，找不到时回退 `toc.<lang>.json`，再回退 `toc.json`，因此单书站点不受影响。顶层 `title`/`home` 由合并阶段写入 docs.json 的文档标题与本书首页，主题渲染为侧栏顶部的书名行；单书站点省略这两个字段，行为不变。
+- **每书一份侧栏**：多书站点写 `toc.doc.<slug>.json`（v1 顶层 `book = <slug>`）；主题按当前页面 `doc.relative_path` 的首段选择侧栏，找不到时回退 `toc.<lang>.json`，再回退 `toc.json`，因此单书站点不受影响。顶层 `title`/`home` 由合并阶段写入 docs.json 的文档标题与本书首页，主题据此跳过根组里指向本书首页的重复项；书名行本身不再渲染（顶部第二行分类条与正文面包屑已经给出书名）。单书站点省略这两个字段，行为不变。
 - **重复 key 报错**：同一站点内 `content/` 的页面路径（即 `key`）必须唯一；两本书的 slug 重复、SUMMARY 中同一文件重复出现、多条条目指向同一 key，都属于内容错误，按 `GB004` 失败而不是后者覆盖前者。
   差异：参考实现用 `this.pages.set(record.sourceRel, record)` 静默覆盖重复条目，`orderedPages` 仍会追加；`LANGS.md` 的默认语言不存在时静默取第一条，非法目录直接 `continue`。v1 要求分别报 `GB004`、用法错误与稳定诊断，P1 修复并补重复条目/坏语言目录测试。
 - **多语言（`LANGS.md`）**：`* [简体中文](zh/)` 这类条目定义语言目录与显示名；语言码必须匹配 `^[A-Za-z0-9][A-Za-z0-9_-]*$` 且不是 `.`/`..`。默认语言取预设的 `default_language`（必须与某个目录一致），未配置时取第一条。默认语言落在无后缀路径，其余语言写成 Zola 译文文件（`page.<lang>.md`、`_index.<lang>.md`）。

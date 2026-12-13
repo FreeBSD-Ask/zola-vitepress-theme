@@ -412,6 +412,18 @@
   var outlineOpen = false;
   var outlineLocked = false;
   var outlineOpener = null;
+  // The panel is marked aria-modal; make the rest of the shell inert while it
+  // is open so Tab and screen readers cannot wander behind it. The panel lives
+  // inside .VPLocalNav, so that element (and its toggle) stays active.
+  var outlineInertTargets = ['.VPNavBar', '.VPContent', '.VPSidebar', '.VPFooter', '.VPSkipLink']
+    .map(function (selector) { return document.querySelector(selector); })
+    .filter(Boolean);
+
+  function setOutlineInert(open) {
+    outlineInertTargets.forEach(function (target) {
+      target.inert = open;
+    });
+  }
 
   function setOutline(open) {
     if (!outlinePanel || open === outlineOpen) return;
@@ -420,6 +432,7 @@
     if (localNav) localNav.classList.toggle('outline-open', open);
     if (open) {
       outlineOpener = document.activeElement;
+      setOutlineInert(true);
       var dropdown = outlinePanel.closest('.VPLocalNavOutlineDropdown');
       if (dropdown) dropdown.style.setProperty('--vp-vh', window.innerHeight + 'px');
       transition(outlinePanel, 'flyout', true);
@@ -435,6 +448,7 @@
     } else {
       transition(outlinePanel, 'flyout', false);
       if (outlineBackdrop) outlineBackdrop.hidden = true;
+      setOutlineInert(false);
       if (outlineLocked) {
         unlockBody();
         outlineLocked = false;

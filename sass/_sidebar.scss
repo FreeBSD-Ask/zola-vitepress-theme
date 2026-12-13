@@ -110,24 +110,8 @@
   display: block;
 }
 
-// 当前文档标题：多书站点的侧栏第一行标出所在书目，否则读者只会看到
-// 一堆章节标题。它与目录条目共用 nav 的左右内边距，底部分隔线把书名
-// 与章节分开；单书站点没有该字段时不渲染。
-.VPSidebarDocTitle {
-  display: block;
-  margin: 0 0 0.5rem;
-  padding: 0.25rem 0 0.75rem;
-  border-bottom: 1px solid var(--book-sidebar-border);
-  color: var(--book-sidebar-strong);
-  font-size: 1rem;
-  font-weight: 700;
-  line-height: 1.4;
-  text-decoration: none;
-}
-
-.VPSidebarDocTitle:hover {
-  color: var(--book-sidebar-active-fg);
-}
+// 当前文档标题行已撤下：书名由顶部第二行分类条与正文面包屑给出，侧栏
+// 不再单独占一行，否则目录整体会被压到 book.bsdcn.org 之下。
 
 .VPSidebar > .curtain {
   display: none;
@@ -171,6 +155,14 @@
     transform: translateX(0);
     box-shadow: none;
     transition: none;
+  }
+
+  // 多书站点：目录从第二行分类条的正下方开始，1.5rem + 0.5rem 内边距之后
+  // 首条落在 141px，与 book.bsdcn.org 的侧栏首条对齐。单书站点没有
+  // has-section-nav，仍是“导航栏 + 3rem”的参考站原值。
+  html.has-section-nav:not(.hide-nav) .VPSidebar {
+    top: calc(var(--vp-nav-height) + var(--vp-section-nav-height));
+    height: calc(100vh - var(--vp-nav-height) - var(--vp-section-nav-height));
   }
 
   .VPSidebarHeader {

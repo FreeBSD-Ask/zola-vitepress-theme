@@ -53,6 +53,7 @@ edit_path = "guide/configuration.md"
 | `section_nav_label` | `图书分类` |
 | `lang_menu_label` | `多语言` |
 | `search_label` | `搜索` |
+| `search_prompt` | `询问或搜索…` |
 | `search_placeholder` | `搜索文档` |
 | `search_empty_text` | `空空如也` |
 | `search_heading` | `共: {{searchResult}} 条结果` |

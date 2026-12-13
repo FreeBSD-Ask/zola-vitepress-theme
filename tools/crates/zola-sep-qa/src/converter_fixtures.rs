@@ -164,8 +164,8 @@ fn multi_book(harness: &mut Harness) {
         "",
     );
     harness.check(
-        "multi-doc renders the sidebar document title",
-        alpha_html.contains("VPSidebarDocTitle") && alpha_html.contains(">Alpha<"),
+        "multi-doc omits the sidebar document title row",
+        !alpha_html.contains("VPSidebarDocTitle"),
         "",
     );
 }

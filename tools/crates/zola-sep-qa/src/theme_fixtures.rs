@@ -811,13 +811,11 @@ template = "index.html"
     let book_nav = sidebar_nav(&harness.page(site, "book/intro/index.html"));
     harness.check_with(
         "根组首项等于书名时不重复渲染",
-        count(&book_nav, "href=\"http://example.com/book\"") == 1
+        count(&book_nav, "href=\"http://example.com/book\"") == 0
             && count(&book_nav, "href=\"http://example.com/book/\"") == 0
-            && book_nav.contains(
-                "<a class=\"VPSidebarDocTitle\" href=\"http://example.com/book\"><bdi>Example Book</bdi></a>",
-            ),
+            && !book_nav.contains("VPSidebarDocTitle"),
         "",
-        "侧栏里只应剩书名行这一个指向本书首页的链接",
+        "书名行已撤下，首项也被隐藏，侧栏不应再指向本书首页",
     );
     harness.check(
         "被隐藏的重复项保留子项，且不再折叠",
@@ -828,7 +826,7 @@ template = "index.html"
     );
     harness.check(
         "同名但指向另一页的条目不被隐藏",
-        count(&book_nav, "<bdi>Example Book</bdi>") == 2
+        count(&book_nav, "<bdi>Example Book</bdi>") == 1
             && book_nav.contains("href=\"http://example.com/book/same-name/\""),
         "",
     );
@@ -838,14 +836,14 @@ template = "index.html"
         !gamma_nav.contains("<bdi>Cover Page</bdi>")
             && !gamma_nav.contains("<bdi>Back to Home</bdi>")
             && count(&gamma_nav, "href=\"http://example.com/gamma/\"") == 0
-            && count(&gamma_nav, "href=\"http://example.com/gamma\"") == 1,
+            && count(&gamma_nav, "href=\"http://example.com/gamma\"") == 0,
         "",
-        "书名行与这些条目只差末尾斜杠，应视为同一页；深层链回首页的条目同样隐藏",
+        "书名行已撤下；这些条目只差末尾斜杠，应视为同一页，深层链回首页的条目同样隐藏",
     );
     harness.check(
         "与书名同名、但不是首项的条目保留",
         gamma_nav.contains("href=\"http://example.com/gamma/more/\"")
-            && count(&gamma_nav, "<bdi>Gamma Guide</bdi>") == 2,
+            && count(&gamma_nav, "<bdi>Gamma Guide</bdi>") == 1,
         "",
     );
     let delta_nav = sidebar_nav(&harness.page(site, "delta/intro/index.html"));
@@ -853,7 +851,7 @@ template = "index.html"
         "路径对不上时仅根组首项可按标题认定为重复",
         !delta_nav.contains("href=\"http://example.com/delta/intro/\"")
             && delta_nav.contains("href=\"http://example.com/delta/more/\"")
-            && count(&delta_nav, "<bdi>Delta Notes</bdi>") == 2,
+            && count(&delta_nav, "<bdi>Delta Notes</bdi>") == 1,
         "",
         "首项按标题隐藏，第二个同名条目保留",
     );

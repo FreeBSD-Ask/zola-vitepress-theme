@@ -15,6 +15,7 @@
 
   var list = modal.querySelector('[data-search-list]');
   var sizer = modal.querySelector('[command-list-sizer]');
+  var layout = document.querySelector('.Layout');
   var emptyBox = modal.querySelector('[data-search-empty]');
   var groupBox = modal.querySelector('[data-search-group]');
   var headingBox = modal.querySelector('[data-search-heading]');
@@ -323,6 +324,10 @@
     groupBox.hidden = true;
     footer.hidden = true;
     clearBtn.disabled = !input.value;
+    // 没有结果时不要留一个空的 listbox：role 需要 option 子项，空列表会让
+    // 屏幕阅读器与 axe 都报“缺少必需子元素”。只在 render() 注入结果后
+    // 才把列表暴露成 listbox。
+    if (list) list.removeAttribute('role');
   }
 
   function render() {
@@ -337,6 +342,7 @@
     emptyBox.classList.remove('is-loading');
     groupBox.hidden = false;
     footer.hidden = false;
+    if (list) list.setAttribute('role', 'listbox');
     headingBox.textContent = headingTemplate.replace('{{searchResult}}', String(results.length));
     var html = '';
     results.forEach(function (item, index) {
@@ -442,6 +448,9 @@
   function open() {
     lastFocus = document.activeElement;
     modal.hidden = false;
+    // aria-modal 承诺背景不可操作；inert 一并移除 Tab 顺序与屏幕阅读器
+    // 对正文的访问，关闭后恢复。
+    if (layout) layout.inert = true;
     if (previousOverflow === null) previousOverflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
     applyDetail();
@@ -454,11 +463,32 @@
 
   function close() {
     modal.hidden = true;
+    if (layout) layout.inert = false;
     document.body.style.overflow = previousOverflow || '';
     previousOverflow = null;
     input.blur();
     if (lastFocus && typeof lastFocus.focus === 'function') lastFocus.focus();
   }
+
+  // Keep Tab inside the dialog: it is aria-modal, so focus must not wander
+  // into the (now inert) page behind it.
+  modal.addEventListener('keydown', function (event) {
+    if (event.key !== 'Tab' || modal.hidden) return;
+    var focusable = modal.querySelectorAll('input, button:not([disabled]), a[href], [tabindex]:not([tabindex="-1"])');
+    var visible = Array.prototype.filter.call(focusable, function (el) {
+      return el.offsetParent !== null;
+    });
+    if (!visible.length) return;
+    var first = visible[0];
+    var last = visible[visible.length - 1];
+    if (event.shiftKey && document.activeElement === first) {
+      event.preventDefault();
+      last.focus();
+    } else if (!event.shiftKey && document.activeElement === last) {
+      event.preventDefault();
+      first.focus();
+    }
+  });
 
   if (sizer && list) {
     var observer = new ResizeObserver(function () {

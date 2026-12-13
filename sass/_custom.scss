@@ -368,6 +368,30 @@ html:not(.dark) .blog-search > .nav-search-btn-wait:hover {
   border-radius: 0.75rem;
 }
 
+// 参考站搜索框文案是 14px；vendor 里的 13px 只用于旧版窄按钮。
+.blog-search .nav-search-btn-wait .search-tip {
+  font-size: 0.875rem;
+}
+
+// 搜索结果选中/悬停项：vendor 用 --vcp-c-brand（brand-2）配白字，浅色
+// 3.8:1、夜间 3.0:1，都低于 AA 的 4.5:1。改用 brand-1 配站点底色：
+// 浅色 #cc0066 对白 5.59:1，夜间 #3dd68c 对 #000407 约 12:1。
+// 标题、摘要、高亮与 # 前缀统一继承，不再各自用品牌色。
+.algolia [command-item][aria-selected="true"],
+.algolia [command-item]:hover {
+  background: var(--vp-c-brand-1);
+  color: var(--vp-c-bg);
+}
+
+.algolia [command-item][aria-selected="true"] svg,
+.algolia [command-item]:hover svg,
+.algolia [command-item][aria-selected="true"] mark,
+.algolia [command-item]:hover mark,
+.algolia [command-item][aria-selected="true"] .prefix,
+.algolia [command-item]:hover .prefix {
+  color: inherit;
+}
+
 // 移动端搜索：命令面板改为“头部内联输入 + 头部下方的结果面板”。
 // 输入框仍复用 #VPSearchModal 里的同一个 input，查询与键盘导航逻辑不变；
 // 打开时首行覆盖导航首行，结果面板紧贴其下，页面只留一层浅色遮罩。
@@ -497,6 +521,20 @@ html:not(.dark) .blog-search > .nav-search-btn-wait:hover {
     // 左内边距，导航内容起点再加 2rem 正好补齐（示例：1440 下
     // 288+32+32=352）。
     margin-inline: 2rem 0 !important;
+  }
+
+  // 搜索框尺寸对齐 book.bsdcn.org：309×39、12px 圆角、tint-7 描边加一层
+  // 极浅投影；图标靠左，快捷键留在右端。下方 14px 文案与右侧自动留白
+  // 一起把盒子撑成参考站的形状，窄屏（≤48rem）仍是图标按钮。
+  .VPNavBar .content-body > .search > .nav-search-btn-wait {
+    width: 19.3125rem;
+    height: 2.4375rem;
+    justify-content: flex-start;
+    box-shadow: var(--vp-shadow-1);
+  }
+
+  .VPNavBar .content-body > .search .nav-search-btn-wait .metaKey {
+    margin-inline-start: auto;
   }
 
   // 导航菜单贴着右侧动作组左缘、依次向左排列
@@ -931,10 +969,9 @@ summary:focus-visible,
 
 // 多书站点的分类条与侧栏（方案 A，2026-12-13）--------------------------------
 //
-// 现状：第二行分类条横贯整页，把固定侧栏压到 109+3rem 处，书名（侧栏头）
-// 与分类条里的书名上下重复且彼此错位。改为：分类条只覆盖内容列（从侧栏
-// 右缘开始），侧栏/右目录/正文只让出第一行的高度——书名作为侧栏头与它
-// 管理的 TOC 顶部对齐，分类条与侧栏同排。
+// 分类条只覆盖内容列（从侧栏右缘开始），侧栏/右目录/正文只让出第一行的
+// 高度，分类条与侧栏同排。侧栏本身从分类条下方起排、首条目录落在 141px，
+// 与 book.bsdcn.org 对齐（见 _sidebar.scss）。
 //
 // 只动桌面（≥60rem，侧栏为固定列时）；窄屏保持全宽分类条 + 抽屉侧栏。
 // 单书站点没有 has-section-nav，完全不受影响。
@@ -963,5 +1000,13 @@ summary:focus-visible,
   html.has-section-nav:not(.hide-nav) .VPLocalNav {
     margin-top: var(--vp-section-nav-height);
     top: calc(var(--vp-nav-height) + var(--vp-section-nav-height));
+  }
+
+  // 这一段侧栏是固定列，目录首条已经上移到分类条下方；本地导航只占
+  // 内容列，不能横贯侧栏，否则它的底边线会从目录条中间穿过去。
+  .VPLocalNav.has-sidebar {
+    margin-inline-start: var(--vp-sidebar-width);
+    padding-inline-start: 0;
+    width: auto;
   }
 }
