@@ -1032,6 +1032,15 @@
   var metaKeyLabel = /Mac|iPhone|iPod|iPad/i.test(navigator.platform) ? '⌘' : 'Ctrl';
   each(document.querySelectorAll('[data-meta-key]'), function (el) {
     el.textContent = metaKeyLabel + ' K ';
+    // The shortcut hint is visible text inside the search button, so the
+    // accessible name has to contain it (WCAG 2.5.3). Narrow screens hide the
+    // label but keep the name, which is what screen readers announce.
+    var button = el.closest('[data-search-open]');
+    if (!button) return;
+    var tip = button.querySelector('.search-tip');
+    var name = (tip ? tip.textContent : '').replace(/\s+/g, ' ').trim();
+    var hint = el.textContent.replace(/\s+/g, ' ').trim();
+    button.setAttribute('aria-label', (name + ' ' + hint).trim() || name);
   });
 
   /* ------------------------------------------------------------------------
@@ -1251,6 +1260,16 @@
       wrap.classList.toggle('is-scrollable', scrollable);
       wrap.classList.toggle('at-start', wrap.scrollLeft <= 1);
       wrap.classList.toggle('at-end', wrap.scrollLeft >= wrap.scrollWidth - wrap.clientWidth - 1);
+      // A region that scrolls has to be reachable by keyboard (WCAG 2.1.1).
+      // Only tables that actually overflow get a tab stop, so the keyboard
+      // order stays clean on the pages whose tables fit.
+      if (scrollable) {
+        if (!wrap.hasAttribute('tabindex')) wrap.setAttribute('tabindex', '0');
+        if (!wrap.hasAttribute('role')) wrap.setAttribute('role', 'region');
+      } else {
+        wrap.removeAttribute('tabindex');
+        wrap.removeAttribute('role');
+      }
     }
     wrap.addEventListener('scroll', updateTableFade, { passive: true });
     window.addEventListener('resize', updateTableFade);
