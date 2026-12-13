@@ -946,4 +946,22 @@ summary:focus-visible,
   html.has-section-nav .VPNavBarSections {
     margin-inline-start: calc(var(--toc-gutter) + var(--vp-sidebar-width));
   }
+
+  // 顶栏的绘制面原先随 .VPNavBar 的高度一起覆盖两行；总高度压回第一行后，
+  // 第二行成了溢出内容，滚动时正文会从分类条背后透出来。把同一块背景面
+  // 往下补一行的高度，分类条始终有自己的底色。
+  html.has-section-nav .VPNavBar::before {
+    bottom: calc(-1 * var(--vp-section-nav-height));
+  }
+}
+
+// 60–80rem：右侧目录尚未出现，VPLocalNav（“此页目录”）仍在文档流里。
+// 上面的 --vp-nav-height 只算第一行；这一段若不额外让位，它会直接压在
+// 第二行分类条上，两条底边线并排（1024×768 实测）。把初始位置和吸顶位置
+// 都挪到分类条下方，让“此页目录”只覆盖内容区，不再与书名错位。
+@media (min-width: 60rem) and (max-width: 79.999rem) {
+  html.has-section-nav:not(.hide-nav) .VPLocalNav {
+    margin-top: var(--vp-section-nav-height);
+    top: calc(var(--vp-nav-height) + var(--vp-section-nav-height));
+  }
 }

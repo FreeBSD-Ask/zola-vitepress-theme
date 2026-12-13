@@ -90,6 +90,9 @@ pub struct MultiDocOptions {
     pub theme_path: PathBuf,
     pub preset: Option<PathBuf>,
     pub site_config: Option<PathBuf>,
+    /// Site-level brand assets (`logo.svg`, `favicon.ico`). When set, these
+    /// override both the theme default and any copy found in the first book.
+    pub site_assets: Option<PathBuf>,
     /// Skip the (unsupported) inline font subsetting step; `critical_text`
     /// stays in the front matter either way.
     pub no_critical_fonts: bool,
@@ -110,6 +113,7 @@ impl Default for MultiDocOptions {
             theme_path: PathBuf::from("."),
             preset: None,
             site_config: None,
+            site_assets: None,
             no_critical_fonts: false,
             force: false,
             git_dates: true,
@@ -476,6 +480,14 @@ pub fn build(options: &MultiDocOptions) -> Result<MultiDocReport, MultiDocError>
                 })?;
             }
         }
+    }
+
+    // The deployment owner's brand files win: the aggregate site's logo and
+    // favicon belong to the site repo's `static/`, not to whichever book
+    // happens to be first in docs.json. Books are untrusted input, so this is
+    // an explicit CLI path rather than a convention inside the source tree.
+    if let Some(site_assets) = &options.site_assets {
+        copy_site_assets(&absolute(site_assets)?, &static_dir)?;
     }
 
     // Content repairs run once on the merged tree, in the reference order.
@@ -890,6 +902,23 @@ fn ensure_repo(dir: &Path, repo: Option<&str>, title: &str) -> Result<(), MultiD
     Ok(())
 }
 
+/// Copy the deployment owner's brand files into the site's `static/` root.
+/// Missing files are skipped; a present file overwrites any book-provided copy.
+fn copy_site_assets(source: &Path, static_dir: &Path) -> Result<(), MultiDocError> {
+    for name in ["logo.svg", "favicon.ico"] {
+        let from = source.join(name);
+        if !from.is_file() {
+            continue;
+        }
+        let to = static_dir.join(name);
+        fs::copy(&from, &to).map_err(|source| MultiDocError::Write {
+            path: to.display().to_string(),
+            source,
+        })?;
+    }
+    Ok(())
+}
+
 fn copy_tree(from: &Path, to: &Path) -> Result<(), MultiDocError> {
     create_dir(to)?;
     let entries = fs::read_dir(from)
@@ -1146,5 +1175,20 @@ mod tests {
             "x"
         );
         assert_eq!(count_files(&to.path().join("dest")).expect("count"), 1);
+    }
+
+    #[test]
+    fn site_assets_override_book_icons() {
+        let assets = tempfile::tempdir().expect("assets");
+        let out = tempfile::tempdir().expect("out");
+        fs::write(assets.path().join("logo.svg"), "site-logo").expect("write");
+        fs::write(out.path().join("logo.svg"), "book-logo").expect("write");
+        copy_site_assets(assets.path(), out.path()).expect("copy");
+        assert_eq!(
+            fs::read_to_string(out.path().join("logo.svg")).expect("read"),
+            "site-logo"
+        );
+        // Missing brand files are simply skipped.
+        assert!(!out.path().join("favicon.ico").exists());
     }
 }

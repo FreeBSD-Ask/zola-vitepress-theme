@@ -116,8 +116,9 @@ not_found = { code = "404 - 页面未找到", title = "页面未找到", quote =
 # with a sidebar); the 404 page omits it. Per-page opt-out is
 # `[extra] footer = false` in front matter.
 # footer = { message = "用 Zola 构建", copyright = "© 2026 Example" }
-# The footer also shows `logo` (optional), the three-way theme switch
-# (`theme_switch = false` opts out) and `extra.social_links`.
+# The footer shows an optional `logo`, `message` and `copyright` only. The
+# three-way theme switch and social links stay in the top bar so the bottom of
+# the page does not repeat them.
 edit_link_text = "在 GitHub 上编辑此页面"
 # Use :path as the placeholder for the page path relative to content/.
 # Example: edit_link_pattern = "https://github.com/user/repo/edit/main/:path"

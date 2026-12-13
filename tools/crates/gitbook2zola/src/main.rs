@@ -928,6 +928,14 @@ fn run_multidoc(args: BuildArgs) -> Result<i32> {
     // The reference implementation strips one trailing slash so
     // `https://example.com/` and `https://example.com` build the same file.
     let base_url = args.base_url.trim_end_matches('/').to_string();
+    if let Some(site_assets) = &args.site_assets {
+        if !site_assets.is_dir() {
+            return usage(format!(
+                "--site-assets 必须是目录: {}",
+                site_assets.display()
+            ));
+        }
+    }
     let options = multidoc::MultiDocOptions {
         config,
         sources,
@@ -936,6 +944,7 @@ fn run_multidoc(args: BuildArgs) -> Result<i32> {
         theme_path,
         preset: args.preset.clone(),
         site_config: args.site_config.clone(),
+        site_assets: args.site_assets.clone(),
         no_critical_fonts: args.no_critical_fonts,
         force: args.force,
         git_dates: !args.no_git,
