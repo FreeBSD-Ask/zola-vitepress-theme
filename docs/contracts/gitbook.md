@@ -285,8 +285,8 @@ Rust `gitbook2zola nav`（P2a）已实现 `GB001`–`GB009`、行式/JSON Lines�
 
 现有实现：
 
-- [bin/gitbook2zola.ts](../../tools/crates/gitbook2zola)：单书转换器。解析 SUMMARY、生成 toc 与 front matter、改写链接与资源、按 VitePress 规则编号标题并写显式锚点、生成 `zola.toml`/`pagefind.yml`/`build.sh`。
-- [bin/build-multidoc-demo.ts](../../tools/crates/gitbook2zola-core/src/multidoc)：多书合并。逐本调用转换器，前缀化 `@/` 链接与 toc，重映射 GitBook 旧锚点，修补围栏代码块与空链接，生成聚合站配置与 `toc.doc.<slug>.json`。
+- [gitbook2zola（Rust CLI）](../../tools/crates/gitbook2zola)：单书转换器。解析 SUMMARY、生成 toc 与 front matter、改写链接与资源、按 VitePress 规则编号标题并写显式锚点、生成 `zola.toml`/`pagefind.yml`/`build.sh`。
+- [gitbook2zola-core::multidoc](../../tools/crates/gitbook2zola-core/src/multidoc)：多书合并。逐本调用转换器，前缀化 `@/` 链接与 toc，重映射 GitBook 旧锚点，修补围栏代码块与空链接，生成聚合站配置与 `toc.doc.<slug>.json`。
 - 预设：[presets/freebsd.json](../../presets/freebsd.json) 提供标题、导航、社交链接、统计与编辑链接。
 
 2026-12-08 对 FreeBSD 书稿（`freebsd-ask-src` commit `b388562`）实测，Windows，Bun 1.4.5，Zola 0.23.6：
