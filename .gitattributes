@@ -1,2 +1,20 @@
-# Auto detect text files and perform LF normalization
-* text=auto
+# 统一行尾：文本文件一律 LF（构建产物与 parity 基线都按 LF 口径），
+# 二进制按扩展名显式排除，避免内容探测误伤。
+* text=auto eol=lf
+
+*.woff2 binary
+*.woff binary
+*.ttf binary
+*.otf binary
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.webp binary
+*.ico binary
+*.pdf binary
+*.zip binary
+*.gz binary
+*.tgz binary
+*.tar binary
+*.exe binary
