@@ -93,6 +93,10 @@ jobs:
         run: cargo run --release -p zola-sep-audit -- ../public --config=../zola.toml
       - name: Audit the built output (strict rules)
         run: cargo run --release -p zola-sep-audit -- ../public --config=../zola.toml --strict
+      - name: Browser acceptance (console + failed requests)
+        run: |
+          cargo build --release -p zola-sep-e2e
+          cargo run --release -p zola-sep-e2e -- ../public --sample 9 --settle-ms 800
       - name: Check internal links
         working-directory: .
         run: zola check --skip-external-links

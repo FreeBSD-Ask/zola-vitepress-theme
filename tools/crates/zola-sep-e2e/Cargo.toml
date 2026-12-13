@@ -1,0 +1,15 @@
+[package]
+name = "zola-sep-e2e"
+version = "0.1.0"
+edition = "2021"
+publish = false
+license = "BSD-2-Clause"
+
+[dependencies]
+anyhow.workspace = true
+clap.workspace = true
+serde_json.workspace = true
+tungstenite = "0.30.0"
+
+[lints]
+workspace = true

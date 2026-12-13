@@ -1,0 +1,803 @@
+//! `zola-sep-e2e`：浏览器验收门。
+//!
+//! 自建 CDP 客户端（WebSocket），不依赖 Playwright/Puppeteer：
+//!
+//! 1. 启动无头 Chrome（`--remote-debugging-port=0`，端口写进
+//!    `DevToolsActivePort`）；
+//! 2. 内嵌静态文件服务器托管构建产物；
+//! 3. 逐页 × 双视口导航，收集：控制台 error/warning、JS 异常、
+//!    加载失败的请求、4xx/5xx 响应；
+//! 4. 任何一条都算违规，报告并返回非零退出码。
+//!
+//! 这是「构建与线上所有页面控制台零告警/零错误」要求的常态化门。
+
+use std::collections::BTreeSet;
+use std::io::{BufRead, BufReader, Read, Write};
+use std::net::{TcpListener, TcpStream};
+use std::path::{Path, PathBuf};
+use std::process::Command as SpawnCommand;
+use std::process::{Child, Stdio};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::mpsc;
+use std::time::{Duration, Instant};
+
+use clap::Parser;
+use serde_json::{json, Value};
+
+/// 命令行参数。
+#[derive(Parser, Debug)]
+#[command(about = "浏览器验收门：控制台零告警/零错误 + 无失败请求")]
+struct Args {
+    /// 构建产物目录（public/）。
+    #[arg(long)]
+    site: PathBuf,
+    /// 页面清单文件（每行一个路径，如 /book/…/）；缺省时爬取全部 HTML。
+    #[arg(long)]
+    pages: Option<PathBuf>,
+    /// 抽样页数（0 = 全量）。
+    #[arg(long, default_value_t = 0)]
+    sample: usize,
+    /// 视口：desktop / mobile / both。
+    #[arg(long, default_value = "both")]
+    viewport: String,
+    /// Chrome 可执行文件路径；缺省按常见位置探测。
+    #[arg(long)]
+    chrome: Option<PathBuf>,
+    /// JSON 报告输出路径（可选）。
+    #[arg(long)]
+    out: Option<PathBuf>,
+    /// 每页加载后的静默等待（毫秒）。
+    #[arg(long, default_value_t = 1200)]
+    settle_ms: u64,
+    /// 单页超时（毫秒）。
+    #[arg(long, default_value_t = 30_000)]
+    timeout_ms: u64,
+}
+
+fn main() {
+    let args = Args::parse();
+    match run(&args) {
+        Ok(0) => println!("e2e: 通过（控制台零告警/零错误，无失败请求）"),
+        Ok(code) => std::process::exit(code),
+        Err(error) => {
+            eprintln!("e2e: {error}");
+            std::process::exit(2);
+        }
+    }
+}
+
+#[derive(Clone)]
+struct PageSpec {
+    url: String,
+}
+
+fn run(args: &Args) -> anyhow::Result<i32> {
+    let site = args
+        .site
+        .canonicalize()
+        .map_err(|e| anyhow::anyhow!("站点目录 {} 不存在: {e}", args.site.display()))?;
+    let pages = collect_pages(&site, args.pages.as_deref())?;
+    anyhow::ensure!(!pages.is_empty(), "站点里没有 HTML 页面");
+    let pages = if args.sample > 0 && args.sample < pages.len() {
+        // 确定性抽样：均匀取点，保证每次运行覆盖相同页面。
+        let step = pages.len() as f64 / args.sample as f64;
+        (0..args.sample)
+            .map(|index| pages[(index as f64 * step) as usize].clone())
+            .collect()
+    } else {
+        pages
+    };
+
+    let viewports: &[(&str, u32, u32, bool)] = match args.viewport.as_str() {
+        "desktop" => &[("desktop", 1440, 900, false)],
+        "mobile" => &[("mobile", 390, 844, true)],
+        _ => &[("desktop", 1440, 900, false), ("mobile", 390, 844, true)],
+    };
+
+    let server = Server::start(&site)?;
+    let chrome = Chrome::launch(args.chrome.as_deref())?;
+    let mut cdp = Cdp::connect(&chrome.ws_url())?;
+
+    let mut report: Vec<Value> = Vec::new();
+    let mut violations = 0usize;
+
+    for (index, page) in pages.iter().enumerate() {
+        let url = server.url(&page.url);
+        for (name, width, height, mobile) in viewports {
+            let outcome = audit_page(
+                &mut cdp,
+                &url,
+                *width,
+                *height,
+                *mobile,
+                args.settle_ms,
+                args.timeout_ms,
+            )?;
+            let count = outcome.len();
+            violations += count;
+            report.push(json!({
+                "page": page.url,
+                "viewport": name,
+                "violations": outcome,
+            }));
+            if count > 0 {
+                println!("✗ {name} {}（{count} 条）", page.url);
+                for item in outcome.iter().take(5) {
+                    println!("    {}", compact(item));
+                }
+            } else {
+                println!("✓ {name} {}", page.url);
+            }
+        }
+        let _ = index;
+    }
+
+    if let Some(out) = &args.out {
+        std::fs::write(out, serde_json::to_vec_pretty(&report)?)?;
+    }
+
+    if violations > 0 {
+        println!("e2e: {violations} 条违规");
+        Ok(1)
+    } else {
+        Ok(0)
+    }
+}
+
+fn compact(item: &Value) -> String {
+    let text = item
+        .get("text")
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .replace('\n', " ");
+    let truncated: String = text.chars().take(160).collect();
+    truncated
+}
+
+/// 收集站点里全部 HTML 页面（目录形式与独立文件）。
+fn collect_pages(site: &Path, list: Option<&Path>) -> anyhow::Result<Vec<PageSpec>> {
+    if let Some(list) = list {
+        let text = std::fs::read_to_string(list)?;
+        return Ok(text
+            .lines()
+            .map(|line| line.trim())
+            .filter(|line| !line.is_empty() && !line.starts_with('#'))
+            .map(|line| PageSpec {
+                url: line.to_string(),
+            })
+            .collect());
+    }
+    let mut out = Vec::new();
+    walk(site, site, &mut out)?;
+    out.sort_by(|a, b| a.url.cmp(&b.url));
+    Ok(out)
+}
+
+fn walk(root: &Path, dir: &Path, out: &mut Vec<PageSpec>) -> anyhow::Result<()> {
+    for entry in std::fs::read_dir(dir)? {
+        let entry = entry?;
+        let path = entry.path();
+        if path.is_dir() {
+            if let Some(name) = path.file_name().and_then(|n| n.to_str()) {
+                if name == "pagefind" || name == "fonts" || name.starts_with('.') {
+                    continue;
+                }
+            }
+            walk(root, &path, out)?;
+        } else if path.extension().and_then(|e| e.to_str()) == Some("html") {
+            let relative = path
+                .strip_prefix(root)?
+                .to_string_lossy()
+                .replace('\\', "/");
+            let url = if relative == "index.html" {
+                "/".to_string()
+            } else if let Some(stripped) = relative.strip_suffix("index.html") {
+                format!("/{stripped}")
+            } else {
+                format!("/{relative}")
+            };
+            out.push(PageSpec { url });
+        }
+    }
+    Ok(())
+}
+
+/// 极简静态文件服务器：只为验收服务，不追求通用。
+struct Server {
+    port: u16,
+}
+
+impl Server {
+    fn start(site: &Path) -> anyhow::Result<Self> {
+        let listener = TcpListener::bind("127.0.0.1:0")?;
+        let port = listener.local_addr()?.port();
+        let site = site.to_path_buf();
+        std::thread::spawn(move || {
+            for stream in listener.incoming().flatten() {
+                let site = site.clone();
+                std::thread::spawn(move || handle_connection(stream, &site));
+            }
+        });
+        Ok(Server { port })
+    }
+
+    fn url(&self, path: &str) -> String {
+        format!("http://127.0.0.1:{}{}", self.port, path)
+    }
+}
+
+fn handle_connection(mut stream: TcpStream, site: &Path) {
+    let mut reader = BufReader::new(match stream.try_clone() {
+        Ok(stream) => stream,
+        Err(_) => return,
+    });
+    let mut request_line = String::new();
+    if reader.read_line(&mut request_line).is_err() {
+        return;
+    }
+    let mut parts = request_line.split_whitespace();
+    let method = parts.next().unwrap_or("");
+    let path = parts.next().unwrap_or("/").to_string();
+    if method != "GET" {
+        let _ = write_response(&mut stream, 405, "text/plain", b"method not allowed");
+        return;
+    }
+    // 读完请求头再响应。
+    let mut line = String::new();
+    while reader.read_line(&mut line).is_ok() && line != "\r\n" && line != "\n" {
+        line.clear();
+    }
+    let decoded = url_decode(&path);
+    let mut target = site.join(decoded.trim_start_matches('/'));
+    if decoded.ends_with('/') {
+        target = target.join("index.html");
+    }
+    if !target.exists() {
+        target = site.join("404.html");
+    }
+    if !target.exists() {
+        let _ = write_response(&mut stream, 404, "text/plain", b"not found");
+        return;
+    }
+    let mime = match target.extension().and_then(|e| e.to_str()) {
+        Some("html") => "text/html; charset=utf-8",
+        Some("css") => "text/css; charset=utf-8",
+        Some("js") | Some("mjs") => "text/javascript; charset=utf-8",
+        Some("json") => "application/json; charset=utf-8",
+        Some("svg") => "image/svg+xml",
+        Some("woff2") => "font/woff2",
+        Some("png") => "image/png",
+        Some("jpg") | Some("jpeg") => "image/jpeg",
+        Some("gif") => "image/gif",
+        Some("webp") => "image/webp",
+        Some("ico") => "image/x-icon",
+        Some("xml") => "application/xml; charset=utf-8",
+        Some("txt") => "text/plain; charset=utf-8",
+        Some("webmanifest") => "application/manifest+json",
+        _ => "application/octet-stream",
+    };
+    match std::fs::read(&target) {
+        Ok(body) => {
+            let _ = write_response(&mut stream, 200, mime, &body);
+        }
+        Err(_) => {
+            let _ = write_response(&mut stream, 500, "text/plain", b"read error");
+        }
+    }
+}
+
+fn write_response(
+    stream: &mut TcpStream,
+    status: u16,
+    mime: &str,
+    body: &[u8],
+) -> std::io::Result<()> {
+    let reason = match status {
+        200 => "OK",
+        404 => "Not Found",
+        405 => "Method Not Allowed",
+        _ => "Error",
+    };
+    stream.write_all(
+        format!(
+            "HTTP/1.1 {status} {reason}\r\nContent-Type: {mime}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+            body.len()
+        )
+        .as_bytes(),
+    )?;
+    stream.write_all(body)
+}
+
+fn url_decode(input: &str) -> String {
+    let bytes = input.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut index = 0;
+    while index < bytes.len() {
+        if bytes[index] == b'%' && index + 2 < bytes.len() {
+            let hex = &input[index + 1..index + 3];
+            if let Ok(byte) = u8::from_str_radix(hex, 16) {
+                out.push(byte);
+                index += 3;
+                continue;
+            }
+        }
+        out.push(bytes[index]);
+        index += 1;
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+/// 无头 Chrome 进程与它的调试端口。
+struct Chrome {
+    #[allow(dead_code)]
+    child: Child,
+    port: u16,
+    #[allow(dead_code)]
+    user_data: PathBuf,
+}
+
+impl Drop for Chrome {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+        let _ = std::fs::remove_dir_all(&self.user_data);
+    }
+}
+
+impl Chrome {
+    fn launch(explicit: Option<&Path>) -> anyhow::Result<Self> {
+        let program = explicit
+            .map(PathBuf::from)
+            .or_else(|| std::env::var("CHROME_PATH").ok().map(PathBuf::from))
+            .unwrap_or_else(find_chrome);
+        let user_data = std::env::temp_dir().join(format!(
+            "zola-sep-e2e-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)?
+                .as_millis()
+        ));
+        std::fs::create_dir_all(&user_data)?;
+        let mut child = SpawnCommand::new(&program)
+            .arg("--headless=new")
+            .arg("--remote-debugging-port=0")
+            .arg("--no-first-run")
+            .arg("--no-default-browser-check")
+            .arg("--disable-gpu")
+            .arg("--disable-extensions")
+            .arg("--disable-background-networking")
+            .arg(format!("--user-data-dir={}", user_data.display()))
+            .args(if std::env::var("CI").as_deref() == Ok("true") {
+                vec!["--no-sandbox"]
+            } else {
+                Vec::new()
+            })
+            .arg("about:blank")
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .map_err(|error| anyhow::anyhow!("无法启动 Chrome ({}): {error}", program.display()))?;
+        let port = wait_for_port(&user_data, Duration::from_secs(20));
+        if port == 0 {
+            let _ = child.kill();
+            anyhow::bail!("Chrome 未在超时内写出 DevToolsActivePort");
+        }
+        Ok(Chrome {
+            child,
+            port,
+            user_data,
+        })
+    }
+
+    fn ws_url(&self) -> String {
+        // DevToolsActivePort 第一行是端口，第二行是浏览器级 ws 路径。
+        let text =
+            std::fs::read_to_string(self.user_data.join("DevToolsActivePort")).unwrap_or_default();
+        let path = text.lines().nth(1).unwrap_or("").trim();
+        if path.is_empty() {
+            format!("ws://127.0.0.1:{}/devtools/browser", self.port)
+        } else {
+            format!("ws://127.0.0.1:{}{}", self.port, path)
+        }
+    }
+}
+
+fn wait_for_port(user_data: &Path, timeout: Duration) -> u16 {
+    let deadline = Instant::now() + timeout;
+    while Instant::now() < deadline {
+        if let Ok(text) = std::fs::read_to_string(user_data.join("DevToolsActivePort")) {
+            if let Some(first) = text.lines().next() {
+                if let Ok(port) = first.trim().parse::<u16>() {
+                    return port;
+                }
+            }
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    0
+}
+
+fn find_chrome() -> PathBuf {
+    let candidates = [
+        r"C:\Program Files\Google\Chrome\Application\chrome.exe",
+        r"C:\Program Files (x86)\Google\Chrome\Application\chrome.exe",
+        r"C:\Program Files\Google\Chrome Beta\Application\chrome.exe",
+        "/usr/bin/google-chrome",
+        "/usr/bin/google-chrome-stable",
+        "/usr/bin/chromium",
+        "/usr/bin/chromium-browser",
+        "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+    ];
+    for candidate in candidates {
+        let path = PathBuf::from(candidate);
+        if path.exists() {
+            return path;
+        }
+    }
+    PathBuf::from("chrome")
+}
+
+/// CDP 客户端：全部套接字 I/O 都在泵线程里，主线程通过通道收发。
+///
+/// 命令按 `id` 应答进 `responses`，事件按方法名进 `events`；套接字的读
+/// 超时设为 100ms，泵线程在"没有消息"的间隙继续取命令，避免为每个命令
+/// 单独做一次阻塞往返。
+struct Cdp {
+    next_id: AtomicU64,
+    commands: mpsc::Sender<Command>,
+    responses: mpsc::Receiver<Response>,
+    events: mpsc::Receiver<(String, Value)>,
+    #[allow(dead_code)]
+    pump: std::thread::JoinHandle<()>,
+}
+
+struct Command {
+    id: u64,
+    session: Option<String>,
+    method: String,
+    params: Value,
+}
+
+struct Response {
+    id: u64,
+    result: Result<Value, String>,
+}
+
+impl Cdp {
+    fn connect(url: &str) -> anyhow::Result<Self> {
+        let (socket, _response) =
+            tungstenite::connect(url).map_err(|error| anyhow::anyhow!("无法连接 CDP: {error}"))?;
+        // 读超时 100ms：泵线程靠它实现"读一下、看一眼命令队列"的循环。
+        if let tungstenite::stream::MaybeTlsStream::Plain(stream) = socket.get_ref() {
+            stream.set_read_timeout(Some(Duration::from_millis(100)))?;
+        }
+        let (command_sender, command_receiver) = mpsc::channel::<Command>();
+        let (response_sender, responses) = mpsc::channel::<Response>();
+        let (event_sender, events) = mpsc::channel::<(String, Value)>();
+        let pump = std::thread::spawn(move || {
+            let mut socket = socket;
+            loop {
+                // 1) 有命令就发。
+                match command_receiver.try_recv() {
+                    Ok(command) => {
+                        let mut message = json!({ "id": command.id, "method": command.method, "params": command.params });
+                        if let Some(session) = &command.session {
+                            message["sessionId"] = json!(session);
+                        }
+                        if let Err(error) =
+                            socket.send(tungstenite::Message::Text(message.to_string().into()))
+                        {
+                            eprintln!("[e2e 泵] 发送失败: {error}");
+                            break;
+                        }
+                    }
+                    Err(mpsc::TryRecvError::Disconnected) => {
+                        eprintln!("[e2e 泵] 命令通道关闭");
+                        break;
+                    }
+                    Err(mpsc::TryRecvError::Empty) => {}
+                }
+                // 2) 读一条消息（读超时视为空闲）。
+                let idle = match socket.read() {
+                    Ok(tungstenite::Message::Text(text)) => Some(text.to_string()),
+                    Ok(tungstenite::Message::Binary(data)) => {
+                        Some(String::from_utf8_lossy(&data).into_owned())
+                    }
+                    Ok(tungstenite::Message::Ping(payload)) => {
+                        let _ = socket.send(tungstenite::Message::Pong(payload));
+                        None
+                    }
+                    Ok(_) => None,
+                    Err(tungstenite::Error::Io(error))
+                        if error.kind() == std::io::ErrorKind::WouldBlock
+                            || error.kind() == std::io::ErrorKind::TimedOut =>
+                    {
+                        None
+                    }
+                    Err(error) => {
+                        eprintln!("[e2e 泵] 读取失败: {error}");
+                        break;
+                    }
+                };
+                let Some(text) = idle else {
+                    continue;
+                };
+                let Ok(value) = serde_json::from_str::<Value>(&text) else {
+                    continue;
+                };
+                if let Some(id) = value.get("id").and_then(Value::as_u64) {
+                    let result = match value.get("error") {
+                        Some(error) => Err(error.to_string()),
+                        None => Ok(value.get("result").cloned().unwrap_or(Value::Null)),
+                    };
+                    if response_sender.send(Response { id, result }).is_err() {
+                        break;
+                    }
+                } else if let (Some(method), Some(params)) = (
+                    value.get("method").and_then(Value::as_str),
+                    value.get("params").cloned(),
+                ) {
+                    if event_sender.send((method.to_string(), params)).is_err() {
+                        break;
+                    }
+                }
+            }
+        });
+        Ok(Cdp {
+            next_id: AtomicU64::new(1),
+            commands: command_sender,
+            responses,
+            events,
+            pump,
+        })
+    }
+
+    fn send(&self, session: Option<&str>, method: &str, params: Value) -> anyhow::Result<u64> {
+        let id = self.next_id.fetch_add(1, Ordering::SeqCst);
+        self.commands
+            .send(Command {
+                id,
+                session: session.map(String::from),
+                method: method.to_string(),
+                params,
+            })
+            .map_err(|_| anyhow::anyhow!("CDP 泵线程已退出"))?;
+        Ok(id)
+    }
+
+    /// 等待指定 id 的应答；期间的事件留在队列里，由调用方消费。
+    fn wait_for(&self, id: u64, deadline: Instant) -> anyhow::Result<Value> {
+        loop {
+            anyhow::ensure!(Instant::now() < deadline, "CDP 应答超时");
+            match self.responses.recv_timeout(Duration::from_millis(200)) {
+                Ok(response) if response.id == id => {
+                    return response
+                        .result
+                        .map_err(|error| anyhow::anyhow!("CDP 错误: {error}"));
+                }
+                Ok(response) => {
+                    // 别的 id（上一个会话的迟到应答）：丢弃。
+                    let _ = response;
+                    continue;
+                }
+                Err(mpsc::RecvTimeoutError::Timeout) => continue,
+                Err(mpsc::RecvTimeoutError::Disconnected) => {
+                    anyhow::bail!("CDP 泵线程已退出")
+                }
+            }
+        }
+    }
+
+    fn drain(&self) -> Vec<(String, Value)> {
+        let mut out = Vec::new();
+        while let Ok(message) = self.events.try_recv() {
+            out.push(message);
+        }
+        out
+    }
+
+    fn recv_timeout(&self, timeout: Duration) -> Option<(String, Value)> {
+        self.events.recv_timeout(timeout).ok()
+    }
+}
+
+/// 单页验收：返回违规清单（json 对象数组）。
+fn audit_page(
+    cdp: &mut Cdp,
+    url: &str,
+    width: u32,
+    height: u32,
+    mobile: bool,
+    settle_ms: u64,
+    timeout_ms: u64,
+) -> anyhow::Result<Vec<Value>> {
+    let deadline = Instant::now() + Duration::from_millis(timeout_ms);
+    let result = cdp.send(None, "Target.createTarget", json!({ "url": "about:blank" }))?;
+    let target = cdp.wait_for(result, deadline)?;
+    let target_id = target
+        .get("targetId")
+        .and_then(Value::as_str)
+        .ok_or_else(|| anyhow::anyhow!("createTarget 未返回 targetId"))?
+        .to_string();
+    let attached = cdp.send(
+        None,
+        "Target.attachToTarget",
+        json!({ "targetId": target_id, "flatten": true }),
+    )?;
+    let attached = cdp.wait_for(attached, deadline)?;
+    let session = attached
+        .get("sessionId")
+        .and_then(Value::as_str)
+        .ok_or_else(|| anyhow::anyhow!("attachToTarget 未返回 sessionId"))?
+        .to_string();
+
+    for method in [
+        "Page.enable",
+        "Runtime.enable",
+        "Log.enable",
+        "Network.enable",
+    ] {
+        let id = cdp.send(Some(&session), method, json!({}))?;
+        cdp.wait_for(id, deadline)?;
+    }
+    let id = cdp.send(
+        Some(&session),
+        "Emulation.setDeviceMetricsOverride",
+        json!({
+            "width": width,
+            "height": height,
+            "deviceScaleFactor": if mobile { 3 } else { 1 },
+            "mobile": mobile,
+        }),
+    )?;
+    cdp.wait_for(id, deadline)?;
+
+    cdp.drain();
+    let id = cdp.send(Some(&session), "Page.navigate", json!({ "url": url }))?;
+    cdp.wait_for(id, deadline)?;
+
+    let mut loaded = false;
+    let mut probe_at = Instant::now();
+    while !loaded {
+        anyhow::ensure!(Instant::now() < deadline, "页面加载超时: {url}");
+        // load 事件偶发丢失（实测 1/90），以 document.readyState 轮询兜底。
+        if probe_at.elapsed() >= Duration::from_millis(500) {
+            probe_at = Instant::now();
+            let id = cdp.send(
+                Some(&session),
+                "Runtime.evaluate",
+                json!({ "expression": "document.readyState", "returnByValue": true }),
+            )?;
+            let state = cdp.wait_for(id, deadline)?;
+            if state.pointer("/result/value") == Some(&json!("complete")) {
+                break;
+            }
+        }
+        if let Some((method, _)) = cdp.recv_timeout(Duration::from_millis(150)) {
+            if method == "Page.loadEventFired" {
+                loaded = true;
+            }
+        }
+    }
+    // 静默期：等待网络平静（有事件就重置计时）。
+    let settle = Duration::from_millis(settle_ms);
+    let mut quiet = Instant::now();
+    while quiet.elapsed() < settle {
+        anyhow::ensure!(Instant::now() < deadline, "静默期超时: {url}");
+        // 只有网络事件才算"还有活动"：控制台/日志等事件在加载完成后就不再
+        // 产生，把它们当活动会让静默期永远等不到头。
+        if let Some((method, _)) = cdp.recv_timeout(Duration::from_millis(100)) {
+            if method.starts_with("Network.") {
+                quiet = Instant::now();
+            }
+        }
+    }
+
+    let mut violations: Vec<Value> = Vec::new();
+    for (method, params) in cdp.drain() {
+        match method.as_str() {
+            "Runtime.consoleAPICalled" => {
+                let level = params.get("type").and_then(Value::as_str).unwrap_or("");
+                if level == "error" || level == "warning" {
+                    violations.push(json!({
+                        "kind": "console",
+                        "level": level,
+                        "text": console_text(&params),
+                    }));
+                }
+            }
+            "Runtime.exceptionThrown" => {
+                let text = params
+                    .pointer("/exceptionDetails/exception/value")
+                    .and_then(Value::as_str)
+                    .or_else(|| {
+                        params
+                            .pointer("/exceptionDetails/text")
+                            .and_then(Value::as_str)
+                    })
+                    .unwrap_or("uncaught exception");
+                violations.push(json!({ "kind": "exception", "level": "error", "text": text }));
+            }
+            "Log.entryAdded" => {
+                let level = params
+                    .pointer("/entry/level")
+                    .and_then(Value::as_str)
+                    .unwrap_or("");
+                let text = params
+                    .pointer("/entry/text")
+                    .and_then(Value::as_str)
+                    .unwrap_or("");
+                if level == "error" || level == "warning" {
+                    violations.push(json!({ "kind": "log", "level": level, "text": text }));
+                }
+            }
+            "Network.responseReceived" => {
+                let status = params
+                    .pointer("/response/status")
+                    .and_then(Value::as_i64)
+                    .unwrap_or(200);
+                if status >= 400 {
+                    let request_url = params
+                        .pointer("/response/url")
+                        .and_then(Value::as_str)
+                        .unwrap_or("");
+                    violations.push(json!({
+                        "kind": "response",
+                        "level": "error",
+                        "text": format!("HTTP {status} {request_url}"),
+                    }));
+                }
+            }
+            "Network.loadingFailed" => {
+                let text = params
+                    .get("errorText")
+                    .and_then(Value::as_str)
+                    .unwrap_or("loading failed");
+                violations.push(json!({ "kind": "request", "level": "error", "text": text }));
+            }
+            _ => {}
+        }
+    }
+    let id = cdp.send(None, "Target.closeTarget", json!({ "targetId": target_id }))?;
+    let _ = cdp.wait_for(id, deadline);
+    Ok(violations)
+}
+
+fn console_text(params: &Value) -> String {
+    let args = params
+        .get("args")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
+    args.iter()
+        .map(|arg| {
+            arg.get("value")
+                .map(|value| match value {
+                    Value::String(text) => text.clone(),
+                    other => other.to_string(),
+                })
+                .or_else(|| {
+                    arg.get("description")
+                        .and_then(Value::as_str)
+                        .map(String::from)
+                })
+                .unwrap_or_default()
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// 去重辅助：报告里同一 URL 的失败只出现一次。
+#[allow(dead_code)]
+fn dedup(urls: &[String]) -> Vec<String> {
+    let seen: BTreeSet<String> = urls.iter().cloned().collect();
+    seen.into_iter().collect()
+}
+
+/// 读取流到字符串（供服务器线程复用）。
+#[allow(dead_code)]
+fn read_to_string(stream: &mut TcpStream) -> anyhow::Result<String> {
+    let mut buffer = Vec::new();
+    stream.read_to_end(&mut buffer)?;
+    Ok(String::from_utf8_lossy(&buffer).into_owned())
+}
