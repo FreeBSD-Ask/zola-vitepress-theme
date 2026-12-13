@@ -96,7 +96,7 @@ pub struct MultiDocOptions {
     pub force: bool,
     /// Read `date`/`updated` from git; disabled by `--no-git`.
     pub git_dates: bool,
-    /// Fetch a missing book with `git clone --depth 1`.
+    /// Fetch a missing book with a complete `git clone` (history required).
     pub auto_clone: bool,
 }
 
@@ -816,9 +816,11 @@ pub fn assert_output_removable(
 ///
 /// `docs.json` may point at a repository whose object format is SHA-256; such
 /// a repository cannot be recorded as a submodule of a SHA-1 superproject, so
-/// the build fetches it here. The clone is shallow and lands in a temporary
-/// directory that is moved into place, so an interrupted clone never leaves a
-/// half-written book behind.
+/// the build fetches it here. The clone is **complete** — the converter
+/// derives every page's `date`/`updated` from `git log`, so a shallow clone
+/// would silently drop the dates. It lands in a temporary directory that is
+/// moved into place, so an interrupted clone never leaves a half-written book
+/// behind.
 fn ensure_repo(dir: &Path, repo: Option<&str>, title: &str) -> Result<(), MultiDocError> {
     let Some(repo) = repo else {
         return Err(MultiDocError::MissingSummary {
@@ -869,8 +871,10 @@ fn ensure_repo(dir: &Path, repo: Option<&str>, title: &str) -> Result<(), MultiD
     let temporary = dir.with_extension("clone-tmp");
     let _ = fs::remove_dir_all(&temporary);
     let url = format!("https://github.com/{repo}.git");
+    // 必须是完整克隆，不许 --depth 1：转换器要用 git log 推导每页的
+    // date/updated，浅克隆没有历史，日期会全部缺失。
     let status = std::process::Command::new("git")
-        .args(["clone", "--depth", "1", &url])
+        .args(["clone", &url])
         .arg(&temporary)
         .status()
         .map_err(|source| MultiDocError::Io(format!("无法执行 git: {source}")))?;
