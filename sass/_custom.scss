@@ -928,3 +928,22 @@ summary:focus-visible,
     scroll-behavior: auto !important;
   }
 }
+
+// 多书站点的分类条与侧栏（方案 A，2026-12-13）--------------------------------
+//
+// 现状：第二行分类条横贯整页，把固定侧栏压到 109+3rem 处，书名（侧栏头）
+// 与分类条里的书名上下重复且彼此错位。改为：分类条只覆盖内容列（从侧栏
+// 右缘开始），侧栏/右目录/正文只让出第一行的高度——书名作为侧栏头与它
+// 管理的 TOC 顶部对齐，分类条与侧栏同排。
+//
+// 只动桌面（≥60rem，侧栏为固定列时）；窄屏保持全宽分类条 + 抽屉侧栏。
+// 单书站点没有 has-section-nav，完全不受影响。
+@media (min-width: 60rem) {
+  html.has-section-nav:not(.hide-nav) {
+    --vp-nav-height: calc(var(--vp-nav-bar-height) + var(--vp-safe-top));
+  }
+
+  html.has-section-nav .VPNavBarSections {
+    margin-inline-start: calc(var(--toc-gutter) + var(--vp-sidebar-width));
+  }
+}
