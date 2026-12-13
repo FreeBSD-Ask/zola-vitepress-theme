@@ -31,6 +31,7 @@ content/guide/getting-started.md
 content/guide/gitbook.md
 docs/contracts/gitbook.md
 docs/contracts/no-node.md
+docs/performance/font-inline-eval-2026-12-13.md
 docs/performance/runtime-2026-12-10.md
 docs/upgrade-playbook.md
 sass/vendor/_search.scss
