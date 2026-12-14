@@ -563,7 +563,7 @@ impl Cdp {
                         }
                     }
                     Err(mpsc::TryRecvError::Disconnected) => {
-                        eprintln!("[e2e 泵] 命令通道关闭");
+                        // The CDP owner was dropped: normal shutdown.
                         break;
                     }
                     Err(mpsc::TryRecvError::Empty) => {}
