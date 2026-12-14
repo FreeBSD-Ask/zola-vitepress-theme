@@ -26,7 +26,7 @@ logo_height = 32
 # 在每个页面请求 404。部署方可在自己的 theme/config 里覆盖。
 favicon = "logo.svg"
 # 图标 URL 会带上 ?v=<值>；替换图标后递增此值，浏览器才会重新拉取。
-favicon_version = "2"
+favicon_version = "3"
 # Social preview image (static/ path or absolute URL) and Open Graph locale.
 og_image = ""
 og_locale = ""

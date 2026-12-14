@@ -34,11 +34,11 @@
   // 参考站页头 Logo 为 32×32（默认主题是 24×24）。
   --vp-nav-logo-height: 2rem;
   // 右侧目录当前项：日间为浅粉底 + 品牌色文字。
-  // 品牌文字色按 WCAG AA 选：#ff0072 在 #ffe0e7 上只有 3.11:1，
-  // 压深到 #cc0066 后是 4.54:1（浅粉底），在 #fff1f4 上是 5.09:1，
-  // 在白底上是 5.59:1。色相不变，只是压深一档。
-  --book-outline-active-bg: #ffe0e7;
-  --book-outline-active-fg: #cc0066;
+  // 参考站粉色 #ff0072 在 14px 文字/白字按钮上只有 3.5–3.8:1；
+  // #dc0062 是满足 WCAG AA 且最接近它的色号：白底 4.98:1、
+  // 浅粉底 #fff1f4 4.54:1。当前项底色随之用 #fff1f4。
+  --book-outline-active-bg: #fff1f4;
+  --book-outline-active-fg: #dc0062;
 }
 
 // zh-CN：霞鹜文楷屏幕阅读版打头。按页子集预加载（`font_preload`）负责首屏
@@ -98,14 +98,14 @@ b {
   }
 }
 
-// brand 配色（秋冬季配色为 #FF0072 压深后的 #CC0066，春夏配色为 #007FFF）
+// brand 配色（参考站粉色 #FF0072 的可达替代 #DC0062，春夏配色为 #007FFF）
 //
-// #ff0072 在白底上是 4.80:1，但落在浅粉底（侧栏当前项 #fff1f4、右侧目录
-// 当前项 #ffe0e7）上只有 3.48:1 与 3.11:1，达不到 WCAG AA 对正文的
-// 4.5:1；作为按钮底色配白字也只有 3.82:1。统一压深到 #cc0066：
-// 白字 5.59:1，浅粉底 4.54–5.09:1，白底 5.59:1。色相不变。
+// #ff0072 在白底上只有 3.82:1，落在浅粉底（侧栏当前项 #fff1f4）上只有
+// 3.48:1，作为按钮底色配白字也是 3.82:1，达不到 WCAG AA 的 4.5:1。
+// 取最接近它的达标粉 #dc0062：白底/白字 4.98:1，浅粉底 #fff1f4 4.54:1。
+// 色相与参考站一致，明度只压到刚好达标的一档。
 :root {
-  --vp-c-brand-1: #cc0066;
+  --vp-c-brand-1: #dc0062;
   --vp-c-brand-2: #3dd68c;
   --vp-c-brand-3: #30a46c;
 }
@@ -138,10 +138,10 @@ b {
   --site-bg: #ffffff;
   // 导航项（搜索框右侧的文档菜单）用主色 9 号实心按钮：粉底白字，
   // 悬停压到 10 号，当前页再深一档。与 book.bsdcn.org 的 header 按钮一致。
-  --site-nav-pill-bg: #cc0066;
-  --site-nav-pill-bg-hover: #b8005c;
+  --site-nav-pill-bg: #dc0062;
+  --site-nav-pill-bg-hover: #c7005b;
   --site-nav-pill-fg: #ffffff;
-  --site-nav-pill-active-bg: #a80055;
+  --site-nav-pill-active-bg: #b30052;
   --site-nav-pill-active-fg: #ffffff;
   // 正文标题（H1–H4）与 book.bsdcn.org 一致，使用 tint-12
   --vp-c-heading: #1f1d1a;
@@ -375,7 +375,7 @@ html:not(.dark) .blog-search > .nav-search-btn-wait:hover {
 
 // 搜索结果选中/悬停项：vendor 用 --vcp-c-brand（brand-2）配白字，浅色
 // 3.8:1、夜间 3.0:1，都低于 AA 的 4.5:1。改用 brand-1 配站点底色：
-// 浅色 #cc0066 对白 5.59:1，夜间 #3dd68c 对 #000407 约 12:1。
+// 浅色 #dc0062 对白 4.98:1，夜间 #3dd68c 对 #000407 约 11:1。
 // 标题、摘要、高亮与 # 前缀统一继承，不再各自用品牌色。
 .algolia [command-item][aria-selected="true"],
 .algolia [command-item]:hover {

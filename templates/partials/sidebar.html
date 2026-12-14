@@ -21,12 +21,12 @@
   <div class="VPSidebarHeader">
     <a class="title" href="{{ sidebar_logo_href | trim | safe }}">
       {% if sidebar_logo_light and sidebar_logo_dark %}
-      <img class="logo light" src="{{ get_url(path=sidebar_logo_light) }}" width="32" height="32" alt="{{ sidebar_logo_alt }}">
-      <img class="logo dark" src="{{ get_url(path=sidebar_logo_dark) }}" width="32" height="32" alt="{{ sidebar_logo_alt }}">
+      <img class="logo light" src="{{ get_url(path=sidebar_logo_light, cachebust=true) }}" width="32" height="32" alt="{{ sidebar_logo_alt }}">
+      <img class="logo dark" src="{{ get_url(path=sidebar_logo_dark, cachebust=true) }}" width="32" height="32" alt="{{ sidebar_logo_alt }}">
       {% elif sidebar_logo_light %}
-      <img class="logo" src="{{ get_url(path=sidebar_logo_light) }}" width="32" height="32" alt="{{ sidebar_logo_alt }}">
+      <img class="logo" src="{{ get_url(path=sidebar_logo_light, cachebust=true) }}" width="32" height="32" alt="{{ sidebar_logo_alt }}">
       {% elif sidebar_logo_dark %}
-      <img class="logo" src="{{ get_url(path=sidebar_logo_dark) }}" width="32" height="32" alt="{{ sidebar_logo_alt }}">
+      <img class="logo" src="{{ get_url(path=sidebar_logo_dark, cachebust=true) }}" width="32" height="32" alt="{{ sidebar_logo_alt }}">
       {% endif %}
       {% if sidebar_show_title %}<span>{{ sidebar_site_title }}</span>{% endif %}
     </a>
