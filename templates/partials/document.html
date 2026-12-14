@@ -122,8 +122,9 @@
 {% include "partials/nav.html" %}
 {% include "partials/local-nav.html" %}
 {% include "partials/sidebar.html" %}
+{% set is_home_page = doc.relative_path == "_index.md" or doc.relative_path is starting_with(pat="_index.") %}
 <div class="VPContent{% if has_sidebar %} has-sidebar{% endif %}" id="VPContent">
-  <div class="VPDoc{% if has_sidebar %} has-sidebar{% endif %}{% if has_outline %} has-aside{% endif %}">
+  <div class="VPDoc{% if has_sidebar %} has-sidebar{% endif %}{% if has_outline %} has-aside{% endif %}{% if is_home_page %} is-home{% endif %}">
     <div class="container">
       {% if has_outline %}{% include "partials/aside.html" %}{% endif %}
       <div class="content">

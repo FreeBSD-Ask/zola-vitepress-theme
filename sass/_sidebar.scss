@@ -11,8 +11,8 @@
   --book-sidebar-strong: #1f1d1a;
   --book-sidebar-hover: #f6f2ec;
   --book-sidebar-active-bg: #fff1f4;
-  // 与品牌色一致：#ff0072 在 #fff1f4 上只有 3.48:1，#dc0062 是 4.54:1。
-  --book-sidebar-active-fg: #dc0062;
+  // 与 book.bsdcn.org 的当前项完全一致：#fff1f4 底 + #ff0072 字。
+  --book-sidebar-active-fg: #ff0072;
   --book-sidebar-active-hover-bg: #ffe8ee;
   --book-sidebar-active-hover-fg: #934859;
   --book-sidebar-border: #ebe4dc;
@@ -313,6 +313,16 @@
 .VPSidebarItem:not(.is-link) > .item:hover {
   background-color: var(--book-sidebar-hover);
   color: var(--book-sidebar-strong);
+}
+
+// 首页书目分组：标题本身就是入口，悬停时用与当前项一致的品牌色。
+.VPSidebarGroupLink {
+  color: inherit;
+  text-decoration: none;
+}
+
+.VPSidebarGroupLink:hover {
+  color: var(--book-sidebar-active-fg);
 }
 
 // The root group is the SUMMARY <h1> wrapper, not a visible heading: the

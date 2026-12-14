@@ -33,12 +33,9 @@
   --vp-font-family-mono: "LXGW WenKai Mono GB Screen";
   // 参考站页头 Logo 为 32×32（默认主题是 24×24）。
   --vp-nav-logo-height: 2rem;
-  // 右侧目录当前项：日间为浅粉底 + 品牌色文字。
-  // 参考站粉色 #ff0072 在 14px 文字/白字按钮上只有 3.5–3.8:1；
-  // #dc0062 是满足 WCAG AA 且最接近它的色号：白底 4.98:1、
-  // 浅粉底 #fff1f4 4.54:1。当前项底色随之用 #fff1f4。
-  --book-outline-active-bg: #fff1f4;
-  --book-outline-active-fg: #dc0062;
+  // 右侧目录当前项：与 book.bsdcn.org 完全一致——#ffe0e7 底 + #ff0072 字。
+  --book-outline-active-bg: #ffe0e7;
+  --book-outline-active-fg: #ff0072;
 }
 
 // zh-CN：霞鹜文楷屏幕阅读版打头。按页子集预加载（`font_preload`）负责首屏
@@ -564,16 +561,27 @@ html:not(.dark) .blog-search > .nav-search-btn-wait:hover {
 }
 
 @media (min-width: 90rem) {
-  // 7.5% 布局下正文列左缘 = 7.5vw + 18rem。导航标题预留区补上
-  // 这段左移量，搜索框（wrapper 2rem + 标题 + margin 2rem）的可见
-  // 左缘才能仍落在正文 H1 左缘。
+  // 让 logo + 站名的重心与左目录列重合：标题格取侧栏同宽（18rem），起点
+  // 与侧栏左缘对齐（7.5vw），内容在格内水平居中，中心即侧栏中线。
   .VPNavBar.has-sidebar > .wrapper > .container > .title {
-    min-width: calc(var(--toc-gutter) + var(--vp-sidebar-width) - 4rem);
-    max-width: calc(var(--toc-gutter) + var(--vp-sidebar-width) - 4rem);
+    width: var(--vp-sidebar-width);
+    min-width: var(--vp-sidebar-width);
+    max-width: var(--vp-sidebar-width);
+    margin-inline-start: calc(var(--toc-gutter) - 2rem);
+    padding-inline: 0 !important;
   }
 
-  .VPNavBarTitle .title {
-    justify-content: flex-start;
+  // 标题格取侧栏同宽后，内层 a.title 的 2rem 右内边距会把内容重心推左；
+  // 这里用与上方 ≥60rem 规则同等强度（但更靠后）的选择器清掉它。
+  .VPNavBar.has-sidebar .VPNavBarTitle .title {
+    justify-content: center;
+    padding-inline: 0 !important;
+  }
+
+  // 标题格现在正好结束在正文列左缘，搜索框不再需要额外 2rem 起点，
+  // 否则可见左缘会比 H1 右移 32px。
+  .VPNavBar .content-body > .search {
+    margin-inline: 0 !important;
   }
 
   // 正文列与两条 TOC 的间距：左侧留 2rem 呼吸位，右侧由右栏自身的

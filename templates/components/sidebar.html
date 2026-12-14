@@ -97,15 +97,28 @@
 {% set nav_key_md = nav_key_bare ~ ".md" %}
 {% set has_active = group.keys is defined and (nav_key in group.keys or nav_key_bare in group.keys or nav_key_md in group.keys) %}
 {% set has_items = group.items is defined and group.items | length > 0 %}
+{# 首页的书目分组只有一个“开始阅读”条目，再单列一行是重复：把分组标题本身
+   变成指向该书首页的链接，条目行不再渲染。多书站的 toc.json 就是这种形状；
+   其它“单条目分组”不受影响（标题不会变成链接）。 #}
+{% set single_home = false %}
+{% set single_href = "" %}
+{% if has_items and (group.items | length) == 1 %}
+{% set single_item = group.items | first %}
+{% if single_item.title is defined and single_item.title == "开始阅读" and single_item.path is defined %}
+{% set single_href %}{{<nav.href link={single_item.path} />}}{% endset %}
+{% set single_home = single_href | trim %}
+{% endif %}
+{% endif %}
+{% set has_child_rows = has_items and not single_home %}
 {% set is_collapsed = group.collapsed | default(value=false) and not has_active and not is_root %}
 <div class="group no-transition">
-  <section class="VPSidebarItem level-0 collapsible{% if is_root %} is-root{% endif %}{% if has_active %} has-active{% endif %}{% if is_collapsed %} collapsed{% endif %}">
+  <section class="VPSidebarItem level-0 collapsible{% if is_root %} is-root{% endif %}{% if has_active %} has-active{% endif %}{% if is_collapsed %} collapsed{% endif %}{% if single_home %} is-book-link{% endif %}">
     <div class="item">
       <div class="indicator"></div>
-      {% if title %}<h2 class="text"><bdi>{{ title }}</bdi></h2>{% endif %}
-      {% if has_items %}<button type="button" class="caret" aria-label="{{<t key="toggle_section_label" />}}" aria-expanded="{% if is_collapsed %}false{% else %}true{% endif %}"><span class="vpi-chevron-right caret-icon"></span></button>{% endif %}
+      {% if title %}{% if single_home %}<h2 class="text"><a class="VPSidebarGroupLink" href="{{ single_href | trim | safe }}"><bdi>{{ title }}</bdi></a></h2>{% else %}<h2 class="text"><bdi>{{ title }}</bdi></h2>{% endif %}{% endif %}
+      {% if has_child_rows %}<button type="button" class="caret" aria-label="{{<t key="toggle_section_label" />}}" aria-expanded="{% if is_collapsed %}false{% else %}true{% endif %}"><span class="vpi-chevron-right caret-icon"></span></button>{% endif %}
     </div>
-    {% if has_items %}<ul class="items"><li>{{<sidebar.items items={group.items} depth={1} nav_key={nav_key} nav_key_bare={nav_key_bare} doc_home={doc_home} doc_title={doc_title} in_root={is_root} />}}</li></ul>{% endif %}
+    {% if has_child_rows %}<ul class="items"><li>{{<sidebar.items items={group.items} depth={1} nav_key={nav_key} nav_key_bare={nav_key_bare} doc_home={doc_home} doc_title={doc_title} in_root={is_root} />}}</li></ul>{% endif %}
   </section>
 </div>
 {% endcomponent %}

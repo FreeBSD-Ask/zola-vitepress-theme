@@ -63,6 +63,12 @@
     padding: 3rem 2rem 0;
   }
 
+  // 首页没有面包屑，H1 直接落在 3rem 顶留白上，离第二行分类条只有 3px。
+  // 补 2rem，让标题与右侧“此页目录”标题、侧栏首条落在同一条水平线上。
+  .VPDoc.is-home .content-container {
+    padding-top: 2rem;
+  }
+
   .VPDoc:not(.has-sidebar) > .container {
     display: flex;
     justify-content: center;
