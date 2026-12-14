@@ -21,3 +21,4 @@ test-output/
 Thumbs.db
 .vscode/
 .idea/
+/.local
