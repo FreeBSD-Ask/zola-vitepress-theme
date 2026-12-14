@@ -578,13 +578,6 @@ html:not(.dark) .blog-search > .nav-search-btn-wait:hover {
     padding-inline: 0 !important;
   }
 
-  // 两行顶栏总高 109px（64 + 45）：logo+站名以整条顶栏为矩形，重心落在
-  // y=54.5。首行高度 64，补 45px 上内边距后，flex 的内容盒中心正好是 54.5；
-  // 内容会跨过 y=64 的第一条分界线，左列此处没有分类条，只有空白。
-  html.has-section-nav:not(.hide-nav) .VPNavBar.has-sidebar .VPNavBarTitle .title {
-    padding-top: var(--vp-section-nav-height) !important;
-  }
-
   // 标题格现在正好结束在正文列左缘，搜索框不再需要额外 2rem 起点，
   // 否则可见左缘会比 H1 右移 32px。
   .VPNavBar .content-body > .search {
@@ -1004,6 +997,13 @@ summary:focus-visible,
   // 往下补一行的高度，分类条始终有自己的底色。
   html.has-section-nav .VPNavBar::before {
     bottom: calc(-1 * var(--vp-section-nav-height));
+  }
+
+  // 两行顶栏总高 109px（64 + 45）：logo+站名以整条顶栏为矩形，重心落在
+  // y=54.5。首行高度 64，补 45px 上内边距后，flex 的内容盒中心正好是 54.5；
+  // 内容会跨过 y=64 的第一条分界线，左列此处没有分类条，只有空白。
+  html.has-section-nav:not(.hide-nav) .VPNavBar.has-sidebar .VPNavBarTitle .title {
+    padding-top: var(--vp-section-nav-height) !important;
   }
 }
 
