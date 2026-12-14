@@ -77,12 +77,19 @@ static BUILD_BANNED: LazyLock<Regex> = LazyLock::new(|| {
 const SCRIPT_EXTS: [&str; 4] = [".ts", ".mjs", ".cjs", ".py"];
 
 /// 扫描时跳过的目录名（任意层级）。
-const SKIP_DIRS: [&str; 9] = [
+///
+/// `public-check` 是本地备用构建目录（与 `public` 一样已在 `.gitignore`）；
+/// `.mimosa` 是编辑器/代理钩子的状态目录，`.rumdl_cache` 是 Markdown 检查器
+/// 的缓存，都不属于仓库内容。
+const SKIP_DIRS: [&str; 12] = [
     ".git",
     "node_modules",
     "public",
+    "public-check",
     "demo",
     ".cache",
+    ".mimosa",
+    ".rumdl_cache",
     "target",
     "tmp",
     "logs",

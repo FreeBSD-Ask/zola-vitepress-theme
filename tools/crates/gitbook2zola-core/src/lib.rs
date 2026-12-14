@@ -22,6 +22,7 @@ pub mod langs;
 pub mod markdown;
 pub mod multidoc;
 pub mod parse;
+pub mod preset;
 pub mod resolve;
 
 use std::collections::BTreeMap;

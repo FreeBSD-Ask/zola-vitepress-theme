@@ -102,6 +102,10 @@ pub struct BuildOptions<'a> {
     /// a README uses it; without a preset the reference implementation falls
     /// back to "Home".
     pub site_title: String,
+    /// Converter preset (`--preset`) applied to the generated `zola.toml`.
+    /// `None` keeps the minimal configuration used by the multi-book pipeline,
+    /// which writes its own site config.
+    pub preset: Option<&'a crate::preset::Preset>,
     pub book: Option<&'a str>,
     /// Default language written to `zola.toml`. `None` keeps Zola's `en`.
     pub language: Option<&'a str>,
@@ -169,6 +173,8 @@ pub enum BuildError {
     InvalidToc(String),
     #[error("多语言计划缺少默认语言: {0}")]
     MissingDefaultLanguage(String),
+    #[error("生成的站点配置无效: {0}")]
+    Config(String),
 }
 
 /// Write a stock Zola site for `parsed` into `options.output_dir`.
@@ -1131,10 +1137,23 @@ fn write_zola_config(options: &BuildOptions<'_>) -> Result<(), BuildError> {
     config.push_str("title = ");
     config.push_str(&toml_string(options.title));
     config.push('\n');
+    if let Some(description) = options
+        .preset
+        .and_then(|preset| preset.description.as_deref())
+    {
+        config.push_str("description = ");
+        config.push_str(&toml_string(description));
+        config.push('\n');
+    }
     let default_language = options
         .multilingual
         .map(|multilingual| multilingual.default)
-        .or(options.language);
+        .or(options.language)
+        .or_else(|| {
+            options
+                .preset
+                .and_then(|preset| preset.default_language.as_deref())
+        });
     if let Some(language) = default_language {
         config.push_str("default_language = ");
         config.push_str(&toml_string(language));
@@ -1145,6 +1164,12 @@ fn write_zola_config(options: &BuildOptions<'_>) -> Result<(), BuildError> {
     // GitBook bodies may contain `{{ … }}` or `{% … %}` fragments; keep them
     // untouched instead of letting Tera evaluate book text.
     config.push_str("skip_content_templating = [\"**/*.md\"]\n");
+    if options.preset.is_some() {
+        // The reference converter always generated a feed; preset RSS links
+        // point at /feed.rss, which build.sh aliases from feed.xml.
+        config
+            .push_str("generate_feeds = true\nfeed_filenames = [\"feed.xml\"]\nfeed_limit = 20\n");
+    }
     // Explicit IDs written by `rewrite_headings` are used verbatim; the
     // fallback slugifier is fixed so pages without an ID stay deterministic.
     config.push_str("\n[slugify]\nanchors = \"on\"\npaths = \"safe\"\n");
@@ -1170,39 +1195,52 @@ fn write_zola_config(options: &BuildOptions<'_>) -> Result<(), BuildError> {
          add_color_scheme = false\n\
          data_attr_position = \"pre\"\n",
     );
+    if options.preset.is_some() {
+        // The reference converter treated broken internal links as errors.
+        config.push_str("\n[link_checker]\ninternal_level = \"error\"\n");
+    }
     // The theme hides the search UI unless the site opts in. `build.sh` runs
     // Pagefind after `zola build`, so the two settings stay in lockstep.
-    config.push_str("\n[extra]\npagefind = true\n");
+    let mut extra = toml::Table::new();
+    if let Some(preset) = options.preset {
+        for (key, value) in &preset.extra {
+            extra.insert(key.clone(), value.clone());
+        }
+    }
+    extra.insert("pagefind".to_string(), toml::Value::Boolean(true));
     if let Some(multilingual) = options.multilingual {
         // The theme's switcher reads `extra.language_names`; `[translations]`
         // only exists for non-default languages in `config.languages`, so the
         // default language's display name must live here too.
-        let names = multilingual
-            .languages
-            .iter()
-            .map(|language| {
-                format!(
-                    "{} = {}",
-                    toml_key(&language.spec.code),
-                    toml_string(&language.spec.label)
-                )
-            })
-            .collect::<Vec<_>>()
-            .join(", ");
-        config.push_str(&format!("language_names = {{ {names} }}\n"));
+        let mut names = toml::Table::new();
+        for language in multilingual.languages {
+            names.insert(
+                language.spec.code.clone(),
+                toml::Value::String(language.spec.label.clone()),
+            );
+        }
+        extra.insert("language_names".to_string(), toml::Value::Table(names));
     }
     if options
         .site_assets
         .is_some_and(|dir| dir.join("logo.svg").is_file())
     {
-        config.push_str("logo = \"logo.svg\"\n");
+        extra.insert(
+            "logo".to_string(),
+            toml::Value::String("logo.svg".to_string()),
+        );
     }
     if options
         .site_assets
         .is_some_and(|dir| dir.join("favicon.ico").is_file())
     {
-        config.push_str("favicon = \"favicon.ico\"\n");
+        extra.insert(
+            "favicon".to_string(),
+            toml::Value::String("favicon.ico".to_string()),
+        );
     }
+    config.push_str("\n[extra]\n");
+    config.push_str(&render_extra(&extra)?);
 
     if let Some(multilingual) = options.multilingual {
         for language in multilingual.languages {
@@ -1227,19 +1265,17 @@ fn write_zola_config(options: &BuildOptions<'_>) -> Result<(), BuildError> {
     })
 }
 
-/// TOML bare keys accept ASCII letters, digits, `_` and `-`; every language
-/// code matches that set, but quoting is a cheap safeguard against future
-/// validation drift.
-fn toml_key(value: &str) -> String {
-    if !value.is_empty()
-        && value
-            .chars()
-            .all(|character| character.is_ascii_alphanumeric() || matches!(character, '_' | '-'))
-    {
-        value.to_string()
-    } else {
-        toml_string(value)
-    }
+/// Serialize an `[extra]` table as the body of that section.
+///
+/// Nested arrays of tables must come out as `[[extra.nav]]`, not `[[nav]]`,
+/// so the table is serialized under its real key and the leading `[extra]`
+/// header is stripped.
+fn render_extra(extra: &toml::Table) -> Result<String, BuildError> {
+    let mut wrapper = toml::Table::new();
+    wrapper.insert("extra".to_string(), toml::Value::Table(extra.clone()));
+    let text = toml::to_string(&wrapper)
+        .map_err(|error| BuildError::Config(format!("无法序列化 [extra]: {error}")))?;
+    Ok(text.strip_prefix("[extra]\n").unwrap_or(&text).to_string())
 }
 
 fn write_build_script(output_dir: &Path) -> Result<(), BuildError> {
@@ -2342,6 +2378,48 @@ mod tests {
         assert_eq!(toml_string("line\nbreak"), "\"line\\nbreak\"");
         assert_eq!(toml_string("标题"), "\"标题\"");
         assert_eq!(toml_string("\u{1}"), "\"\\u0001\"");
+    }
+
+    #[test]
+    fn materialize_writes_preset_values_into_the_site_config() {
+        let book = tempfile::tempdir().expect("book");
+        let summary = "# Summary\n\n* [书](README.md)\n";
+        fs::write(book.path().join("README.md"), "# 书\n\n正文。\n").expect("readme");
+        fs::write(book.path().join("SUMMARY.md"), summary).expect("summary");
+        let output = tempfile::tempdir().expect("output");
+        let parsed = crate::parse_summary(summary, book.path());
+        let preset = crate::preset::from_json(
+            r#"{"title":"预设标题","description":"预设描述","default_language":"zh-CN","site_title":"社区","nav":[{"text":"首页","link":"@/_index.md"}]}"#,
+            "preset.json",
+        )
+        .expect("preset");
+        let options = BuildOptions {
+            source_root: book.path(),
+            output_dir: output.path(),
+            base_url: "https://example.com",
+            title: "预设标题",
+            site_title: preset.site_title().to_string(),
+            preset: Some(&preset),
+            book: None,
+            language: None,
+            multilingual: None,
+            site_assets: None,
+            asset_mode: AssetMode::Referenced,
+            html_mode: HtmlMode::Strict,
+            force: true,
+            include_license_files: false,
+            font_subsets: None,
+        };
+
+        materialize(&parsed, &options).expect("materialize");
+
+        let config = fs::read_to_string(output.path().join("zola.toml")).expect("config");
+        assert!(config.contains("default_language = \"zh-CN\"\n"));
+        assert!(config.contains("description = \"预设描述\"\n"));
+        assert!(config.contains("generate_feeds = true\n"));
+        assert!(config.contains("site_title = \"社区\"\n"));
+        assert!(config.contains("[[extra.nav]]\n"));
+        assert!(config.contains("[link_checker]\ninternal_level = \"error\"\n"));
     }
 
     #[test]

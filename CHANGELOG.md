@@ -2,6 +2,12 @@
 
 ## 未发布
 
+- 修复 `--preset` 回归：Rust 单书转换器此前只把预设当作兜底标题，导航、社交链接、编辑链接、`default_language`、`language_names`、图标与 feed 都没有写进生成的 `zola.toml`，线上主题演示站因此是 `<html lang="en">` 加英文界面文案。新增 `gitbook2zola-core::preset`（JSON 转 TOML、顶层键拆分、嵌套导航原样保留），预设值完整应用；演示站补 fixture 断言，Pages 工作流在转换后校验语言、导航与站点标题。
+- `zola-sep-e2e` 新增 `--url` 线上模式：直接对真实部署做控制台零告警/无失败请求验收（`--pages` 提供路径清单），已对 `doc.bsdcn.org` 与主题 Pages 站实测通过。
+- `coverage-gate` 在 Windows 上只报告不判失败：覆盖率基线在 Linux CI 上冻结，Windows 的 llvm-cov 测量值系统性偏低；CI 的 Linux 作业仍是硬门。补 `assets.rs` 与 `build.rs` 的单元测试后，workspace 行覆盖率 57.08% → 60.48%（Windows 实测），`assets.rs` 21.47% → 69.51%，`build.rs` 14.63% → 49.52%。
+- Markdown 检查改为 Rust 的 `rumdl`（兼容 `.markdownlint.json`，不引入 Node）：新增配置、`scripts/install-rumdl.sh` 与 CI 步骤，全仓 457 条问题清零（主要为中文文档的行宽规则关闭，另修列表标记、围栏语言、空行与重复 H1）。
+- 文档与治理同步到 Rust 工具链现状：README、AGENTS、CONTRIBUTING、站内指南、升级手册、PR 模板里的 `bin/*.ts`、`bun run`、`build.ts` 全部改为现行命令；`docs/contracts/no-node.md` 的迁移表标注为历史记录；删除 `dependabot.yml` 的 npm 生态段；`CODEOWNERS` 改用实际存在的 `@FreeBSD-Ask/team` 并删除已不存在的路径。
+- 依赖与版本：`siphasher` 1.0.4 → 1.0.5；Simple Icons 数据源 1.2.106 → 1.2.107 并重新生成图标样式；新增 `v0.1.0`、`v0.2.0` 两个本地标签。
 - 工具链全面 Rust 化，仓库不再有 Node.js、Bun 或 Python。资源生成（vendor CSS、字体、图标）、界面文案键集校验、主题 fixture 验收、产物审计、GitBook 导入与多书聚合都变成 `tools/` 下的 Rust 二进制；`ci.yml`、`pages.yml` 与部署仓 `sync_deploy.yml` 只安装 Rust 工具链。契约里的 P1–P5 全部落地，`docs/contracts/no-node.md` 补了状态表。
 - 新增 `cargo xtask guard`：白名单逐行相等、工作流禁令、生成脚本纯净度、冻结哈希、脚本清单，以及「Rust 代码里真的去启动 node/npm/bun/python 子进程」的硬规则；自测用三条篡改负例证明门会红（内存快照 + `Drop` 复原，不动别人的未提交改动）。
 - 新增 `cargo xtask coverage-gate`：以 `ci/coverage-baseline.toml` 为棘轮基线，workspace 行覆盖率只升不降，每个源文件单独设下限。
@@ -25,9 +31,7 @@
 - 无障碍补充：搜索弹窗的 combobox 补 `aria-controls`/`aria-haspopup`，空的 listbox 不再暴露 `role`（有结果时才设置）；弹窗打开时正文与侧栏 `inert`，Tab 限制在弹窗内，关闭恢复焦点；目录下拉层同样把正文设为 `inert`；搜索结果选中/悬停项改用 brand-1 配站点底色（夜间由 3.0:1 提升到约 12:1）。axe-core 复核首页、书籍页、ZFS 章节、手册章节、404、移动端与搜索弹窗（含结果态），明暗两套均无 WCAG A/AA 违规。
 - 下线首屏字体内嵌（`critical_font`）。实测（17 本书 3372 页，桌面 1440 与移动 390，Chrome + 慢 4G 模拟）：内联字体**没有减少任何字体请求**（23 → 23），却让每页 HTML 中位从 172 KB 涨到 256 KB（+48.3%）、全站多 0.25 GB，load 事件慢 15–40%。原因是浏览器按整篇文档的文本触发字体加载，内联首屏子集省不下分片请求。数据与后续方向见 `docs/performance/font-inline-eval-2026-12-13.md`。按页子集预加载（`font_preload`）保留。
 - 供应链与版本：`cargo-deny`（许可证/漏洞/重复依赖/来源）、`cargo-llvm-cov` 覆盖率门、依赖自动更新；`taiki-e/install-action` 升到 2.91.1，其余 action 保持当前最新版本的 commit SHA。
-
 - 中文搜索重排：CJK 查询额外取前 25 个候选，按原始查询的精确短语、标题/小节命中与页面长度打分，并优先展示命中短语的小节；英文等空格分词语言保持原顺序。Pagefind 按词 AND 匹配时，“文件系统”会命中大量只含“系统”的长页面，重排后在 257 页测试站上前 6 条全部为文件系统章节，“内核模块”能定位到各页对应小节。代价是 CJK 查询首次最多取 25 个 fragment。
-
 - 修复中文搜索：部署与生成的 `build.sh` 改用 `pagefind_extended`。标准版 Pagefind 只在空格处分词，整段汉字会被索引成一个巨型词，中文查询因此召回大量整页、高亮一大片。聚合站 `install-pagefind.sh` 改下载扩展版资产（校验和同步更新），并把扩展版同时挂到 `pagefind` 名下兼容旧脚本；转换器生成的 `build.sh` 优先调用 `pagefind_extended`，只有标准版时告警后退回；README 与 AGENTS.md 补充“中文必须用 extended 构建”的说明。npm 的 `npx pagefind` 默认就是扩展版，本地演示站不受影响。
 - 正文样式向 `book.bsdcn.org` 收口：正文链接改为带下划线（1px、偏移 2px，默认 60% 透明度，悬停实色）；引用块左竖线 4px → 2px；图片统一 4px 圆角；页头 Logo 24 → 32px；翻页卡片 12px 圆角、16px 内边距、标题 16px；表格单元格 8px 12px 内边距、表头 500 字重，保留三线表；右侧目录当前项改为浅粉底 + 品牌色 + 600 字重。代码块复制按钮从“悬停出现的图标”改为常驻文字按钮“复制 / 已复制”（28px 高、8px 圆角），启用复制后不再显示语言标签，`copy_code_label` 默认值由“复制代码”改为“复制”。
 - 文档页新增面包屑与全站页脚：H1 上方按 `doc.ancestors` 渲染祖先分节（12px，站点根不进入），书首页回退到本书标题；配置 `[extra.footer]` 后，带侧栏的文档页也在最底部渲染通栏页脚（页面级 `[extra] footer = false` 仍可关闭，404 不显示），桌面端页脚层级高于固定侧栏，侧栏与右侧目录补出底部滚动留白。正文里 `alt` 非空、不位于链接内的独立图片会以 `alt` 生成 `figcaption`，`data-no-caption` 可关闭。

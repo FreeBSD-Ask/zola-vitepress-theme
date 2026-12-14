@@ -49,27 +49,3 @@ updates:
       include: "scope"
     labels:
       - "dependencies"
-
-  # ------------------------------------------------------------------ npm
-  # 过渡期条目：package.json 目前只有 pagefind 与 playwright-core 两个开发依赖，
-  # bun.lock 锁定版本。无 Node 工具链契约（docs/contracts/no-node.md）落地后，
-  # 本仓库不应再存在 package.json / bun.lock，届时删除本段。
-  #
-  # 在删除之前，以下约束不变：
-  # - 不允许新增 devDependencies（契约中的白名单只减不增）；
-  # - pagefind 的 npm 包只是本机便利，部署链路必须用官方独立二进制；
-  # - playwright-core 会随浏览器验收改为 WebDriver 而移除，不要为它升级而改动验收脚本。
-  - package-ecosystem: "npm"
-    directory: "/"
-    schedule:
-      interval: "weekly"
-    open-pull-requests-limit: 3
-    groups:
-      npm-dev:
-        patterns:
-          - "*"
-    commit-message:
-      prefix: "build"
-      include: "scope"
-    labels:
-      - "dependencies"

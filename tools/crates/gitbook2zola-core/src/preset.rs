@@ -1,0 +1,249 @@
+#![forbid(unsafe_code)]
+
+//! Converter preset (`--preset`): a JSON file with site-wide values.
+//!
+//! The preset is the single-book counterpart of `--site-config`: it carries
+//! the deploying site's identity (title, description, navigation, social
+//! links, edit-link pattern, language names, …). Keys that belong at the top
+//! level of `zola.toml` are split out; everything else is kept as TOML so it
+//! can be written verbatim under `[extra]`, preserving nested shapes such as
+//! navigation groups (`items`), per-language labels (`texts`) or
+//! `[extra.i18n.<lang>]` tables.
+//!
+//! Unknown keys are kept rather than rejected: the preset is also the place
+//! where a site overrides theme options, and the theme's `[extra]` table is
+//! open-ended by design.
+
+use std::path::Path;
+
+use serde_json::Value as JsonValue;
+use thiserror::Error;
+use toml::Value as TomlValue;
+
+/// A parsed converter preset.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Preset {
+    /// Top-level `title` of the generated site.
+    pub title: Option<String>,
+    /// Top-level `description` of the generated site.
+    pub description: Option<String>,
+    /// Top-level `default_language` of the generated site.
+    pub default_language: Option<String>,
+    /// Every other key, ready to be written under `[extra]`.
+    pub extra: toml::Table,
+}
+
+impl Preset {
+    /// `site_title` from the preset, falling back to the site title.
+    pub fn site_title(&self) -> &str {
+        self.extra
+            .get("site_title")
+            .and_then(TomlValue::as_str)
+            .or(self.title.as_deref())
+            .unwrap_or("")
+    }
+}
+
+/// Errors raised while reading a preset.
+#[derive(Debug, Error)]
+pub enum PresetError {
+    #[error("无法读取预设 {path}: {source}")]
+    Read {
+        path: String,
+        #[source]
+        source: std::io::Error,
+    },
+    #[error("{path}: 预设不是合法 JSON: {source}")]
+    Json {
+        path: String,
+        #[source]
+        source: serde_json::Error,
+    },
+    #[error("{path}: 预设顶层必须是 JSON 对象")]
+    NotObject { path: String },
+}
+
+/// Read a preset file.
+pub fn load(path: &Path) -> Result<Preset, PresetError> {
+    let text = std::fs::read_to_string(path).map_err(|source| PresetError::Read {
+        path: path.display().to_string(),
+        source,
+    })?;
+    from_json(&text, &path.display().to_string())
+}
+
+/// Parse preset JSON.
+pub fn from_json(text: &str, label: &str) -> Result<Preset, PresetError> {
+    let value: JsonValue = serde_json::from_str(text).map_err(|source| PresetError::Json {
+        path: label.to_string(),
+        source,
+    })?;
+    let JsonValue::Object(mut map) = value else {
+        return Err(PresetError::NotObject {
+            path: label.to_string(),
+        });
+    };
+
+    let take_string = |map: &mut serde_json::Map<String, JsonValue>, key: &str| {
+        map.remove(key).and_then(|value| match value {
+            JsonValue::String(text) => Some(text),
+            _ => None,
+        })
+    };
+    let title = take_string(&mut map, "title");
+    let description = take_string(&mut map, "description");
+    let default_language = take_string(&mut map, "default_language");
+    let extra = match json_to_toml(&JsonValue::Object(map)) {
+        Some(TomlValue::Table(table)) => table,
+        _ => toml::Table::new(),
+    };
+
+    Ok(Preset {
+        title,
+        description,
+        default_language,
+        extra,
+    })
+}
+
+/// Convert JSON to TOML. JSON `null` has no TOML equivalent and is dropped,
+/// matching the reference converter, which skipped undefined values.
+fn json_to_toml(value: &JsonValue) -> Option<TomlValue> {
+    match value {
+        JsonValue::Null => None,
+        JsonValue::Bool(value) => Some(TomlValue::Boolean(*value)),
+        JsonValue::Number(number) => number
+            .as_i64()
+            .map(TomlValue::Integer)
+            .or_else(|| number.as_f64().map(TomlValue::Float)),
+        JsonValue::String(text) => Some(TomlValue::String(text.clone())),
+        JsonValue::Array(items) => Some(TomlValue::Array(
+            items.iter().filter_map(json_to_toml).collect(),
+        )),
+        JsonValue::Object(map) => {
+            let mut table = toml::Table::new();
+            for (key, item) in map {
+                if let Some(item) = json_to_toml(item) {
+                    table.insert(key.clone(), item);
+                }
+            }
+            Some(TomlValue::Table(table))
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn splits_top_level_keys_from_extra() {
+        let preset = from_json(
+            r#"{
+              "title": "书名",
+              "description": "描述",
+              "default_language": "zh-CN",
+              "site_title": "社区",
+              "logo": "logo.svg"
+            }"#,
+            "preset.json",
+        )
+        .expect("preset");
+        assert_eq!(preset.title.as_deref(), Some("书名"));
+        assert_eq!(preset.description.as_deref(), Some("描述"));
+        assert_eq!(preset.default_language.as_deref(), Some("zh-CN"));
+        assert_eq!(
+            preset.extra.get("site_title").and_then(TomlValue::as_str),
+            Some("社区")
+        );
+        assert_eq!(preset.site_title(), "社区");
+    }
+
+    #[test]
+    fn keeps_nested_nav_shape() {
+        let preset = from_json(
+            r#"{
+              "nav": [
+                { "text": "文档", "link": "@/_index.md" },
+                { "text": "资源", "activeMatch": "^/resources/", "items": [
+                  { "text": "文章", "link": "/posts/", "texts": { "en": "Articles" } }
+                ] }
+              ]
+            }"#,
+            "preset.json",
+        )
+        .expect("preset");
+        let nav = preset
+            .extra
+            .get("nav")
+            .and_then(TomlValue::as_array)
+            .expect("nav array");
+        assert_eq!(nav.len(), 2);
+        let second = nav[1].as_table().expect("table");
+        assert_eq!(
+            second.get("activeMatch").and_then(TomlValue::as_str),
+            Some("^/resources/")
+        );
+        let items = second
+            .get("items")
+            .and_then(TomlValue::as_array)
+            .expect("items");
+        let texts = items[0]
+            .as_table()
+            .and_then(|item| item.get("texts"))
+            .and_then(TomlValue::as_table)
+            .expect("texts");
+        assert_eq!(
+            texts.get("en").and_then(TomlValue::as_str),
+            Some("Articles")
+        );
+    }
+
+    #[test]
+    fn drops_null_and_keeps_numbers_and_booleans() {
+        let preset = from_json(
+            r#"{"logo_width": 24, "show_site_title": true, "og_image": null}"#,
+            "preset.json",
+        )
+        .expect("preset");
+        assert_eq!(
+            preset
+                .extra
+                .get("logo_width")
+                .and_then(TomlValue::as_integer),
+            Some(24)
+        );
+        assert_eq!(
+            preset
+                .extra
+                .get("show_site_title")
+                .and_then(TomlValue::as_bool),
+            Some(true)
+        );
+        assert!(!preset.extra.contains_key("og_image"));
+    }
+
+    #[test]
+    fn site_title_falls_back_to_title() {
+        let preset = from_json(r#"{"title": "书名"}"#, "preset.json").expect("preset");
+        assert_eq!(preset.site_title(), "书名");
+    }
+
+    #[test]
+    fn rejects_non_object_and_broken_json() {
+        assert!(matches!(
+            from_json("[1, 2]", "preset.json"),
+            Err(PresetError::NotObject { .. })
+        ));
+        assert!(matches!(
+            from_json("{", "preset.json"),
+            Err(PresetError::Json { .. })
+        ));
+    }
+
+    #[test]
+    fn missing_file_is_reported_with_its_path() {
+        let error = load(Path::new("does-not-exist.json")).expect_err("missing");
+        assert!(error.to_string().contains("does-not-exist.json"));
+    }
+}

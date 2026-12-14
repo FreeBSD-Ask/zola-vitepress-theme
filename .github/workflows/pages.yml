@@ -108,6 +108,15 @@ jobs:
             --theme-path "$GITHUB_WORKSPACE" \
             --no-critical-fonts
 
+      - name: Verify the preset reached the site config
+        working-directory: demo
+        run: |
+          # A regression once left --preset applying only the fallback title:
+          # the Chinese book shipped with <html lang="en"> and English UI text.
+          grep -q '^default_language = "zh-CN"' zola.toml
+          grep -q '^\[\[extra.nav\]\]' zola.toml
+          grep -q '^site_title = ' zola.toml
+
       - name: Check internal links
         working-directory: demo
         run: zola check --skip-external-links

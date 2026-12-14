@@ -73,7 +73,7 @@ edit_path = "guide/configuration.md"
 | `sidebar_nav_label` | `侧栏导航` |
 | `pager_label` | `翻页` |
 
-主题自带 `[extra.i18n.en]` 与 `[extra.i18n.zh-CN]` 两份文案，Zola 会与站点配置递归合并，站点只需覆盖想改的键。新增或修改文案后运行 `bun run bin/check-ui-strings.ts`，它会校验主题、演示站、转换器与模板默认表的键集一致。
+主题自带 `[extra.i18n.en]` 与 `[extra.i18n.zh-CN]` 两份文案，Zola 会与站点配置递归合并，站点只需覆盖想改的键。新增或修改文案后运行 `cargo run -p xtask -- check-ui-strings`（在 `tools/` 下），它会校验主题、演示站与模板默认表的键集一致。
 
 ## 导航、侧栏与布局
 
@@ -157,7 +157,7 @@ Markdown 图片保持原样（与参考站一致，eager 加载）。需要尺�
 {{< image src="diagram.png" alt="架构图" caption="图 1：架构" />}}
 ```
 
-组件会按“页面同目录资源 → `static/`”解析路径，用 `get_image_metadata` 写入 `width`/`height`，并追加 `loading="lazy" decoding="async"`。`zoom=false` 可退出 medium-zoom，`class` 可加自定义类。注意：`bin/gitbook2zola.ts` 生成的站点默认设置 `skip_content_templating = ["**/*.md"]`，书稿里的组件调用不会被求值；这类站点应继续使用 Markdown 图片，或去掉该配置并自行处理内容中的 `{{`。
+组件会按“页面同目录资源 → `static/`”解析路径，用 `get_image_metadata` 写入 `width`/`height`，并追加 `loading="lazy" decoding="async"`。`zoom=false` 可退出 medium-zoom，`class` 可加自定义类。注意：`gitbook2zola` 生成的站点默认设置 `skip_content_templating = ["**/*.md"]`，书稿里的组件调用不会被求值；这类站点应继续使用 Markdown 图片，或去掉该配置并自行处理内容中的 `{{`。
 
 ## 导航与社交链接
 
@@ -189,7 +189,7 @@ social_links = [
 }
 ```
 
-字体文件与 `static/css/fonts.css` 可用 `bun run bin/build-fonts.ts` 重新生成；Noto Sans SC 不再随主题分发。
+字体文件与 `static/css/fonts.css` 可用 `cargo run -p xtask -- build-fonts`（在 `tools/` 下）重新生成；Noto Sans SC 不再随主题分发。
 
 ## 多语言
 
@@ -245,7 +245,7 @@ search_heading = "共: {{searchResult}} 条结果"
 
 要让标签显示为书写的别名（如 `sh` 而不是 `shellscript`），在围栏信息里加 `label=`：
 
-````
+````md
 ```sh,label=sh
 ````
 

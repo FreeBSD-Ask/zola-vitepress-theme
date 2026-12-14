@@ -33,7 +33,7 @@ edit_path = "_index.md"
 | `templates/` | Tera 模板与全局组件 |
 | `sass/` | 主题样式，由 Zola 自动编译 |
 | `static/` | 字体、图标、脚本与 Pagefind 运行时代码 |
-| `bin/gitbook2zola.ts` | GitBook → Zola 内容转换器 |
+| `tools/crates/gitbook2zola` | GitBook → Zola 内容转换器 |
 | `presets/` | 可直接使用的站点预设（如 FreeBSD 中文社区） |
 
 ## 许可

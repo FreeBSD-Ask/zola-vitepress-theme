@@ -14,7 +14,7 @@
 | P4 CI 去 Bun | 完成 | `.github/workflows/ci.yml` 与 `pages.yml` 只用 Rust 工具链；部署仓 `sync_deploy.yml` 改用 Rust 构建器 |
 | P5 删除 TS/Bun 脚本 | 完成 | `bin/`、`package.json`、`bun.lock`、`build.ts` 已删除；`AGENTS.md`、`README.md`、`CONTRIBUTING.md` 改写为 Rust 命令 |
 
-仍然在计划内的一项：**浏览器验收（WebDriver/axe-core）尚未落地**。`zola-sep-e2e`（自建 CDP 客户端，替代 Playwright）还没写，因此“浏览器验收不依赖 Node/Bun”这条目前只由 `guard` 的静态检查保证，没有运行时回归。构建、部署、测试、审计四条链路已经零 Node/Bun/Python。
+仍然在计划内的一项：**浏览器验收的无障碍扫描**。`zola-sep-e2e`（自建 CDP 客户端，替代 Playwright）已经落地并在 CI 运行（控制台零告警、无失败请求），但 axe-core 扫描仍是人工/临时步骤，尚未进 CI。构建、部署、测试、审计、浏览器验收五条链路已经零 Node/Bun/Python。
 
 ## 目标边界
 
@@ -25,7 +25,7 @@
 | Zola | 0.23.6（以 `theme.toml` 的 `min_version` 为准） | 站点构建、`zola check`、`zola serve` |
 | Rust stable | 版本由 `rust-toolchain.toml` 固定（P1 创建） | 导入器、`xtask`、QA/审计二进制 |
 | Pagefind | 1.6.0（独立二进制） | 搜索索引，构建后执行；`scripts/install-pagefind.sh` 按平台下载并校验 sha256，不再有 Node 包装器 |
-| WebDriver | 由验收环境提供，版本随 CI 镜像 digest 锁定 | 浏览器端到端验收 |
+| WebDriver | 由验收环境提供，版本随 CI 镜像 digest 锁定 | 浏览器端到端验收（当前由自建 CDP 客户端 `zola-sep-e2e` 实现，无需 WebDriver） |
 | axe-core | 固定版本，由验收环境注入 | 无障碍扫描 |
 
 **禁止出现在构建、部署、测试、浏览器验收中的**：Node.js、npm、npx、Bun、Playwright、Lighthouse，以及任何以 `node_modules/` 为运行前提的工具。
@@ -40,9 +40,11 @@
 
 主题使用者与导入器生成的站点属于**运行时零依赖**范围：站点自带 POSIX `build.sh`，只调用 `zola` 与 `pagefind`。生成物本身不依赖 Node API；Pages 与 Vercel 的部署链路现在也都只安装官方独立二进制，“生成物不依赖 Node”与“部署不依赖 Node”已经一致。
 
-## 现状盘点
+## 现状盘点（历史记录）
 
-以下位置仍依赖 Bun，全部标注为“过渡期”，不假装已经清零：
+> 以下是 2026-12-13 迁移完成前的快照，保留以便追溯；当前状态以本文开头的状态表为准。下面列出的 `package.json`、`bun.lock`、`bin/*.ts`、`build.ts` 均已删除。
+
+以下位置当时仍依赖 Bun，全部标注为“过渡期”：
 
 | 位置 | 现状 | 状态 |
 | ---- | ---- | ---- |
@@ -64,7 +66,9 @@
 | `node_modules/` | Bun 安装的开发依赖，已忽略、不入库 | 过渡期 |
 | 生成站点（`demo/`、转换器输出） | 无 `package.json`，`build.sh` 只调用 `zola` 与 `pagefind`；但当前 Pages 的 Pagefind 仍是 Node 包装器 | 部分达标：生成物不依赖 Node，部署链路 P1 去 Node |
 
-## 迁移映射
+## 迁移映射（历史计划，已完成）
+
+> 下表与随后的“过渡策略”“CI 防回潮门”小节记录迁移时的计划；P1–P5 已全部落地，现行门禁是 `cargo xtask guard --check`。
 
 | 现有实现（Bun/TS） | 目标（Rust/二进制） | 迁移要点 |
 | ------------------ | ------------------- | -------- |

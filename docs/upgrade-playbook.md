@@ -100,9 +100,8 @@ cd ../../tmp/upgrade-site
 ### 4.5 产物审计与 fixture 断言
 
 ```sh
-# 过渡期命令；契约落地后分别替换为 zola-sep-audit 与 zola-sep-qa
-bun run audit
-bun run test
+cargo run --release -p zola-sep-audit -- ../public --config=../zola.toml
+cargo run --release -p zola-sep-qa
 ```
 
 **失败判定**：外联、缺失资源、`alt` 缺失、SRI 缺失、锚点不可达、标题层级跳级、id 重复任一出现 → 中止。

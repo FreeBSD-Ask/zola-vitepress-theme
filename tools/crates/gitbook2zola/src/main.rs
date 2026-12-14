@@ -626,6 +626,14 @@ fn run_build(args: BuildArgs) -> Result<i32> {
         }
     }
 
+    // The preset carries the deploying site's identity (title, navigation,
+    // language, icons, …). Load it once; an explicit `--preset` that cannot be
+    // read is a hard error instead of a silent fallback to theme defaults.
+    let preset = match args.preset.as_deref() {
+        Some(path) => Some(gitbook2zola_core::preset::load(path)?),
+        None => None,
+    };
+
     // Single-language books keep the original path: `--summary` selects the
     // book and `--lang` only writes `default_language`.
     let mut single: Option<(String, ParsedSummary)> = None;
@@ -684,7 +692,18 @@ fn run_build(args: BuildArgs) -> Result<i32> {
     let mut status_code = 0;
 
     if let Some((summary_label, mut parsed)) = single {
-        let title = site_title(args.title.as_deref(), &source_abs, &parsed);
+        let title = match args
+            .title
+            .as_deref()
+            .map(str::trim)
+            .filter(|title| !title.is_empty())
+        {
+            Some(explicit) => explicit.to_string(),
+            None => preset
+                .as_ref()
+                .and_then(|preset| preset.title.clone())
+                .unwrap_or_else(|| site_title(None, &source_abs, &parsed)),
+        };
         let mut document = TocDocument::new(parsed.groups.clone());
         document.book = args.book.clone();
         document.title = Some(title.clone());
@@ -724,6 +743,7 @@ fn run_build(args: BuildArgs) -> Result<i32> {
                 &title,
                 args.lang.as_deref(),
                 None,
+                preset.as_ref(),
             );
             match materialize(&parsed, &options) {
                 Ok(built) => {
@@ -784,7 +804,10 @@ fn run_build(args: BuildArgs) -> Result<i32> {
         .filter(|title| !title.is_empty())
     {
         Some(explicit) => explicit.to_string(),
-        None => default_language.title.clone(),
+        None => preset
+            .as_ref()
+            .and_then(|preset| preset.title.clone())
+            .unwrap_or_else(|| default_language.title.clone()),
     };
     let language_builds: Vec<LanguageBuild<'_>> = languages
         .iter()
@@ -820,6 +843,7 @@ fn run_build(args: BuildArgs) -> Result<i32> {
         &title,
         Some(&default_language.spec.code),
         Some(&multilingual),
+        preset.as_ref(),
     );
     match materialize(&default_language.parsed, &options) {
         Ok(built) => {
@@ -1029,13 +1053,17 @@ fn build_options<'a>(
     title: &'a str,
     language: Option<&'a str>,
     multilingual: Option<&'a MultilingualBuild<'a>>,
+    preset: Option<&'a gitbook2zola_core::preset::Preset>,
 ) -> BuildOptions<'a> {
     BuildOptions {
         source_root: source_abs,
         output_dir: output_abs,
         base_url,
         title,
-        site_title: gitbook2zola_core::multidoc::site::preset_site_title(args.preset.as_deref()),
+        site_title: preset
+            .map(|preset| preset.site_title().to_string())
+            .unwrap_or_default(),
+        preset,
         book: args.book.as_deref(),
         language,
         multilingual,

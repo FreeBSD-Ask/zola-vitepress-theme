@@ -9,12 +9,12 @@ edit_path = "guide/gitbook.md"
 
 # 从 GitBook 迁移
 
-GitBook 用 `SUMMARY.md` 描述目录，正文是平铺的 Markdown 文件；Zola 则从内容目录推导章节。`bin/gitbook2zola.ts` 负责在构建时完成这层映射，不修改原书内容。
+GitBook 用 `SUMMARY.md` 描述目录，正文是平铺的 Markdown 文件；Zola 则从内容目录推导章节。`gitbook2zola` 负责在构建时完成这层映射，不修改原书内容。
 
 ## 运行转换器
 
 ```sh
-bun run bin/gitbook2zola.ts \
+cargo run --release --manifest-path tools/Cargo.toml -p gitbook2zola -- build \
   --source ../FreeBSD-Ask \
   --output ../site \
   --base-url https://docs.bsdcn.org \
@@ -29,9 +29,10 @@ bun run bin/gitbook2zola.ts \
 | `--source` | GitBook 项目根目录（含 `SUMMARY.md`） |
 | `--output` | 生成的 Zola 站点目录 |
 | `--base-url` | 站点根 URL |
-| `--preset` | JSON 预设，提供标题、导航、社交链接、评论等 |
+| `--preset` | JSON 预设，提供标题、导航、社交链接、语言、编辑链接等 |
 | `--theme-path` | 把主题链接到 `themes/`，便于本地构建 |
 | `--assets referenced` | 只复制被引用的 `.gitbook/assets` 文件 |
+| `--config docs.json` | 多书聚合模式：把多本 GitBook 仓库合并成一个站点 |
 
 ## 转换内容
 

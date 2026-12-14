@@ -11,6 +11,8 @@ bun.lockb
 
 # 本地缓存、日志与临时文件
 .cache/
+.rumdl_cache/
+.mimosa/
 logs/
 *.log
 *.tgz

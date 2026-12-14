@@ -1,0 +1,79 @@
+#!/usr/bin/env bash
+# 安装 rumdl（Rust 实现的 markdownlint 兼容检查器）到仓库根的 .local/bin。
+#
+# 为什么不用 npm 的 markdownlint-cli2：本仓库已冻结“无 Node 工具链”契约
+# （docs/contracts/no-node.md），CI 不得以 node_modules 为前提。rumdl 直接读取
+# .markdownlint.json，规则 ID 与 markdownlint 一致。
+#
+# 版本与摘要取自发布资产的 sha256。资产内容不应随时间变化，
+# 校验失败说明下载被篡改或损坏，必须中止而不是继续。
+set -euo pipefail
+
+cd "$(dirname "$0")/.."
+
+version="0.4.2"
+
+case "$(uname -s)" in
+  Linux)
+    asset="rumdl-v${version}-x86_64-unknown-linux-gnu.tar.gz"
+    sha256="7aca5b15811abc34ce1a235d73b0936900a37dd09b639604f874f7d350610a92"
+    ;;
+  Darwin)
+    asset="rumdl-v${version}-x86_64-apple-darwin.tar.gz"
+    sha256="d3791b32dfd07b471e38d2a560a520009e641e074adc84960ae999efba75093d"
+    ;;
+  MINGW* | MSYS* | CYGWIN*)
+    asset="rumdl-v${version}-x86_64-pc-windows-msvc.zip"
+    sha256="c11b9f638c954cdc8701276519f95d8eee8a753cfb243c824e108e14d3a4915c"
+    ;;
+  *)
+    echo "unsupported platform: $(uname -s) $(uname -m)" >&2
+    echo "install rumdl manually: https://github.com/rvben/rumdl/releases/tag/v${version}" >&2
+    exit 1
+    ;;
+esac
+
+install_dir="$PWD/.local/bin"
+mkdir -p "$install_dir"
+
+# 命令存在且版本一致时直接返回，避免每次 CI 都重新下载。
+if command -v rumdl >/dev/null 2>&1; then
+  installed="$(rumdl --version 2>&1 | awk '{print $2}' || true)"
+  if [ "$installed" = "$version" ]; then
+    exit 0
+  fi
+fi
+
+tmp="$(mktemp -d)"
+trap 'rm -rf "$tmp"' EXIT
+
+curl -fsSL \
+  --connect-timeout 15 \
+  --max-time 180 \
+  --retry 3 \
+  --retry-delay 5 \
+  --retry-connrefused \
+  "https://github.com/rvben/rumdl/releases/download/v${version}/${asset}" \
+  -o "$tmp/$asset"
+
+# 先校验再解压。
+echo "${sha256}  $tmp/$asset" | sha256sum -c -
+
+case "$asset" in
+  *.zip) unzip -o -q "$tmp/$asset" -d "$install_dir" ;;
+  *) tar -xzf "$tmp/$asset" -C "$install_dir" ;;
+esac
+
+binary="$install_dir/rumdl"
+[ -x "$binary" ] || binary="$install_dir/rumdl.exe"
+installed="$("$binary" --version 2>&1 | awk '{print $2}' || true)"
+if [ "$installed" != "$version" ]; then
+  echo "rumdl ${version} install failed, got: ${installed:-missing}" >&2
+  exit 1
+fi
+
+if [ -n "${GITHUB_PATH:-}" ]; then
+  echo "$install_dir" >> "$GITHUB_PATH"
+fi
+
+echo "rumdl ${version} installed to ${install_dir}"

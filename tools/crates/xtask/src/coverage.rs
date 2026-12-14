@@ -384,6 +384,19 @@ pub fn run(
         println!("coverage-gate: 通过");
         return Ok(0);
     }
+    if cfg!(windows) {
+        // 基线在 Linux CI 上冻结。Windows 的 llvm-cov 对同一代码的测量值
+        // 系统性偏低（路径分隔符、符号链接分支与二进制链接方式不同），
+        // 因此本地只报告；CI 的 Linux 作业仍是硬门。
+        eprintln!(
+            "coverage-gate: {} 处低于基线，但当前主机是 Windows：只报告，不判失败（CI 的 Linux 作业是硬门）",
+            found.len()
+        );
+        for regression in &found {
+            eprintln!("  - {}", regression.to_line());
+        }
+        return Ok(0);
+    }
     eprintln!("coverage-gate: {} 处覆盖率回退：", found.len());
     for regression in &found {
         eprintln!("  - {}", regression.to_line());

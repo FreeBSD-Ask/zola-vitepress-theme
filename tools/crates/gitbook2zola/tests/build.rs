@@ -303,6 +303,91 @@ fn build_materializes_front_matter_nav_keys_and_pager() {
 }
 
 #[test]
+fn build_applies_the_preset_to_the_generated_config() {
+    let fixture = Fixture::new(&[
+        ("README.md", "# 书\n\n正文。\n"),
+        ("SUMMARY.md", "# Summary\n\n* [书](README.md)\n"),
+    ]);
+    let preset = fixture.book().join("preset.json");
+    fs::write(
+        &preset,
+        r#"{
+          "title": "预设标题",
+          "description": "预设描述",
+          "default_language": "zh-CN",
+          "site_title": "社区",
+          "logo": "logo.svg",
+          "favicon": "favicon.ico",
+          "language_names": {"zh-CN": "简体中文"},
+          "edit_link_pattern": "https://example.com/edit/:path",
+          "nav": [
+            {"text": "首页", "link": "@/_index.md"},
+            {"text": "分组", "items": [{"text": "子项", "link": "/sub/", "texts": {"en": "Child"}}]}
+          ]
+        }"#,
+    )
+    .expect("write preset");
+    let preset_arg = preset.to_string_lossy().to_string();
+    let result =
+        run_build_without_title(fixture.book(), fixture.site(), &["--preset", &preset_arg]);
+    assert_eq!(
+        result.status.code(),
+        Some(0),
+        "stderr: {}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+
+    let config = read(&fixture.site().join("zola.toml"));
+    // Top-level keys come from the preset when no --title is given.
+    assert!(config.contains("title = \"预设标题\"\n"));
+    assert!(config.contains("description = \"预设描述\"\n"));
+    assert!(config.contains("default_language = \"zh-CN\"\n"));
+    assert!(config.contains("generate_feeds = true\n"));
+    assert!(config.contains("feed_filenames = [\"feed.xml\"]\n"));
+    // Every other preset key lands under [extra], including nested shapes.
+    assert!(config.contains("site_title = \"社区\"\n"));
+    assert!(config.contains("edit_link_pattern = \"https://example.com/edit/:path\"\n"));
+    assert!(config.contains("[[extra.nav]]\n"));
+    assert!(config.contains("text = \"首页\"\n"));
+    assert!(config.contains("en = \"Child\"\n"));
+    assert!(config.contains("[extra.language_names]\n"));
+}
+
+#[test]
+fn explicit_title_beats_the_preset_title() {
+    let fixture = Fixture::new(&[
+        ("README.md", "# 书\n\n正文。\n"),
+        ("SUMMARY.md", "# Summary\n\n* [书](README.md)\n"),
+    ]);
+    let preset = fixture.book().join("preset.json");
+    fs::write(&preset, r#"{"title": "预设标题", "site_title": "社区"}"#).expect("write preset");
+    let preset_arg = preset.to_string_lossy().to_string();
+    let result = run_build(fixture.book(), fixture.site(), &["--preset", &preset_arg]);
+    assert_eq!(result.status.code(), Some(0));
+    let config = read(&fixture.site().join("zola.toml"));
+    assert!(config.contains("title = \"Fixture\"\n"));
+    assert!(config.contains("site_title = \"社区\"\n"));
+}
+
+#[test]
+fn invalid_preset_fails_loudly() {
+    let fixture = Fixture::new(&[
+        ("README.md", "# 书\n"),
+        ("SUMMARY.md", "# Summary\n\n* [书](README.md)\n"),
+    ]);
+    let preset = fixture.book().join("preset.json");
+    fs::write(&preset, "{").expect("write preset");
+    let preset_arg = preset.to_string_lossy().to_string();
+    let result = run_build(fixture.book(), fixture.site(), &["--preset", &preset_arg]);
+    assert_ne!(result.status.code(), Some(0));
+    assert!(
+        String::from_utf8_lossy(&result.stderr).contains("预设不是合法 JSON"),
+        "stderr: {}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+}
+
+#[test]
 fn build_rewrites_links_assets_headings_and_unlisted_pages() {
     let fixture = linked_book();
     let result = run_build(fixture.book(), fixture.site(), &[]);
@@ -1101,7 +1186,9 @@ fn multilingual_build_writes_translations_and_per_language_tocs() {
     let config = read(&fixture.site().join("zola.toml"));
     assert!(config.contains("title = \"Fixture\"\n"));
     assert!(config.contains("default_language = \"zh\"\n"));
-    assert!(config.contains("language_names = { zh = \"简体中文\", en = \"English\" }\n"));
+    assert!(config.contains("[extra.language_names]\n"));
+    assert!(config.contains("zh = \"简体中文\"\n"));
+    assert!(config.contains("en = \"English\"\n"));
     assert!(config.contains("[languages.zh]\n"));
     assert!(config.contains("[languages.zh.translations]\nlanguage_name = \"简体中文\"\n"));
     assert!(config.contains("[languages.en]\ntitle = \"English Manual\"\n"));

@@ -19,17 +19,18 @@
 | `templates/` | Tera 页面模板；`components/` 为全局组件，`partials/` 为页面级片段 |
 | `sass/` | 主题样式；`sass/vendor/` 是上游无作用域样式表的逐字副本，由脚本同步 |
 | `static/` | 运行时资源：`css/fonts.css`、`fonts/`、`js/theme.js`、`js/search.js`、`js/medium-zoom.min.js`、`js/mathjax/` |
-| `bin/gitbook2zola.ts` | GitBook → Zola 转换器（生成 `toc.json`、页面 front matter、配置与构建脚本） |
-| `bin/build-multidoc-demo.ts` | 把多本 GitBook 合并成一个 Zola 站点（`content/<slug>/`、`static/<slug>/`、`toc.doc.<slug>.json`） |
-| `bin/sync-vendor-css.ts` | 从固定版本 npm 包同步 `sass/vendor/*.scss`，支持 `--check` |
-| `bin/build-fonts.ts` | 从固定版本 npm 包重建字体与 `static/css/fonts.css`，支持 `--check` |
-| `bin/build-icons.ts` | 从固定版本 Simple Icons 生成 `vpi-simple-icons-*`，支持 `--check` |
-| `bin/check-ui-strings.ts` | 校验 `theme.toml`、`zola.toml`、转换器与模板默认表的界面文案键集一致 |
-| `content/`、`zola.toml`、`build.ts` | 演示站点（主题仓库本身即可构建） |
+| `tools/crates/gitbook2zola` | GitBook → Zola 转换器（生成 `toc.json`、页面 front matter、配置与构建脚本；`--config` 为多书聚合） |
+| `tools/crates/gitbook2zola-core` | 转换核心：SUMMARY 解析、多书合并、链接与资源改写、旧书稿修复 |
+| `tools/crates/xtask` | 资源生成与校验（`sync-vendor-css`、`build-fonts`、`build-icons`、`check-ui-strings`）、`guard`、`coverage-gate` 与演示站 `build` |
+| `tools/crates/zola-toc` | TOC v1 类型与校验 |
+| `tools/crates/zola-sep-qa` | 主题 fixture 验收 |
+| `tools/crates/zola-sep-audit` | 构建产物审计 |
+| `tools/crates/zola-sep-e2e` | 浏览器验收门（自建 CDP，替代 Playwright） |
+| `content/`、`zola.toml` | 演示站点（主题仓库本身即可构建） |
 | `presets/` | 站点预设，例如 `presets/freebsd.json` |
 | `schema/` | TOC v1 与站点配置 v1 的 JSON Schema；导入器与主题的数据契约 |
 | `docs/contracts/` | GitBook 导入契约与无 Node/Bun 工具链契约；实现与测试的验收依据 |
-| `tools/` | Rust workspace：`zola-toc` 类型、`gitbook2zola-core` SUMMARY 解析与站点物化、`gitbook2zola` CLI；P2a 实现 `nav`，P2b1 新增 `build`（最小站点），P2b2a 补齐链接改写、资产复制与标题 ID/编号 |
+| `tools/` | Rust workspace：`zola-toc` 类型、`gitbook2zola-core` 转换核心、`gitbook2zola` CLI、`xtask` 任务入口，以及 QA/审计/浏览器验收二进制 |
 
 `public/`、`demo/`、`.cache/`、`node_modules/` 都是构建产物或缓存，已忽略，不要提交。
 
@@ -60,7 +61,7 @@ cargo run --release --manifest-path tools/Cargo.toml -p zola-sep-audit -- public
 cargo run --release --manifest-path tools/Cargo.toml -p xtask -- guard --check   # 防 Node/Bun/Python 回潮
 ```
 
-`bin/test-theme.ts` 会生成临时 fixture 站点（`.cache/theme-tests/`），覆盖导航下拉/activeMatch、`outline=false`、侧栏折叠、页脚、首页布局、Badge、SRI 以及转换器的路径/协议防护，并对 fixture 产物运行 `bin/audit-build.ts`。
+`zola-sep-qa` 会生成临时 fixture 站点（`.cache/theme-tests/`），覆盖导航下拉/activeMatch、`outline=false`、侧栏折叠、页脚、首页布局、Badge、SRI 以及转换器的路径/协议防护，并对 fixture 产物运行 `zola-sep-audit` 的同一套规则。
 
 Rust 工具链（`tools/`，P2a/P2b2a）：
 
@@ -127,7 +128,7 @@ Zola 的模板引擎就是 Tera，本仓库的 `.html` 模板全部由 Tera 2.4.
 ## 配置与主题契约
 
 - `theme.toml` 的 `[extra]` 会与站点 `[extra]` **递归合并**，站点标量优先。主题默认值必须保持可被单键覆盖，不要把整张表写死。
-- 演示站 `zola.toml` 与转换器生成的配置要写出全部主题选项，作为可复制的完整参考；新增选项时三处（`theme.toml`、演示站 `zola.toml`、`bin/gitbook2zola.ts` 的 `uiStrings`/`extraLines`）与 `bin/check-ui-strings.ts` 必须同步。
+- 演示站 `zola.toml` 与转换器生成的配置要写出主题选项，作为可复制的完整参考；新增选项时三处（`theme.toml`、演示站 `zola.toml`、`templates/components/i18n.html` 的默认表）与 `cargo run -p xtask -- check-ui-strings` 必须同步。
 - 界面文案的查找顺序是 `extra.i18n.<lang>.<key>` → `extra.<key>` → 模板内置默认表。新增文案键必须同时更新 `templates/components/i18n.html` 的默认表，否则脱离 `theme.toml` 复制模板时会缺键。
 - 配置类型必须与 `theme.toml` 默认值一致：Zola 递归合并时**不做联合类型**。字符串默认值不能被子站改成布尔/表（例如 `site_title` 不能写 `false`，要用 `show_site_title = false`；`logo` 不能写表，要用 `logo_dark`/`logo_alt`）。新增选项时先确认默认值类型，需要“关闭/多值”语义就增加独立键。
 - 导航条目支持 `items`（下拉/手风琴/溢出分组）、`activeMatch`、`target`、`rel`、`noIcon`；`nav.active` 是唯一实现 activeMatch 与精确路径回退的组件。新增导航形态时同时补 bar、screen、menu 三处标记与样式。
@@ -138,9 +139,9 @@ Zola 的模板引擎就是 Tera，本仓库的 `.html` 模板全部由 Tera 2.4.
 - `last_updated_date_style`/`last_updated_time_style` 使用 `Intl.DateTimeFormat` 的 `dateStyle`/`timeStyle`（`none` 表示省略），`last_updated_locale` 为空时用浏览器语言；服务端只输出兜底时间。
 - 代码高亮约定：`[markdown.highlighting] style = "inline"`、`add_color_scheme = false`、`data_attr_position = "pre"`。代码块直接作用于 Zola 的 `pre.giallo`，语言标签读 `data-label`（转换器写入原始别名）并回退 `data-lang`，复制按钮由 `static/js/theme.js` 追加。不要改回需要包装 DOM 的方案。
 - 主题 Sass 由 Zola **无条件编译**（只要 `themes/<name>/sass` 存在）；站点的 `compile_sass` 只控制站点自己的 `sass/`。README 让使用者写 `false` 是正确的，不要“修正”成 `true`。
-- `feed_filenames` 同时是模板名，但 Zola 模板加载器只接受 `html/xml/md/txt/json/ics` 扩展名，无法直接输出 `feed.rss`；本仓库演示站的 `build.ts`、转换器生成的 `build.sh` 负责把 `public/feed.xml` 复制成 `public/feed.rss`，不要删除这一步。
+- `feed_filenames` 同时是模板名，但 Zola 模板加载器只接受 `html/xml/md/txt/json/ics` 扩展名，无法直接输出 `feed.rss`；本仓库演示站由 `cargo xtask build`、转换器生成的 `build.sh` 负责把 `public/feed.xml` 复制成 `public/feed.rss`，不要删除这一步。
 - Pagefind 默认关闭。没有索引时渲染搜索框会产生“点不动的搜索”，演示站、转换器与 Pages 构建才显式开启。本仓库用 `scripts/install-pagefind.sh` 安装独立 `pagefind_extended` 二进制（中文、日文、泰文必须用扩展版），`cargo xtask build` 调用 PATH 上的 `pagefind`；转换器生成的站点由 `build.sh` 优先调用独立 `pagefind_extended` 二进制，只有标准版时退回 `pagefind` 并告警。`pagefind.yml` 的排除选择器不要删。`static/js/search.js` 对 CJK 查询额外取 25 个候选，按精确短语、标题/小节命中与页面长度重排；Pagefind 原生的词级 AND 排序不能直接用于 3000 页以上的中文文档站。
-- 字体、图标、vendor CSS 都是生成物：只改 `bin/` 脚本或 `sass/_custom.scss` 等适配层，然后重新生成；不要手改 `sass/vendor/*.scss`、`static/css/fonts.css`、`static/fonts/*`、`static/js/mathjax/*`。
+- 字体、图标、vendor CSS 都是生成物：只改 `tools/crates/xtask` 或 `sass/_custom.scss` 等适配层，然后重新生成；不要手改 `sass/vendor/*.scss`、`static/css/fonts.css`、`static/fonts/*`、`static/js/mathjax/*`。
 - MathJax 必须本地化：`static/js/mathjax/` 随主题分发，`loader.paths.fonts` 指向本地副本；不要引入 CDN。数学检测会先剔除 `<pre>`/`<code>`，避免 shell 提示符 `$` 误触发，这个逻辑不要简化。
 - 多语言使用 Zola 原生 `languages`：当前语言自己的 `[translations]` 不在模板上下文中，因此显示名放 `extra.language_names`，逐语言文案放 `extra.i18n.<lang>`；`hreflang` 只对真实译文输出，回退首页不算译文。`@/` 导航链接缺译文时回退默认语言，任何语言都不存在时隐藏。
 - 品牌中立：主题源码与注释不出现 VitePress、Vue 字样。例外仅限仓库/主题名 `zola-vitepress-theme`、npm 包坐标与 tarball URL、`theme.toml [original]`、README/CHANGELOG/content 文档、`docs/contracts/`、`licenses/` 与 `THIRD-PARTY-NOTICES.md`。提交前用 `rg -i "vitepress|vue"` 复核并说明剩余命中。

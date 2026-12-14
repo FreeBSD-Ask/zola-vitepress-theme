@@ -19,20 +19,22 @@
 - [ ] `cargo clippy --workspace --all-targets --locked -- -D warnings`
 - [ ] `cargo test --workspace --locked`
 - [ ] `zola check --skip-external-links`
-- [ ] 完整构建（`bun run build`，迁移后为 `cargo xtask build`）：`zola build` + `feed.rss` 别名 + Pagefind 索引
-- [ ] 产物审计（`bun run audit`，迁移后为 `zola-sep-audit public --config=zola.toml`）
-- [ ] 主题 fixture 测试（`bun run test`，迁移后为 `zola-sep-qa`）
+- [ ] 完整构建（`cargo xtask build`）：`zola build` + `feed.rss` 别名 + Pagefind 索引
+- [ ] 产物审计（`zola-sep-audit public --config=zola.toml`，含 `--strict`）
+- [ ] 主题 fixture 测试（`zola-sep-qa`）
+- [ ] 浏览器验收（`zola-sep-e2e --site public`，桌面与移动视口）
 - [ ] 生成资源未过期：`sync-vendor-css --check`、`build-fonts --check`、`build-icons --check`
 - [ ] 界面文案键集一致：`check-ui-strings`
+- [ ] Markdown 检查（`rumdl check .`，或 CI 的 Lint Markdown 步骤）
 - [ ] 桌面与移动端各看过受影响页面，控制台无新增消息
 
 ## 契约检查
 
-- [ ] 若新增或重命名了界面文案键 / 主题配置项，已同步更新四处：`theme.toml`、演示站 `zola.toml`、转换器的 `uiStrings` 与 `extraLines`、`templates/components/i18n.html` 默认表
+- [ ] 若新增或重命名了界面文案键 / 主题配置项，已同步更新三处：`theme.toml`、演示站 `zola.toml`、`templates/components/i18n.html` 默认表
 - [ ] 新配置项的默认值类型可被单键覆盖（字符串默认值没有被当成布尔/表使用）
 - [ ] 若改动了模板转义或新增了 `| safe`，已在紧邻注释写明信任来源
 - [ ] 若改动涉及 `innerHTML`、`load_data` 路径、可点击 URL 或文件复制，已确认既有防护未被放宽
-- [ ] 未手改生成物（`sass/vendor/*.scss`、`static/css/fonts.css`、`static/fonts/*`、`static/js/mathjax/*`、`vpi-simple-icons-*`），而是改生成脚本后重新生成
+- [ ] 未手改生成物（`sass/vendor/*.scss`、`static/css/fonts.css`、`static/fonts/*`、`static/js/mathjax/*`、`vpi-simple-icons-*`），而是改 `tools/crates/xtask` 后重新生成
 - [ ] 生成站点仍然只调用 `zola` 与 `pagefind`，未引入新的运行时依赖
 
 ## 影响面

@@ -402,6 +402,9 @@ pub fn build(options: &MultiDocOptions) -> Result<MultiDocReport, MultiDocError>
             },
             title: &doc.title,
             site_title: site::preset_site_title(options.preset.as_deref()),
+            // The multi-book pipeline writes its own site config from
+            // `--site-config`; the preset only supplies the fallback title.
+            preset: None,
             book: None,
             language: Some(&site.default_language),
             multilingual: None,

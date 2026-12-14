@@ -33,9 +33,9 @@ docs/contracts/gitbook.md
 docs/contracts/no-node.md
 docs/performance/font-inline-eval-2026-12-13.md
 docs/performance/runtime-2026-12-10.md
-docs/upgrade-playbook.md
 sass/vendor/_search.scss
 scripts/install-pagefind.sh
+scripts/install-rumdl.sh
 tests/parity/manifest.sha256
 tools/crates/gitbook2zola-core/src/markdown.rs
 tools/crates/gitbook2zola-core/src/multidoc/book.rs

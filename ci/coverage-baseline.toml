@@ -1,15 +1,19 @@
 # 行覆盖率基线（`cargo llvm-cov --workspace`）。
 # 键是相对 `tools/crates/` 的路径；由 `cargo xtask coverage-gate --update` 生成。
 # 只允许上调：覆盖率回退时门会失败，不要为了让门变绿而下调数值。
+# 基线在 Linux CI 上冻结；Windows 本地测量值系统性偏低，coverage-gate 在
+# Windows 上只报告不判失败，硬门仍是 CI 的 Linux 作业。
 
 [workspace]
-lines = 57.08
+# 2026-12-15：补 assets.rs / build.rs 的单元测试后，Windows 本地实测 60.48%
+# （Linux 通常更高），按只升不降的规则上调。
+lines = 60.48
 
 [files."gitbook2zola-core/src/assets.rs"]
-lines = 21.47
+lines = 69.51
 
 [files."gitbook2zola-core/src/build.rs"]
-lines = 14.63
+lines = 49.52
 
 [files."gitbook2zola-core/src/content_fixes.rs"]
 lines = 87.08

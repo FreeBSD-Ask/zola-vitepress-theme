@@ -27,12 +27,12 @@ use crate::js::svg_data_uri;
 use crate::paths::{read_optional, Repo};
 
 /// 缓存目录按版本隔离：升级源包时不会读到上一版本的 tarball。
-const CACHE_DIR: &str = "icons/simple-icons-1.2.106";
+const CACHE_DIR: &str = "icons/simple-icons-1.2.107";
 
 const SOURCE: Source = Source {
-    spec: "@iconify-json/simple-icons@1.2.106",
-    tarball: "https://registry.npmjs.org/@iconify-json/simple-icons/-/simple-icons-1.2.106.tgz",
-    integrity: "sha512-vN9TaRtJC/tF+reZQplrgRjHn3M88End8R0+vX6Oe+eY9j+MkM+PZoLKOe/F3azT3F4mMeYZUCcMzIC66uSrSA==",
+    spec: "@iconify-json/simple-icons@1.2.107",
+    tarball: "https://registry.npmjs.org/@iconify-json/simple-icons/-/simple-icons-1.2.107.tgz",
+    integrity: "sha512-rSewGYyWwItIp+wn9sUC6V4ILwwkOxYaVVrw3Tn/oL3R1OuQUEvgyY7Tu9B9sJCBwq2b2yogbyJ7xaxa7EFXFA==",
 };
 
 /// 产物路径（相对仓库根目录）。

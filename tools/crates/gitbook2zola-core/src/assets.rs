@@ -468,4 +468,131 @@ mod tests {
         assert!(safe_join(root, "a\\b.png").is_none());
         assert!(safe_join(root, "C:/a.png").is_none());
     }
+
+    fn write(root: &Path, relative: &str, content: &str) {
+        let path = root.join(relative);
+        if let Some(parent) = path.parent() {
+            fs::create_dir_all(parent).expect("create parent");
+        }
+        fs::write(path, content).expect("write fixture");
+    }
+
+    #[test]
+    fn copies_book_assets_public_tree_and_brand_files() {
+        let book = tempfile::tempdir().expect("book");
+        let statics = tempfile::tempdir().expect("static");
+        write(book.path(), ".gitbook/assets/a.png", "a");
+        write(book.path(), ".gitbook/assets/nested/b.png", "b");
+        write(book.path(), "public/root.txt", "r");
+        write(book.path(), "logo.svg", "logo");
+        write(book.path(), "favicon.ico", "icon");
+        let static_dir = statics.path().join("static");
+        let mut copier = AssetCopier::new(book.path(), &static_dir);
+
+        copier.copy_book_assets().expect("assets");
+        copier.copy_public().expect("public");
+        copier.copy_brand_files().expect("brand");
+
+        let read =
+            |relative: &str| fs::read_to_string(static_dir.join(relative)).expect("copied file");
+        assert_eq!(read("assets/a.png"), "a");
+        assert_eq!(read("assets/nested/b.png"), "b");
+        assert_eq!(read("root.txt"), "r");
+        assert_eq!(read("logo.svg"), "logo");
+        assert_eq!(read("favicon.ico"), "icon");
+        assert_eq!(copier.static_files(), 5);
+        assert!(copier.diagnostics.is_empty());
+    }
+
+    #[test]
+    fn missing_trees_and_files_are_ignored() {
+        let book = tempfile::tempdir().expect("book");
+        let statics = tempfile::tempdir().expect("static");
+        let static_dir = statics.path().join("static");
+        let mut copier = AssetCopier::new(book.path(), &static_dir);
+
+        copier.copy_book_assets().expect("assets");
+        copier.copy_public().expect("public");
+        copier.copy_brand_files().expect("brand");
+
+        assert!(!copier.ensure_book_file("missing.png").expect("book file"));
+        assert!(!copier.ensure_public_file("missing.png").expect("public"));
+        assert!(!copier
+            .ensure_asset(".gitbook/assets/missing.png", "missing.png")
+            .expect("asset"));
+        assert_eq!(copier.static_files(), 0);
+        assert!(copier.diagnostics.is_empty());
+    }
+
+    #[test]
+    fn ensure_file_maps_destinations_and_deduplicates() {
+        let book = tempfile::tempdir().expect("book");
+        let statics = tempfile::tempdir().expect("static");
+        write(book.path(), ".gitbook/assets/x.png", "x");
+        write(book.path(), "public/y.png", "y");
+        write(book.path(), "z.png", "z");
+        let static_dir = statics.path().join("static");
+        let mut copier = AssetCopier::new(book.path(), &static_dir);
+
+        assert!(copier.ensure_book_file("z.png").expect("book"));
+        assert!(copier.ensure_public_file("y.png").expect("public"));
+        assert!(copier
+            .ensure_asset(".gitbook/assets/x.png", "x.png")
+            .expect("asset"));
+        // A second reference to the same destination is a no-op.
+        assert!(copier.ensure_book_file("z.png").expect("duplicate"));
+
+        assert_eq!(copier.static_files(), 3);
+        assert_eq!(
+            fs::read_to_string(static_dir.join("z.png")).expect("z"),
+            "z"
+        );
+        assert_eq!(
+            fs::read_to_string(static_dir.join("y.png")).expect("y"),
+            "y"
+        );
+        assert_eq!(
+            fs::read_to_string(static_dir.join("assets/x.png")).expect("x"),
+            "x"
+        );
+    }
+
+    #[test]
+    fn unsafe_paths_are_rejected_with_a_diagnostic() {
+        let book = tempfile::tempdir().expect("book");
+        let statics = tempfile::tempdir().expect("static");
+        let static_dir = statics.path().join("static");
+        let mut copier = AssetCopier::new(book.path(), &static_dir);
+
+        assert!(!copier
+            .ensure_book_file("../escape.png")
+            .expect("unsafe path"));
+        assert_eq!(copier.diagnostics.len(), 1);
+        assert_eq!(copier.diagnostics[0].code, "GB001");
+        assert_eq!(copier.static_files(), 0);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn tree_copy_skips_symlinks() {
+        use std::os::unix::fs::symlink;
+
+        let book = tempfile::tempdir().expect("book");
+        let statics = tempfile::tempdir().expect("static");
+        write(book.path(), ".gitbook/assets/real.png", "real");
+        symlink(
+            book.path().join(".gitbook/assets/real.png"),
+            book.path().join(".gitbook/assets/link.png"),
+        )
+        .expect("symlink");
+        let static_dir = statics.path().join("static");
+        let mut copier = AssetCopier::new(book.path(), &static_dir);
+
+        copier.copy_book_assets().expect("assets");
+
+        assert!(static_dir.join("assets/real.png").is_file());
+        assert!(!static_dir.join("assets/link.png").exists());
+        assert_eq!(copier.static_files(), 1);
+        assert!(copier.diagnostics.iter().any(|d| d.code == "GB001"));
+    }
 }

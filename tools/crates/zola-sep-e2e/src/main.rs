@@ -4,7 +4,7 @@
 //!
 //! 1. 启动无头 Chrome（`--remote-debugging-port=0`，端口写进
 //!    `DevToolsActivePort`）；
-//! 2. 内嵌静态文件服务器托管构建产物；
+//! 2. 托管构建产物（`--site`）或直接访问线上源（`--url`）；
 //! 3. 逐页 × 双视口导航，收集：控制台 error/warning、JS 异常、
 //!    加载失败的请求、4xx/5xx 响应；
 //! 4. 任何一条都算违规，报告并返回非零退出码。
@@ -28,10 +28,14 @@ use serde_json::{json, Value};
 #[derive(Parser, Debug)]
 #[command(about = "浏览器验收门：控制台零告警/零错误 + 无失败请求")]
 struct Args {
-    /// 构建产物目录（public/）。
+    /// 构建产物目录（public/）；与 --url 二选一。
     #[arg(long)]
-    site: PathBuf,
-    /// 页面清单文件（每行一个路径，如 /book/…/）；缺省时爬取全部 HTML。
+    site: Option<PathBuf>,
+    /// 线上站点源（如 https://doc.bsdcn.org）；与 --site 二选一。
+    #[arg(long)]
+    url: Option<String>,
+    /// 页面清单文件（每行一个路径，如 /book/…/）；本地模式缺省时爬取全部
+    /// HTML，线上模式缺省时只测首页。
     #[arg(long)]
     pages: Option<PathBuf>,
     /// 抽样页数（0 = 全量）。
@@ -72,12 +76,25 @@ struct PageSpec {
 }
 
 fn run(args: &Args) -> anyhow::Result<i32> {
-    let site = args
-        .site
-        .canonicalize()
-        .map_err(|e| anyhow::anyhow!("站点目录 {} 不存在: {e}", args.site.display()))?;
-    let pages = collect_pages(&site, args.pages.as_deref())?;
-    anyhow::ensure!(!pages.is_empty(), "站点里没有 HTML 页面");
+    let (pages, server) = match (&args.site, args.url.as_deref()) {
+        (Some(_), Some(_)) => anyhow::bail!("--site 与 --url 只能给一个"),
+        (None, None) => anyhow::bail!("需要 --site 或 --url"),
+        (Some(site), None) => {
+            let site = site
+                .canonicalize()
+                .map_err(|e| anyhow::anyhow!("站点目录 {} 不存在: {e}", site.display()))?;
+            let pages = collect_pages(&site, args.pages.as_deref())?;
+            (pages, Some(Server::start(&site)?))
+        }
+        (None, Some(origin)) => {
+            anyhow::ensure!(
+                origin.starts_with("http://") || origin.starts_with("https://"),
+                "--url 必须是 http(s) 源: {origin}"
+            );
+            (collect_remote_pages(args.pages.as_deref())?, None)
+        }
+    };
+    anyhow::ensure!(!pages.is_empty(), "没有可验收的页面");
     let pages = if args.sample > 0 && args.sample < pages.len() {
         // 确定性抽样：均匀取点，保证每次运行覆盖相同页面。
         let step = pages.len() as f64 / args.sample as f64;
@@ -94,7 +111,6 @@ fn run(args: &Args) -> anyhow::Result<i32> {
         _ => &[("desktop", 1440, 900, false), ("mobile", 390, 844, true)],
     };
 
-    let server = Server::start(&site)?;
     let chrome = Chrome::launch(args.chrome.as_deref())?;
     let mut cdp = Cdp::connect(&chrome.ws_url())?;
 
@@ -102,7 +118,10 @@ fn run(args: &Args) -> anyhow::Result<i32> {
     let mut violations = 0usize;
 
     for (index, page) in pages.iter().enumerate() {
-        let url = server.url(&page.url);
+        let url = match &server {
+            Some(server) => server.url(&page.url),
+            None => remote_url(args.url.as_deref().unwrap_or_default(), &page.url),
+        };
         for (name, width, height, mobile) in viewports {
             let outcome = audit_page(
                 &mut cdp,
@@ -157,20 +176,51 @@ fn compact(item: &Value) -> String {
 /// 收集站点里全部 HTML 页面（目录形式与独立文件）。
 fn collect_pages(site: &Path, list: Option<&Path>) -> anyhow::Result<Vec<PageSpec>> {
     if let Some(list) = list {
-        let text = std::fs::read_to_string(list)?;
-        return Ok(text
-            .lines()
-            .map(|line| line.trim())
-            .filter(|line| !line.is_empty() && !line.starts_with('#'))
-            .map(|line| PageSpec {
-                url: line.to_string(),
-            })
-            .collect());
+        return read_page_list(list);
     }
     let mut out = Vec::new();
     walk(site, site, &mut out)?;
     out.sort_by(|a, b| a.url.cmp(&b.url));
     Ok(out)
+}
+
+/// 线上模式的页面清单：`--pages` 给出路径列表，缺省只测首页。
+///
+/// 不在这里抓 sitemap：验收二进制不引入 HTTP 客户端，页面清单由调用方
+/// 用 `curl https://…/sitemap.xml` 之类的工具准备好，保持零额外依赖。
+fn collect_remote_pages(list: Option<&Path>) -> anyhow::Result<Vec<PageSpec>> {
+    match list {
+        Some(list) => read_page_list(list),
+        None => Ok(vec![PageSpec {
+            url: "/".to_string(),
+        }]),
+    }
+}
+
+/// 读取页面清单文件（每行一个路径或完整 URL，`#` 开头为注释）。
+fn read_page_list(list: &Path) -> anyhow::Result<Vec<PageSpec>> {
+    let text = std::fs::read_to_string(list)?;
+    Ok(text
+        .lines()
+        .map(|line| line.trim())
+        .filter(|line| !line.is_empty() && !line.starts_with('#'))
+        .map(|line| PageSpec {
+            url: line.to_string(),
+        })
+        .collect())
+}
+
+/// 把页面路径拼到线上源上；完整 URL 原样返回。
+fn remote_url(origin: &str, path: &str) -> String {
+    if path.starts_with("http://") || path.starts_with("https://") {
+        return path.to_string();
+    }
+    let origin = origin.trim_end_matches('/');
+    if path.starts_with('/') {
+        format!("{origin}{path}")
+    } else {
+        format!("{origin}/{path}")
+    }
 }
 
 fn walk(root: &Path, dir: &Path, out: &mut Vec<PageSpec>) -> anyhow::Result<()> {
@@ -463,6 +513,25 @@ struct Response {
     result: Result<Value, String>,
 }
 
+/// 正常关闭（浏览器退出、对端重置连接）不算错误，不打印。
+///
+/// Windows 关闭 Chrome 时读端会得到 `os error 10054`
+/// （`WSAECONNRESET` → `ConnectionReset`）；Linux 上是 EOF 或
+/// `ConnectionAborted`。这些都是收尾现象，不是验收失败。
+fn is_closed(error: &tungstenite::Error) -> bool {
+    match error {
+        tungstenite::Error::ConnectionClosed | tungstenite::Error::AlreadyClosed => true,
+        tungstenite::Error::Io(io) => matches!(
+            io.kind(),
+            std::io::ErrorKind::ConnectionReset
+                | std::io::ErrorKind::ConnectionAborted
+                | std::io::ErrorKind::BrokenPipe
+                | std::io::ErrorKind::UnexpectedEof
+        ),
+        _ => false,
+    }
+}
+
 impl Cdp {
     fn connect(url: &str) -> anyhow::Result<Self> {
         let (socket, _response) =
@@ -487,7 +556,9 @@ impl Cdp {
                         if let Err(error) =
                             socket.send(tungstenite::Message::Text(message.to_string().into()))
                         {
-                            eprintln!("[e2e 泵] 发送失败: {error}");
+                            if !is_closed(&error) {
+                                eprintln!("[e2e 泵] 发送失败: {error}");
+                            }
                             break;
                         }
                     }
@@ -514,6 +585,7 @@ impl Cdp {
                     {
                         None
                     }
+                    Err(error) if is_closed(&error) => break,
                     Err(error) => {
                         eprintln!("[e2e 泵] 读取失败: {error}");
                         break;
@@ -800,4 +872,40 @@ fn read_to_string(stream: &mut TcpStream) -> anyhow::Result<String> {
     let mut buffer = Vec::new();
     stream.read_to_end(&mut buffer)?;
     Ok(String::from_utf8_lossy(&buffer).into_owned())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn connection_reset_is_a_normal_close() {
+        let reset =
+            tungstenite::Error::Io(std::io::Error::from(std::io::ErrorKind::ConnectionReset));
+        assert!(is_closed(&reset));
+        assert!(is_closed(&tungstenite::Error::ConnectionClosed));
+        assert!(is_closed(&tungstenite::Error::AlreadyClosed));
+    }
+
+    #[test]
+    fn other_errors_are_still_reported() {
+        let timeout = tungstenite::Error::Io(std::io::Error::from(std::io::ErrorKind::TimedOut));
+        assert!(!is_closed(&timeout));
+    }
+
+    #[test]
+    fn remote_url_joins_origin_and_path() {
+        assert_eq!(
+            remote_url("https://doc.bsdcn.org/", "/zfs/"),
+            "https://doc.bsdcn.org/zfs/"
+        );
+        assert_eq!(
+            remote_url("https://doc.bsdcn.org", "zfs/"),
+            "https://doc.bsdcn.org/zfs/"
+        );
+        assert_eq!(
+            remote_url("https://doc.bsdcn.org", "https://example.com/x"),
+            "https://example.com/x"
+        );
+    }
 }

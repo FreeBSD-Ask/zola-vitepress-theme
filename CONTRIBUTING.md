@@ -115,7 +115,7 @@ cargo run --release -p zola-sep-audit -- public --config=zola.toml   # 产物审
 
 采用 Conventional Commits，标题仍用中文简述：
 
-```
+```gitcommit
 <type>(<scope>): <中文摘要>
 ```
 
@@ -145,8 +145,7 @@ cargo run --release -p zola-sep-audit -- public --config=zola.toml   # 产物审
 
 1. `theme.toml` 的 `[extra]` 默认值（含 `extra.i18n.en` 与 `extra.i18n.zh-CN`）
 2. 演示站 `zola.toml` 的 `[extra]`（作为可复制的完整参考）
-3. `bin/gitbook2zola.ts` 的 `uiStrings` 与 `extraLines`
-4. `templates/components/i18n.html` 的模板内置默认表
+3. `templates/components/i18n.html` 的模板内置默认表
 
 新配置项还必须检查默认值类型：Zola 递归合并 `[extra]` 时不做联合类型，字符串默认值不能被站点改成布尔或表。需要"关闭/多值"语义时增加独立键（例如 `show_site_title` 而不是把 `site_title` 写 `false`）。
 
@@ -162,7 +161,7 @@ cargo run --release -p zola-sep-audit -- public --config=zola.toml   # 产物审
 - **JS/CSS 上下文**：不要把 `config` 或 `extra` 直接插进 `<script>`，必须嵌入时用 `json_encode`。
 - **代码高亮**：`[markdown.highlighting] style = "inline"`、`add_color_scheme = false`、`data_attr_position = "pre"`；样式直接作用于 `pre.giallo`，不要改回需要包装 DOM 的方案。
 - **Sass 编译**：主题 Sass 由 Zola 无条件编译（只要 `themes/<name>/sass` 存在）；站点 `compile_sass` 只控制站点自己的 `sass/`。
-- **`feed.rss` 别名**：Zola 模板加载器不接受 `.rss` 扩展名，`public/feed.xml` → `public/feed.rss` 由 `build.ts` 与生成的 `build.sh` 完成，不要删除这一步。
+- **`feed.rss` 别名**：Zola 模板加载器不接受 `.rss` 扩展名，`public/feed.xml` → `public/feed.rss` 由 `cargo xtask build` 与生成的 `build.sh` 完成，不要删除这一步。
 - **Pagefind**：中文必须用 `pagefind_extended`，`pagefind.yml` 的排除选择器不要删。
 - **品牌中立**：主题源码与注释不出现 VitePress、Vue 字样。例外仅限仓库/主题名、npm 包坐标、`theme.toml [original]`、README/CHANGELOG/content、`docs/contracts/`、`licenses/`、`THIRD-PARTY-NOTICES.md`。提交前用 `rg -i "vitepress|vue"` 复核并说明剩余命中。
 - **生成物不要手改**：`sass/vendor/*.scss`、`static/css/fonts.css`、`static/fonts/*`、`static/js/mathjax/*`、`vpi-simple-icons-*` 都是生成物，改生成脚本后重新生成。

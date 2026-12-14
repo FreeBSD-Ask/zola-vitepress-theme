@@ -193,13 +193,13 @@ jobs:
 | `sass/` | 主题样式；`sass/vendor/` 是上游默认主题样式表的副本（注释已中性化） |
 | `static/fonts/` | Inter、Inter Core、霞鹜文楷屏幕阅读版与等宽版字体子集 |
 | `static/js/` | 主题交互、Pagefind 搜索、medium-zoom 与 MathJax |
-| `bin/gitbook2zola.ts` | GitBook → Zola 内容转换器（单书） |
-| `bin/build-multidoc-demo.ts` | 把多个 GitBook 仓库转换、合并成多文档演示站 |
-| `bin/lib/content-fixes.ts` | 两条转换流水线共用的旧书稿修复（锚点、空链接、围栏） |
-| `bin/build-fonts.ts` | 从 npm 包重建 `static/css/fonts.css` 与字体文件 |
-| `bin/build-icons.ts` | 从 Simple Icons 生成 `vpi-simple-icons-*` 图标样式 |
-| `bin/sync-vendor-css.ts` | 同步上游默认主题的无作用域样式表 |
-| `bin/check-ui-strings.ts` | 校验主题、演示站、转换器与模板默认表的界面文案键集一致 |
+| `tools/crates/gitbook2zola` | GitBook → Zola 内容转换器（单书；`--config` 为多书聚合） |
+| `tools/crates/gitbook2zola-core` | 转换核心：SUMMARY 解析、多书合并、链接与资源改写、旧书稿修复 |
+| `tools/crates/xtask` | 资源生成与校验：vendor CSS、字体、图标、文案键集、`guard`、`coverage-gate`、演示站构建 |
+| `tools/crates/zola-toc` | TOC v1 类型与校验 |
+| `tools/crates/zola-sep-qa` | 主题 fixture 验收 |
+| `tools/crates/zola-sep-audit` | 构建产物审计 |
+| `tools/crates/zola-sep-e2e` | 浏览器验收门（自建 CDP，替代 Playwright） |
 | `presets/freebsd.json` | 《FreeBSD 从入门到跑路》站点预设 |
 | `presets/handbook.json` | 《FreeBSD 中文手册》站点预设（快速开始所用） |
 | `content/`、`zola.toml` | 可直接运行的演示站点 |
@@ -227,7 +227,7 @@ Pagefind 按 `<html lang>` 分别建索引，浏览器端只搜索当前语言�
 
 窄屏（≤560px）下搜索结果面板铺满视口，遮罩不可见：点击输入框、按钮与结果项以外的空白处都会关闭面板，拖动结果列表不会误触；桌面端仍是点击对话框外的遮罩关闭。
 
-站点若由 `bin/gitbook2zola.ts` 生成，会自带 `build.sh`，运行 `sh build.sh` 即可完成这两步，并把 `public/feed.xml` 复制为 `/feed.rss`（Zola 的模板加载器只接受 `html/xml/md/txt/json/ics` 扩展名，`feed.rss` 只能由构建步骤发布到历史地址）。
+站点若由 `gitbook2zola` 生成，会自带 `build.sh`，运行 `sh build.sh` 即可完成这两步，并把 `public/feed.xml` 复制为 `/feed.rss`（Zola 的模板加载器只接受 `html/xml/md/txt/json/ics` 扩展名，`feed.rss` 只能由构建步骤发布到历史地址）。
 
 ## 多语言
 
@@ -299,7 +299,7 @@ v1 与 1.x 导入器的**主要差异**（`key` 带 `.md`、`referenced` 资产�
 
 根 `content/_index.md` 和 `toc.json` 作为文档入口；导航里的 `@/<slug>/_index.md` 指向各书首页。主题优先读取 `toc.doc.<slug>.json`，没有时回退 `toc.<lang>.json` 或 `toc.json`，所以单文档站点不受影响。所有文档默认收进顶栏的“文档”点击菜单，避免十几本书把导航栏挤成一排；给文档标上分类后，书目改由顶栏下方的第二行分类导航承载（见下文）。
 
-仓库里的 `bin/build-multidoc-demo.ts` 是现成实现，默认转换 `book/`、`handbook/`、`journal/` 三本，也可以用 `--config` 指定任意文档清单，用 `--site-config` 提供站点级配置：
+仓库里的 Rust 转换器就是现成实现：`gitbook2zola build --config docs.json` 读取文档清单，`--site-config` 提供站点级配置：
 
 ```sh
 cargo run --release --manifest-path tools/Cargo.toml -p gitbook2zola -- build --config \
@@ -350,7 +350,7 @@ cargo run --release --manifest-path tools/Cargo.toml -p zola-sep-audit -- public
 zola serve
 ```
 
-上游样式与字体的同步脚本需要网络：`bin/sync-vendor-css.ts`、`bin/build-fonts.ts`、`bin/build-icons.ts`，均支持 `--check` 以校验仓库中的产物是否过期。
+上游样式与字体的同步任务需要网络：`cargo run -p xtask -- sync-vendor-css`、`build-fonts`、`build-icons`，均支持 `--check` 以校验仓库中的产物是否过期。
 
 ## 许可与致谢
 

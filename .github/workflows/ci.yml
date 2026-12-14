@@ -34,6 +34,12 @@ jobs:
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - name: Test
         run: cargo test --workspace --locked
+      - name: Install rumdl
+        working-directory: .
+        run: bash scripts/install-rumdl.sh
+      - name: Lint Markdown
+        working-directory: .
+        run: rumdl check .
       - uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2.91.1
         with:
           tool: cargo-llvm-cov@0.9.4
