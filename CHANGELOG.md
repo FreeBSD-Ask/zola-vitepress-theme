@@ -3,11 +3,11 @@
 ## 未发布
 
 - 修复 `--preset` 回归：Rust 单书转换器此前只把预设当作兜底标题，导航、社交链接、编辑链接、`default_language`、`language_names`、图标与 feed 都没有写进生成的 `zola.toml`，线上主题演示站因此是 `<html lang="en">` 加英文界面文案。新增 `gitbook2zola-core::preset`（JSON 转 TOML、顶层键拆分、嵌套导航原样保留），预设值完整应用；演示站补 fixture 断言，Pages 工作流在转换后校验语言、导航与站点标题。
-- `zola-sep-e2e` 新增 `--url` 线上模式：直接对真实部署做控制台零告警/无失败请求验收（`--pages` 提供路径清单），已对 `doc.bsdcn.org` 与主题 Pages 站实测通过。
+- `zola-sep-e2e` 新增 `--url` 线上模式：直接对真实部署做控制台零告警/无失败请求验收（`--pages` 提供路径清单），已对 `doc.bsdcn.org` 与主题 Pages 站实测通过；正常关闭时的连接重置与通道关闭不再打印为错误。
 - `coverage-gate` 在 Windows 上只报告不判失败：覆盖率基线在 Linux CI 上冻结，Windows 的 llvm-cov 测量值系统性偏低；CI 的 Linux 作业仍是硬门。补 `assets.rs` 与 `build.rs` 的单元测试后，workspace 行覆盖率 57.08% → 60.48%（Windows 实测），`assets.rs` 21.47% → 69.51%，`build.rs` 14.63% → 49.52%。
 - Markdown 检查改为 Rust 的 `rumdl`（兼容 `.markdownlint.json`，不引入 Node）：新增配置、`scripts/install-rumdl.sh` 与 CI 步骤，全仓 457 条问题清零（主要为中文文档的行宽规则关闭，另修列表标记、围栏语言、空行与重复 H1）。
 - 文档与治理同步到 Rust 工具链现状：README、AGENTS、CONTRIBUTING、站内指南、升级手册、PR 模板里的 `bin/*.ts`、`bun run`、`build.ts` 全部改为现行命令；`docs/contracts/no-node.md` 的迁移表标注为历史记录；删除 `dependabot.yml` 的 npm 生态段；`CODEOWNERS` 改用实际存在的 `@FreeBSD-Ask/team` 并删除已不存在的路径。
-- 依赖与版本：`siphasher` 1.0.4 → 1.0.5；Simple Icons 数据源 1.2.106 → 1.2.107 并重新生成图标样式；新增 `v0.1.0`、`v0.2.0` 两个本地标签。
+- 依赖与版本：`siphasher` 1.0.4 → 1.0.5；Simple Icons 数据源 1.2.106 → 1.2.107 并重新生成图标样式；`walkdir` 2.5.1 → 3.1.1（上游重写，API 适配后全量测试通过）、`tar` 0.4.47；发布 `v0.1.0`、`v0.2.0` 标签与 GitHub Release。
 - 工具链全面 Rust 化，仓库不再有 Node.js、Bun 或 Python。资源生成（vendor CSS、字体、图标）、界面文案键集校验、主题 fixture 验收、产物审计、GitBook 导入与多书聚合都变成 `tools/` 下的 Rust 二进制；`ci.yml`、`pages.yml` 与部署仓 `sync_deploy.yml` 只安装 Rust 工具链。契约里的 P1–P5 全部落地，`docs/contracts/no-node.md` 补了状态表。
 - 新增 `cargo xtask guard`：白名单逐行相等、工作流禁令、生成脚本纯净度、冻结哈希、脚本清单，以及「Rust 代码里真的去启动 node/npm/bun/python 子进程」的硬规则；自测用三条篡改负例证明门会红（内存快照 + `Drop` 复原，不动别人的未提交改动）。
 - 新增 `cargo xtask coverage-gate`：以 `ci/coverage-baseline.toml` 为棘轮基线，workspace 行覆盖率只升不降，每个源文件单独设下限。
