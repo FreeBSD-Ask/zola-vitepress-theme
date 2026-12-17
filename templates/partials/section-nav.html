@@ -32,7 +32,7 @@
         <div class="menu" id="section-menu-{{ loop.index }}">
           <div class="VPMenu">
             <ul class="group">
-              {% for item in section.items %}{{<nav.item item={item} place="menu" index={loop.index0} current_path={current_path} />}}{% endfor %}
+              {% for item in section.items %}{{<nav.item item={item} place="section" index={loop.index0} current_path={current_path} />}}{% endfor %}
             </ul>
           </div>
         </div>

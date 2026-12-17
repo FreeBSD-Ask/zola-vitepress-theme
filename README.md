@@ -311,7 +311,7 @@ cargo run --release --manifest-path tools/Cargo.toml -p gitbook2zola -- build --
   --site-config theme.toml
 ```
 
-`docs.json` 是文档数组，每项写 `slug`、`dir`（`--sources` 下的目录名）、`title`、`repo`，可选 `branch`（编辑链接指向的分支，缺省为 `main`）、`assets`（`all` 或 `referenced`）与 `group`。`theme.toml` 保存部署方自己的站点信息：`title`、`description`、`site_title`、`default_language`、`logo`/`logo_width`/`logo_height`/`favicon`、`analytics_google` 与 `analytics_google_loader`、`nav_docs_title`、`nav_extra`、`social_links`、`[footer]`，以及可选的首页 Markdown。主题仓库不内置任何站点值；不传 `--site-config` 时只生成通用占位内容。脚本会分别转换、合并 `content/` 与 `static/`、重写 `@/` 链接、生成每本书的 `toc.doc.<slug>.json`，并把旧书稿里的 GitBook 锚点映射到转换器生成的标题 ID；随后 `sh build.sh` 执行 Zola 构建与 Pagefind 全站索引。
+`docs.json` 是文档数组，每项写 `slug`、`dir`（`--sources` 下的目录名）、`title`、`repo`，可选 `branch`（编辑链接指向的分支，缺省为 `main`）、`assets`（`all` 或 `referenced`）、`group` 与 `subtitle`（副标题）。`theme.toml` 保存部署方自己的站点信息：`title`、`description`、`site_title`、`default_language`、`logo`/`logo_width`/`logo_height`/`favicon`、`analytics_google` 与 `analytics_google_loader`、`nav_docs_title`、`nav_extra`、`social_links`、`[footer]`，以及可选的首页 Markdown。主题仓库不内置任何站点值；不传 `--site-config` 时只生成通用占位内容。脚本会分别转换、合并 `content/` 与 `static/`、重写 `@/` 链接、生成每本书的 `toc.doc.<slug>.json`，并把旧书稿里的 GitBook 锚点映射到转换器生成的标题 ID；随后 `sh build.sh` 执行 Zola 构建与 Pagefind 全站索引。
 
 文档较多时，给 `docs.json` 里的文档加上 `group`（至多 40 个字符），顶栏下方就会出现第二行分类导航，例如聚合站点的“FreeBSD 从入门到跑路 / 期刊 / 官方文档 / 文章与书籍”。分类按 `group` 在清单中首次出现的顺序排列，没有写 `group` 的文档归入以 `nav_docs_title` 命名的分类，书目不会丢失；只含一个文档的分类直接链接到该文档，其余分类点击后展开书目。只要有文档写了 `group`，顶栏第一行就不再输出“文档”菜单，`nav` 只保留 `nav_extra` 的平铺项；全部文档都没有 `group` 时维持原样。这份数据写在生成站点 `zola.toml` 的 `[extra] section_nav` 里。
 

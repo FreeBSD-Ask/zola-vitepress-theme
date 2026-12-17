@@ -78,7 +78,7 @@ edit_path = "guide/configuration.md"
 ## 导航、侧栏与布局
 
 - `nav` 条目支持 `text`/`link`/`texts`，也支持 `items`（下拉分组）、`activeMatch`（相对当前路径的正则）、`target`、`rel` 与 `noIcon`。下拉在桌面端是浮层，移动端是手风琴，空间不足时整组收进 `⋯` 菜单。
-- `section_nav` 是顶栏第二行的图书分类导航。每项写 `title`、`activeMatch`（匹配当前路径的正则）与 `items`（书目，含 `text`、`link`、可选 `activeMatch`）；只有一本书的分类可再写顶层 `link`，渲染为直接链接，其余分类点击展开书目。该数组非空时，`<html>` 会带 `has-section-nav` 类，顶栏总高度从 64px 变为 64 + 45 = 109px，第一行的高度变量 `--vp-nav-bar-height` 保持不变。多书构建器会根据 `docs.json` 的 `group` 自动生成这份配置。
+- `section_nav` 是顶栏第二行的图书分类导航。每项写 `title`、`activeMatch`（匹配当前路径的正则）与 `items`（书目，含 `text`、`link`、可选 `activeMatch` 与 `subtitle`）；只有一本书的分类可再写顶层 `link`，渲染为直接链接，其余分类点击展开书目。该数组非空时，`<html>` 会带 `has-section-nav` 类，顶栏总高度从 64px 变为 64 + 45 = 109px，第一行的高度变量 `--vp-nav-bar-height` 保持不变。多书构建器会根据 `docs.json` 的 `group` 自动生成这份配置。
 - `outline_level` 支持 `deep`、单个数字、`[min, max]` 与 `false`（完全隐藏右侧大纲与移动端大纲按钮）。
 - `toc.json` 的分组与条目支持 `collapsed: true` 初始折叠；当前页所在的分组会自动展开。
 - Logo 使用 `logo`、`logo_dark`、`logo_alt`、`logo_link`、`logo_width`、`logo_height`；`show_site_title = false` 隐藏标题文字。这些是独立键而不是嵌套表，因为 Zola 拒绝把字符串主题默认值与布尔/表覆盖合并。

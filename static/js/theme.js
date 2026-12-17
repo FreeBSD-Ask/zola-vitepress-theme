@@ -787,7 +787,10 @@
       }
       if (navExtra.offsetWidth > 0) extraWidth = navExtra.offsetWidth;
       var fixed = 0;
+      var gapCount = 0;
       Array.prototype.forEach.call(navContent.children, function (child) {
+        if (child.hidden || getComputedStyle(child).display === 'none') return;
+        gapCount += 1;
         if (child === navMenu || child === navExtra) return;
         for (var unit in clusterEls) {
           if (clusterEls[unit] === child) return;
@@ -797,16 +800,44 @@
         // would leave that margin out of the budget and let the menu overflow
         // into the search field; include the horizontal margins.
         var style = getComputedStyle(child);
-        fixed += child.offsetWidth +
+        var basis = style.flexBasis && style.flexBasis.slice(-2) === 'px' ? parseFloat(style.flexBasis) : 0;
+        var grows = (parseFloat(style.flexGrow) || 0) > 0;
+        // A growing child (the search box) reports its current grown width in
+        // offsetWidth; budget against its flex-basis instead so hiding a menu
+        // item does not look like it frees less space than it really does.
+        var width = grows && basis > 0 ? basis : child.offsetWidth;
+        fixed += width +
           (parseFloat(style.marginLeft) || 0) +
           (parseFloat(style.marginRight) || 0);
       });
+      // The bar lays its visible flex children out with a column gap; the
+      // upstream engine only adds widths and margins, so count the gaps too.
+      var contentStyle = getComputedStyle(navContent);
+      var contentGap = parseFloat(contentStyle.columnGap) || parseFloat(contentStyle.gap) || 0;
+      if (gapCount > 1) fixed += contentGap * (gapCount - 1);
       // Pinned clusters never collapse, so subtract their natural widths
-      // from the space the menu and the language switch can use.
+      // (and margins, if any) from the space the menu and language switch can use.
       PINNED_CLUSTERS.forEach(function (unit) {
-        if (clusterEls[unit]) fixed += measure(clusterEls[unit]);
+        var el = clusterEls[unit];
+        if (!el) return;
+        var style = getComputedStyle(el);
+        fixed += measure(el) +
+          (parseFloat(style.marginLeft) || 0) +
+          (parseFloat(style.marginRight) || 0);
       });
-      var itemWidths = navItems.map(function (el) { return measure(el); });
+      // Menu items are separated by the list's gap as well; the upstream
+      // engine measured only each item's own width.
+      var listGap = 0;
+      if (navMenu) {
+        var list = navMenu.querySelector('.list');
+        if (list) {
+          var listStyle = getComputedStyle(list);
+          listGap = parseFloat(listStyle.columnGap) || parseFloat(listStyle.gap) || 0;
+        }
+      }
+      var itemWidths = navItems.map(function (el, index) {
+        return measure(el) + (index > 0 ? listGap : 0);
+      });
       applyNavFit(computeNavFit({
         itemWidths: itemWidths,
         translations: clusterEls.translations ? measure(clusterEls.translations) : null,

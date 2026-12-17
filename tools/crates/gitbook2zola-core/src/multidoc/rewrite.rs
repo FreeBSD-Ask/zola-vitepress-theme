@@ -30,9 +30,13 @@ use crate::json::{escape_json_string, Json};
 
 /// Rewrite internal `@/…` links so the whole book lands under its own slug.
 ///
-/// Only Markdown files are touched, and links that already carry any book's
-/// prefix are left alone: the pipeline runs once per book, and a second run must
-/// not double-prefix.
+/// Only Markdown files are touched. A link that already starts with this
+/// book's own slug is left alone so a second run does not double-prefix;
+/// links that happen to start with another book's slug are still prefixed,
+/// because a book may legitimately contain a root directory with that name
+/// (for example a `handbook/` folder under a book whose slug is not
+/// `handbook`). The pipeline converts each book fresh, so an unprefixed link
+/// can never be a real cross-book reference.
 pub fn prefix_markdown_links(
     root: &Path,
     slug: &str,
@@ -58,10 +62,11 @@ pub fn prefix_markdown_links(
 
 /// Pure core of [`prefix_markdown_links`], for tests.
 ///
-/// Matches the reference `String.replace(/@\/(?!(?:a|b)\/)/g, "@/slug/")`:
-/// every `@/` in the original text is considered once, and the replacement text
-/// itself is never rescanned.
-pub fn prefix_links_in_text(text: &str, slug: &str, all_slugs: &[String]) -> String {
+/// Every `@/` in the original text is considered once and the replacement
+/// text itself is never rescanned. `_all_slugs` is retained for parity with
+/// the reference call shape; only the current `slug` decides whether a link
+/// was already prefixed.
+pub fn prefix_links_in_text(text: &str, slug: &str, _all_slugs: &[String]) -> String {
     if !text.contains("@/") {
         return text.to_string();
     }
@@ -70,12 +75,11 @@ pub fn prefix_links_in_text(text: &str, slug: &str, all_slugs: &[String]) -> Str
     let mut index = 0usize;
     let mut copied = 0usize;
     let mut replaced = false;
+    let own_prefix = format!("{slug}/");
     while index + 1 < bytes.len() {
         if bytes[index] == b'@' && bytes[index + 1] == b'/' {
             let rest = &text[index + 2..];
-            let already = all_slugs
-                .iter()
-                .any(|existing| rest.starts_with(&format!("{existing}/")));
+            let already = rest.starts_with(&own_prefix);
             if !already {
                 out.push_str(&text[copied..index]);
                 out.push_str("@/");
@@ -110,9 +114,12 @@ fn nav_key_regex() -> &'static Regex {
 /// Prefix the front-matter `nav_key` of every page.
 ///
 /// The theme compares `nav_key` with the toc key strictly, so both sides must be
-/// prefixed or the active highlight stops working across books.
-pub fn prefix_nav_keys(root: &Path, slug: &str, all_slugs: &[String]) -> Result<usize, FixError> {
+/// prefixed or the active highlight stops working across books. Only this
+/// book's own slug marks a key as already prefixed; a key starting with another
+/// book's slug can be a real directory inside this book (slug collisions).
+pub fn prefix_nav_keys(root: &Path, slug: &str, _all_slugs: &[String]) -> Result<usize, FixError> {
     let mut fixed = 0usize;
+    let own_prefix = format!("{slug}/");
     for file in walk_markdown_files(root)? {
         let text = fs::read_to_string(&file).map_err(|source| FixError::Read {
             path: file.display().to_string(),
@@ -123,11 +130,7 @@ pub fn prefix_nav_keys(root: &Path, slug: &str, all_slugs: &[String]) -> Result<
             .replace_all(&text, |captures: &regex::Captures<'_>| {
                 let key = captures.get(2).map_or("", |m| m.as_str());
                 let whole = captures.get(0).map_or("", |m| m.as_str()).to_string();
-                if key.is_empty()
-                    || all_slugs
-                        .iter()
-                        .any(|existing| key.starts_with(&format!("{existing}/")))
-                {
+                if key.is_empty() || key.starts_with(&own_prefix) {
                     return whole;
                 }
                 replaced += 1;
@@ -207,12 +210,14 @@ pub fn add_edit_links(root: &Path, repo: &str, branch: &str) -> Result<usize, Fi
 }
 
 /// Prefix `path`/`key`/`keys` of a TOC document (and its children) in place.
-pub fn prefix_toc(node: &mut Json, slug: &str, all_slugs: &[String]) {
-    let already = |value: &str| {
-        all_slugs
-            .iter()
-            .any(|existing| value.starts_with(&format!("{existing}/")))
-    };
+///
+/// Like [`prefix_nav_keys`], only the current `slug` marks an entry as
+/// already prefixed, so entries inside a root directory whose name collides
+/// with another book's slug (e.g. `handbook/`) still receive this book's
+/// prefix.
+pub fn prefix_toc(node: &mut Json, slug: &str, _all_slugs: &[String]) {
+    let own_prefix = format!("{slug}/");
+    let already = |value: &str| value.starts_with(&own_prefix);
     let Json::Object(entries) = node else {
         return;
     };
@@ -248,7 +253,7 @@ pub fn prefix_toc(node: &mut Json, slug: &str, all_slugs: &[String]) {
             "groups" | "children" | "items" => {
                 if let Json::Array(items) = value {
                     for item in items.iter_mut() {
-                        prefix_toc(item, slug, all_slugs);
+                        prefix_toc(item, slug, _all_slugs);
                     }
                 }
             }
@@ -444,6 +449,23 @@ mod tests {
     }
 
     #[test]
+    fn prefixes_links_under_a_directory_named_like_another_slug() {
+        let slugs = vec!["handbook".to_string(), "dragonflybsd".to_string()];
+        assert_eq!(
+            prefix_links_in_text("[x](@/handbook/Installation.md)", "dragonflybsd", &slugs),
+            "[x](@/dragonflybsd/handbook/Installation.md)"
+        );
+        assert_eq!(
+            prefix_links_in_text(
+                "[x](@/dragonflybsd/handbook/Installation.md)",
+                "dragonflybsd",
+                &slugs
+            ),
+            "[x](@/dragonflybsd/handbook/Installation.md)"
+        );
+    }
+
+    #[test]
     fn prefixes_every_occurrence_in_the_original_text() {
         let slugs = vec!["a".to_string()];
         // The second `@/` sits right after the first one and is matched too,
@@ -481,6 +503,21 @@ mod tests {
         assert!(text.contains("nav_key = \"book/guide/x\""));
         let text = fs::read_to_string(&other).expect("read");
         assert!(text.contains("nav_key = \"book/y\""));
+
+        let collision_dir = tempfile::tempdir().expect("tempdir");
+        let file = collision_dir.path().join("c.md");
+        fs::write(
+            &file,
+            "+++\ntitle = \"z\"\n[extra]\nnav_key = \"handbook/Booting\"\n+++\n",
+        )
+        .expect("w");
+        let slugs = vec!["handbook".to_string(), "dragonflybsd".to_string()];
+        assert_eq!(
+            prefix_nav_keys(collision_dir.path(), "dragonflybsd", &slugs).expect("prefix"),
+            1
+        );
+        let text = fs::read_to_string(&file).expect("read");
+        assert!(text.contains("nav_key = \"dragonflybsd/handbook/Booting\""));
     }
 
     #[test]
@@ -551,6 +588,16 @@ mod tests {
         assert!(text.contains("\"keys\":[\"book/guide/x\",\"book/y\"]"));
         assert!(text.contains("\"key\":\"book/other\""));
         assert!(text.contains("\"title\":\"组\""));
+
+        let mut collision = Json::object(vec![
+            ("path", Json::string("@/handbook/Booting.md")),
+            ("key", Json::string("handbook/Booting")),
+        ]);
+        let slugs = vec!["handbook".to_string(), "dragonflybsd".to_string()];
+        prefix_toc(&mut collision, "dragonflybsd", &slugs);
+        let text = collision.to_compact();
+        assert!(text.contains("\"path\":\"@/dragonflybsd/handbook/Booting.md\""));
+        assert!(text.contains("\"key\":\"dragonflybsd/handbook/Booting\""));
     }
 
     #[test]

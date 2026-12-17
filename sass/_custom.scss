@@ -201,43 +201,68 @@ body {
 }
 
 .VPNavBar::before {
-  background-image: linear-gradient(
-    to bottom left in oklab,
-    var(--site-bg-from) 0px,
-    var(--site-bg-to) 60%
-  );
-  background-color: transparent;
+  // book.bsdcn.org 的顶栏是 88% 白底 + 16px 背景模糊，底部再压一条
+  // 1px、8% 文字色的细线；不再沿用页面渐变，否则滚动时顶栏与正文的
+  // 分层不明显。
+  background-image: none;
+  background-color: rgb(255 255 255 / 0.88);
+  -webkit-backdrop-filter: blur(16px);
+  backdrop-filter: blur(16px);
+  box-shadow: 0 1px 0 rgb(31 29 26 / 0.08);
 }
 
-// 夜间纯黑：页面背景不再套渐变；顶栏改成不透明黑，滚动时正文不会从顶栏
-// 底下透出来（原先靠渐变的实色层遮挡）。
+// 夜间纯黑：页面背景不再套渐变；顶栏改成半透明深色，滚动时正文不会从
+// 顶栏底下透出来。
 .dark body {
   background-image: none;
 }
 
 .dark .VPNavBar::before {
   background-image: none;
-  background-color: #000000;
+  background-color: rgb(0 4 7 / 0.88);
+  box-shadow: 0 1px 0 rgb(254 255 255 / 0.08);
+}
+
+// 首页也保持同一块毛玻璃表面：参考站的顶栏在首页不是透明的。
+.VPNavBar.home::before,
+.VPNavBar.home.top::before {
+  background-color: rgb(255 255 255 / 0.88);
+  -webkit-backdrop-filter: blur(16px);
+  backdrop-filter: blur(16px);
+}
+
+.dark .VPNavBar.home::before,
+.dark .VPNavBar.home.top::before {
+  background-color: rgb(0 4 7 / 0.88);
+}
+
+// 分隔线由背景面底部的 1px 阴影承担，不再叠加一条不透明横线。
+.VPNavBar > .divider .divider-line {
+  background-color: transparent !important;
 }
 
 // 搜索框右侧的导航项：粉色 / 夜间墨绿的胶囊。分组按钮（点击展开的文档菜单）
 // 与普通链接共用同一套外观，悬停加深，当前页用主色高亮。
 .VPNavBarMenu .list {
   align-items: center;
-  gap: 0.375rem;
+  gap: 1rem;
 }
 
 .VPNavBarMenuLink,
 .VPNavBarMenuGroup > .button {
+  display: inline-flex;
+  align-items: center;
   min-height: 0;
   height: 2.4375rem;
-  padding: 0 1rem;
+  padding: 0.5rem 1rem;
   border: 1px solid var(--site-nav-pill-bg);
   border-radius: 0.75rem;
   background-color: var(--site-nav-pill-bg);
+  box-shadow: 0 1px 2px rgb(20 17 12 / 0.04);
   color: var(--site-nav-pill-fg);
   font-size: 0.875rem;
   font-weight: 500;
+  line-height: 1.3125rem;
   transition:
     background-color 0.2s,
     border-color 0.2s,
@@ -256,6 +281,11 @@ body {
   border-color: var(--site-nav-pill-active-bg);
   background-color: var(--site-nav-pill-active-bg);
   color: var(--site-nav-pill-active-fg);
+}
+
+// 参考站的顶栏按钮不带外链箭头，保持胶囊内只有文字。
+.VPNavBarMenuLink.vp-external-link-icon::after {
+  display: none;
 }
 
 .VPNavBarMenuGroup > .button .text,
@@ -363,6 +393,12 @@ html:not(.dark) .blog-search > .nav-search-btn-wait {
 html:not(.dark) .blog-search > .nav-search-btn-wait:hover {
   border-color: var(--vp-c-brand-1);
   border-radius: 0.75rem;
+}
+
+// 夜间搜索框：与参考站一致使用深底 + 深青描边。
+.dark .blog-search > .nav-search-btn-wait {
+  background-color: rgb(0 4 7);
+  border-color: rgb(56 69 75);
 }
 
 // 参考站搜索框文案是 14px；vendor 里的 13px 只用于旧版窄按钮。
@@ -490,100 +526,161 @@ html:not(.dark) .blog-search > .nav-search-btn-wait:hover {
   max-width: 48rem;
 }
 
-@media (min-width: 60rem) {
-  // 导航栏标题：主题为左栏预留了 (--vp-sidebar-width - 2rem) 的盒子，
-  // 但盒子左缘带着 .wrapper 的 2rem 内边距。右侧同样补 2rem，
-  // 内容盒就与左栏目录文字列等宽，居中即“左栏 TOC 文字列正中”。
-  // 选择器与线上一致，同时命中外层 div.title 与内层 a.title。
-  .VPNavBar.has-sidebar .title {
-    padding-inline: 0 2rem !important;
+// 顶栏第一行：桌面布局对齐 book.bsdcn.org -------------------------------
+//
+// 参考站结构：整行最大 1440px 居中、左右 32px 内边距，左侧 Logo + 站名
+// 占 288px；搜索框紧接标题区，右侧动作组靠右。搜索框 flex-grow 为 0.8，
+// 剩余的 20% 由两侧 auto 外边距吸收，右侧动作组宽度变化时搜索框不会
+// 贴到按钮上。48rem 以下保持现有移动端样式。
+@media (min-width: 48rem) {
+  .VPNavBar > .wrapper > .container {
+    align-items: center;
+    gap: 1.5rem;
+    max-width: 86rem;
   }
 
-  // 主题把 .VPNavBarTitle 限宽为 (左栏宽 - 4rem)，会让居中窗口偏左，
-  // 放开限制，让 logo + 站名占满这块预留区（仍受上一条 2rem 右内边距约束）。
+  .VPNavBar > .wrapper > .container > .title,
+  .VPNavBar.has-sidebar > .wrapper > .container > .title {
+    flex: 0 0 18rem;
+    width: 18rem;
+    min-width: 0 !important;
+    max-width: 18rem !important;
+    height: var(--vp-nav-bar-height);
+  }
+
+  .VPNavBarTitle,
   .VPNavBarTitle.has-sidebar {
+    width: 100%;
     max-width: none !important;
+    height: 100%;
   }
 
-  // logo 与站名整体居中于左栏目录文字列
-  .VPNavBarTitle .title {
-    justify-content: center;
+  .VPNavBarTitle > .title {
+    justify-content: flex-start;
+    width: 100%;
+    height: 100%;
+    padding: 0;
+    font-size: 1.125rem;
+    font-weight: 600;
+    line-height: 1.25;
   }
 
-  // 搜索框不要弹性撑开：pagefind 给 .blog-search 设了 flex:1，
-  // 盒子会吃掉一大段空白（1920 下盒子 355px、按钮只有 126px）。
+  .VPNavBarTitle > .title > span {
+    font-weight: 600;
+  }
+
+  .VPNavBarTitle > .title > .logo {
+    width: 2rem;
+    height: 2rem;
+    margin-inline-end: 0.75rem;
+  }
+
+  .VPNavBar > .wrapper > .container > .content {
+    min-width: 0;
+  }
+
+  .VPNavBar .content-body {
+    width: 100%;
+    height: 100%;
+    justify-content: flex-end;
+    gap: 1.5rem;
+  }
+
+  // 搜索框左缘 = 标题区 288px + 容器间距 24px + 自身左外边距 24px = 368px
+  // （1440 视口）。pagefind 给 .blog-search 的 flex:1 由这里接管。
   .VPNavBar .content-body > .search {
-    flex: 0 0 auto !important;
-    // 可见搜索框左缘与 H1 左缘（正文列左缘）重合：.blog-search 自带 32px
-    // 左内边距，导航内容起点再加 2rem 正好补齐（示例：1440 下
-    // 288+32+32=352）。
-    margin-inline: 2rem 0 !important;
+    flex: 0.8 0 10rem !important;
+    max-width: 32rem;
+    min-width: 0;
+    margin: 0 auto 0 1.5rem !important;
+    padding-left: 0;
   }
 
-  // 搜索框尺寸对齐 book.bsdcn.org：309×39、12px 圆角、tint-7 描边加一层
-  // 极浅投影；图标靠左，快捷键留在右端。下方 14px 文案与右侧自动留白
-  // 一起把盒子撑成参考站的形状，窄屏（≤48rem）仍是图标按钮。
+  // 搜索框尺寸对齐参考站：39px 高、12px 圆角、tint-7 描边加一层极浅投影；
+  // 图标靠左，快捷键留在右端。
   .VPNavBar .content-body > .search > .nav-search-btn-wait {
-    width: 19.3125rem;
+    width: 100%;
     height: 2.4375rem;
     justify-content: flex-start;
-    box-shadow: var(--vp-shadow-1);
+    gap: 0.5rem;
+    padding: 0.5rem 0.75rem;
+    box-shadow: 0 1px 2px rgb(20 17 12 / 0.04);
   }
 
   .VPNavBar .content-body > .search .nav-search-btn-wait .metaKey {
     margin-inline-start: auto;
   }
 
-  // 导航菜单贴着右侧动作组左缘、依次向左排列
+  // 导航菜单贴着右侧动作组排列；auto 左边距与搜索框的 auto 右边距平分
+  // 剩余空间，形成参考站里搜索框与按钮组之间的留白。
   .VPNavBar .content-body > .menu {
+    flex: 0 0 auto;
     justify-content: flex-end !important;
-    padding-inline: 0 var(--nav-menu-gap);
+    margin-inline-start: auto;
+    padding-inline: 0;
   }
 
   .VPNavBar .content-body > .menu .list {
     justify-content: flex-end !important;
   }
 
-  // RSS 左移一个自身宽度：与夜间模式互换次序（RSS 在左、夜间模式压角）。
-  // 同时抹掉主题给 .social-links 的 -0.5rem 右外扩，让整组右缘不带悬出。
+  // 社交图标组（Discord / GitHub / RSS）：37×37、圆角 12px、间距 4px，
+  // 紧跟在文字按钮之后；主题切换保留在顶栏最右侧。
   .VPNavBar .content-body > .social-links {
     order: 1;
-    margin-inline-end: 0 !important;
+    flex: 0 0 auto;
+    gap: 0.25rem;
+    margin: 0 !important;
   }
 
   .VPNavBar .content-body > .appearance {
     order: 2;
+    flex: 0 0 auto;
+    margin: 0;
   }
 
   .VPNavBar .content-body > .extra {
     order: 3;
+    margin: 0;
+  }
+
+  // 参考站的动作组之间没有竖线分隔。
+  .VPNavBar .content-body > :where(.menu, .translations, .appearance, .social-links) + :where(.translations, .appearance, .social-links)::before {
+    content: none;
+    display: none;
+  }
+
+  .VPNavBarSocialLinks {
+    align-items: center;
+  }
+
+  .VPNavBarSocialLinks > li {
+    display: flex;
+  }
+
+  .VPNavBarSocialLinks .VPSocialLink {
+    width: 2.3125rem;
+    height: 2.3125rem;
+    padding: 0.5rem;
+    border-radius: 0.75rem;
+    color: var(--vp-c-text-2);
+    transition:
+      background-color 0.2s,
+      color 0.2s;
+  }
+
+  .VPNavBarSocialLinks .VPSocialLink:hover {
+    background-color: var(--vp-c-default-soft);
+    color: var(--vp-c-text-1);
+  }
+
+  .VPNavBarSocialLinks .VPSocialLink > span {
+    width: 1.3125rem;
+    height: 1.3125rem;
   }
 }
 
 @media (min-width: 90rem) {
-  // 让 logo + 站名的重心与左目录列重合：标题格取侧栏同宽（18rem），起点
-  // 与侧栏左缘对齐（7.5vw），内容在格内水平居中，中心即侧栏中线。
-  .VPNavBar.has-sidebar > .wrapper > .container > .title {
-    width: var(--vp-sidebar-width);
-    min-width: var(--vp-sidebar-width);
-    max-width: var(--vp-sidebar-width);
-    margin-inline-start: calc(var(--toc-gutter) - 2rem);
-    padding-inline: 0 !important;
-  }
-
-  // 标题格取侧栏同宽后，内层 a.title 的 2rem 右内边距会把内容重心推左；
-  // 这里用与上方 ≥60rem 规则同等强度（但更靠后）的选择器清掉它。
-  .VPNavBar.has-sidebar .VPNavBarTitle .title {
-    justify-content: center;
-    padding-inline: 0 !important;
-  }
-
-  // 标题格现在正好结束在正文列左缘，搜索框不再需要额外 2rem 起点，
-  // 否则可见左缘会比 H1 右移 32px。
-  .VPNavBar .content-body > .search {
-    margin-inline: 0 !important;
-  }
-
   // 正文列与两条 TOC 的间距：左侧留 2rem 呼吸位，右侧由右栏自身的
   // 2rem 左内边距提供。去掉组件默认的水平内边距，TOC 外缘才正好
   // 停在 7.5vw。
@@ -604,19 +701,7 @@ html:not(.dark) .blog-search > .nav-search-btn-wait:hover {
 }
 
 // ≥80rem 才出现右侧目录（更窄时 .aside 为 display:none）。
-// 右 TOC 可见宽度 14rem（.aside-container），右缘与内容区右缘齐平
-// → 其中位线距右缘 7rem。夜间/白天开关是顶栏最右侧的控件，让它的
-// 右缘停在这条中位线上。
-//
-// 注意必须用 margin 而不是 padding：主题的溢出引擎用 content-body.clientWidth
-// 判断可用宽度，padding 会计入 clientWidth，引擎便误判“还有空间”，
-// 在 1280/1366 这类临界宽度上会让菜单直接压到搜索框上；margin 会真正缩小 clientWidth。
-// 放不下的菜单项按主题既有规则收进 ⋯，不会挤压搜索框。
-@media (min-width: 80rem) {
-  .VPNavBar .content-body {
-    margin-inline-end: calc(var(--nav-toc-w) / 2);
-  }
-}
+// 顶栏已按参考站通栏布局，不再为右侧目录预留外边距。
 
 // 数学公式
 mjx-assistive-mml {
@@ -975,11 +1060,11 @@ summary:focus-visible,
   }
 }
 
-// 多书站点的分类条与侧栏（方案 A，2026-12-13）--------------------------------
+// 多书站点的分类条与侧栏 ------------------------------------------------
 //
-// 分类条只覆盖内容列（从侧栏右缘开始），侧栏/右目录/正文只让出第一行的
-// 高度，分类条与侧栏同排。侧栏本身从分类条下方起排、首条目录落在 141px，
-// 与 book.bsdcn.org 对齐（见 _sidebar.scss）。
+// 分类条按 book.bsdcn.org 通栏排布（最大 1440px 居中，首项距容器左缘 20px），
+// 不再从侧栏右缘开始；侧栏从分类条下方起排、首条目录落在 141px（见
+// _sidebar.scss）。
 //
 // 只动桌面（≥60rem，侧栏为固定列时）；窄屏保持全宽分类条 + 抽屉侧栏。
 // 单书站点没有 has-section-nav，完全不受影响。
@@ -988,22 +1073,11 @@ summary:focus-visible,
     --vp-nav-height: calc(var(--vp-nav-bar-height) + var(--vp-safe-top));
   }
 
-  html.has-section-nav .VPNavBarSections {
-    margin-inline-start: calc(var(--toc-gutter) + var(--vp-sidebar-width));
-  }
-
   // 顶栏的绘制面原先随 .VPNavBar 的高度一起覆盖两行；总高度压回第一行后，
   // 第二行成了溢出内容，滚动时正文会从分类条背后透出来。把同一块背景面
   // 往下补一行的高度，分类条始终有自己的底色。
   html.has-section-nav .VPNavBar::before {
     bottom: calc(-1 * var(--vp-section-nav-height));
-  }
-
-  // 两行顶栏总高 109px（64 + 45）：logo+站名以整条顶栏为矩形，重心落在
-  // y=54.5。首行高度 64，补 45px 上内边距后，flex 的内容盒中心正好是 54.5；
-  // 内容会跨过 y=64 的第一条分界线，左列此处没有分类条，只有空白。
-  html.has-section-nav:not(.hide-nav) .VPNavBar.has-sidebar .VPNavBarTitle .title {
-    padding-top: var(--vp-section-nav-height) !important;
   }
 }
 

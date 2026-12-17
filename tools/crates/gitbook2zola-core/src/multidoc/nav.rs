@@ -21,6 +21,8 @@ pub struct SiteNavItem {
     pub link: String,
     /// `^/<slug>/` — highlights the group entry on every page of that book.
     pub active_match: String,
+    /// Optional subtitle shown under the book title in the dropdown.
+    pub subtitle: Option<String>,
 }
 
 /// One top-bar group (a row of books under a shared label).
@@ -105,6 +107,7 @@ pub fn build_section_nav(
                 text: doc.title.clone(),
                 link: format!("@/{}/_index.md", doc.slug),
                 active_match: format!("^/{}/", doc.slug),
+                subtitle: doc.subtitle.clone(),
             })
             .collect();
         let link = if items.len() == 1 {
@@ -191,11 +194,17 @@ pub fn section_nav_toml(groups: &[SectionNavGroup]) -> String {
                 .items
                 .iter()
                 .map(|item| {
+                    let subtitle = item
+                        .subtitle
+                        .as_deref()
+                        .map(|subtitle| format!(", subtitle = {}", escape_json_string(subtitle)))
+                        .unwrap_or_default();
                     format!(
-                        "      {{ text = {}, link = {}, activeMatch = {} }},",
+                        "      {{ text = {}, link = {}, activeMatch = {}{} }},",
                         escape_json_string(&item.text),
                         escape_json_string(&item.link),
-                        escape_json_string(&item.active_match)
+                        escape_json_string(&item.active_match),
+                        subtitle
                     )
                 })
                 .collect();
@@ -215,6 +224,10 @@ mod tests {
     use crate::multidoc::docs::DocSpec;
 
     fn doc(slug: &str, group: Option<&str>) -> DocSpec {
+        doc_with_subtitle(slug, group, None)
+    }
+
+    fn doc_with_subtitle(slug: &str, group: Option<&str>, subtitle: Option<&str>) -> DocSpec {
         DocSpec {
             slug: slug.to_string(),
             dir: slug.to_string(),
@@ -223,6 +236,7 @@ mod tests {
             branch: None,
             assets: None,
             group: group.map(str::to_string),
+            subtitle: subtitle.map(str::to_string),
         }
     }
 
@@ -307,6 +321,17 @@ mod tests {
     }
 
     #[test]
+    fn build_section_nav_copies_subtitles() {
+        let docs = vec![
+            doc_with_subtitle("a", Some("官方文档"), Some("FreeBSD 手册")),
+            doc("b", Some("官方文档")),
+        ];
+        let groups = build_section_nav(&docs, "文档").expect("nav");
+        assert_eq!(groups[0].items[0].subtitle.as_deref(), Some("FreeBSD 手册"));
+        assert_eq!(groups[0].items[1].subtitle, None);
+    }
+
+    #[test]
     fn section_nav_table_lists_items_with_trailing_commas() {
         let docs = vec![doc("a", Some("组")), doc("b", Some("组"))];
         let groups = build_section_nav(&docs, "文档").expect("nav");
@@ -323,5 +348,33 @@ mod tests {
     #[test]
     fn empty_section_nav_emits_nothing() {
         assert_eq!(section_nav_toml(&[]), "");
+    }
+
+    #[test]
+    fn section_nav_table_writes_subtitles_only_when_present() {
+        let docs = vec![
+            doc_with_subtitle("a", Some("组"), Some("FreeBSD 手册")),
+            doc("b", Some("组")),
+        ];
+        let groups = build_section_nav(&docs, "文档").expect("nav");
+        assert_eq!(
+            section_nav_toml(&groups),
+            "section_nav = [\n  { title = \"组\", activeMatch = \"^/(a|b)/\", items = [\n      { text = \"《a》\", link = \"@/a/_index.md\", activeMatch = \"^/a/\", subtitle = \"FreeBSD 手册\" },\n      { text = \"《b》\", link = \"@/b/_index.md\", activeMatch = \"^/b/\" },\n  ] },\n]\n"
+        );
+
+        let docs = vec![doc("a", Some("组")), doc("b", Some("组"))];
+        let groups = build_section_nav(&docs, "文档").expect("nav");
+        assert_eq!(
+            section_nav_toml(&groups),
+            "section_nav = [\n  { title = \"组\", activeMatch = \"^/(a|b)/\", items = [\n      { text = \"《a》\", link = \"@/a/_index.md\", activeMatch = \"^/a/\" },\n      { text = \"《b》\", link = \"@/b/_index.md\", activeMatch = \"^/b/\" },\n  ] },\n]\n"
+        );
+    }
+
+    #[test]
+    fn section_nav_subtitle_uses_json_escapes() {
+        let docs = vec![doc_with_subtitle("a", Some("组"), Some("他说 \"你好\""))];
+        let groups = build_section_nav(&docs, "文档").expect("nav");
+        let toml = section_nav_toml(&groups);
+        assert!(toml.contains(r#"subtitle = "他说 \"你好\"" },"#));
     }
 }

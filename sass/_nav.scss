@@ -68,16 +68,6 @@
     -webkit-backdrop-filter: none;
     backdrop-filter: none;
   }
-
-  .VPNavBar.has-sidebar {
-    --vp-nav-col-offset: var(--vp-sidebar-width);
-  }
-}
-
-@media (min-width: 90rem) {
-  .VPNavBar.has-sidebar {
-    --vp-nav-col-offset: calc(var(--toc-gutter) + var(--vp-sidebar-width));
-  }
 }
 
 .VPNavBar.screen-open::before {
@@ -224,17 +214,7 @@
   padding-inline-start: var(--vp-nav-col-offset);
 }
 
-// the sidebar-column segment of the bottom rule — inset from the column
-// edges so it lines up with the sidebar's own group dividers
-.VPNavBar.has-sidebar > .divider::before {
-  content: "";
-  position: absolute;
-  top: 0;
-  inset-inline-start: calc(var(--vp-nav-col-offset) - var(--vp-sidebar-width) + 2rem);
-  width: calc(var(--vp-sidebar-width) - 4rem);
-  height: 1px;
-  background-color: var(--vp-c-divider);
-}
+// 参考站的顶栏底部只有背景面自带的一条细线，没有按侧栏分段的额外线段。
 
 .VPNavBar > .divider > .divider-line {
   width: 100%;

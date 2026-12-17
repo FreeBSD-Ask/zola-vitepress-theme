@@ -31,6 +31,8 @@ pub struct DocSpec {
     pub assets: Option<AssetMode>,
     /// Top-bar section label; absent books fall back to `nav_docs_title`.
     pub group: Option<String>,
+    /// Optional one-line subtitle shown under the book title in the top-bar menu.
+    pub subtitle: Option<String>,
 }
 
 /// How `.gitbook/assets/**` is copied into `static/`.
@@ -233,6 +235,37 @@ pub fn parse_docs(text: &str, label: &str) -> Result<Vec<DocSpec>, DocsError> {
             }
         };
 
+        let subtitle = match object.get("subtitle") {
+            None | Some(Value::Null) => None,
+            Some(Value::String(value)) => {
+                let subtitle = value.trim().to_string();
+                if subtitle.is_empty() {
+                    None
+                } else {
+                    // Counted by code point: CJK and emoji both count as one.
+                    if subtitle.chars().count() > 200 {
+                        return Err(invalid(
+                            label,
+                            &format!("docs[{index}].subtitle must be at most 200 characters"),
+                        ));
+                    }
+                    if subtitle.chars().any(is_control) {
+                        return Err(invalid(
+                            label,
+                            &format!("docs[{index}].subtitle must not contain control characters"),
+                        ));
+                    }
+                    Some(subtitle)
+                }
+            }
+            Some(_) => {
+                return Err(invalid(
+                    label,
+                    &format!("docs[{index}].subtitle must be a string"),
+                ))
+            }
+        };
+
         docs.push(DocSpec {
             slug,
             dir,
@@ -241,6 +274,7 @@ pub fn parse_docs(text: &str, label: &str) -> Result<Vec<DocSpec>, DocsError> {
             branch,
             assets,
             group,
+            subtitle,
         });
     }
     Ok(docs)
@@ -419,6 +453,55 @@ mod tests {
     fn rejects_control_characters_in_group() {
         let text = "[{\"slug\":\"a\",\"dir\":\"a\",\"title\":\"t\",\"repo\":\"o/r\",\"group\":\"a\\u0007b\"}]";
         assert!(parse_docs(text, "d").is_err());
+    }
+
+    #[test]
+    fn accepts_and_trims_subtitle() {
+        let text =
+            r#"[{"slug":"a","dir":"a","title":"t","repo":"o/r","subtitle":"  FreeBSD 手册 "}]"#;
+        assert_eq!(
+            parse_docs(text, "d").expect("subtitle").remove(0).subtitle,
+            Some("FreeBSD 手册".to_string())
+        );
+        for text in [
+            r#"[{"slug":"a","dir":"a","title":"t","repo":"o/r"}]"#,
+            r#"[{"slug":"a","dir":"a","title":"t","repo":"o/r","subtitle":"  "}]"#,
+            r#"[{"slug":"a","dir":"a","title":"t","repo":"o/r","subtitle":null}]"#,
+        ] {
+            assert_eq!(
+                parse_docs(text, "d").expect("subtitle").remove(0).subtitle,
+                None
+            );
+        }
+        let numeric = r#"[{"slug":"a","dir":"a","title":"t","repo":"o/r","subtitle":1}]"#;
+        let error = parse_docs(numeric, "d").expect_err("numeric");
+        assert_eq!(error.to_string(), "d: docs[0].subtitle must be a string");
+    }
+
+    #[test]
+    fn counts_subtitle_length_by_code_point() {
+        let emoji = "🎉".repeat(200);
+        let text =
+            format!(r#"[{{"slug":"a","dir":"a","title":"t","repo":"o/r","subtitle":"{emoji}"}}]"#);
+        assert!(parse_docs(&text, "d").is_ok());
+        let long = "🎉".repeat(201);
+        let text =
+            format!(r#"[{{"slug":"a","dir":"a","title":"t","repo":"o/r","subtitle":"{long}"}}]"#);
+        let error = parse_docs(&text, "d").expect_err("long");
+        assert_eq!(
+            error.to_string(),
+            "d: docs[0].subtitle must be at most 200 characters"
+        );
+    }
+
+    #[test]
+    fn rejects_control_characters_in_subtitle() {
+        let text = r#"[{"slug":"a","dir":"a","title":"t","repo":"o/r","subtitle":"a\u0007b"}]"#;
+        let error = parse_docs(text, "d").expect_err("control");
+        assert_eq!(
+            error.to_string(),
+            "d: docs[0].subtitle must not contain control characters"
+        );
     }
 
     #[test]

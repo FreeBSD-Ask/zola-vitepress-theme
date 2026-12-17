@@ -81,8 +81,9 @@
 
 {# One link. `place` selects the wrapper and classes:
    bar (top-level navbar), screen (mobile nav), menu (overflow `⋯` item),
-   submenu (child inside a dropdown/menu), screen-sub (child inside the
-   mobile accordion). #}
+   submenu (child inside a dropdown/menu), section (a book in the second-row
+   category dropdown), screen-sub (child inside the mobile accordion).
+   `item.subtitle` is rendered as a second line only in the section place. #}
 {% component nav.link(item, place, current_path = "", index = 0, @config, @lang) %}
 {%- set href %}{{<nav.href link={item.link} />}}{% endset -%}
 {%- if href -%}
@@ -93,9 +94,10 @@
 {%- set no_icon = item.noIcon | default(value=false) -%}
 {%- if place == "bar" -%}<li data-nav-item="{{ index }}">
 {%- elif place == "screen" -%}<li>
+{%- elif place == "section" -%}<li class="VPMenuLink section-menu-item">
 {%- else -%}<li class="VPMenuLink"{% if place == "menu" %} data-overflow-index="{{ index }}"{% endif %}>
 {%- endif -%}
-<a class="VPLink link{% if external and not no_icon %} vp-external-link-icon{% endif %}{% if place == 'bar' %} VPNavMenuLink VPNavBarMenuLink{% elif place == 'screen' %} VPNavMenuLink VPNavScreenMenuLink{% elif place == 'screen-sub' %} VPNavScreenMenuGroupLink{% endif %}{% if active %} active{% endif %}" href="{{ href | safe }}"{% if active %} aria-current="page"{% endif %}{% if item.target is defined and item.target %} target="{{ item.target }}"{% elif external %} target="_blank"{% endif %}{% if item.rel is defined and item.rel %} rel="{{ item.rel }}"{% elif external %} rel="noopener noreferrer"{% endif %}><span dir="auto">{{ label }}</span></a></li>
+<a class="VPLink link{% if external and not no_icon and place != 'section' %} vp-external-link-icon{% endif %}{% if place == 'bar' %} VPNavMenuLink VPNavBarMenuLink{% elif place == 'screen' %} VPNavMenuLink VPNavScreenMenuLink{% elif place == 'section' %} section-menu-link{% elif place == 'screen-sub' %} VPNavScreenMenuGroupLink{% endif %}{% if active %} active{% endif %}" href="{{ href | safe }}"{% if active %} aria-current="page"{% endif %}{% if item.target is defined and item.target %} target="{{ item.target }}"{% elif external %} target="_blank"{% endif %}{% if item.rel is defined and item.rel %} rel="{{ item.rel }}"{% elif external %} rel="noopener noreferrer"{% endif %}>{% if place == 'section' %}<span class="section-menu-title" dir="auto">{{ label }}</span>{% if item.subtitle is defined and item.subtitle %}<span class="section-menu-subtitle" dir="auto">{{ item.subtitle }}</span>{% endif %}{% else %}<span dir="auto">{{ label }}</span>{% endif %}</a></li>
 {%- endif -%}
 {% endcomponent %}
 

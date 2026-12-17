@@ -307,6 +307,7 @@ mod tests {
             branch: None,
             assets: None,
             group: None,
+            subtitle: None,
         }
     }
 

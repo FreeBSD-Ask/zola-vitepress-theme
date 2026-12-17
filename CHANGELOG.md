@@ -2,6 +2,8 @@
 
 ## 未发布
 
+- 顶栏桌面版式对齐 `book.bsdcn.org`：第一行采用 1440px 版心、288px Logo/站名区、39px 搜索框、粉色胶囊按钮与 37px 社交图标（Discord / GitHub / RSS），主题切换保留；第二行分类条改为通栏、首项从容器左缘 20px 起排，当前分类补 2px 下划线与夜间浅青绿高亮，下拉面板居中且限制在 314px 内并以 2px 间距排列。多书构建器支持 `docs.json` 可选 `subtitle`（最多 200 字符）并在分类下拉中渲染副标题。
+- 修复多书链接前缀的 slug 冲突：`@/` 链接、`nav_key` 与 TOC 的 `path`/`key` 只跳过当前书的 slug，不再把其他书 slug 同名的内部目录（如 `dragonflybsd/handbook/`）误判为已前缀而漏加；补回归测试。导航溢出引擎补齐 flex `gap`、`flex-grow` 子项按 `flex-basis` 计量与常驻控件外边距，避免窄桌面上的搜索框与按钮重叠。
 - 修复 `--preset` 回归：Rust 单书转换器此前只把预设当作兜底标题，导航、社交链接、编辑链接、`default_language`、`language_names`、图标与 feed 都没有写进生成的 `zola.toml`，线上主题演示站因此是 `<html lang="en">` 加英文界面文案。新增 `gitbook2zola-core::preset`（JSON 转 TOML、顶层键拆分、嵌套导航原样保留），预设值完整应用；演示站补 fixture 断言，Pages 工作流在转换后校验语言、导航与站点标题。
 - `zola-sep-e2e` 新增 `--url` 线上模式：直接对真实部署做控制台零告警/无失败请求验收（`--pages` 提供路径清单），已对 `doc.bsdcn.org` 与主题 Pages 站实测通过；正常关闭时的连接重置与通道关闭不再打印为错误。
 - `coverage-gate` 在 Windows 上只报告不判失败：覆盖率基线在 Linux CI 上冻结，Windows 的 llvm-cov 测量值系统性偏低；CI 的 Linux 作业仍是硬门。补 `assets.rs` 与 `build.rs` 的单元测试后，workspace 行覆盖率 57.08% → 60.48%（Windows 实测），`assets.rs` 21.47% → 69.51%，`build.rs` 14.63% → 49.52%。
