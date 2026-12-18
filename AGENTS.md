@@ -79,7 +79,7 @@ cargo run -p gitbook2zola -- build \
   [--book <slug>] [--title <title>] [--force] [--no-git]
 ```
 
-`nav` 只解析 SUMMARY 并写 TOC v1，不物化 content/static；输出不得位于 `--source` 内，`--check` 用于逐字节比对。`build` 在 `nav` 的解析、诊断、退出码与路径保护之上物化站点：`content/` 页面与 section index、TOML front matter（`nav_key`、`edit_path`、按 SUMMARY 行号交错的 `prev`/`next`）、根 `toc.json`、`zola.toml` 与 `build.sh`（仅 `zola build`）。P2b2a 继续移植参考转换器的 URL 兼容规则：标题自动编号并写显式 `{#id}`、相对 `.md` 链接改写为 `@/…`、`.gitbook/assets`（默认全量）与 `public/` 及被引用附件复制到 `static/`、未列入 SUMMARY 的 Markdown 也生成页面（不进入 toc）。P2b2a 仍不做 HTML 清洗、LANGS、多书 slug 前缀与 Pagefind，`--no-git` 已接受但暂无日期字段可跳过。非空输出目录必须 `--force`，且只清理 `content/`、`static/`、`toc.json`、`zola.toml`、`build.sh`，不删 `themes/`。
+`nav` 只解析 SUMMARY 并写 TOC v1，不物化 content/static；输出不得位于 `--source` 内，`--check` 用于逐字节比对。`build` 在 `nav` 的解析、诊断、退出码与路径保护之上物化站点：`content/` 页面与 section index、TOML front matter（`nav_key`、`edit_path`、按 SUMMARY 行号交错的 `prev`/`next`）、根 `toc.json`、`zola.toml`、`pagefind.yml` 与 `build.sh`（依次执行 `zola build`、把 `feed.xml` 复制成 `feed.rss`、调用 Pagefind 建索引）。URL 兼容规则沿用参考转换器：标题自动编号并写显式 `{#id}`、相对 `.md` 链接改写为 `@/…`、`.gitbook/assets` 与 `public/` 及被引用附件复制到 `static/`（`--assets referenced` 是默认值，只复制正文引用；`all` 为全量）、未列入 SUMMARY 的 Markdown 也生成页面（不进入 toc）。原始 HTML 默认按白名单清洗（`--html strict`；`allow` 原样放行）；书稿根有 `LANGS.md` 时生成多语言站点；`--book <slug>` 给内容路径、静态资源目录与导航键加 `<slug>/` 前缀；`--no-git` 关闭来自 Git 提交时间的 `date`/`updated`。非空输出目录必须 `--force`，且只清理本命令生成的条目（`content/`、`static/`、`toc.json`、`zola.toml`、`build.sh`、`pagefind.yml`），不删 `themes/`。
 
 转换器的最小用法：
 
@@ -92,23 +92,25 @@ cargo run --release --manifest-path tools/Cargo.toml -p gitbook2zola -- build \
   --theme-path .
 ```
 
-`--output` 非空时必须显式加 `--force`；该操作会删除输出目录中除 `themes/` 外的内容。不要把 `--output` 指向仓库根目录或任何源码目录。
+`--output` 非空时必须显式加 `--force`；即使带 `--force`，也只删除本命令生成的条目，`themes/` 等其他内容不动。不要把 `--output` 指向仓库根目录、主题目录或任何源码目录。
 
-多文档演示站（Pages 使用同一入口）：
+多文档站点（正式的聚合站是 `FreeBSD-Ask.github.io`；主题的 Pages 只转换单书，不用这个入口）。下面的例子在主题仓库根目录执行，聚合站仓库放在同级目录：
 
 ```sh
-cargo run --release --manifest-path tools/Cargo.toml -p gitbook2zola -- build --config \
-  --sources ../sources \
-  --output ../demo \
-  --base-url https://docs.bsdcn.org/zola-vitepress-theme \
+cargo run --release --manifest-path tools/Cargo.toml -p gitbook2zola -- build \
+  --config ../FreeBSD-Ask.github.io/docs.json \
+  --sources ../FreeBSD-Ask.github.io/sources \
+  --output ../tmp/agg \
+  --base-url https://doc.bsdcn.org \
   --theme-path . \
-  --config docs.json \
-  --site-config ../theme.toml
+  --site-config ../FreeBSD-Ask.github.io/site.toml \
+  --site-assets ../FreeBSD-Ask.github.io/static \
+  --force
 ```
 
-不传 `--config` 时使用脚本内置的 `DOCS`（`book`/`handbook`/`journal` 三本）。`--config` 接受数组或 `{ "docs": [...] }`；`slug` 必须是单段安全字符，`dir` 必须是 `--sources` 下的安全相对路径。`--site-config` 是部署方的 TOML 站点配置（标题、导航、社交链接、统计与带 `{{docs}}` 的首页正文），主题仓库不保存站点值。每本书的侧栏写到 `toc.doc.<slug>.json`，主题按当前页面顶层目录读取；单文档站点仍使用 `toc.<lang>.json`/`toc.json`。
+不给 `--config` 时是单书模式（`--source` 加 `--summary`）。`--config` 接受数组或 `{ "docs": [...] }`；`slug` 必须是单段安全字符，`dir` 必须是 `--sources` 下的安全相对路径。`--site-config` 是部署方的 TOML 项目配置（标题、导航、社交链接、统计与可带 `{{docs}}` 的首页正文，主题选项的覆盖写在 `[extra]`），`--site-assets` 是部署方的站点图标目录；主题仓库不保存站点值。书稿目录缺失时加 `--auto-clone`，构建器按 `docs.json` 的 `repo` 完整克隆（页面的 `date`/`updated` 依赖完整提交历史，不能浅克隆）。每本书的侧栏写到 `toc.doc.<slug>.json`，主题按当前页面顶层目录读取；单文档站点仍使用 `toc.<lang>.json`/`toc.json`。
 
-该脚本会**先删除整个输出目录**再重建，并检查输出不能包含工作目录、主题目录或书稿源目录；新增目录参数时沿用 `isSameOrInside()` 保护。
+输出目录非空时必须 `--force`，即使带 `--force` 也只清掉本命令生成的条目（`content/`、`static/`、`.build/`、`zola.toml`、`build.sh`、`pagefind.yml` 与 `toc.*.json`），不删 `themes/`；输出不能包含工作目录、主题目录或 `--sources`，也不能落在它们里面。新增目录参数时沿用 `is_same_or_inside()` 校验。
 
 ## 模板层（Tera 2）
 

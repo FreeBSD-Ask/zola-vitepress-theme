@@ -2,12 +2,13 @@
 
 //! `gitbook2zola` — GitBook importer CLI.
 //!
-//! P2a implements `nav`: parse `SUMMARY.md`, validate link targets, and write
-//! a TOC v1 document. P2b1 adds `build`: materialize the smallest stock-Zola
-//! site (content, section indexes, `toc.json`, `zola.toml`, `build.sh`).
-//! P2b2a adds heading IDs/numbering, link rewriting, static assets and pages
-//! missing from SUMMARY.md. HTML sanitizing, `LANGS`, multi-book prefixes and
-//! Pagefind belong to later phases.
+//! `nav` parses `SUMMARY.md`, validates link targets, and writes a TOC v1
+//! document. `build` materializes a stock-Zola site (content, section
+//! indexes, `toc.json`, `zola.toml`, `build.sh`, `pagefind.yml`) with heading
+//! IDs/numbering, link rewriting, static assets and pages missing from
+//! SUMMARY.md, plus HTML sanitizing (`--html`, strict by default), `LANGS.md`
+//! multilingual sites, the `--book` slug prefix and Pagefind indexing in
+//! `build.sh`.
 
 use std::fs;
 use std::path::{Component, Path, PathBuf};
@@ -109,7 +110,7 @@ struct BuildArgs {
     /// 站点 base_url，写入生成的 zola.toml。
     #[arg(long, default_value = "")]
     base_url: String,
-    /// 多书 slug，写入 toc.json 的 book 字段（P2b2 再做路径前缀）。
+    /// 多书 slug：写入 toc.json 的 book 字段，并给页面键、静态资源目录与导航键加 <slug>/ 前缀。
     #[arg(long)]
     book: Option<String>,
     /// 站点标题；省略时取根 README 的首个 H1，再回退首个分组标题。
@@ -133,7 +134,8 @@ struct BuildArgs {
     /// 跳过来自 Git 提交时间的 date/updated。
     #[arg(long)]
     no_git: bool,
-    /// 缺少书稿时自动 `git clone --depth 1`（正常走子模块，不需要它）。
+    /// 多书模式：书稿目录缺失时按 docs.json 的 repo 完整克隆（页面的 date/updated
+    /// 依赖完整提交历史，不能用 --depth 1）。正常走子模块，不需要它。
     #[arg(long)]
     auto_clone: bool,
     /// 多书模式：docs.json 路径（顶层数组或 {"docs": [...]}）。

@@ -1,28 +1,18 @@
 //! `cargo xtask check-ui-strings` — 校验界面文案的键集在各副本间保持一致。
 //!
-//! 对应 `bin/check-ui-strings.ts`。文案**值**允许不同，只有**键集**必须一致：
+//! 对应 TS 时代的 `bin/check-ui-strings.ts`。文案**值**允许不同，只有**键集**必须一致：
 //!
 //! * `theme.toml [extra.i18n.en]`
 //! * `theme.toml [extra.i18n.zh-CN]`
 //! * `templates/components/i18n.html` 的 `defaults` 表（键集基准）
 //! * `zola.toml [extra]`（演示站点，只要求覆盖全部界面键）
-//! * `bin/gitbook2zola.ts` 的 `uiStrings` 表（**可选**，见下）
 //!
-//! ## 与 TS 版的差异（有意为之）
+//! TS 版还把 `bin/gitbook2zola.ts` 的 `uiStrings` 表当作第五处来源。`bin/*.ts` 已随
+//! 工具链 Rust 化删除，而 Rust 转换器没有自己的界面文案表（生成的站点靠 Zola 合并
+//! 主题 `theme.toml` 的默认值），这条来源随之移除。
 //!
-//! TS 版直接正则扫描 `bin/gitbook2zola.ts` 源码。P5 阶段会删除 `bin/*.ts`，那时这条
-//! 来源不再存在，因此 Rust 版把它降级为**可选**来源：
-//!
-//! * 文件存在 → 仍然解析它的 `const uiStrings = { … }` 机器可读键表并按精确集合比对，
-//!   与 TS 版行为一致（当前仓库即如此）；
-//! * 文件不存在 → 跳过该来源，改为在 `theme.toml` + `templates/components/i18n.html`
-//!   + `zola.toml` 三处之间比对，并在输出里说明跳过。
-//!
-//! 端口后的转换器（`gitbook2zola-core`）一旦成为唯一文案来源，只要让这里的可选来源
-//! 指向它即可，无需再改判定逻辑。
-//!
-//! `theme.toml` / `zola.toml` 用真正的 TOML 解析（键集语义比行正则可靠），模板与 TS
-//! 源码这两处仍按 TS 版的定位规则切片后提取。
+//! `theme.toml` / `zola.toml` 用真正的 TOML 解析（键集语义比行正则可靠），模板按定位
+//! 规则切片后提取。
 
 use std::collections::BTreeSet;
 
@@ -64,7 +54,7 @@ pub fn run(repo: &Repo) -> Result<i32> {
     let demo_toml = parse_toml(&zola_toml, "zola.toml")?;
     let demo = table_keys(&demo_toml, &["extra"], "zola.toml [extra]")?;
 
-    let mut sources = vec![
+    let sources = vec![
         SourceSet {
             label: "theme.toml [extra.i18n.en]".to_string(),
             keys: en,
@@ -80,29 +70,13 @@ pub fn run(repo: &Repo) -> Result<i32> {
             keys: defaults.clone(),
             exact: true,
         },
+        SourceSet {
+            label: "zola.toml [extra]".to_string(),
+            keys: demo,
+            // 演示配置还带着非界面键，只要求界面键都存在。
+            exact: false,
+        },
     ];
-
-    let converter = repo.join("bin/gitbook2zola.ts");
-    if converter.is_file() {
-        let text = read_text(&converter)?;
-        sources.push(SourceSet {
-            label: "bin/gitbook2zola.ts uiStrings".to_string(),
-            keys: converter_ui_strings(&text)?,
-            exact: true,
-        });
-    } else {
-        eprintln!(
-            "note: 未找到 bin/gitbook2zola.ts（P5 已删除 TS 脚本？），跳过该来源；\
-             改为 theme.toml + i18n.html + zola.toml 三处比对"
-        );
-    }
-
-    sources.push(SourceSet {
-        label: "zola.toml [extra]".to_string(),
-        keys: demo,
-        // 演示配置还带着非界面键，只要求界面键都存在。
-        exact: false,
-    });
 
     let mut failed = false;
     for source in &sources {
@@ -189,27 +163,6 @@ fn template_defaults(html: &str) -> Result<BTreeSet<String>> {
     Ok(keys)
 }
 
-/// 从 `bin/gitbook2zola.ts` 的 `const uiStrings … = { … };` 里取键集。
-fn converter_ui_strings(text: &str) -> Result<BTreeSet<String>> {
-    let start = text
-        .find("const uiStrings")
-        .context("无法在 bin/gitbook2zola.ts 里找到 uiStrings 表")?;
-    let end = text[start..]
-        .find("};")
-        .map(|offset| start + offset)
-        .context("无法确定 bin/gitbook2zola.ts uiStrings 表的结束位置")?;
-    let block = &text[start..end];
-    let re = Regex::new(r"(?m)^\s*([A-Za-z_]\w*):").expect("静态正则必然有效");
-    let keys: BTreeSet<String> = re
-        .captures_iter(block)
-        .map(|caps| caps[1].to_string())
-        .collect();
-    if keys.is_empty() {
-        bail!("bin/gitbook2zola.ts uiStrings 表里没有解析出任何键");
-    }
-    Ok(keys)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -219,14 +172,6 @@ mod tests {
   "rss_only_key": "x",
 } -%}
 <span>{{ defaults }}</span>"#;
-
-    const TS: &str = r#"
-    const uiStrings: Record<string, string> = {
-      nav_menu_label: "Main Navigation",
-      rss_only_key: "x"
-    };
-    const pickBool = () => true;
-"#;
 
     const TOML_TEXT: &str = r#"[extra]
 site_title = "t"
@@ -254,13 +199,6 @@ rss_only_key = "x"
     }
 
     #[test]
-    fn converter_ui_strings_extracts_unquoted_keys() {
-        let keys = converter_ui_strings(TS).expect("可解析");
-        assert_eq!(keys.len(), 2);
-        assert!(keys.contains("nav_menu_label"));
-    }
-
-    #[test]
     fn table_keys_reads_nested_toml_extra() {
         let table = parse_toml(TOML_TEXT, "zola.toml").expect("合法 TOML");
         let keys = table_keys(&table, &["extra"], "zola.toml [extra]").expect("可取键");
@@ -279,13 +217,11 @@ rss_only_key = "x"
     #[test]
     fn parsing_failures_are_reported() {
         assert!(template_defaults("<span>nothing</span>").is_err());
-        assert!(converter_ui_strings("const other = 1;").is_err());
         assert!(parse_toml("not = = toml", "x.toml").is_err());
     }
 
     #[test]
-    fn optional_converter_source_is_skipped_when_absent() {
-        // 仓库里没有 bin/gitbook2zola.ts 时（P5 之后），判定必须退化为三处比对。
+    fn four_sources_in_sync_pass() {
         let temp = tempfile::tempdir().expect("tempdir");
         let repo = Repo::at(temp.path());
         std::fs::create_dir_all(repo.join("templates/components")).expect("mkdir");
@@ -293,8 +229,7 @@ rss_only_key = "x"
         std::fs::write(repo.join("zola.toml"), TOML_TEXT).expect("write");
         std::fs::write(repo.join("templates/components/i18n.html"), HTML).expect("write");
 
-        let code = run(&repo).expect("缺失可选来源不应报错");
-        assert_eq!(code, 0, "三处一致时退出码应为 0");
-        assert!(!repo.join("bin/gitbook2zola.ts").exists());
+        let code = run(&repo).expect("四处一致不应报错");
+        assert_eq!(code, 0, "四处键集一致时退出码应为 0");
     }
 }

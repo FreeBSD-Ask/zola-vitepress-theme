@@ -2,6 +2,7 @@
 
 ## 未发布
 
+- 文档与帮助文本纠偏：`AGENTS.md` 的转换器一节按现状改写（HTML 清洗、`LANGS.md`、`--book` 前缀与 Pagefind 均已实现，`--force` 只清理本命令生成的条目，多书示例命令修正）；`xtask check-ui-strings` 移除已随 `bin/*.ts` 删除的 `uiStrings` 可选来源；`gitbook2zola` 的 `--auto-clone`、`--book` 帮助文本与模块说明同实现一致；README 的多书命令去掉重复的 `--config`。
 - 顶栏桌面版式对齐 `book.bsdcn.org`：第一行采用 1440px 版心、288px Logo/站名区、39px 搜索框、粉色胶囊按钮与 37px 社交图标（Discord / GitHub / RSS），主题切换保留；第二行分类条改为通栏、首项从容器左缘 20px 起排，当前分类补 2px 下划线与夜间浅青绿高亮，下拉面板居中且限制在 314px 内并以 2px 间距排列。多书构建器支持 `docs.json` 可选 `subtitle`（最多 200 字符）并在分类下拉中渲染副标题。
 - 修复多书链接前缀的 slug 冲突：`@/` 链接、`nav_key` 与 TOC 的 `path`/`key` 只跳过当前书的 slug，不再把其他书 slug 同名的内部目录（如 `dragonflybsd/handbook/`）误判为已前缀而漏加；补回归测试。导航溢出引擎补齐 flex `gap`、`flex-grow` 子项按 `flex-basis` 计量与常驻控件外边距，避免窄桌面上的搜索框与按钮重叠。
 - 修复 `--preset` 回归：Rust 单书转换器此前只把预设当作兜底标题，导航、社交链接、编辑链接、`default_language`、`language_names`、图标与 feed 都没有写进生成的 `zola.toml`，线上主题演示站因此是 `<html lang="en">` 加英文界面文案。新增 `gitbook2zola-core::preset`（JSON 转 TOML、顶层键拆分、嵌套导航原样保留），预设值完整应用；演示站补 fixture 断言，Pages 工作流在转换后校验语言、导航与站点标题。

@@ -2,12 +2,14 @@
 
 //! Materialize a stock-Zola site from a resolved SUMMARY.
 //!
-//! P2b2a extends the minimal P2b1 site with the reference converter's URL
-//! compatibility rules: heading numbering plus explicit `{#id}` anchors,
-//! relative Markdown/asset link rewriting, `.gitbook/assets`/`public/` copying,
-//! and pages that SUMMARY.md does not list. HTML sanitizing, `LANGS`,
-//! multi-book slug prefixes, Pagefind and GitBook-only syntax stay out of
-//! scope.
+//! The site follows the reference converter's URL compatibility rules:
+//! heading numbering plus explicit `{#id}` anchors, relative Markdown/asset
+//! link rewriting, `.gitbook/assets`/`public/` copying, and pages that
+//! SUMMARY.md does not list. Raw HTML is sanitized unless `--html allow` is
+//! set, `book` adds the multi-book slug prefix, and `build.sh` plus
+//! `pagefind.yml` are written for the standalone Pagefind binary. `LANGS.md`
+//! sites are driven by the CLI, which passes a [`MultilingualBuild`] plan to
+//! [`materialize`].
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;

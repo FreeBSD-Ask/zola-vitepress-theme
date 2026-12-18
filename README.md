@@ -302,7 +302,7 @@ v1 与 1.x 导入器的**主要差异**（`key` 带 `.md`、`referenced` 资产�
 仓库里的 Rust 转换器就是现成实现：`gitbook2zola build --config docs.json` 读取文档清单，`--site-config` 提供站点级配置：
 
 ```sh
-cargo run --release --manifest-path tools/Cargo.toml -p gitbook2zola -- build --config \
+cargo run --release --manifest-path tools/Cargo.toml -p gitbook2zola -- build \
   --sources sources \
   --output demo \
   --base-url https://example.com/docs \
