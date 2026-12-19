@@ -203,6 +203,20 @@ impl From<HtmlModeArg> for HtmlMode {
     }
 }
 
+/// Validate `--base-url` for both the single-book and multi-book builders.
+/// Only `http://` or `https://` URLs without control characters or inner
+/// whitespace are accepted.
+fn checked_base_url(raw: &str) -> Result<&str, String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty()
+        || !(trimmed.starts_with("http://") || trimmed.starts_with("https://"))
+        || trimmed.chars().any(|c| c.is_control() || c.is_whitespace())
+    {
+        return Err(format!("--base-url 必须是 http:// 或 https:// URL：{raw}"));
+    }
+    Ok(trimmed)
+}
+
 fn main() {
     let cli = Cli::parse();
     let code = match run(cli) {
@@ -433,14 +447,10 @@ fn run_build(args: BuildArgs) -> Result<i32> {
             ));
         }
     }
-    let base_url = args.base_url.trim();
-    if base_url.is_empty() || !(base_url.starts_with("http://") || base_url.starts_with("https://"))
-    {
-        return usage(format!(
-            "--base-url 必须是 http:// 或 https:// URL：{}",
-            args.base_url
-        ));
-    }
+    let base_url = match checked_base_url(&args.base_url) {
+        Ok(value) => value,
+        Err(message) => return usage(message),
+    };
 
     let source = args.source.clone().expect("checked above");
     if !source.is_dir() {
@@ -953,7 +963,11 @@ fn run_multidoc(args: BuildArgs) -> Result<i32> {
         .unwrap_or_else(|| PathBuf::from("."));
     // The reference implementation strips one trailing slash so
     // `https://example.com/` and `https://example.com` build the same file.
-    let base_url = args.base_url.trim_end_matches('/').to_string();
+    let raw_base = match checked_base_url(&args.base_url) {
+        Ok(value) => value,
+        Err(message) => return usage(message),
+    };
+    let base_url = raw_base.trim_end_matches('/').to_string();
     if let Some(site_assets) = &args.site_assets {
         if !site_assets.is_dir() {
             return usage(format!(
@@ -975,6 +989,7 @@ fn run_multidoc(args: BuildArgs) -> Result<i32> {
         force: args.force,
         git_dates: !args.no_git,
         auto_clone: args.auto_clone,
+        html_mode: args.html.into(),
     };
 
     if args.jobs > 1 {

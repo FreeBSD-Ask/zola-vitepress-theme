@@ -101,14 +101,59 @@ fn hex_value(byte: u8) -> Option<u8> {
     }
 }
 
-/// `isUnsafeScheme`：先删掉 `U+0000..U+0020`，再判断危险协议前缀。
+/// `isUnsafeScheme`：先删掉 `U+0000..U+0020`，再按 allowlist 判断协议。
 ///
 /// 浏览器会忽略 URL 里的空白与控制字符，所以 `java\tscript:` 依然会执行；
-/// 只看原始属性前缀会漏报。
+/// 只看原始属性前缀会漏报。只允许明确的协议与无协议的站内路径/协议相对
+/// 路径：`http`、`https`、`mailto`、`tel`，以及书稿内容里常见的良性协议
+/// （`ftp`、`ftps`、`sftp`、`rsync`、`ssh`、`git`、`irc`、`ircs`、`news`、
+/// `nntp`、`magnet`、`xmpp`、`webcal`）。脚本执行、本地文件与未注册协议
+/// （`javascript:`、`vbscript:`、`data:`、`blob:`、`file:`、`intent:` 等）
+/// 一律视为不安全。
 pub fn is_unsafe_scheme(value: &str) -> bool {
     let cleaned: String = value.chars().filter(|c| (*c as u32) > 0x20).collect();
     let lower = cleaned.to_ascii_lowercase();
-    lower.starts_with("javascript:") || lower.starts_with("vbscript:") || lower.starts_with("file:")
+    if lower.starts_with("//")
+        || lower.starts_with('/')
+        || lower.starts_with('#')
+        || lower.starts_with('?')
+    {
+        return false;
+    }
+    let Some(colon) = lower.find(':') else {
+        return false;
+    };
+    let scheme = &lower[..colon];
+    let mut chars = scheme.chars();
+    let Some(first) = chars.next() else {
+        return false;
+    };
+    if !first.is_ascii_alphabetic()
+        || !chars.all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.'))
+    {
+        return false;
+    }
+    !matches!(
+        scheme,
+        "http"
+            | "https"
+            | "mailto"
+            | "tel"
+            | "ftp"
+            | "ftps"
+            | "sftp"
+            | "rsync"
+            | "ssh"
+            | "git"
+            | "svn"
+            | "irc"
+            | "ircs"
+            | "news"
+            | "nntp"
+            | "magnet"
+            | "xmpp"
+            | "webcal"
+    )
 }
 
 /// 是否是需要直接拒绝的绝对路径（镜像 Node 在 Windows 上的 `path.isAbsolute`）。
@@ -321,8 +366,22 @@ mod tests {
         assert!(is_unsafe_scheme("java\u{0}script:alert(1)"));
         assert!(is_unsafe_scheme("vbscript:x"));
         assert!(is_unsafe_scheme("file:///etc/passwd"));
+        assert!(is_unsafe_scheme("blob:https://example.com/x"));
+        assert!(is_unsafe_scheme("data:text/html,<script>x</script>"));
+        assert!(is_unsafe_scheme("intent://scan/#Intent;scheme=zxing;end"));
+        assert!(is_unsafe_scheme("custom-handler:x"));
         assert!(!is_unsafe_scheme("https://x/"));
+        assert!(!is_unsafe_scheme("http://x/"));
+        assert!(!is_unsafe_scheme("mailto:a@example.com"));
+        assert!(!is_unsafe_scheme("tel:+123"));
+        // Legacy content protocols are not script execution vectors and appear
+        // in the FreeBSD handbook mirror lists.
+        assert!(!is_unsafe_scheme("ftp://example.com/x"));
+        assert!(!is_unsafe_scheme("rsync://ftp.example.com/x"));
+        assert!(!is_unsafe_scheme("irc://irc.example.com/x"));
+        assert!(!is_unsafe_scheme("//cdn.example.com/x.js"));
         assert!(!is_unsafe_scheme("/js/x.js"));
+        assert!(!is_unsafe_scheme("guide/page:name.html"));
     }
 
     fn site() -> (tempfile::TempDir, SiteFs) {

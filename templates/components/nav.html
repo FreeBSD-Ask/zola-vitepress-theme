@@ -8,8 +8,11 @@
    scheme after removing them: "java\tscript:" still executes. #}
 {%- set probe = link | default(value="") | regex_replace(pattern="[\\s\\x00-\\x1f]+", rep="") -%}
 {%- if not link -%}
-{%- elif probe is matching(pat=`(?i)^(?:javascript|data|vbscript|file):`) -%}
-{%- elif link is matching(pat=`^[A-Za-z][A-Za-z0-9+.-]*:`) or link is starting_with(pat="//") -%}{{ link }}
+{%- elif probe is matching(pat=`(?i)^https?://`) or probe is matching(pat=`(?i)^(?:mailto|tel):`) -%}{{ link }}
+{%- elif probe is starting_with(pat="//") -%}{{ link }}
+{# Any other scheme (javascript:, data:, blob:, file:, etc.) is rejected by
+   the allowlist above instead of a growing blocklist. #}
+{%- elif probe is matching(pat=`^[A-Za-z][A-Za-z0-9+.-]*:`) -%}
 {%- elif link is starting_with(pat="@/") -%}
 {%- set parts = link | split(pat="#") -%}
 {%- set target = parts[0] | replace(from="@/", to="") -%}
@@ -39,13 +42,14 @@
 
 {# Social links. `icon` is either a name resolved through the precompiled
    Simple Icons collection (see sass/vendor/_simple-icons.scss for the
-   available names) or an `{ svg = "<svg …>…</svg>" }` object rendered as-is
-   inside a VPIcon. #}
-{% component nav.icon(social: map) %}{% if social.icon is string %}<span class="vpi-simple-icons-{{ social.icon }}"></span>{% elif social.icon is map %}<span class="VPIcon">{{ social.icon.svg | safe }}</span>{% endif %}{% endcomponent %}
+   available names) or an `{ svg = "<svg …>…</svg>" }` object. Only a plain
+   `<svg>` icon is rendered; scripts, event handlers, links, styles and other
+   active elements are rejected before the value reaches `| safe`. #}
+{% component nav.icon(social: map) %}{% if social.icon is string %}<span class="vpi-simple-icons-{{ social.icon }}"></span>{% elif social.icon is map %}{% set svg = social.icon.svg | default(value="") %}{% set svg_probe = svg | regex_replace(pattern="[\\s\\x00-\\x1f]+", rep="") %}{% set svg_lower = svg_probe | lower %}{% if svg_probe is starting_with(pat="<svg") and not (svg_lower is matching(pat=`<(?:script|foreignobject|iframe|object|embed|a|animate|set|image|style|use)`)) and not (svg_lower is matching(pat=`on[a-z]+=`)) and not (svg_lower is matching(pat=`(?:javascript|data|vbscript|file):`)) %}<span class="VPIcon">{{ svg | safe }}</span>{% endif %}{% endif %}{% endcomponent %}
 
 {# `extra_class` carries the variant classes used by the bar and the mobile
    screen, e.g. "VPNavSocialLinks VPNavBarSocialLinks". #}
-{% component nav.social_list(links: array, extra_class: string = "", cluster: bool = false, @config, @lang) %}<ul class="VPSocialLinks {{ extra_class }}"{% if cluster %} data-nav-cluster="socialLinks"{% endif %}>{% for social in links %}{% set href %}{{<nav.href link={social.link} />}}{% endset %}{% if href %}{% set external = social.link is matching(pat=`^[A-Za-z][A-Za-z0-9+.-]*:`) or social.link is starting_with(pat="//") %}<li><a class="VPSocialLink no-icon" href="{{ href | safe }}" aria-label="{% if social.label is defined %}{{ social.label }}{% elif social.icon is string %}{{ social.icon }}{% endif %}"{% if external %} target="_blank"{% endif %} rel="me noopener noreferrer">{{<nav.icon social={social} />}}</a></li>{% endif %}{% endfor %}</ul>{% endcomponent %}
+{% component nav.social_list(links: array, extra_class: string = "", cluster: bool = false, @config, @lang) %}<ul class="VPSocialLinks {{ extra_class }}"{% if cluster %} data-nav-cluster="socialLinks"{% endif %}>{% for social in links %}{% set href %}{{<nav.href link={social.link} />}}{% endset %}{% if href %}{% set external = social.link is matching(pat=`^[A-Za-z][A-Za-z0-9+.-]*:`) or social.link is starting_with(pat="//") %}<li><a class="VPSocialLink no-icon" href="{{ href }}" aria-label="{% if social.label is defined %}{{ social.label }}{% elif social.icon is string %}{{ social.icon }}{% endif %}"{% if external %} target="_blank"{% endif %} rel="me noopener noreferrer">{{<nav.icon social={social} />}}</a></li>{% endif %}{% endfor %}</ul>{% endcomponent %}
 
 {# Localised text of one nav item. Group titles and links share this. #}
 {% component nav.label(item, @config, @lang) -%}
@@ -97,7 +101,7 @@
 {%- elif place == "section" -%}<li class="VPMenuLink section-menu-item">
 {%- else -%}<li class="VPMenuLink"{% if place == "menu" %} data-overflow-index="{{ index }}"{% endif %}>
 {%- endif -%}
-<a class="VPLink link{% if external and not no_icon and place != 'section' %} vp-external-link-icon{% endif %}{% if place == 'bar' %} VPNavMenuLink VPNavBarMenuLink{% elif place == 'screen' %} VPNavMenuLink VPNavScreenMenuLink{% elif place == 'section' %} section-menu-link{% elif place == 'screen-sub' %} VPNavScreenMenuGroupLink{% endif %}{% if active %} active{% endif %}" href="{{ href | safe }}"{% if active %} aria-current="page"{% endif %}{% if item.target is defined and item.target %} target="{{ item.target }}"{% elif external %} target="_blank"{% endif %}{% if item.rel is defined and item.rel %} rel="{{ item.rel }}"{% elif external %} rel="noopener noreferrer"{% endif %}>{% if place == 'section' %}<span class="section-menu-title" dir="auto">{{ label }}</span>{% if item.subtitle is defined and item.subtitle %}<span class="section-menu-subtitle" dir="auto">{{ item.subtitle }}</span>{% endif %}{% else %}<span dir="auto">{{ label }}</span>{% endif %}</a></li>
+<a class="VPLink link{% if external and not no_icon and place != 'section' %} vp-external-link-icon{% endif %}{% if place == 'bar' %} VPNavMenuLink VPNavBarMenuLink{% elif place == 'screen' %} VPNavMenuLink VPNavScreenMenuLink{% elif place == 'section' %} section-menu-link{% elif place == 'screen-sub' %} VPNavScreenMenuGroupLink{% endif %}{% if active %} active{% endif %}" href="{{ href }}"{% if active %} aria-current="page"{% endif %}{% if item.target is defined and item.target %} target="{{ item.target }}"{% elif external %} target="_blank"{% endif %}{% if item.rel is defined and item.rel %} rel="{{ item.rel }}"{% elif external %} rel="noopener noreferrer"{% endif %}>{% if place == 'section' %}<span class="section-menu-title" dir="auto">{{ label }}</span>{% if item.subtitle is defined and item.subtitle %}<span class="section-menu-subtitle" dir="auto">{{ item.subtitle }}</span>{% endif %}{% else %}<span dir="auto">{{ label }}</span>{% endif %}</a></li>
 {%- endif -%}
 {% endcomponent %}
 

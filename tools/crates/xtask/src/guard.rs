@@ -268,18 +268,11 @@ fn check_build_script(repo: &Repo) -> Result<Item> {
     let mut item = Item::pass("生成站点纯净");
 
     // (路径, 起始标记, 结束标记)；`None` 表示整个文件就是脚本。
-    let candidates: [(&str, Option<&str>, Option<&str>); 3] = [
+    // `scripts/build-site.sh` 是唯一模板来源：转换器把它 include_str! 进
+    // 生成的 build.sh，聚合站与 librebsd 部署脚本也直接调用它。
+    let candidates: [(&str, Option<&str>, Option<&str>); 2] = [
+        ("scripts/build-site.sh", None, None),
         ("demo/build.sh", None, None),
-        (
-            "bin/lib/build-script.ts",
-            Some("GENERATED_BUILD_SH = `"),
-            Some("`;\n"),
-        ),
-        (
-            "tools/crates/gitbook2zola-core/src/multidoc/emit.rs",
-            Some("BUILD_SH: &str = \""),
-            Some("\";\n"),
-        ),
     ];
 
     let mut checked = 0usize;
@@ -325,10 +318,8 @@ fn check_build_script(repo: &Repo) -> Result<Item> {
     }
 
     if checked == 0 {
-        item.failures.push(
-            "没有找到任何 build.sh 模板（demo/build.sh、bin/lib/build-script.ts、emit.rs）"
-                .to_string(),
-        );
+        item.failures
+            .push("没有找到任何 build.sh 模板（scripts/build-site.sh、demo/build.sh）".to_string());
     }
     Ok(item)
 }
@@ -779,9 +770,9 @@ fn extract<'a>(text: &'a str, start: &str, end: &str) -> Option<&'a str> {
 /// `echo "…; the standard pagefind…"` 这种引号内的分号会被误当成新命令。
 /// 链式写法（`a && b`）由 [`BUILD_BANNED`] 的关键词兜底。
 fn shell_commands(script: &str) -> Vec<String> {
-    const SHELL_KEYWORDS: [&str; 20] = [
+    const SHELL_KEYWORDS: [&str; 21] = [
         "if", "then", "else", "elif", "fi", "for", "do", "done", "while", "case", "esac", "in",
-        "set", "cd", "echo", "exit", "cp", "mv", "rm", "command",
+        "set", "cd", "echo", "exit", "cp", "mv", "rm", "command", "shift",
     ];
     let mut commands = Vec::new();
     for line in script.lines() {

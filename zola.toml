@@ -62,6 +62,14 @@ custom_css = ""
 # RSS 自动发现地址；留空则使用 Zola 生成的 feed_filenames。
 feed_url = "https://docs.bsdcn.org/zola-vitepress-theme/feed.rss"
 
+# 布局 ----------------------------------------------------------------------
+# 桌面端左栏顶边："content" 跟随正文列顶边（参考站默认）；"nav" 紧贴顶栏下沿
+# 并占满剩余高度。
+sidebar_offset = "content"
+# 顶栏站名区宽度："column" 固定为侧栏列宽、超出省略（默认）；"content" 按站名
+# 内容展开、不截断。
+nav_title_fit = "column"
+
 # 导航 ----------------------------------------------------------------------
 nav = [
   { text = "简介", texts = { en = "Introduction" }, link = "@/_index.md" },
@@ -113,6 +121,7 @@ prev_text = "上一页"
 next_text = "下一页"
 copy_code_label = "复制"
 copied_label = "已复制"
+feature_link_text = "了解更多"
 toggle_section_label = "展开或收起本节"
 sidebar_nav_label = "侧栏导航"
 pager_label = "翻页"

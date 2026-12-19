@@ -54,16 +54,6 @@ jobs:
           sparse-checkout: static
           persist-credentials: false
 
-      - name: Install site icons
-        run: |
-          # 站点图标已从书稿仓库移到聚合站仓库统一维护；
-          # 转换器只识别书稿根目录的图标，这里先取回再转换。
-          # 先删掉书稿里的同名条目：git 可以提交符号链接，直接 cp 会顺着
-          # 目标链接写入运行器上的其他文件。
-          rm -rf -- book/logo.svg book/favicon.ico
-          cp -- site-assets/static/logo.svg book/logo.svg
-          cp -- site-assets/static/favicon.ico book/favicon.ico
-
       - name: Install Zola
         uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2.91.1
         with:
@@ -97,16 +87,15 @@ jobs:
         working-directory: tools
         run: |
           # The importer is a Rust binary; no Node, Bun or Python in this
-          # pipeline. `--no-critical-fonts` keeps the per-page inline font
-          # subset off until the Rust subsetter lands; the pages still preload
-          # the font subsets they need.
+          # pipeline. Site icons come from the aggregator repository through
+          # `--site-assets` instead of being copied into the book checkout.
           cargo run --release -p gitbook2zola -- build \
             --source "$GITHUB_WORKSPACE/book" \
             --output "$GITHUB_WORKSPACE/demo" \
             --base-url "$BASE_URL" \
             --preset "$GITHUB_WORKSPACE/presets/freebsd.json" \
             --theme-path "$GITHUB_WORKSPACE" \
-            --no-critical-fonts
+            --site-assets "$GITHUB_WORKSPACE/site-assets/static"
 
       - name: Verify the preset reached the site config
         working-directory: demo

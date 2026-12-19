@@ -12,6 +12,14 @@ set -euo pipefail
 
 cd "$(dirname "$0")/.."
 
+install_dir="${INSTALL_DIR:-$PWD/.local/bin}"
+case "$install_dir" in
+  /* | [A-Za-z]:[/\\]*) ;;
+  *) install_dir="$PWD/$install_dir" ;;
+esac
+mkdir -p "$install_dir"
+install_dir="$(CDPATH= cd -- "$install_dir" && pwd)"
+
 version="1.6.0"
 prefix="pagefind_extended-v${version}"
 
@@ -34,9 +42,6 @@ case "$(uname -s)" in
     exit 1
     ;;
 esac
-
-install_dir="$PWD/.local/bin"
-mkdir -p "$install_dir"
 
 # 命令存在且版本一致时直接返回，避免每次 CI 都重新下载。
 if command -v pagefind_extended >/dev/null 2>&1; then

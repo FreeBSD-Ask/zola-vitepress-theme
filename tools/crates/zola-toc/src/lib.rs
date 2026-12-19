@@ -82,12 +82,15 @@ impl TocDocument {
             }
         }
         for group in &self.groups {
-            if group.items.is_empty() {
+            if group.items.is_empty() && group.link.is_none() {
                 return Err(ValidationError::EmptyGroupItems {
                     title: group.title.clone(),
                 });
             }
             validate_titles(group.titles.as_ref())?;
+            if let Some(link) = &group.link {
+                validate_group_link(link)?;
+            }
             if let Some(keys) = &group.keys {
                 for key in keys {
                     validate_key(key)?;
@@ -160,6 +163,25 @@ fn validate_href(href: &str) -> Result<(), ValidationError> {
     }
 }
 
+fn validate_group_link(link: &str) -> Result<(), ValidationError> {
+    let Some(rest) = link.strip_prefix("@/") else {
+        return Err(ValidationError::InvalidPath(link.to_string()));
+    };
+    if link.contains("//")
+        || rest.contains('\\')
+        || rest.contains('#')
+        || rest.contains('?')
+        || !rest.ends_with(".md")
+        || rest.chars().any(char::is_whitespace)
+        || rest
+            .split('/')
+            .any(|part| part.is_empty() || part == "." || part == "..")
+    {
+        return Err(ValidationError::InvalidPath(link.to_string()));
+    }
+    Ok(())
+}
+
 fn validate_item(item: &TocItem) -> Result<(), ValidationError> {
     if item.title.is_empty() {
         return Err(ValidationError::EmptyItemTitle);
@@ -224,7 +246,16 @@ pub struct TocGroup {
     /// Union of every descendant key, for branch highlighting.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub keys: Option<Vec<String>>,
-    /// Sidebar entries in SUMMARY.md order. Must not be empty.
+    /// Whether this group is the SUMMARY `#` wrapper. The theme hides its
+    /// title row and renders `items` directly as top-level entries.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub root: Option<bool>,
+    /// Optional `@/…md` page path rendered as the group title link.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub link: Option<String>,
+    /// Sidebar entries in SUMMARY.md order. May be empty only when `link`
+    /// is set.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub items: Vec<TocItem>,
 }
 
@@ -275,7 +306,7 @@ pub enum ValidationError {
     InvalidHref(String),
     #[error("本地化标题不能为空")]
     EmptyLocalizedTitle,
-    #[error("分组「{title}」没有条目，v1 不允许空分组")]
+    #[error("分组「{title}」没有条目或 link，v1 不允许空分组")]
     EmptyGroupItems { title: String },
     #[error("条目标题不能为空")]
     EmptyItemTitle,
@@ -312,6 +343,8 @@ mod tests {
             titles: None,
             collapsed: None,
             keys: Some(vec!["_index.md".to_string()]),
+            root: Some(true),
+            link: None,
             items: vec![sample_item()],
         }])
     }
@@ -327,6 +360,36 @@ mod tests {
         assert!(json.ends_with("}\n"));
         assert!(json.contains("\"path\": \"@/_index.md\""));
         assert!(json.contains("\"key\": \"_index.md\""));
+        assert!(json.contains("\"root\": true"));
+    }
+
+    #[test]
+    fn accepts_link_only_group_and_omits_empty_items() {
+        let mut doc = sample_doc();
+        doc.groups[0].items.clear();
+        doc.groups[0].link = Some("@/book/_index.md".to_string());
+        doc.validate().expect("link-only group is valid");
+        let json = doc.to_json_pretty().expect("serialize");
+        assert!(json.contains("\"link\": \"@/book/_index.md\""));
+        assert!(!json.contains("\"items\""));
+    }
+
+    #[test]
+    fn rejects_invalid_group_link() {
+        for bad in [
+            "https://example.com",
+            "@/../secret.md",
+            "@/book/page",
+            "@/book//page.md",
+            "@/book/a b.md",
+        ] {
+            let mut doc = sample_doc();
+            doc.groups[0].link = Some(bad.to_string());
+            assert_eq!(
+                doc.validate(),
+                Err(ValidationError::InvalidPath(bad.to_string()))
+            );
+        }
     }
 
     #[test]
@@ -372,6 +435,8 @@ mod tests {
             titles: None,
             collapsed: None,
             keys: None,
+            root: None,
+            link: None,
             items: Vec::new(),
         }]);
         assert_eq!(

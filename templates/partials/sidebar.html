@@ -19,7 +19,7 @@
   <div class="curtain"></div>
   {% if sidebar_logo_light or sidebar_logo_dark or sidebar_show_title %}
   <div class="VPSidebarHeader">
-    <a class="title" href="{{ sidebar_logo_href | trim | safe }}">
+    <a class="title" href="{{ sidebar_logo_href | trim }}">
       {% if sidebar_logo_light and sidebar_logo_dark %}
       <img class="logo light" src="{{ get_url(path=sidebar_logo_light, cachebust=true) }}" width="32" height="32" alt="{{ sidebar_logo_alt }}">
       <img class="logo dark" src="{{ get_url(path=sidebar_logo_dark, cachebust=true) }}" width="32" height="32" alt="{{ sidebar_logo_alt }}">

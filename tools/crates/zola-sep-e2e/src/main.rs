@@ -297,10 +297,36 @@ fn handle_connection(mut stream: TcpStream, site: &Path) {
     while reader.read_line(&mut line).is_ok() && line != "\r\n" && line != "\n" {
         line.clear();
     }
-    let decoded = url_decode(&path);
-    let mut target = site.join(decoded.trim_start_matches('/'));
+    // Drop the query string, decode the path, then map it segment by segment
+    // so `..`, backslashes and NUL can never leave the site directory. A
+    // canonical containment check rejects symlinks pointing outside as well.
+    let path_only = path.split(['?', '#']).next().unwrap_or("/");
+    let decoded = url_decode(path_only);
+    let mut target = site.to_path_buf();
+    let mut unsafe_path = false;
+    for part in decoded.trim_start_matches('/').split('/') {
+        if part.is_empty() || part == "." {
+            continue;
+        }
+        if part == ".." || part.contains('\\') || part.contains('\0') {
+            unsafe_path = true;
+            break;
+        }
+        target.push(part);
+    }
+    if unsafe_path {
+        let _ = write_response(&mut stream, 400, "text/plain", b"bad path");
+        return;
+    }
     if decoded.ends_with('/') {
         target = target.join("index.html");
+    }
+    let inside_site = match (std::fs::canonicalize(site), std::fs::canonicalize(&target)) {
+        (Ok(site_real), Ok(real)) => real.starts_with(&site_real),
+        _ => false,
+    };
+    if !inside_site {
+        target = site.join("404.html");
     }
     if !target.exists() {
         target = site.join("404.html");
@@ -363,7 +389,7 @@ fn url_decode(input: &str) -> String {
     let mut out = Vec::with_capacity(bytes.len());
     let mut index = 0;
     while index < bytes.len() {
-        if bytes[index] == b'%' && index + 2 < bytes.len() {
+        if bytes[index] == b'%' && index + 3 <= bytes.len() {
             let hex = &input[index + 1..index + 3];
             if let Ok(byte) = u8::from_str_radix(hex, 16) {
                 out.push(byte);

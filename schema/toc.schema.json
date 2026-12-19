@@ -63,7 +63,7 @@
     },
     "group": {
       "type": "object",
-      "description": "侧栏分组，对应 SUMMARY.md 里的 ## 分节（或 # 标题）。渲染为顶层的 group 容器，标题是纯文本而不是链接，可折叠。",
+      "description": "侧栏分组，对应 SUMMARY.md 里的 ## 分节（或 # 标题）。渲染为顶层的 group 容器，默认不可折叠或仅带折叠按钮；带 link 时标题是链接入口，root 为 true 时主题隐藏标题行并把 items 直接作为顶层目录渲染。",
       "properties": {
         "title": {
           "type": "string",
@@ -82,17 +82,36 @@
           "$ref": "#/$defs/keys",
           "description": "分组内全部条目（含所有层级）的 key 并集，供模板判断当前页是否位于该分组。"
         },
+        "root": {
+          "type": "boolean",
+          "default": false,
+          "description": "是否为 GitBook SUMMARY 一级标题（#）生成的包装组。为 true 时主题隐藏该分组的标题行并把 items 直接渲染为顶层目录；普通 ## 分组不要设置。"
+        },
+        "link": {
+          "type": "string",
+          "pattern": "^(?!.*//)@/(?!\\.\\.?(?:/|$))(?!.*/\\.\\.?(?:/|$))[^#?\\s\\\\]+\\.md$",
+          "description": "分组标题指向的站内页面路径（@/ 开头的内容根相对路径并带 .md 后缀，例如 @/book/_index.md），由主题按当前语言解析并作为标题链接渲染。多书聚合首页用它把书名分组本身作为入口。设置 link 时 items 可以省略；没有 link 时 items 必须非空。"
+        },
         "items": {
           "type": "array",
           "minItems": 1,
           "items": {
             "$ref": "#/$defs/item"
           },
-          "description": "分组内的条目，顺序即 SUMMARY.md 中的出现顺序。空分组没有意义，必须至少有一个条目。"
+          "description": "分组内的条目，顺序即 SUMMARY.md 中的出现顺序。出现时必须至少有一个条目。"
         }
       },
-      "required": [
-        "items"
+      "anyOf": [
+        {
+          "required": [
+            "items"
+          ]
+        },
+        {
+          "required": [
+            "link"
+          ]
+        }
       ],
       "additionalProperties": false
     },

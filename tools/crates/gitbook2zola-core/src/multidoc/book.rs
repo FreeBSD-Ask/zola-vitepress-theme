@@ -153,6 +153,8 @@ impl TocNode {
 pub struct TocGroup {
     pub title: String,
     pub items: Vec<TocNode>,
+    /// The SUMMARY `#` wrapper group: the theme hides its title row.
+    pub root: bool,
 }
 
 impl TocGroup {
@@ -165,7 +167,7 @@ impl TocGroup {
     }
 
     fn to_json(&self) -> Json {
-        Json::object(vec![
+        let mut entries = vec![
             ("title", Json::string(&self.title)),
             (
                 "items",
@@ -175,7 +177,11 @@ impl TocGroup {
                 "keys",
                 Json::Array(self.keys().into_iter().map(Json::String).collect()),
             ),
-        ])
+        ];
+        if self.root {
+            entries.push(("root", Json::Bool(true)));
+        }
+        Json::object(entries)
     }
 }
 
@@ -246,10 +252,14 @@ pub fn scan_book(
     let mut listed_sources: BTreeSet<String> = BTreeSet::new();
     let mut ordered: Vec<PageRecord> = Vec::new();
     let mut groups: Vec<TocGroup> = Vec::new();
+    let mut first_level: Option<u8> = None;
 
     for (group_index, raw_group) in raw.groups.iter().enumerate() {
         if raw_group.title.is_empty() && raw_group.items.is_empty() {
             continue;
+        }
+        if first_level.is_none() {
+            first_level = Some(raw_group.level);
         }
         let items = build_nodes(
             &raw_group.items,
@@ -265,6 +275,7 @@ pub fn scan_book(
         groups.push(TocGroup {
             title: raw_group.title.clone(),
             items,
+            root: false,
         });
     }
 
@@ -327,12 +338,19 @@ pub fn scan_book(
         preset_site_title.to_string()
     };
 
+    let mut groups = nest_toc_roots(groups);
+    // The SUMMARY `#` heading is the root wrapper: hide its title row in the
+    // theme instead of matching locale-specific wrapper titles in templates.
+    if groups.len() == 1 && first_level == Some(1) {
+        groups[0].root = true;
+    }
+
     Ok(BookModel {
         listed,
         unlisted,
         ordered,
         dir_titles,
-        groups: nest_toc_roots(groups),
+        groups,
         section_dirs,
         root_title,
     })
@@ -465,6 +483,7 @@ pub fn nest_toc_roots(groups: Vec<TocGroup>) -> Vec<TocGroup> {
     vec![TocGroup {
         title: head.title,
         items,
+        root: head.root,
     }]
 }
 
@@ -529,9 +548,25 @@ fn walk_markdown_dir(root: &Path, relative: &str, out: &mut Vec<String>) -> Resu
 fn first_heading(root: &Path, source_rel: &str) -> String {
     static RE: OnceLock<Regex> = OnceLock::new();
     let regex = RE.get_or_init(|| Regex::new(r"(?m)^#\s+(.+?)\s*$").expect("first heading"));
-    let Ok(text) =
-        fs::read_to_string(root.join(source_rel.replace('/', std::path::MAIN_SEPARATOR_STR)))
-    else {
+    let path = root.join(source_rel.replace('/', std::path::MAIN_SEPARATOR_STR));
+    // Do not follow symlinks or leave the canonical book root: a linked
+    // README could otherwise pull a host file's heading into the site.
+    let Ok(metadata) = fs::symlink_metadata(&path) else {
+        return String::new();
+    };
+    if metadata.file_type().is_symlink() {
+        return String::new();
+    }
+    let Ok(root_real) = fs::canonicalize(root) else {
+        return String::new();
+    };
+    let Ok(real) = fs::canonicalize(&path) else {
+        return String::new();
+    };
+    if !real.starts_with(&root_real) {
+        return String::new();
+    }
+    let Ok(text) = fs::read_to_string(&real) else {
         return String::new();
     };
     let text = text.strip_prefix('\u{feff}').unwrap_or(&text);

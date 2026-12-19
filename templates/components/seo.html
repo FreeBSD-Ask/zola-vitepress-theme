@@ -18,6 +18,10 @@
 {%- if not seo_locale -%}{%- set seo_locale = lang | replace(from="-", to="_") -%}{%- endif -%}
 {%- set seo_image = config.extra.og_image | default(value="") -%}
 {%- if page and page.extra is defined and page.extra.og_image is defined -%}{%- set seo_image = page.extra.og_image -%}{%- endif -%}
+{%- if seo_image -%}
+{%- set seo_image_probe = seo_image | regex_replace(pattern="[\\s\\x00-\\x1f]+", rep="") -%}
+{%- if seo_image_probe is matching(pat=`^[A-Za-z][A-Za-z0-9+.-]*:`) and not (seo_image_probe is matching(pat=`(?i)^https?://`)) -%}{%- set seo_image = "" -%}{%- endif -%}
+{%- endif -%}
 <meta property="og:title" content="{{ seo_title }}">
 {%- if seo_description %}
 <meta property="og:description" content="{{ seo_description }}">
@@ -31,7 +35,7 @@
 <meta name="twitter:description" content="{{ seo_description }}">
 {%- endif %}
 {%- if seo_image %}
-{%- if seo_image is starting_with(pat="http") or seo_image is starting_with(pat="//") -%}
+{%- if seo_image is starting_with(pat="//") or seo_image is matching(pat=`(?i)^https?://`) -%}
 {%- set seo_image_url = seo_image -%}
 {%- else -%}
 {%- set seo_image_url = get_url(path=seo_image, cachebust=true) -%}

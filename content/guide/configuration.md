@@ -13,19 +13,23 @@ edit_path = "guide/configuration.md"
 
 演示站的 `zola.toml` 列出了全部选项；下表按用途说明。未写出的键使用 `theme.toml` 中的同名默认值。
 
+多文档站点由 `gitbook2zola build --config` 生成，项目配置（如聚合站点的 `site.toml`）与主题配置分离：站点身份和构建输入（`title`、`description`、`default_language`、`analytics_google`、`nav_extra`、`social_links`、`[footer]`、首页 Markdown 等）写在顶层，主题选项的覆盖写在 `[extra]` 表中（包括 `pagefind`、`logo`、`favicon`、站点自己的 `not_found` 与“最后更新于”的日期格式选项）。未在项目配置中写出的主题选项不会进入生成的 `zola.toml`，由 Zola 沿用主题 `theme.toml` 的默认值。
+
 ## 品牌、导航与布局
 
 | 选项 | 类型 | 默认值 | 说明 |
 | ---- | ---- | ------ | ---- |
 | `site_title` | 字符串 | 站点标题 | 导航栏左侧显示的名称 |
 | `logo` | 字符串 | 空 | 相对 `static/` 的 Logo 路径 |
-| `logo_width` | 整数 | `24` | Logo 宽度（像素） |
-| `logo_height` | 整数 | `24` | Logo 高度（像素） |
-| `favicon` | 字符串 | `favicon.ico` | 站点图标路径 |
+| `logo_width` | 整数 | `32` | Logo 宽度（像素） |
+| `logo_height` | 整数 | `32` | Logo 高度（像素） |
+| `favicon` | 字符串 | `logo.svg` | 站点图标路径 |
 | `og_image` | 字符串 | 空 | 社交预览图（`static/` 路径或绝对 URL） |
 | `og_locale` | 字符串 | 空 | Open Graph locale，如 `zh_CN`；空则用语言代码 |
 | `custom_css` | 字符串 | 空 | 相对于 `static/` 的站点样式表，在 `main.css` 之后加载 |
 | `feed_url` | 字符串 | 空 | 默认语言 RSS 自动发现地址（如 `/feed.rss` 别名）；其他语言使用 Zola 生成的 feed |
+| `sidebar_offset` | 字符串 | `content` | 桌面端左栏顶边：`content` 跟随正文列顶边；`nav` 紧贴顶栏下沿并占满剩余高度 |
+| `nav_title_fit` | 字符串 | `column` | 顶栏站名区宽度：`column` 固定为侧栏列宽、超出省略；`content` 按站名内容展开、不截断 |
 | `nav` | 数组 | `[]` | 顶部导航，元素为 `{ text, texts, link }` |
 | `social_links` | 数组 | `[]` | 右上角社交链接，元素为 `{ icon, link, label }` |
 | `outline_level` | 字符串/数字/数组 | `deep` | 页内目录层级：`deep`、单层或 `[min, max]` |
@@ -69,6 +73,7 @@ edit_path = "guide/configuration.md"
 | `next_text` | `下一页` |
 | `copy_code_label` | `复制` |
 | `copied_label` | `已复制` |
+| `feature_link_text` | `了解更多` |
 | `toggle_section_label` | `展开或收起本节` |
 | `sidebar_nav_label` | `侧栏导航` |
 | `pager_label` | `翻页` |
@@ -80,9 +85,9 @@ edit_path = "guide/configuration.md"
 - `nav` 条目支持 `text`/`link`/`texts`，也支持 `items`（下拉分组）、`activeMatch`（相对当前路径的正则）、`target`、`rel` 与 `noIcon`。下拉在桌面端是浮层，移动端是手风琴，空间不足时整组收进 `⋯` 菜单。
 - `section_nav` 是顶栏第二行的图书分类导航。每项写 `title`、`activeMatch`（匹配当前路径的正则）与 `items`（书目，含 `text`、`link`、可选 `activeMatch` 与 `subtitle`）；只有一本书的分类可再写顶层 `link`，渲染为直接链接，其余分类点击展开书目。该数组非空时，`<html>` 会带 `has-section-nav` 类，顶栏总高度从 64px 变为 64 + 45 = 109px，第一行的高度变量 `--vp-nav-bar-height` 保持不变。多书构建器会根据 `docs.json` 的 `group` 自动生成这份配置。
 - `outline_level` 支持 `deep`、单个数字、`[min, max]` 与 `false`（完全隐藏右侧大纲与移动端大纲按钮）。
-- `toc.json` 的分组与条目支持 `collapsed: true` 初始折叠；当前页所在的分组会自动展开。
+- `toc.json` 的分组与条目支持 `collapsed: true` 初始折叠；当前页所在的分组会自动展开。分组还支持 `root: true`（GitBook SUMMARY 一级标题包装组，主题隐藏其标题行）与 `link`（把分组标题本身渲染为站内页面入口；设置后可省略 `items`）；转换器生成的数据会显式写出这些字段，主题不再按标题文字判断。
 - Logo 使用 `logo`、`logo_dark`、`logo_alt`、`logo_link`、`logo_width`、`logo_height`；`show_site_title = false` 隐藏标题文字。这些是独立键而不是嵌套表，因为 Zola 拒绝把字符串主题默认值与布尔/表覆盖合并。
-- 首页布局：根 section 的 front matter `[extra] layout = "home"`（或定义 `[extra.hero]`）启用 hero 与特性网格。`hero` 支持 `name`、`text`、`tagline`、`image`、`imageAlt`、`actions`（`text`/`link`/`theme`/`target`/`rel`），`features` 支持 `title`、`details`、`icon`、`link`、`linkText`。
+- 首页布局：根 section 的 front matter `[extra] layout = "home"`（或定义 `[extra.hero]`）启用 hero 与特性网格。`hero` 支持 `name`、`text`、`tagline`、`image`、`imageAlt`、`actions`（`text`/`link`/`theme`/`target`/`rel`），`features` 支持 `title`、`details`、`icon`、`link`、`linkText`（未写 `linkText` 时取 i18n 键 `feature_link_text`）。
 - 内容启用 Tera 时（`skip_content_templating` 不排除该页面）可用 Badge：`{{<badge text="新" type="tip" />}}`，类型为 `tip`、`info`、`warning`、`danger`。
 
 ## 页脚与 404
@@ -90,17 +95,17 @@ edit_path = "guide/configuration.md"
 | 选项 | 类型 | 默认值 | 说明 |
 | ---- | ---- | ------ | ---- |
 | `edit_link_pattern` | 字符串 | 空 | 编辑链接模板，`:path` 会替换为页面路径 |
-| `last_updated_date_style` | 字符串 | `full` | “最后更新于”的 Intl `dateStyle`（`full/long/medium/short/none`） |
+| `last_updated_date_style` | 字符串 | `full` | “最后更新于”的 Intl `dateStyle`（`full/long/medium/short/none`），或 `relative` 显示相对时间 |
 | `last_updated_time_style` | 字符串 | `full` | “最后更新于”的 Intl `timeStyle`（`none` 只显示日期） |
 | `last_updated_locale` | 字符串 | 空 | 强制时间戳语言；留空使用浏览器语言 |
 | `footer.message` | 字符串 | 空 | 站点页脚说明；首页与文档页（含带侧栏的页面）都渲染，404 不显示 |
 | `footer.copyright` | 字符串 | 空 | 站点页脚版权行 |
 | `not_found.code` | 字符串 | `404 - 页面未找到` | 404 页面顶部代码 |
 | `not_found.title` | 字符串 | `页面未找到` | 404 页面标题 |
-| `not_found.quote` | 字符串 | 见演示站 | 404 页面引文 |
+| `not_found.quote` | 字符串 | 空 | 404 页面引文；站点可在自己的配置里写入口吻文案 |
 | `not_found.link_text` | 字符串 | `返回首页` | 404 页面返回链接文字 |
 | `not_found.link` | 字符串 | 空 | 返回链接地址；空则指向站点首页 |
-| `not_found.link_label` | 字符串 | `go to home` | 返回链接的 `aria-label` |
+| `not_found.link_label` | 字符串 | `返回首页` | 返回链接的 `aria-label` |
 
 ## 功能与统计
 

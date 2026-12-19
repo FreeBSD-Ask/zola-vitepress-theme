@@ -127,8 +127,8 @@ b {
 //
 // 浅色复刻 book.bsdcn.org 的 `theme-gradient`：背景从右上（tint-4）沿左下
 // 方向渐变到 60% 处的 tint-1，`fixed` 让页面滚动时渐变本身不动。顶栏沿用
-// 同一渐变并叠 16px 模糊，得到半透明的毛玻璃效果。
-// 夜间按用户要求不做渐变，整页与顶栏都是纯黑（见下方 `.dark` 覆盖）。
+// 同一渐变并叠 16px 模糊；渐变使用 fixed 定位，顶栏与页面正文从同一套
+// 视口坐标取色，接缝处不产生色差。
 :root {
   --site-bg-from: #f6f2ec;
   --site-bg-to: #ffffff;
@@ -176,8 +176,10 @@ b {
 }
 
 .dark {
-  // 夜间纯黑，不用青绿渐变；页面与顶栏都取这个值。
-  --site-bg: #000000;
+  // 夜间同样保留 book.bsdcn.org 的青绿到深黑渐变，顶栏与正文共用。
+  --site-bg-from: #162127;
+  --site-bg-to: #000407;
+  --site-bg: #000407;
   --site-nav-pill-bg: #a8e6cf;
   --site-nav-pill-bg-hover: #639f89;
   --site-nav-pill-fg: #1d1d1d;
@@ -201,24 +203,22 @@ body {
 }
 
 .VPNavBar::before {
-  // book.bsdcn.org 的顶栏是 88% 白底 + 16px 背景模糊，底部再压一条
-  // 1px、8% 文字色的细线；不再沿用页面渐变，否则滚动时顶栏与正文的
-  // 分层不明显。
-  background-image: none;
+  // book.bsdcn.org 的顶栏与页面共用同一条 fixed 渐变，叠 16px 背景模糊，
+  // 底部再压一条 1px、8% 文字色的细线；渐变坐标与正文一致，因此滚动时
+  // 顶栏与下方背景不会出现色块或断层。
   background-color: rgb(255 255 255 / 0.88);
+  background-image: linear-gradient(
+    to bottom left in oklab,
+    var(--site-bg-from) 0px,
+    var(--site-bg-to) 60%
+  );
+  background-attachment: fixed;
   -webkit-backdrop-filter: blur(16px);
   backdrop-filter: blur(16px);
   box-shadow: 0 1px 0 rgb(31 29 26 / 0.08);
 }
 
-// 夜间纯黑：页面背景不再套渐变；顶栏改成半透明深色，滚动时正文不会从
-// 顶栏底下透出来。
-.dark body {
-  background-image: none;
-}
-
 .dark .VPNavBar::before {
-  background-image: none;
   background-color: rgb(0 4 7 / 0.88);
   box-shadow: 0 1px 0 rgb(254 255 255 / 0.08);
 }
@@ -567,6 +567,30 @@ html:not(.dark) .blog-search > .nav-search-btn-wait:hover {
 
   .VPNavBarTitle > .title > span {
     font-weight: 600;
+  }
+
+  // nav_title_fit = "content"：标题区按站名内容宽度展开，不在固定的
+  // 288px 列内截断；空间不足时仍可收缩并由 span 的省略号收尾。
+  html[data-nav-title-fit="content"] .VPNavBar > .wrapper > .container > .title,
+  html[data-nav-title-fit="content"] .VPNavBar.has-sidebar > .wrapper > .container > .title {
+    flex: 0 1 auto;
+    width: auto;
+    min-width: 0;
+    max-width: none !important;
+  }
+
+  html[data-nav-title-fit="content"] .VPNavBarTitle,
+  html[data-nav-title-fit="content"] .VPNavBarTitle.has-sidebar {
+    width: auto;
+    max-width: none !important;
+  }
+
+  html[data-nav-title-fit="content"] .VPNavBarTitle > .title {
+    width: auto;
+  }
+
+  html[data-nav-title-fit="content"] .VPNavBarTitle > .title > span {
+    white-space: nowrap;
   }
 
   .VPNavBarTitle > .title > .logo {

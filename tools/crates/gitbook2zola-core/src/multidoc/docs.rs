@@ -132,6 +132,12 @@ pub fn parse_docs(text: &str, label: &str) -> Result<Vec<DocSpec>, DocsError> {
         let slug = string("slug");
         let dir = string("dir");
         let title = string("title");
+        if title.chars().any(is_control) {
+            return Err(invalid(
+                label,
+                &format!("docs[{index}].title must not contain control characters"),
+            ));
+        }
         let repo = string("repo");
 
         if seen.contains(&slug) {

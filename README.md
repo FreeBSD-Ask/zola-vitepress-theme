@@ -180,7 +180,13 @@ jobs:
 | 输出目录 | `public` |
 | 环境 | 预装 Zola 0.23.6 与 Pagefind 1.6.0，或先执行安装脚本 |
 
-若平台镜像自带旧版 Zola，请像聚合站那样在构建脚本里下载固定版本并校验 `zola --version`，不要依赖镜像预装的 `zola`。完整示例见 [FreeBSD-Ask.github.io](https://github.com/FreeBSD-Ask/FreeBSD-Ask.github.io) 的 `bin/install-zola.sh`、`bin/install-pagefind.sh` 与 `bin/vercel-build.sh`。
+若平台镜像自带旧版 Zola，请用本仓库的 `scripts/install-zola.sh` 下载固定版本并校验 `zola --version`，不要依赖镜像预装的 `zola`。本仓库的 `scripts/` 提供可复用的部署脚本，`INSTALL_DIR` 环境变量可指定安装到哪个 `.local/bin`：
+
+- `scripts/install-zola.sh`：Linux x86_64 的 Zola 0.23.6 musl 二进制，校验 SHA-256 后安装为 `zola`。
+- `scripts/install-pagefind.sh`：按平台安装 Pagefind 1.6.0 扩展版并校验 SHA-256，同时提供 `pagefind` 兼容链接。
+- `scripts/build-site.sh`：`zola build` → 复制 `feed.rss` 别名 → 优先用 `pagefind_extended` 建索引；带站点目录参数时可从仓库其他目录调用。`gitbook2zola` 与 `dbtool` 生成的 `build.sh` 都是它的逐字副本。
+
+[FreeBSD-Ask.github.io](https://github.com/FreeBSD-Ask/FreeBSD-Ask.github.io) 的 `vercel.json` 即通过这三个脚本构建 `demo/`，不再维护站点自写脚本。
 
 部署到子路径（例如 `https://example.com/docs/`）时，把 `--base-url` 设成完整前缀即可，页面内所有资源与 `@/` 链接都会跟着走。
 
@@ -193,6 +199,7 @@ jobs:
 | `sass/` | 主题样式；`sass/vendor/` 是上游默认主题样式表的副本（注释已中性化） |
 | `static/fonts/` | Inter、Inter Core、霞鹜文楷屏幕阅读版与等宽版字体子集 |
 | `static/js/` | 主题交互、Pagefind 搜索、medium-zoom 与 MathJax |
+| `scripts/` | 统一的构建与工具安装脚本：`build-site.sh`、`install-zola.sh`、`install-pagefind.sh`、`install-rumdl.sh` |
 | `tools/crates/gitbook2zola` | GitBook → Zola 内容转换器（单书；`--config` 为多书聚合） |
 | `tools/crates/gitbook2zola-core` | 转换核心：SUMMARY 解析、多书合并、链接与资源改写、旧书稿修复 |
 | `tools/crates/xtask` | 资源生成与校验：vendor CSS、字体、图标、文案键集、`guard`、`coverage-gate`、演示站构建 |
@@ -227,7 +234,7 @@ Pagefind 按 `<html lang>` 分别建索引，浏览器端只搜索当前语言�
 
 窄屏（≤560px）下搜索结果面板铺满视口，遮罩不可见：点击输入框、按钮与结果项以外的空白处都会关闭面板，拖动结果列表不会误触；桌面端仍是点击对话框外的遮罩关闭。
 
-站点若由 `gitbook2zola` 生成，会自带 `build.sh`，运行 `sh build.sh` 即可完成这两步，并把 `public/feed.xml` 复制为 `/feed.rss`（Zola 的模板加载器只接受 `html/xml/md/txt/json/ics` 扩展名，`feed.rss` 只能由构建步骤发布到历史地址）。
+站点若由 `gitbook2zola` 或 `dbtool` 生成，会自带一份 `build.sh`（`scripts/build-site.sh` 的逐字副本），运行 `sh build.sh` 即可完成这两步，并把 `public/feed.xml` 复制为 `/feed.rss`（Zola 的模板加载器只接受 `html/xml/md/txt/json/ics` 扩展名，`feed.rss` 只能由构建步骤发布到历史地址）。
 
 ## 多语言
 
@@ -308,14 +315,16 @@ cargo run --release --manifest-path tools/Cargo.toml -p gitbook2zola -- build \
   --base-url https://example.com/docs \
   --theme-path . \
   --config docs.json \
-  --site-config theme.toml
+  --site-config site.toml
 ```
 
-`docs.json` 是文档数组，每项写 `slug`、`dir`（`--sources` 下的目录名）、`title`、`repo`，可选 `branch`（编辑链接指向的分支，缺省为 `main`）、`assets`（`all` 或 `referenced`）、`group` 与 `subtitle`（副标题）。`theme.toml` 保存部署方自己的站点信息：`title`、`description`、`site_title`、`default_language`、`logo`/`logo_width`/`logo_height`/`favicon`、`analytics_google` 与 `analytics_google_loader`、`nav_docs_title`、`nav_extra`、`social_links`、`[footer]`，以及可选的首页 Markdown。主题仓库不内置任何站点值；不传 `--site-config` 时只生成通用占位内容。脚本会分别转换、合并 `content/` 与 `static/`、重写 `@/` 链接、生成每本书的 `toc.doc.<slug>.json`，并把旧书稿里的 GitBook 锚点映射到转换器生成的标题 ID；随后 `sh build.sh` 执行 Zola 构建与 Pagefind 全站索引。
+`docs.json` 是文档数组，每项写 `slug`、`dir`（`--sources` 下的目录名）、`title`、`repo`，可选 `branch`（编辑链接指向的分支，缺省为 `main`）、`assets`（`all` 或 `referenced`）、`group` 与 `subtitle`（副标题）。
+
+`site.toml` 是**项目配置文件**，只保存部署方自己的值，与主题仓库里的**主题配置文件** `theme.toml` 分离。顶层写站点身份与构建输入：`title`、`description`、`default_language`、`analytics_google` 与 `analytics_google_loader`、`nav_docs_title`、`nav_extra`、`social_links`、`[footer]`，以及可选的首页 Markdown。主题选项的覆盖写在 `[extra]` 表中，例如 `site_title`、`logo`、`logo_width`、`logo_height`、`favicon`、`favicon_version`、`og_image`、`og_locale`、`custom_css`、`feed_url`、`sidebar_offset`、`nav_title_fit`、`outline_level`、`pagefind`、`math`、`lightbox`、`copy_code`、`integrity`、站点自己的 404 文案 `not_found`，以及“最后更新于”的日期格式选项 `last_updated_date_style`、`last_updated_time_style` 与 `last_updated_locale`。未写出的主题选项不会写进生成的 `zola.toml`，由 Zola 递归合并主题 `theme.toml` 的默认值；旧版把主题选项直接写在顶层的平铺布局仍然兼容，同一键同时出现时 `[extra]` 优先。主题仓库不内置任何站点值；不传 `--site-config` 时只生成通用占位内容。脚本会分别转换、合并 `content/` 与 `static/`、重写 `@/` 链接、生成每本书的 `toc.doc.<slug>.json`，并把旧书稿里的 GitBook 锚点映射到转换器生成的标题 ID；随后 `sh build.sh` 执行 Zola 构建与 Pagefind 全站索引。
 
 文档较多时，给 `docs.json` 里的文档加上 `group`（至多 40 个字符），顶栏下方就会出现第二行分类导航，例如聚合站点的“FreeBSD 从入门到跑路 / 期刊 / 官方文档 / 文章与书籍”。分类按 `group` 在清单中首次出现的顺序排列，没有写 `group` 的文档归入以 `nav_docs_title` 命名的分类，书目不会丢失；只含一个文档的分类直接链接到该文档，其余分类点击后展开书目。只要有文档写了 `group`，顶栏第一行就不再输出“文档”菜单，`nav` 只保留 `nav_extra` 的平铺项；全部文档都没有 `group` 时维持原样。这份数据写在生成站点 `zola.toml` 的 `[extra] section_nav` 里。
 
-`theme.toml` 的 `[footer]` 表会写入生成站点的 `[extra] footer`，由主题渲染为站点页脚。`message` 与 `copyright` 都是可选的：
+`site.toml` 的 `[footer]` 表会写入生成站点的 `[extra] footer`，由主题渲染为站点页脚。`message` 与 `copyright` 都是可选的：
 
 ```toml
 [footer]
@@ -331,13 +340,13 @@ copyright = "© 2026 Example"
 - VitePress 的 `::: tip` 容器语法不在 Zola 的 Markdown 解析范围内，请使用 GitHub 提示块（`> [!TIP]`）或普通引用块。
 - 代码块的包装元素由 CSS 直接作用在 `pre.giallo` 上（Zola 不提供包装钩子），复制按钮由脚本追加；行号由 CSS 计数器生成并在横向滚动时固定，复制按钮与语言标签通过 `--giallo-scroll-x` 反向平移，始终贴住代码块右边框。
 - 导航栏搜索框左缘与 H1 左缘（正文列左缘）重合，不随段落 2em 首行缩进右移。
-- 窄屏下“在 GitHub 上编辑此页”渲染为整行描边按钮（最小 44px 触控高度）；桌面端保持 VitePress 的 14px 行内文字链接。
+- “在 GitHub 上编辑此页”在窄屏与桌面端都保持 VitePress 的 14px 行内文字链接（图标 + 文字，不做整行描边按钮）；窄屏下编辑链接与更新时间之间留 12px 段间距，更新时间段落不继承正文的 2em 首行缩进。
 - 桌面端空间不足时，只把菜单项与语言切换收进 `⋯` 菜单；外观切换与社交链接（含 RSS 入口）常驻顶栏，不会随其他内容折叠。
 - 主题按 FreeBSD 中文社区的配置只渲染一个 RSS 入口，不复刻该站由插件叠加出的重复图标。
 - `feed_url` 只用于默认语言的自动发现地址（例如主机层的 `/feed.rss` 别名）；其他语言自动发现指向 Zola 为各自生成的 `/<lang>/feed.xml`。
 - `main.css`、`fonts.css`、`theme.js`、`search.js` 与 medium-zoom 通过 `get_url(cachebust=true)` 附加内容哈希，部署后无需手动清浏览器缓存；同时输出 sha384 SRI（`extra.integrity`，默认开启）。若 CDN/反向代理会改写资源，或站点会以与 `base_url` 不同的域名访问，请把 `integrity` 设为 `false`，否则浏览器会按 CORS 规则拒绝加载。
 - 不包含评论插件：FreeBSD 中文社区站点的 Giscus 评论按部署要求撤下，主题不加载任何第三方评论。
-- 演示站 `zola.toml` 的 `[extra]` 列出了全部主题选项；转换器生成的配置同样完整写出所有选项。
+- 演示站 `zola.toml` 的 `[extra]` 列出了全部主题选项；多书构建器生成的配置只写出项目配置提供的键，其余由 Zola 合并主题 `theme.toml` 默认值，单书转换器仍写出完整配置。
 
 ## 开发
 

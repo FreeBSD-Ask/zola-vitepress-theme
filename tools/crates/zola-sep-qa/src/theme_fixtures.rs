@@ -80,6 +80,8 @@ site_title = "Fixture"
 show_site_title = false
 logo = "logo.svg"
 logo_dark = "logo.svg"
+sidebar_offset = "nav"
+nav_title_fit = "content"
 footer = { message = "Footer message", copyright = "Copyright 2026" }
 feed_url = "javascript:alert('feed')"
 analytics_google = "</script><script>alert('ga')</script>"
@@ -209,6 +211,12 @@ edit_link = "javascript:alert(1)"
         "",
     );
     harness.check("home has no sidebar", !home.contains("VPSidebar"), "");
+    harness.check(
+        "layout options are exported as html data attributes",
+        home.contains("data-sidebar-offset=\"nav\"")
+            && home.contains("data-nav-title-fit=\"content\""),
+        "",
+    );
     harness.check(
         "home hides the site title text",
         !home.contains("<span dir=\"auto\">Fixture</span>"),
@@ -429,6 +437,12 @@ template = "index.html"
             && home.contains("&quot;&gt;&lt;script&gt;"),
         "",
     );
+    harness.check(
+        "layout options default to content/column",
+        home.contains("data-sidebar-offset=\"content\"")
+            && home.contains("data-nav-title-fit=\"column\""),
+        "",
+    );
 }
 
 /// TOC v1 multi-book data (`toc.doc.<slug>.<lang>.json`) with `.md` keys.
@@ -560,11 +574,17 @@ nav_key = "other/page.md"
         site,
         "toc.json",
         &json_text(&json!({
-            "groups": [{
-                "title": "Global",
-                "keys": ["_index.md"],
-                "items": [{ "title": "Global Home", "path": "@/_index.md", "key": "_index.md", "keys": ["_index.md"] }]
-            }]
+            "groups": [
+                {
+                    "title": "Global",
+                    "keys": ["_index.md"],
+                    "items": [{ "title": "Global Home", "path": "@/_index.md", "key": "_index.md", "keys": ["_index.md"] }]
+                },
+                {
+                    "title": "Linked Book",
+                    "link": "@/other/_index.md"
+                }
+            ]
         })),
     );
     harness.link_theme(site);
@@ -608,6 +628,13 @@ nav_key = "other/page.md"
     harness.check(
         "root falls back to toc.json",
         root.contains("Global Home"),
+        "",
+    );
+    harness.check(
+        "link-only group renders the title as a link without item rows",
+        root.contains("VPSidebarGroupLink")
+            && root.contains("href=\"http://example.com/other/\"")
+            && !root.contains("开始阅读"),
         "",
     );
     harness.check(
@@ -683,6 +710,7 @@ template = "index.html"
             "home": "/book",
             "groups": [{
                 "title": "Table of contents",
+                "root": true,
                 "collapsed": true,
                 "keys": ["book/_index", "book/child", "book/same-name", "book/intro"],
                 "items": [
@@ -726,6 +754,7 @@ template = "index.html"
         &json_text(&json!({
             "groups": [{
                 "title": "目录",
+                "root": true,
                 "keys": ["other/_index", "other/page", "other/toc-page"],
                 "items": [
                     { "title": "Other Book", "path": "@/other/_index.md", "key": "other/README" },
@@ -759,6 +788,7 @@ template = "index.html"
             "home": "/gamma",
             "groups": [{
                 "title": "Table of contents",
+                "root": true,
                 "keys": ["gamma/more", "gamma/nested"],
                 "items": [
                     { "title": "Cover Page", "path": "@/gamma/_index.md", "key": "gamma/README" },
@@ -797,6 +827,7 @@ template = "index.html"
             "home": "@/delta/_index.md",
             "groups": [{
                 "title": "Table of contents",
+                "root": true,
                 "keys": ["delta/intro", "delta/more"],
                 "items": [
                     { "title": "Delta Notes", "path": "@/delta/intro.md", "key": "delta/intro" },
@@ -864,7 +895,7 @@ template = "index.html"
         "",
     );
     harness.check(
-        "根组标题为“目录”时同样标记为根组",
+        "root 字段标记根组，与标题文案无关",
         other_nav.contains("VPSidebarItem level-0 collapsible is-root")
             && other_nav.contains("<h2 class=\"text\"><bdi>目录</bdi></h2>"),
         "",

@@ -33,6 +33,10 @@ use zola_toc::{TocGroup, TocItem};
 pub use diagnostic::{Diagnostic, Severity};
 pub use parse::{RawGroup, RawNode, RawSummary};
 
+/// Canonical site build script, embedded from the theme repository so every
+/// generated `build.sh` and deployment pipeline runs the same pipeline.
+pub const BUILD_SCRIPT: &str = include_str!("../../../../scripts/build-site.sh");
+
 /// One page listed in SUMMARY.md.
 ///
 /// `key`/`path` use the logical content path (with `.md`, `README.md` and

@@ -352,24 +352,19 @@
   margin-inline-end: 0.5rem;
 }
 
-// 窄屏上把编辑链接做成整行按钮：44px 的最小触控高度、描边与圆角，与
-// 上下翻页卡片保持同一套控件样式，避免一行小字既难点中也不显眼。
+// 窄屏沿用上游默认主题的编辑链接格式：行内文字链接（图标 + 14px 文字），
+// 不做整行描边按钮；与更新时间之间留出 12px 段间距，避免两段文字贴在一起。
 @media (max-width: 39.999rem) {
-  .VPDocFooter .edit-link-button {
-    justify-content: center;
-    min-height: 2.75rem;
-    padding: 0 1rem;
-    border: 1px solid var(--vp-c-divider);
-    border-radius: 0.5rem;
-    line-height: 1.4;
-    transition:
-      color 0.25s,
-      border-color 0.25s;
+  .VPDocFooter .edit-info {
+    display: flex;
+    flex-direction: column;
+    gap: 0.75rem;
   }
+}
 
-  .VPDocFooter .edit-link-button:hover {
-    border-color: var(--vp-c-brand-1);
-  }
+// 正文段落首行缩进规则不能作用到页脚的更新时间段落。
+.VPDocFooter .VPLastUpdated {
+  text-indent: 0;
 }
 
 .VPDocFooter .prev-next {

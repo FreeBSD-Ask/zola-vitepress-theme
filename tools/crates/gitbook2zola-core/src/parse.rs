@@ -31,6 +31,9 @@ pub struct RawGroup {
     pub title: String,
     /// One-based line of the heading, or 0 for the implicit leading group.
     pub line: usize,
+    /// Heading level that opened the group: 1 for `#`, 2 for `##`, 0 for the
+    /// implicit leading group. Used to mark the SUMMARY root wrapper.
+    pub level: u8,
     pub items: Vec<RawNode>,
 }
 
@@ -54,6 +57,7 @@ struct ArenaNode {
 struct GroupBuilder {
     title: String,
     line: usize,
+    level: u8,
     roots: Vec<usize>,
 }
 
@@ -70,6 +74,7 @@ pub fn parse(summary: &str, diagnostic_path: &str) -> (RawSummary, Vec<Diagnosti
     let mut groups = vec![GroupBuilder {
         title: String::new(),
         line: 0,
+        level: 0,
         roots: Vec::new(),
     }];
     let mut current_group = 0usize;
@@ -120,6 +125,7 @@ pub fn parse(summary: &str, diagnostic_path: &str) -> (RawSummary, Vec<Diagnosti
             groups.push(GroupBuilder {
                 title,
                 line: line_no,
+                level: level as u8,
                 roots: Vec::new(),
             });
             current_group = groups.len() - 1;
@@ -218,6 +224,7 @@ pub fn parse(summary: &str, diagnostic_path: &str) -> (RawSummary, Vec<Diagnosti
         .map(|group| RawGroup {
             title: group.title,
             line: group.line,
+            level: group.level,
             items: group
                 .roots
                 .iter()

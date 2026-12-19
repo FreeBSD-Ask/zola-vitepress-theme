@@ -23,7 +23,7 @@
       {% set section_href %}{{<nav.href link={section.link} />}}{% endset %}
       {% if section_href | trim %}
       <li class="section-item">
-        <a class="section-link{% if section_active %} active{% endif %}" href="{{ section_href | trim | safe }}"{% if section_active %} aria-current="page"{% endif %}><bdi>{{ section.title }}</bdi></a>
+        <a class="section-link{% if section_active %} active{% endif %}" href="{{ section_href | trim }}"{% if section_active %} aria-current="page"{% endif %}><bdi>{{ section.title }}</bdi></a>
       </li>
       {% endif %}
       {% else %}

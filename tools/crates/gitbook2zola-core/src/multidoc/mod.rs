@@ -101,6 +101,8 @@ pub struct MultiDocOptions {
     pub git_dates: bool,
     /// Fetch a missing book with a complete `git clone` (history required).
     pub auto_clone: bool,
+    /// Raw HTML handling for every book, same option as the single-book CLI.
+    pub html_mode: HtmlMode,
 }
 
 impl Default for MultiDocOptions {
@@ -118,6 +120,7 @@ impl Default for MultiDocOptions {
             force: false,
             git_dates: true,
             auto_clone: false,
+            html_mode: HtmlMode::Strict,
         }
     }
 }
@@ -328,7 +331,7 @@ pub fn build(options: &MultiDocOptions) -> Result<MultiDocReport, MultiDocError>
     let chrome_text = {
         let mut parts: Vec<String> = vec![
             site.title.clone(),
-            site.site_title.clone(),
+            site.site_title.clone().unwrap_or_default(),
             site.nav_docs_title.clone(),
         ];
         for doc in &docs {
@@ -413,7 +416,7 @@ pub fn build(options: &MultiDocOptions) -> Result<MultiDocReport, MultiDocError>
                 AssetMode::All => BuildAssetMode::All,
                 AssetMode::Referenced => BuildAssetMode::Referenced,
             },
-            html_mode: HtmlMode::Allow,
+            html_mode: options.html_mode,
             force: true,
             include_license_files: true,
             // The multi-book pipeline rewrites the front matter after the
@@ -883,7 +886,7 @@ fn ensure_repo(dir: &Path, repo: Option<&str>, title: &str) -> Result<(), MultiD
             MultiDocError::Io(format!("无法创建目录 {}: {source}", parent.display()))
         })?;
     }
-    let temporary = dir.with_extension("clone-tmp");
+    let temporary = clone_temporary(dir);
     let _ = fs::remove_dir_all(&temporary);
     let url = format!("https://github.com/{repo}.git");
     // 必须是完整克隆，不许 --depth 1：转换器要用 git log 推导每页的
@@ -905,16 +908,57 @@ fn ensure_repo(dir: &Path, repo: Option<&str>, title: &str) -> Result<(), MultiD
     Ok(())
 }
 
+/// Sibling temporary directory for a clone; replacing the extension would
+/// collide between names such as `4.3BSD` and `4.x`.
+fn clone_temporary(dir: &Path) -> PathBuf {
+    let name = dir
+        .file_name()
+        .and_then(|name| name.to_str())
+        .unwrap_or("book");
+    dir.with_file_name(format!("{name}.clone-tmp"))
+}
+
 /// Copy the deployment owner's brand files into the site's `static/` root.
 /// Missing files are skipped; a present file overwrites any book-provided copy.
 fn copy_site_assets(source: &Path, static_dir: &Path) -> Result<(), MultiDocError> {
+    let source_root = fs::canonicalize(source).map_err(|error| {
+        MultiDocError::Io(format!(
+            "无法解析站点资源目录 {}: {error}",
+            source.display()
+        ))
+    })?;
     for name in ["logo.svg", "favicon.ico"] {
         let from = source.join(name);
-        if !from.is_file() {
+        let metadata = match fs::symlink_metadata(&from) {
+            Ok(metadata) => metadata,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(error) => {
+                return Err(MultiDocError::Io(format!(
+                    "无法读取站点资源 {}: {error}",
+                    from.display()
+                )))
+            }
+        };
+        if metadata.file_type().is_symlink() {
+            return Err(MultiDocError::Io(format!(
+                "站点资源不能是符号链接: {}",
+                from.display()
+            )));
+        }
+        if !metadata.is_file() {
             continue;
         }
+        let real = fs::canonicalize(&from).map_err(|error| {
+            MultiDocError::Io(format!("无法解析站点资源 {}: {error}", from.display()))
+        })?;
+        if !real.starts_with(&source_root) {
+            return Err(MultiDocError::Io(format!(
+                "站点资源越过资源目录: {}",
+                from.display()
+            )));
+        }
         let to = static_dir.join(name);
-        fs::copy(&from, &to).map_err(|source| MultiDocError::Write {
+        fs::copy(&real, &to).map_err(|source| MultiDocError::Write {
             path: to.display().to_string(),
             source,
         })?;
@@ -982,10 +1026,10 @@ fn link_theme(theme_root: &Path, destination: &Path) -> Result<(), MultiDocError
     if fs::symlink_metadata(destination).is_ok() {
         // Remove the old mount without ever walking into it: a directory
         // junction is deleted with `remove_dir`, which unlinks the junction
-        // itself instead of recursing into the theme.
-        let removed = fs::remove_dir(destination)
-            .or_else(|_| fs::remove_file(destination))
-            .or_else(|_| fs::remove_dir_all(destination));
+        // itself instead of recursing into the theme. Never fall back to
+        // `remove_dir_all`: a real directory at this path may be a user's
+        // theme copy, and `themes/` is documented as never deleted.
+        let removed = fs::remove_file(destination).or_else(|_| fs::remove_dir(destination));
         removed.map_err(|source| MultiDocError::Write {
             path: destination.display().to_string(),
             source,
@@ -1093,7 +1137,7 @@ mod ensure_repo_tests {
             "{error:?}"
         );
         assert!(!dir.exists(), "失败后不得留下半个目录");
-        let temporary = dir.with_extension("clone-tmp");
+        let temporary = clone_temporary(&dir);
         assert!(!temporary.exists(), "失败后必须清理临时目录");
         let _ = std::fs::remove_dir_all(&dir);
     }

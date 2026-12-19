@@ -47,9 +47,13 @@ pub(crate) fn resolve(raw: &RawSummary, source_root: &Path, diagnostic_path: &st
     };
 
     let mut groups = Vec::new();
+    let mut first_level: Option<u8> = None;
     for group in &raw.groups {
-        if let Some(group) = resolver.resolve_group(group) {
-            groups.push(group);
+        if let Some(resolved) = resolver.resolve_group(group) {
+            if first_level.is_none() {
+                first_level = Some(group.level);
+            }
+            groups.push(resolved);
         }
     }
 
@@ -59,7 +63,12 @@ pub(crate) fn resolve(raw: &RawSummary, source_root: &Path, diagnostic_path: &st
         indexes,
         ..
     } = resolver;
-    let groups = nest_groups(groups, &mut diagnostics, diagnostic_path);
+    let mut groups = nest_groups(groups, &mut diagnostics, diagnostic_path);
+    // The SUMMARY `#` heading is the root wrapper: the theme hides its title
+    // row and renders the items directly. Nested `##` groups remain visible.
+    if groups.len() == 1 && first_level == Some(1) {
+        groups[0].root = Some(true);
+    }
 
     Resolved {
         groups,
@@ -114,6 +123,8 @@ impl Resolver<'_> {
             titles: None,
             collapsed: None,
             keys,
+            root: None,
+            link: None,
             items,
         })
     }
@@ -396,6 +407,7 @@ fn nest_groups(
             collapsed,
             keys,
             items: children,
+            ..
         } = group;
         let title = if title.is_empty() {
             diagnostics.push(Diagnostic::warning(
@@ -426,6 +438,8 @@ fn nest_groups(
         titles: head.titles,
         collapsed: head.collapsed,
         keys,
+        root: head.root,
+        link: head.link,
         items,
     }]
 }

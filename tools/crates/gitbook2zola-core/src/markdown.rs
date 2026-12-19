@@ -43,6 +43,14 @@ pub enum Rewrite {
 pub trait TargetRewriter {
     /// Classify `raw_target`. `line` is the one-based line in the page body.
     fn rewrite(&mut self, raw_target: &str, is_image: bool, line: usize) -> Rewrite;
+
+    /// Rewrite an `href` attribute inside a raw HTML tag. Zola resolves `@/…`
+    /// only in Markdown link syntax, not in raw HTML, so implementations that
+    /// emit Zola page keys must return a concrete URL here. The default keeps
+    /// the Markdown behaviour for rewriters that do not distinguish contexts.
+    fn rewrite_html_href(&mut self, raw_target: &str, line: usize) -> Rewrite {
+        self.rewrite(raw_target, false, line)
+    }
 }
 
 /// Split a Markdown document the way `markdown.split(/\r?\n/)` does: CRLF is
@@ -314,23 +322,31 @@ pub fn annotate_fence_language(info: &str) -> String {
 /// Fenced blocks, indented code, and inline code spans are preserved verbatim.
 /// `$$` math conversion mirrors the reference converter so display math keeps
 /// rendering; math lines are never link-rewritten.
+///
+/// Indented code is told apart from list-item content the way CommonMark does:
+/// a list marker fixes the content indent of its item, and a line indented
+/// into that region belongs to the item however deep it is indented. An image
+/// four spaces under a `1. ` item is therefore content, not code.
 pub fn rewrite_markdown(markdown: &str, rewriter: &mut dyn TargetRewriter) -> String {
     let mut out: Vec<String> = Vec::new();
     let mut in_fence = false;
     let mut fence_character = '\0';
     let mut in_math = false;
+    let mut lists = ListContext::default();
 
     for (index, line) in split_lines(markdown).enumerate() {
         let line_number = index + 1;
         if !in_fence {
             if let Some(captures) = math_single_line_regex().captures(line) {
                 let inner = captures.get(1).map_or("", |m| m.as_str());
+                lists.block(line);
                 out.push(format!(
                     "<div class=\"math math-display\">$$ {inner} $$</div>"
                 ));
                 continue;
             }
             if math_block_regex().is_match(line) {
+                lists.block(line);
                 if in_math {
                     in_math = false;
                     out.push("$$</div>".to_string());
@@ -350,6 +366,7 @@ pub fn rewrite_markdown(markdown: &str, rewriter: &mut dyn TargetRewriter) -> St
             let marker_text = captures.get(1).map_or("", |m| m.as_str());
             let marker = marker_text.chars().next().unwrap_or('\0');
             if !in_fence {
+                lists.block(line);
                 in_fence = true;
                 fence_character = marker;
                 let info = captures.get(2).map_or("", |m| m.as_str());
@@ -367,17 +384,23 @@ pub fn rewrite_markdown(markdown: &str, rewriter: &mut dyn TargetRewriter) -> St
             continue;
         }
 
-        out.push(rewrite_line(line, line_number, rewriter));
+        let in_list_item = lists.track(line);
+        out.push(rewrite_line(line, line_number, rewriter, in_list_item));
     }
 
     out.join("\n")
 }
 
-fn rewrite_line(line: &str, line_number: usize, rewriter: &mut dyn TargetRewriter) -> String {
-    // Indented code blocks are not parsed for links. A four-space indent that
-    // still carries a list marker is a nested list item, not code, so its links
-    // must be rewritten too.
-    if is_indented_code(line) {
+fn rewrite_line(
+    line: &str,
+    line_number: usize,
+    rewriter: &mut dyn TargetRewriter,
+    in_list_item: bool,
+) -> String {
+    // Indented code blocks are not parsed for links. Content of a list item is
+    // not code however deep it is indented, and a four-space indent that still
+    // carries a list marker is an item rather than code, so both get rewritten.
+    if !in_list_item && is_indented_code(line) {
         return line.to_string();
     }
 
@@ -441,7 +464,12 @@ fn rewrite_line(line: &str, line_number: usize, rewriter: &mut dyn TargetRewrite
                         "\""
                     };
                     let is_image = attribute.eq_ignore_ascii_case("src");
-                    match rewriter.rewrite(target, is_image, line_number) {
+                    let outcome = if attribute.eq_ignore_ascii_case("href") {
+                        rewriter.rewrite_html_href(target, line_number)
+                    } else {
+                        rewriter.rewrite(target, is_image, line_number)
+                    };
+                    match outcome {
                         Rewrite::Replace(rewritten) => {
                             format!("{attribute}={quote}{rewritten}{quote}")
                         }
@@ -477,8 +505,8 @@ fn rewrite_link(
 
 /// `true` for a line that starts an indented code block (`    code`).
 ///
-/// A four-space indent followed by a list marker (`    * item`) is a nested list
-/// item in CommonMark, so its links must still be rewritten.
+/// A four-space indent followed by a list marker (`    * item`) keeps the
+/// reading as a list item rather than code, so its links are rewritten too.
 fn is_indented_code(line: &str) -> bool {
     let mut spaces = 0usize;
     let mut rest = line;
@@ -489,33 +517,202 @@ fn is_indented_code(line: &str) -> bool {
     if spaces < 4 {
         return false;
     }
-    if list_marker_start(rest) {
+    if list_item_content_indent(rest.trim_start_matches([' ', '\t'])).is_some() {
         return false;
     }
     rest.chars().next().is_some_and(|c| !c.is_whitespace())
 }
 
-/// `true` when `rest` starts with a CommonMark list marker (`* `, `1. `, `1) `).
-fn list_marker_start(rest: &str) -> bool {
-    let rest = rest.trim_start_matches([' ', '\t']);
-    let mut chars = rest.chars();
-    match chars.next() {
-        Some('*') | Some('+') | Some('-') => chars.next().is_some_and(char::is_whitespace),
-        Some(first) if first.is_ascii_digit() => {
-            let digits = rest
-                .char_indices()
-                .take_while(|(_, character)| character.is_ascii_digit())
-                .count();
-            let after = &rest[rest
-                .char_indices()
-                .nth(digits)
-                .map_or(rest.len(), |(index, _)| index)..];
-            let mut after_chars = after.chars();
-            match after_chars.next() {
-                Some('.') | Some(')') => after_chars.next().is_some_and(char::is_whitespace),
-                _ => false,
-            }
+/// The list items that are open at the current line, outermost first.
+///
+/// Each item is known by its content indent, the column its text starts in.
+/// CommonMark reads a line indented at least that far, but less than four
+/// columns further, as content of the item rather than as indented code, so
+/// the links on such a line have to be rewritten. An image indented four
+/// spaces under a `1. ` item lies in that item's content region, columns
+/// three to six, and is content.
+#[derive(Default)]
+struct ListContext {
+    /// Content indent of each open item, ascending.
+    items: Vec<usize>,
+    /// A paragraph is still open in the innermost item, so a less indented
+    /// text line may continue it lazily.
+    paragraph_open: bool,
+}
+
+impl ListContext {
+    /// Record a line that starts another block, such as a fence, a heading or
+    /// a block quote. It never continues a paragraph, so it ends every item
+    /// whose content region does not reach it.
+    fn block(&mut self, line: &str) {
+        self.close_deeper_than(split_indent(line).0);
+        self.paragraph_open = false;
+    }
+
+    /// Record `line` and return whether it is content of an open list item,
+    /// in which case its links are rewritten however deep it is indented.
+    fn track(&mut self, line: &str) -> bool {
+        let (indent, rest) = split_indent(line);
+        if rest.is_empty() {
+            // Blank lines separate blocks, but a list item may contain any
+            // number of them.
+            self.paragraph_open = false;
+            return false;
         }
+        if let Some(content_indent) = list_item_content_indent(line) {
+            self.close_deeper_than(indent);
+            // A marker four or more columns deep with no open item around it
+            // is an indented code block, not a list, so it opens no item. The
+            // marker line itself keeps the reading as an item either way.
+            if self.contains(indent) || (self.items.is_empty() && indent < 4) {
+                self.items.push(content_indent);
+                self.paragraph_open = true;
+            }
+            return true;
+        }
+        if starts_block(rest) {
+            self.block(line);
+            return self.contains(indent);
+        }
+        if indent == 0 {
+            // Back at the margin: whatever follows is not item content.
+            self.items.clear();
+            self.paragraph_open = false;
+            return false;
+        }
+
+        // Paragraph text. While a paragraph is open in the innermost item, a
+        // line outside its region continues that paragraph lazily. Any other
+        // such line closes the item, and the enclosing item, if any, is asked
+        // next.
+        let lazy = self.paragraph_open && self.items.last().is_some_and(|&c| indent < c);
+        if !lazy {
+            self.close_deeper_than(indent);
+        }
+        let inside = self.contains(indent);
+        self.paragraph_open = inside || lazy;
+        inside || lazy
+    }
+
+    /// Close every item whose content region starts deeper than `indent`.
+    fn close_deeper_than(&mut self, indent: usize) {
+        while self
+            .items
+            .last()
+            .is_some_and(|&content_indent| content_indent > indent)
+        {
+            self.items.pop();
+        }
+    }
+
+    /// Whether a line indented `indent` columns lies in the content region of
+    /// the innermost open item.
+    fn contains(&self, indent: usize) -> bool {
+        self.items
+            .last()
+            .is_some_and(|&content_indent| content_indent <= indent && indent < content_indent + 4)
+    }
+}
+
+/// Column of the first character of `line` that is neither a space nor a tab,
+/// and the rest of the line from that character on. A tab advances to the next
+/// multiple of four, as in CommonMark.
+fn split_indent(line: &str) -> (usize, &str) {
+    skip_indentation(0, line)
+}
+
+/// The same as [`split_indent`] for `text`, which begins in `column`.
+fn skip_indentation(mut column: usize, mut text: &str) -> (usize, &str) {
+    while let Some(character) = text.chars().next() {
+        match character {
+            ' ' => column += 1,
+            '\t' => column += 4 - column % 4,
+            _ => break,
+        }
+        text = &text[character.len_utf8()..];
+    }
+    (column, text)
+}
+
+/// Column the text of the list item that `line` starts begins in.
+///
+/// CommonMark gives an item the content indent `W + N`: the width `W` of its
+/// marker plus the `N` columns of whitespace after it, which is the column
+/// the text starts in. More than four columns after the marker mean an item
+/// that starts with a code block or a blank line, where only one column
+/// counts. A thematic break such as `* * *` and a marker with nothing after it
+/// are not list items.
+fn list_item_content_indent(line: &str) -> Option<usize> {
+    let (indent, rest) = split_indent(line);
+    let marker_width = list_marker_width(rest)?;
+    if is_thematic_break(rest) {
+        return None;
+    }
+    let marker_end = indent + marker_width;
+    let (text_column, text) = skip_indentation(marker_end, &rest[marker_width..]);
+    if text.is_empty() || text_column == marker_end {
+        return None;
+    }
+    Some(if text_column > marker_end + 4 {
+        marker_end + 1
+    } else {
+        text_column
+    })
+}
+
+/// Width of the CommonMark list marker at the start of `rest`: `*`, `+` or
+/// `-`, or digits followed by `.` or `)`.
+fn list_marker_width(rest: &str) -> Option<usize> {
+    match rest.as_bytes().first()? {
+        b'*' | b'+' | b'-' => Some(1),
+        first if first.is_ascii_digit() => {
+            let digits = rest.bytes().take_while(u8::is_ascii_digit).count();
+            matches!(rest.as_bytes().get(digits), Some(b'.') | Some(b')')).then_some(digits + 1)
+        }
+        _ => None,
+    }
+}
+
+/// `true` for `***`, `* * *`, `---` or `___`. A thematic break takes
+/// precedence over a list item.
+fn is_thematic_break(rest: &str) -> bool {
+    let mut count = 0usize;
+    let mut first = ' ';
+    for character in rest.chars().filter(|character| !character.is_whitespace()) {
+        if count == 0 {
+            if !matches!(character, '*' | '-' | '_') {
+                return false;
+            }
+            first = character;
+        } else if character != first {
+            return false;
+        }
+        count += 1;
+    }
+    count >= 3
+}
+
+/// `true` when `rest` starts a block that can interrupt a paragraph: a
+/// thematic break, an ATX heading, a block quote, raw HTML or a setext
+/// underline. Fences and `$$` math are consumed before lines get here.
+fn starts_block(rest: &str) -> bool {
+    if is_thematic_break(rest) {
+        return true;
+    }
+    let mut characters = rest.chars();
+    match characters.next() {
+        Some('>') => true,
+        Some('#') => {
+            let hashes = 1 + characters.by_ref().take_while(|&c| c == '#').count();
+            hashes <= 6 && characters.next().is_none_or(char::is_whitespace)
+        }
+        Some('<') => characters.next().is_some_and(|character| {
+            character.is_ascii_alphabetic() || matches!(character, '/' | '!' | '?')
+        }),
+        Some(underline @ ('=' | '-')) => rest
+            .trim_end()
+            .chars()
+            .all(|character| character == underline),
         _ => false,
     }
 }
@@ -1001,6 +1198,102 @@ mod tests {
         assert_eq!(
             rewrite_markdown(source, &mut Prefix),
             "    * [nested](Xn.md)\n\n    [code](c.md)\n"
+        );
+    }
+
+    /// Rewrite every target of `markdown`, prefixing it with `X`.
+    fn mark_targets(markdown: &str) -> String {
+        struct Prefix;
+        impl TargetRewriter for Prefix {
+            fn rewrite(&mut self, target: &str, _is_image: bool, _line: usize) -> Rewrite {
+                Rewrite::Replace(format!("X{target}"))
+            }
+        }
+        rewrite_markdown(markdown, &mut Prefix)
+    }
+
+    #[test]
+    fn indented_images_in_list_items_are_rewritten() {
+        // Four spaces lie in the content region of a `1. ` item, columns three
+        // to six, so the image is item content and not indented code.
+        let source = "1. 取下 M.2 HAT+ 上的 5 颗螺丝。\n\n    ![安装主动散热器](../.gitbook/assets/a.png)\n\n2. 将 GPIO 排针……\n\n    ![测试散热器](../.gitbook/assets/b.png)\n";
+        assert_eq!(
+            mark_targets(source),
+            "1. 取下 M.2 HAT+ 上的 5 颗螺丝。\n\n    ![安装主动散热器](X../.gitbook/assets/a.png)\n\n2. 将 GPIO 排针……\n\n    ![测试散热器](X../.gitbook/assets/b.png)\n"
+        );
+    }
+
+    #[test]
+    fn indented_code_outside_list_items_is_still_skipped() {
+        // Top-level indented code stays verbatim before any list, and again
+        // once a line back at the margin has ended the list context.
+        let source = "Paragraph.\n\n    [code](c.md)\n\n1. item\n\n    [in item](i.md)\n\nBack at the margin.\n\n    [code again](c2.md)\n";
+        assert_eq!(
+            mark_targets(source),
+            "Paragraph.\n\n    [code](c.md)\n\n1. item\n\n    [in item](Xi.md)\n\nBack at the margin.\n\n    [code again](c2.md)\n"
+        );
+    }
+
+    #[test]
+    fn list_context_follows_the_marker_and_its_indentation() {
+        // `10. ` is four columns wide, so its content starts in column four.
+        // `  1)  ` starts in column two and its text in column six; five
+        // spaces after a blank line are outside the item and therefore code.
+        let source =
+            "10. item\n\n    [a](a.md)\n\n  1)  item\n\n      [b](b.md)\n\n     [c](c.md)\n";
+        assert_eq!(
+            mark_targets(source),
+            "10. item\n\n    [a](Xa.md)\n\n  1)  item\n\n      [b](Xb.md)\n\n     [c](c.md)\n"
+        );
+    }
+
+    #[test]
+    fn nested_items_fall_back_to_the_enclosing_item() {
+        // The `    * ` item has its content in columns six to nine. Once it is
+        // closed, four spaces are content of the enclosing `* ` item again,
+        // while eight spaces are indented code inside that item.
+        let source = "* outer\n    * nested [n](n.md)\n\n      [in nested](a.md)\n\n    [in outer](b.md)\n\n        [code in outer](c.md)\n";
+        assert_eq!(
+            mark_targets(source),
+            "* outer\n    * nested [n](Xn.md)\n\n      [in nested](Xa.md)\n\n    [in outer](Xb.md)\n\n        [code in outer](c.md)\n"
+        );
+    }
+
+    #[test]
+    fn fences_keep_or_end_the_list_context() {
+        // A fence indented into the item leaves the item open for the image
+        // after it. A fence back at the margin ends the item, so the indented
+        // line after that fence is indented code and stays verbatim.
+        let source = "1. item\n\n    ```sh\n    [fenced](f.md)\n    ```\n\n    ![img](i.png)\n\n```sh\n[fenced](f2.md)\n```\n\n    [code](c.md)\n";
+        let output = mark_targets(source);
+        assert!(output.contains("![img](Xi.png)"), "{output}");
+        for verbatim in ["[fenced](f.md)", "[fenced](f2.md)", "    [code](c.md)"] {
+            assert!(output.contains(verbatim), "{output}");
+            assert!(!output.contains(&verbatim.replace("](", "](X")), "{output}");
+        }
+    }
+
+    #[test]
+    fn lazy_continuation_lines_stay_in_the_list_item() {
+        // `  1. ` puts the content region in columns five to eight. The line
+        // indented four spaces continues the open paragraph of the item and is
+        // text; after a blank line the same indent is indented code again.
+        let source = "  1. item text\n    lazy continuation [l](l.md)\n\n  2. next\n\n    after a blank [c](c.md)\n";
+        assert_eq!(
+            mark_targets(source),
+            "  1. item text\n    lazy continuation [l](Xl.md)\n\n  2. next\n\n    after a blank [c](c.md)\n"
+        );
+    }
+
+    #[test]
+    fn deep_markers_outside_list_items_open_no_context() {
+        // `    * item` at the top level is an indented code block that merely
+        // looks like a list: the marker line keeps its historical rewrite, but
+        // it does not turn the lines after it into item content.
+        let source = "Paragraph.\n\n    * item [a](a.md)\n      continued [b](b.md)\n";
+        assert_eq!(
+            mark_targets(source),
+            "Paragraph.\n\n    * item [a](Xa.md)\n      continued [b](b.md)\n"
         );
     }
 

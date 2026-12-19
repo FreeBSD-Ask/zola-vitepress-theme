@@ -2,7 +2,12 @@
 
 ## 未发布
 
+- 主题与部署站去硬编码、去耦合：主题默认 `not_found` 改为中性中文文案（具体口吻由站点显式配置），补 `feature_link_text` i18n 键并让自动侧栏改用 `sidebar_menu_label` 翻译；TOC 约定新增 `group.root` 与 `group.link` 并移除模板对 `Table of contents`/`目录`/`开始阅读` 的标题字符串判断，多书首页不再生成“开始阅读”假条目；新增 `sidebar_offset` 与 `nav_title_fit` 布局选项；`scripts/build-site.sh` 成为生成站 `build.sh` 的唯一来源，新增 `scripts/install-zola.sh` 并让 `install-pagefind.sh` 支持 `INSTALL_DIR`；多书 `site.toml` 支持 `not_found`；演示站 Pages 改用 `--site-assets`；聚合站改用主题脚本并删除 `bin/`，`vercel.json` 缓存头改用查询参数 `h` 与目录通配。
 - 文档与帮助文本纠偏：`AGENTS.md` 的转换器一节按现状改写（HTML 清洗、`LANGS.md`、`--book` 前缀与 Pagefind 均已实现，`--force` 只清理本命令生成的条目，多书示例命令修正）；`xtask check-ui-strings` 移除已随 `bin/*.ts` 删除的 `uiStrings` 可选来源；`gitbook2zola` 的 `--auto-clone`、`--book` 帮助文本与模块说明同实现一致；README 的多书命令去掉重复的 `--config`。
+- 修复顶栏背景与正文的色差：顶栏 `::before` 恢复与正文相同的 `linear-gradient(to bottom left in oklab, …)` 并设 `background-attachment: fixed`，夜间同样使用 `#162127 → #000407` 渐变，与 `book.bsdcn.org` 的 `theme-gradient` 一致；视频教程按钮右侧的社交图标与外观切换所在区域不再出现白色色块，渐变位置与下方背景对齐。
+- 移动端页脚：取消“在 GitHub 上编辑此页”的整行描边按钮，恢复 VitePress 的 14px 行内文字链接；窄屏下编辑链接与更新时间之间补 12px 段间距，更新时间段落不继承正文的 2em 首行缩进。
+- 多文档构建器分离主题配置与项目配置：`--site-config` 的 `[extra]` 表承担主题选项覆盖（`site_title`、`logo`、`favicon`、`pagefind`、`outline_level`、`last_updated_date_style`/`last_updated_time_style`/`last_updated_locale` 等），顶层只写站点身份与构建输入；未设置的主题选项不再写入生成的 `zola.toml`，由 Zola 递归合并主题 `theme.toml` 的默认值；旧版平铺布局继续兼容，日期格式选项（含 `relative`）随构建器透传到生成站点。
+- 安全审计加固：模板 URL 改为 http(s)/mailto/tel/站内路径 allowlist（404、导航、社交、SEO、编辑链接、页脚、侧栏、首页与 feed/favicon），移除多余 `| safe` 交给自动转义；多书站点配置校验控制字符、链接协议、资源路径、大纲层级与日期样式，`social_links` 图标仅接受 Simple Icons 名称；`--base-url` 仅接受 http(s)；`copy_site_assets` 拒绝符号链接与目录越界；多书转换默认使用严格 HTML 清洗（`--html strict`）；JSON 字符串转义 DEL（U+007F）；产物审计按协议 allowlist 判定不安全链接；Pages 工作流复制站点图标前检查符号链接与文件存在性。
 - 顶栏桌面版式对齐 `book.bsdcn.org`：第一行采用 1440px 版心、288px Logo/站名区、39px 搜索框、粉色胶囊按钮与 37px 社交图标（Discord / GitHub / RSS），主题切换保留；第二行分类条改为通栏、首项从容器左缘 20px 起排，当前分类补 2px 下划线与夜间浅青绿高亮，下拉面板居中且限制在 314px 内并以 2px 间距排列。多书构建器支持 `docs.json` 可选 `subtitle`（最多 200 字符）并在分类下拉中渲染副标题。
 - 修复多书链接前缀的 slug 冲突：`@/` 链接、`nav_key` 与 TOC 的 `path`/`key` 只跳过当前书的 slug，不再把其他书 slug 同名的内部目录（如 `dragonflybsd/handbook/`）误判为已前缀而漏加；补回归测试。导航溢出引擎补齐 flex `gap`、`flex-grow` 子项按 `flex-basis` 计量与常驻控件外边距，避免窄桌面上的搜索框与按钮重叠。
 - 修复 `--preset` 回归：Rust 单书转换器此前只把预设当作兜底标题，导航、社交链接、编辑链接、`default_language`、`language_names`、图标与 feed 都没有写进生成的 `zola.toml`，线上主题演示站因此是 `<html lang="en">` 加英文界面文案。新增 `gitbook2zola-core::preset`（JSON 转 TOML、顶层键拆分、嵌套导航原样保留），预设值完整应用；演示站补 fixture 断言，Pages 工作流在转换后校验语言、导航与站点标题。

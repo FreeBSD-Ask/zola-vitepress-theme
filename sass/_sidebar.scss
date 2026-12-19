@@ -165,6 +165,15 @@
     height: calc(100vh - var(--vp-nav-height) - var(--vp-section-nav-height));
   }
 
+  // sidebar_offset = "nav"：目录紧贴顶栏下沿并占满剩余高度，上内边距 2rem；
+  // 取代站点自己写 `top/padding-top` 覆盖主题内部类。
+  html[data-sidebar-offset="nav"] .VPSidebar {
+    top: var(--vp-nav-height);
+    bottom: auto;
+    height: calc(100vh - var(--vp-nav-height));
+    padding-top: 2rem;
+  }
+
   .VPSidebarHeader {
     display: none;
   }

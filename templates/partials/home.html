@@ -36,7 +36,7 @@
             {% set action_rel = action | get(key="rel", default="") %}
             {% set action_href %}{{<nav.href link={action_link} />}}{% endset %}
             {% if action_href %}
-            <div class="action"><a class="VPButton medium{% if action_theme %} {{ action_theme }}{% endif %}" href="{{ action_href | safe }}"{% if action_target %} target="{{ action_target }}"{% elif action_link is matching(pat=`^[A-Za-z][A-Za-z0-9+.-]*:`) or action_link is starting_with(pat="//") %} target="_blank"{% endif %}{% if action_rel %} rel="{{ action_rel }}"{% elif action_link is matching(pat=`^[A-Za-z][A-Za-z0-9+.-]*:`) or action_link is starting_with(pat="//") %} rel="noopener noreferrer"{% endif %}>{{ action_text }}</a></div>
+            <div class="action"><a class="VPButton medium{% if action_theme %} {{ action_theme }}{% endif %}" href="{{ action_href }}"{% if action_target %} target="{{ action_target }}"{% elif action_link is matching(pat=`^[A-Za-z][A-Za-z0-9+.-]*:`) or action_link is starting_with(pat="//") %} target="_blank"{% endif %}{% if action_rel %} rel="{{ action_rel }}"{% elif action_link is matching(pat=`^[A-Za-z][A-Za-z0-9+.-]*:`) or action_link is starting_with(pat="//") %} rel="noopener noreferrer"{% endif %}>{{ action_text }}</a></div>
             {% endif %}
             {% endfor %}
           </div>
@@ -62,7 +62,8 @@
           {% set feature_details = feature | get(key="details", default="") %}
           {% set feature_icon = feature | get(key="icon", default="") %}
           {% set feature_link = feature | get(key="link", default="") %}
-          {% set feature_link_text = feature | get(key="linkText", default="Learn more") %}
+          {% set feature_link_text = feature | get(key="linkText", default="") %}
+          {% if not feature_link_text %}{% set feature_link_text %}{{<t key="feature_link_text" />}}{% endset %}{% endif %}
           <li class="item {{ grid }}">
             <article class="box{% if feature_link %} link{% endif %}">
               {% if feature_icon %}{% set feature_social = {"icon": feature_icon} %}<div class="icon">{{<nav.icon social={feature_social} />}}</div>{% endif %}
@@ -70,7 +71,7 @@
               {% if feature_details %}<p class="details">{{ feature_details }}</p>{% endif %}
               {% if feature_link %}
               {% set feature_href %}{{<nav.href link={feature_link} />}}{% endset %}
-              {% if feature_href %}<a class="link-text" href="{{ feature_href | safe }}"{% if feature | get(key="target", default="") %} target="{{ feature | get(key="target", default="") }}"{% endif %}{% if feature | get(key="rel", default="") %} rel="{{ feature | get(key="rel", default="") }}"{% endif %}><span class="link-text-value">{{ feature_link_text }}</span><span class="vpi-arrow-right link-text-icon" aria-hidden="true"></span></a>{% endif %}
+              {% if feature_href %}<a class="link-text" href="{{ feature_href }}"{% if feature | get(key="target", default="") %} target="{{ feature | get(key="target", default="") }}"{% endif %}{% if feature | get(key="rel", default="") %} rel="{{ feature | get(key="rel", default="") }}"{% endif %}><span class="link-text-value">{{ feature_link_text }}</span><span class="vpi-arrow-right link-text-icon" aria-hidden="true"></span></a>{% endif %}
               {% endif %}
             </article>
           </li>

@@ -298,7 +298,7 @@ fn build_materializes_front_matter_nav_keys_and_pager() {
     assert!(config.contains("data_attr_position = \"pre\"\n"));
 
     let build_script = read(&fixture.site().join("build.sh"));
-    assert!(build_script.contains("zola build\n"));
+    assert!(build_script.contains("zola build \"$@\"\n"));
     assert!(build_script.contains("pagefind --site public\n"));
 }
 

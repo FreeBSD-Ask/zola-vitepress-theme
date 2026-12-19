@@ -231,6 +231,8 @@ Rust `gitbook2zola nav`（P2a）已实现 `GB001`–`GB009`、行式/JSON Lines�
 | `version` | 校验与迁移 | 固定 `1` |
 | `book` | 文件名/校验器约定 | 与 `toc.doc.<slug>.json` 的 `<slug>` 一致；主题本身不读取该字段，一致性由导入器/校验器保证 |
 | `groups[].title` / `titles` | 分组标题 | 当前语言缺键回退 `title` |
+| `groups[].root` | 根组包装标记 | 为 `true` 时主题隐藏分组标题行、直接渲染条目；转换器在唯一的 SUMMARY `#` 包装组上写 `true`，普通 `##` 分组不写 |
+| `groups[].link` | 分组标题链接 | `@/…md` 站内页面路径；主题把标题渲染为链接。多书聚合首页用它把书名分组直接指向书首页，此时可省略 `items` |
 | `groups[].collapsed` | 初始折叠 | 当前页所在分组强制展开 |
 | `groups[].keys` | 分组高亮 | 后代命中即 `has-active` |
 | `items[].path` | `get_url`/`get_page` | `@/` 内部路径，按语言解析 |
@@ -267,7 +269,7 @@ Rust `gitbook2zola nav`（P2a）已实现 `GB001`–`GB009`、行式/JSON Lines�
 | 空数组 | 每个条目都写 `children: []`、`keys: []` | 纯链接条目省略空数组；`children` 出现时必须非空 |
 | 分隔线 | 忽略，不生成条目 | v1 仍不表达，导入器丢弃并给低级别诊断；`separator` 不是 v1 字段 |
 | `href` scheme | 允许协议相对 `//`，不支持 `tel:` | 只允许 `http`/`https`/`mailto`/`tel` 或站内根相对 |
-| 空分组 | 无约束 | 每组必须非空；条目必须带 `title`，并至少有 `path`/`href`/`children` 之一 |
+| 空分组 | 无约束 | 每组必须有非空 `items` 或 `link`；条目必须带 `title`，并至少有 `path`/`href`/`children` 之一 |
 
 迁移步骤（逐个手动执行，禁止批量脚本替换后直接上线）：
 

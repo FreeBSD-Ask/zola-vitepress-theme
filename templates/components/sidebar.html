@@ -45,7 +45,7 @@
 <div class="VPSidebarItem level-{{ depth }} collapsible is-link{% if is_active %} is-active{% endif %}{% if has_active %} has-active{% endif %}{% if is_collapsed %} collapsed{% endif %}">
   <div class="item">
     <div class="indicator"></div>
-    <a class="VPLink link link" href="{{ item_href | trim | safe }}"{% if is_active %} aria-current="page"{% endif %}>
+    <a class="VPLink link link" href="{{ item_href | trim }}"{% if is_active %} aria-current="page"{% endif %}>
       <p class="text"><bdi>{{ title }}</bdi></p>
     </a>
     {% if has_children %}<button type="button" class="caret" aria-label="{{<t key="toggle_section_label" />}}" aria-expanded="{% if is_collapsed %}false{% else %}true{% endif %}"><span class="vpi-chevron-right caret-icon"></span></button>{% endif %}
@@ -59,7 +59,7 @@
 <div class="VPSidebarItem level-{{ depth }} collapsible is-link">
   <div class="item">
     <div class="indicator"></div>
-    <a class="VPLink link link vp-external-link-icon" href="{{ external_href | trim | safe }}" target="_blank" rel="noopener noreferrer">
+    <a class="VPLink link link vp-external-link-icon" href="{{ external_href | trim }}" target="_blank" rel="noopener noreferrer">
       <p class="text"><bdi>{{ title }}</bdi></p>
     </a>
   </div>
@@ -86,36 +86,27 @@
    keeps the initial collapse state from animating; static/js/theme.js lifts it. #}
 {% component sidebar.group(group: map, nav_key: string, nav_key_bare: string = "", doc_home: string = "", doc_title: string = "", @config, @lang) %}
 {% set title = group.title %}{% if group.titles is defined and group.titles[lang] is defined %}{% set title = group.titles[lang] %}{% endif %}
-{# A single top-level group titled `Table of contents` is the SUMMARY <h1>
-   wrapper emitted by the converter, not a navigation group. GitBook renders
-   its entries directly without printing that title; keep the wrapper for
-   the active/collapse classes but hide its row in the stylesheet.
-   根标题取自 SUMMARY 一级标题的原文，写成中文“目录”时（如 OpenBSD 手册）
-   是同一个包装层，同样隐藏；条目标题里的“目录”（mu-lu 页）不受影响。
-   根标题直接就是书名时（侧栏顶部已经显示书名行）也按根组处理。 #}
-{% set is_root = title == "Table of contents" or title == "目录" or (doc_title != "" and title == doc_title) %}
+{# `root: true` marks the SUMMARY `#` wrapper group (set by the GitBook
+   converter); the theme hides its title row in the stylesheet and renders its
+   items directly as top-level entries. The old title-string checks for
+   `Table of contents`/`目录` were removed so a site's wording never drives the
+   layout. #}
+{% set is_root = group.root | default(value=false) %}
 {% set nav_key_md = nav_key_bare ~ ".md" %}
 {% set has_active = group.keys is defined and (nav_key in group.keys or nav_key_bare in group.keys or nav_key_md in group.keys) %}
 {% set has_items = group.items is defined and group.items | length > 0 %}
-{# 首页的书目分组只有一个“开始阅读”条目，再单列一行是重复：把分组标题本身
-   变成指向该书首页的链接，条目行不再渲染。多书站的 toc.json 就是这种形状；
-   其它“单条目分组”不受影响（标题不会变成链接）。 #}
-{% set single_home = false %}
-{% set single_href = "" %}
-{% if has_items and (group.items | length) == 1 %}
-{% set single_item = group.items | first %}
-{% if single_item.title is defined and single_item.title == "开始阅读" and single_item.path is defined %}
-{% set single_href %}{{<nav.href link={single_item.path} />}}{% endset %}
-{% set single_home = single_href | trim %}
-{% endif %}
-{% endif %}
-{% set has_child_rows = has_items and not single_home %}
+{# A group can carry `link`, which makes its title itself the entry (used by
+   the multi-book root toc.json: one linked group per book, no placeholder
+   item). Groups with items keep their plain title row. #}
+{% set group_href %}{% if group.link is defined and group.link %}{{<nav.href link={group.link} />}}{% endif %}{% endset %}
+{% set group_link = group_href | trim %}
+{% set has_child_rows = has_items %}
 {% set is_collapsed = group.collapsed | default(value=false) and not has_active and not is_root %}
 <div class="group no-transition">
-  <section class="VPSidebarItem level-0 collapsible{% if is_root %} is-root{% endif %}{% if has_active %} has-active{% endif %}{% if is_collapsed %} collapsed{% endif %}{% if single_home %} is-book-link{% endif %}">
+  <section class="VPSidebarItem level-0 collapsible{% if is_root %} is-root{% endif %}{% if has_active %} has-active{% endif %}{% if is_collapsed %} collapsed{% endif %}{% if group_link %} is-book-link{% endif %}">
     <div class="item">
       <div class="indicator"></div>
-      {% if title %}{% if single_home %}<h2 class="text"><a class="VPSidebarGroupLink" href="{{ single_href | trim | safe }}"><bdi>{{ title }}</bdi></a></h2>{% else %}<h2 class="text"><bdi>{{ title }}</bdi></h2>{% endif %}{% endif %}
+      {% if title %}{% if group_link %}<h2 class="text"><a class="VPSidebarGroupLink" href="{{ group_link }}"><bdi>{{ title }}</bdi></a></h2>{% else %}<h2 class="text"><bdi>{{ title }}</bdi></h2>{% endif %}{% endif %}
       {% if has_child_rows %}<button type="button" class="caret" aria-label="{{<t key="toggle_section_label" />}}" aria-expanded="{% if is_collapsed %}false{% else %}true{% endif %}"><span class="vpi-chevron-right caret-icon"></span></button>{% endif %}
     </div>
     {% if has_child_rows %}<ul class="items"><li>{{<sidebar.items items={group.items} depth={1} nav_key={nav_key} nav_key_bare={nav_key_bare} doc_home={doc_home} doc_title={doc_title} in_root={is_root} />}}</li></ul>{% endif %}

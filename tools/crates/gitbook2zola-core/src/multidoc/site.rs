@@ -35,26 +35,75 @@ pub struct Footer {
     pub copyright: Option<String>,
 }
 
+/// 404 page copy, mirroring the theme's `extra.not_found` table. Every field
+/// is optional so a site can override just the parts it wants.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct NotFound {
+    pub code: Option<String>,
+    pub title: Option<String>,
+    pub quote: Option<String>,
+    pub link_text: Option<String>,
+    pub link: Option<String>,
+    pub link_label: Option<String>,
+}
+
+impl NotFound {
+    pub fn is_empty(&self) -> bool {
+        self.code.is_none()
+            && self.title.is_none()
+            && self.quote.is_none()
+            && self.link_text.is_none()
+            && self.link.is_none()
+            && self.link_label.is_none()
+    }
+}
+
 /// Site-wide configuration used to emit `zola.toml`, the home page and
 /// `toc.json`.
+///
+/// Only site identity and builder inputs are required. Theme-owned options are
+/// optional: when absent they are not written to `zola.toml`, letting Zola
+/// merge the defaults from the theme's `theme.toml`. This keeps the project
+/// configuration file (site identity, docs groups, nav extras) separate from
+/// the theme defaults.
 #[derive(Debug, Clone, PartialEq)]
 pub struct SiteConfig {
     pub title: String,
     pub description: String,
-    pub site_title: String,
     pub default_language: String,
-    pub logo: String,
-    pub logo_width: f64,
-    pub logo_height: f64,
-    pub favicon: String,
+    pub site_title: Option<String>,
+    pub show_site_title: Option<bool>,
+    pub logo: Option<String>,
+    pub logo_dark: Option<String>,
+    pub logo_alt: Option<String>,
+    pub logo_link: Option<String>,
+    pub logo_width: Option<f64>,
+    pub logo_height: Option<f64>,
+    pub favicon: Option<String>,
+    pub favicon_version: Option<String>,
+    pub og_image: Option<String>,
+    pub og_locale: Option<String>,
+    pub custom_css: Option<String>,
     pub analytics_google: String,
     pub analytics_google_loader: String,
+    pub feed_url: Option<String>,
+    pub outline_level: Option<TomlValue>,
+    pub pagefind: Option<bool>,
+    pub math: Option<bool>,
+    pub lightbox: Option<bool>,
+    pub copy_code: Option<bool>,
+    pub integrity: Option<bool>,
+    pub last_updated_date_style: Option<String>,
+    pub last_updated_time_style: Option<String>,
+    pub last_updated_locale: Option<String>,
+    /// 404 page copy (`extra.not_found`); `None` leaves the theme default.
+    pub not_found: Option<NotFound>,
     /// Home page Markdown; `{{docs}}` expands to the document list.
     pub home: String,
     /// Title of the grouped fallback category / the "documents" menu.
     pub nav_docs_title: String,
     pub nav_extra: Vec<NavItem>,
-    pub social_links: Vec<SocialLink>,
+    pub social_links: Option<Vec<SocialLink>>,
     pub footer: Option<Footer>,
 }
 
@@ -63,22 +112,37 @@ impl Default for SiteConfig {
         Self {
             title: "多文档站点".to_string(),
             description: String::new(),
-            site_title: String::new(),
             default_language: "zh-CN".to_string(),
-            logo: "logo.svg".to_string(),
-            logo_width: 32.0,
-            logo_height: 32.0,
-            favicon: "favicon.ico".to_string(),
+            site_title: None,
+            show_site_title: None,
+            logo: None,
+            logo_dark: None,
+            logo_alt: None,
+            logo_link: None,
+            logo_width: None,
+            logo_height: None,
+            favicon: None,
+            favicon_version: None,
+            og_image: None,
+            og_locale: None,
+            custom_css: None,
             analytics_google: String::new(),
             analytics_google_loader: String::new(),
+            feed_url: None,
+            outline_level: None,
+            pagefind: None,
+            math: None,
+            lightbox: None,
+            copy_code: None,
+            integrity: None,
+            last_updated_date_style: None,
+            last_updated_time_style: None,
+            last_updated_locale: None,
+            not_found: None,
             home: String::new(),
             nav_docs_title: "文档".to_string(),
             nav_extra: Vec::new(),
-            social_links: vec![SocialLink {
-                icon: "rss".to_string(),
-                link: "/feed.rss".to_string(),
-                label: "RSS".to_string(),
-            }],
+            social_links: None,
             footer: None,
         }
     }
@@ -99,6 +163,114 @@ pub enum SiteError {
         #[source]
         source: toml::de::Error,
     },
+    #[error("{path}: {message}")]
+    Invalid { path: String, message: String },
+}
+
+fn invalid(label: &str, message: impl Into<String>) -> SiteError {
+    SiteError::Invalid {
+        path: label.to_string(),
+        message: message.into(),
+    }
+}
+
+/// Control characters (C0/C1) except newline/tab, used for single-line config.
+fn has_control(value: &str, allow_newlines: bool) -> bool {
+    value.chars().any(|c| {
+        let cp = c as u32;
+        if allow_newlines && matches!(c, '\n' | '\r' | '\t') {
+            false
+        } else {
+            cp <= 0x1f || (0x7f..=0x9f).contains(&cp)
+        }
+    })
+}
+
+/// Strip whitespace/control characters the way browsers do before parsing a
+/// URL scheme.
+fn link_probe(value: &str) -> String {
+    value
+        .chars()
+        .filter(|c| !c.is_whitespace() && !c.is_control())
+        .collect()
+}
+
+/// Check whether `value` is a relative path, protocol-relative URL, or an
+/// http(s) URL. Used for resource-like links (favicon, og:image, feed) where
+/// `mailto:`/`tel:` make no sense.
+fn is_http_or_relative(value: &str) -> bool {
+    if value.chars().any(char::is_control) {
+        return false;
+    }
+    let probe = link_probe(value);
+    if probe.is_empty() {
+        return false;
+    }
+    if probe.starts_with('/') {
+        // `/path` and `//host/path` are safe.
+        return true;
+    }
+    match probe.find(':') {
+        Some(colon) => {
+            let scheme = &probe[..colon];
+            let mut chars = scheme.chars();
+            matches!(
+                chars.next(),
+                Some(first) if first.is_ascii_alphabetic()
+                    && chars.all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.'))
+            ) && matches!(scheme.to_ascii_lowercase().as_str(), "http" | "https")
+        }
+        // A relative URL with no scheme (e.g. `brand/logo.svg`).
+        None => true,
+    }
+}
+
+/// Check a clickable configuration URL. Relative paths, protocol-relative
+/// URLs, `http(s):`, `mailto:` and `tel:` are accepted; anything else is
+/// rejected rather than matched against a blocklist.
+fn is_safe_link(value: &str, allow_internal: bool) -> bool {
+    if value.chars().any(char::is_control) {
+        return false;
+    }
+    let probe = link_probe(value);
+    if probe.is_empty() {
+        return false;
+    }
+    if probe.starts_with('/') || (allow_internal && probe.starts_with("@/")) {
+        return true;
+    }
+    match probe.find(':') {
+        Some(colon) => {
+            let scheme = &probe[..colon];
+            let mut chars = scheme.chars();
+            matches!(
+                chars.next(),
+                Some(first) if first.is_ascii_alphabetic()
+                    && chars.all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.'))
+            ) && matches!(
+                scheme.to_ascii_lowercase().as_str(),
+                "http" | "https" | "mailto" | "tel"
+            )
+        }
+        // Relative path without a scheme.
+        None => true,
+    }
+}
+
+/// A static asset path under `static/`: no scheme, no absolute path, no
+/// parent-directory traversal, no backslash.
+fn is_safe_asset_path(value: &str) -> bool {
+    if value.chars().any(char::is_control) {
+        return false;
+    }
+    if value.is_empty() {
+        return true;
+    }
+    !value.starts_with('/')
+        && !value.starts_with('\\')
+        && !value.contains('\\')
+        && !value.contains(':')
+        && !value.split('/').any(|part| part == "..")
 }
 
 /// Load the site configuration, falling back to [`SiteConfig::default`].
@@ -114,6 +286,10 @@ pub fn load_site_config(path: Option<&Path>) -> Result<SiteConfig, SiteError> {
 }
 
 /// Parse `--site-config` text.
+///
+/// Canonical layout keeps site identity at the top level and theme-owned
+/// overrides under `[extra]`; the legacy flat layout (all keys at top level)
+/// remains accepted and normalized to the same [`SiteConfig`].
 pub fn parse_site_config(text: &str, label: &str) -> Result<SiteConfig, SiteError> {
     let raw: TomlValue = toml::from_str(text).map_err(|source| SiteError::Toml {
         path: label.to_string(),
@@ -123,79 +299,294 @@ pub fn parse_site_config(text: &str, label: &str) -> Result<SiteConfig, SiteErro
         TomlValue::Table(table) => table.clone(),
         _ => Default::default(),
     };
+    let extra = table
+        .get("extra")
+        .and_then(TomlValue::as_table)
+        .cloned()
+        .unwrap_or_default();
     let default = SiteConfig::default();
+    let lookup = |key: &str| extra.get(key).or_else(|| table.get(key));
 
-    let string = |key: &str, fallback: &str| -> String {
-        match table.get(key) {
-            // TOML multi-line strings keep their newlines; a CRLF checkout would
-            // otherwise leak `\r` into the generated Markdown, while the
-            // reference parser normalizes newlines to LF.
-            Some(TomlValue::String(value)) => value.replace("\r\n", "\n"),
-            _ => fallback.to_string(),
+    let single_string = |key: &str| -> Result<Option<String>, SiteError> {
+        match lookup(key) {
+            None => Ok(None),
+            Some(TomlValue::String(value)) => {
+                if has_control(value, false) {
+                    return Err(invalid(label, format!("{key} 不能包含控制字符")));
+                }
+                Ok(Some(value.clone()))
+            }
+            Some(_) => Err(invalid(label, format!("{key} 必须是字符串"))),
         }
     };
-    let number = |key: &str, fallback: f64| -> f64 {
-        match table.get(key) {
-            Some(TomlValue::Integer(value)) => *value as f64,
-            Some(TomlValue::Float(value)) => *value,
-            _ => fallback,
+    let opt_string = |key: &str| -> Result<Option<String>, SiteError> { single_string(key) };
+    let text_string = |key: &str, fallback: &str, multiline: bool| -> Result<String, SiteError> {
+        match lookup(key) {
+            None => Ok(fallback.to_string()),
+            Some(TomlValue::String(value)) => {
+                if has_control(value, multiline) {
+                    return Err(invalid(label, format!("{key} 不能包含控制字符")));
+                }
+                Ok(value.replace("\r\n", "\n"))
+            }
+            Some(_) => Err(invalid(label, format!("{key} 必须是字符串"))),
+        }
+    };
+    let opt_number = |key: &str| -> Result<Option<f64>, SiteError> {
+        match lookup(key) {
+            None => Ok(None),
+            Some(TomlValue::Integer(value)) => Ok(Some(*value as f64)),
+            Some(TomlValue::Float(value)) => Ok(Some(*value)),
+            Some(_) => Err(invalid(label, format!("{key} 必须是数字"))),
+        }
+    };
+    let opt_bool = |key: &str| -> Result<Option<bool>, SiteError> {
+        match lookup(key) {
+            None => Ok(None),
+            Some(TomlValue::Boolean(value)) => Ok(Some(*value)),
+            Some(_) => Err(invalid(label, format!("{key} 必须是布尔值"))),
         }
     };
 
-    let nav_extra = match table.get("nav_extra") {
-        Some(TomlValue::Array(items)) => items
-            .iter()
-            .filter_map(|item| {
-                let table = item.as_table()?;
-                let text = table.get("text")?.as_str()?;
-                let link = table.get("link")?.as_str()?;
-                Some(NavItem {
+    let site_title = opt_string("site_title")?;
+    let show_site_title = opt_bool("show_site_title")?;
+    let logo = opt_string("logo")?;
+    if let Some(value) = &logo {
+        if !is_safe_asset_path(value) {
+            return Err(invalid(label, "logo 必须是站内资源路径"));
+        }
+    }
+    let logo_dark = opt_string("logo_dark")?;
+    if let Some(value) = &logo_dark {
+        if !is_safe_asset_path(value) {
+            return Err(invalid(label, "logo_dark 必须是站内资源路径"));
+        }
+    }
+    let logo_alt = opt_string("logo_alt")?;
+    let logo_link = opt_string("logo_link")?;
+    if let Some(value) = &logo_link {
+        if !is_safe_link(value, true) {
+            return Err(invalid(label, "logo_link 使用了不允许的协议或控制字符"));
+        }
+    }
+    let logo_width = opt_number("logo_width")?;
+    let logo_height = opt_number("logo_height")?;
+    let favicon = opt_string("favicon")?;
+    if let Some(value) = &favicon {
+        if !(is_safe_asset_path(value) || is_http_or_relative(value)) {
+            return Err(invalid(label, "favicon 路径或 URL 不合法"));
+        }
+    }
+    let favicon_version = opt_string("favicon_version")?;
+    let og_image = opt_string("og_image")?;
+    if let Some(value) = &og_image {
+        if !is_safe_asset_path(value) && !is_http_or_relative(value) {
+            return Err(invalid(label, "og_image 路径或 URL 不合法"));
+        }
+    }
+    let og_locale = opt_string("og_locale")?;
+    let custom_css = opt_string("custom_css")?;
+    if let Some(value) = &custom_css {
+        if !is_safe_asset_path(value) {
+            return Err(invalid(label, "custom_css 必须是站内资源路径"));
+        }
+    }
+    let feed_url = opt_string("feed_url")?;
+    if let Some(value) = &feed_url {
+        if !value.is_empty() && !is_http_or_relative(value) {
+            return Err(invalid(label, "feed_url 使用了不允许的协议或控制字符"));
+        }
+    }
+
+    let outline_level = match lookup("outline_level") {
+        None => None,
+        Some(value @ TomlValue::Boolean(false)) => Some(value.clone()),
+        Some(value @ TomlValue::String(ref text))
+            if text == "deep"
+                || matches!(text.parse::<u8>(), Ok(level) if (2..=6).contains(&level)) =>
+        {
+            Some(value.clone())
+        }
+        Some(value @ TomlValue::Integer(level)) if (2..=6).contains(level) => Some(value.clone()),
+        Some(value @ TomlValue::Array(items))
+            if items.len() == 2
+                && matches!(&items[0], TomlValue::Integer(min) if (2..=6).contains(min))
+                && matches!(&items[1], TomlValue::Integer(max) if (2..=6).contains(max))
+                && matches!((&items[0], &items[1]), (TomlValue::Integer(min), TomlValue::Integer(max)) if min <= max) =>
+        {
+            Some(value.clone())
+        }
+        Some(_) => {
+            return Err(invalid(
+                label,
+                "outline_level 必须是 deep、2–6 的层级、[min, max] 或 false",
+            ))
+        }
+    };
+    let pagefind = opt_bool("pagefind")?;
+    let math = opt_bool("math")?;
+    let lightbox = opt_bool("lightbox")?;
+    let copy_code = opt_bool("copy_code")?;
+    let integrity = opt_bool("integrity")?;
+    let last_updated_date_style = opt_string("last_updated_date_style")?;
+    if let Some(value) = &last_updated_date_style {
+        if !matches!(
+            value.as_str(),
+            "full" | "long" | "medium" | "short" | "none" | "relative"
+        ) {
+            return Err(invalid(
+                label,
+                "last_updated_date_style 必须是 full、long、medium、short、none 或 relative",
+            ));
+        }
+    }
+    let last_updated_time_style = opt_string("last_updated_time_style")?;
+    if let Some(value) = &last_updated_time_style {
+        if !matches!(
+            value.as_str(),
+            "full" | "long" | "medium" | "short" | "none"
+        ) {
+            return Err(invalid(
+                label,
+                "last_updated_time_style 必须是 full、long、medium、short 或 none",
+            ));
+        }
+    }
+    let last_updated_locale = opt_string("last_updated_locale")?;
+    if let Some(value) = &last_updated_locale {
+        if !value.is_empty()
+            && (value.len() > 35
+                || !value
+                    .chars()
+                    .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_')))
+        {
+            return Err(invalid(label, "last_updated_locale 不是合法的语言区域代码"));
+        }
+    }
+
+    let nav_extra = match lookup("nav_extra") {
+        None => default.nav_extra.clone(),
+        Some(TomlValue::Array(items)) => {
+            let mut parsed = Vec::new();
+            for (index, item) in items.iter().enumerate() {
+                let Some(table) = item.as_table() else {
+                    return Err(invalid(label, format!("nav_extra[{index}] 必须是表")));
+                };
+                let (Some(text), Some(link)) = (
+                    table.get("text").and_then(TomlValue::as_str),
+                    table.get("link").and_then(TomlValue::as_str),
+                ) else {
+                    // Keep the legacy behaviour of dropping incomplete
+                    // entries instead of failing an otherwise valid config.
+                    continue;
+                };
+                if has_control(text, false) || has_control(link, false) {
+                    return Err(invalid(
+                        label,
+                        format!("nav_extra[{index}] 不能包含控制字符"),
+                    ));
+                }
+                if !is_safe_link(link, true) {
+                    return Err(invalid(
+                        label,
+                        format!("nav_extra[{index}].link 使用了不允许的协议"),
+                    ));
+                }
+                parsed.push(NavItem {
                     text: text.to_string(),
                     link: link.to_string(),
-                })
-            })
-            .collect(),
-        _ => default.nav_extra.clone(),
+                });
+            }
+            parsed
+        }
+        Some(_) => return Err(invalid(label, "nav_extra 必须是数组")),
     };
 
-    let social_links = match table.get("social_links") {
-        Some(TomlValue::Array(items)) => items
-            .iter()
-            .filter_map(|item| {
-                let table = item.as_table()?;
-                let icon = table.get("icon")?.as_str()?;
-                let link = table.get("link")?.as_str()?;
-                let label = table
-                    .get("label")
+    let social_links = match lookup("social_links") {
+        None => None,
+        Some(TomlValue::Array(items)) => {
+            let mut parsed = Vec::new();
+            for (index, item) in items.iter().enumerate() {
+                let Some(table) = item.as_table() else {
+                    return Err(invalid(label, format!("social_links[{index}] 必须是表")));
+                };
+                let icon = table
+                    .get("icon")
                     .and_then(TomlValue::as_str)
-                    .unwrap_or_default();
-                Some(SocialLink {
+                    .ok_or_else(|| {
+                        invalid(label, format!("social_links[{index}].icon 必须是字符串"))
+                    })?;
+                let link = table
+                    .get("link")
+                    .and_then(TomlValue::as_str)
+                    .ok_or_else(|| {
+                        invalid(label, format!("social_links[{index}].link 必须是字符串"))
+                    })?;
+                let label_text = match table.get("label") {
+                    None => "",
+                    Some(TomlValue::String(value)) => value,
+                    Some(_) => {
+                        return Err(invalid(
+                            label,
+                            format!("social_links[{index}].label 必须是字符串"),
+                        ))
+                    }
+                };
+                if icon.is_empty()
+                    || !icon
+                        .chars()
+                        .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
+                {
+                    return Err(invalid(
+                        label,
+                        format!("social_links[{index}].icon 必须是 Simple Icons 名称"),
+                    ));
+                }
+                if has_control(link, false) || has_control(label_text, false) {
+                    return Err(invalid(
+                        label,
+                        format!("social_links[{index}] 不能包含控制字符"),
+                    ));
+                }
+                if !is_safe_link(link, true) {
+                    return Err(invalid(
+                        label,
+                        format!("social_links[{index}].link 使用了不允许的协议"),
+                    ));
+                }
+                parsed.push(SocialLink {
                     icon: icon.to_string(),
                     link: link.to_string(),
-                    label: label.to_string(),
-                })
-            })
-            .collect(),
-        _ => default.social_links.clone(),
+                    label: label_text.to_string(),
+                });
+            }
+            Some(parsed)
+        }
+        Some(_) => return Err(invalid(label, "social_links 必须是数组")),
     };
 
     // Both footer texts are optional; blank counts as unset, and when neither
     // is set the generated `zola.toml` has no `footer` field at all.
-    let footer_table = table
-        .get("footer")
-        .and_then(TomlValue::as_table)
-        .cloned()
-        .unwrap_or_default();
-    let footer_text = |key: &str| -> Option<String> {
-        footer_table
-            .get(key)
-            .and_then(TomlValue::as_str)
-            .map(str::trim)
-            .filter(|value| !value.is_empty())
-            .map(str::to_string)
+    let footer_table = match lookup("footer") {
+        None => None,
+        Some(TomlValue::Table(table)) => Some(table.clone()),
+        Some(_) => return Err(invalid(label, "footer 必须是表")),
+    }
+    .unwrap_or_default();
+    let footer_text = |key: &str| -> Result<Option<String>, SiteError> {
+        match footer_table.get(key) {
+            None => Ok(None),
+            Some(TomlValue::String(value)) => {
+                if has_control(value, false) {
+                    return Err(invalid(label, format!("footer.{key} 不能包含控制字符")));
+                }
+                Ok(Some(value.trim().to_string()).filter(|value| !value.is_empty()))
+            }
+            Some(_) => Err(invalid(label, format!("footer.{key} 必须是字符串"))),
+        }
     };
-    let footer_message = footer_text("message");
-    let footer_copyright = footer_text("copyright");
+    let footer_message = footer_text("message")?;
+    let footer_copyright = footer_text("copyright")?;
     let footer = if footer_message.is_some() || footer_copyright.is_some() {
         Some(Footer {
             message: footer_message,
@@ -205,19 +596,81 @@ pub fn parse_site_config(text: &str, label: &str) -> Result<SiteConfig, SiteErro
         None
     };
 
+    let not_found = match lookup("not_found") {
+        None => None,
+        Some(TomlValue::Table(table)) => {
+            let field = |key: &str| -> Result<Option<String>, SiteError> {
+                match table.get(key) {
+                    None => Ok(None),
+                    Some(TomlValue::String(value)) => {
+                        if has_control(value, false) {
+                            return Err(invalid(
+                                label,
+                                format!("not_found.{key} 不能包含控制字符"),
+                            ));
+                        }
+                        Ok(Some(value.clone()))
+                    }
+                    Some(_) => Err(invalid(label, format!("not_found.{key} 必须是字符串"))),
+                }
+            };
+            let parsed = NotFound {
+                code: field("code")?,
+                title: field("title")?,
+                quote: field("quote")?,
+                link_text: field("link_text")?,
+                link: field("link")?,
+                link_label: field("link_label")?,
+            };
+            if let Some(link) = &parsed.link {
+                if !link.is_empty() && !is_safe_link(link, true) {
+                    return Err(invalid(
+                        label,
+                        "not_found.link 使用了不允许的协议或控制字符",
+                    ));
+                }
+            }
+            if parsed.is_empty() {
+                None
+            } else {
+                Some(parsed)
+            }
+        }
+        Some(_) => return Err(invalid(label, "not_found 必须是表")),
+    };
+
     Ok(SiteConfig {
-        title: string("title", &default.title),
-        description: string("description", &default.description),
-        site_title: string("site_title", &default.site_title),
-        default_language: string("default_language", &default.default_language),
-        logo: string("logo", &default.logo),
-        logo_width: number("logo_width", default.logo_width),
-        logo_height: number("logo_height", default.logo_height),
-        favicon: string("favicon", &default.favicon),
-        analytics_google: string("analytics_google", ""),
-        analytics_google_loader: string("analytics_google_loader", ""),
-        home: string("home", ""),
-        nav_docs_title: string("nav_docs_title", &default.nav_docs_title),
+        title: text_string("title", &default.title, false)?,
+        description: text_string("description", &default.description, false)?,
+        default_language: text_string("default_language", &default.default_language, false)?,
+        site_title,
+        show_site_title,
+        logo,
+        logo_dark,
+        logo_alt,
+        logo_link,
+        logo_width,
+        logo_height,
+        favicon,
+        favicon_version,
+        og_image,
+        og_locale,
+        custom_css,
+        analytics_google: opt_string("analytics_google")?.unwrap_or_default(),
+        analytics_google_loader: opt_string("analytics_google_loader")?.unwrap_or_default(),
+        feed_url,
+        outline_level,
+        pagefind,
+        math,
+        lightbox,
+        copy_code,
+        integrity,
+        last_updated_date_style,
+        last_updated_time_style,
+        last_updated_locale,
+        not_found,
+        home: text_string("home", "", true)?,
+        nav_docs_title: text_string("nav_docs_title", &default.nav_docs_title, false)?,
         nav_extra,
         social_links,
         footer,
@@ -264,9 +717,14 @@ mod tests {
         assert_eq!(site.title, "多文档站点");
         assert_eq!(site.default_language, "zh-CN");
         assert_eq!(site.nav_docs_title, "文档");
-        assert_eq!(site.logo_width, 32.0);
+        // Theme-owned options stay unset so the theme's `theme.toml` applies.
+        assert!(site.logo.is_none());
+        assert!(site.logo_width.is_none());
+        assert!(site.favicon.is_none());
+        assert!(site.pagefind.is_none());
+        assert!(site.social_links.is_none());
+        assert!(site.last_updated_date_style.is_none());
         assert!(site.footer.is_none());
-        assert_eq!(site.social_links.len(), 1);
     }
 
     #[test]
@@ -274,16 +732,36 @@ mod tests {
         let text = r##"
 title = "站点"
 description = "描述"
-site_title = "社区"
 default_language = "zh-CN"
-logo = "brand.svg"
-logo_width = 48
-logo_height = 40
-favicon = "icon.ico"
 analytics_google = "G-1"
 analytics_google_loader = "G-2"
 home = "# 首页\n"
 nav_docs_title = "书籍"
+
+[extra]
+site_title = "社区"
+show_site_title = false
+logo = "brand.svg"
+logo_dark = "brand-dark.svg"
+logo_alt = "站点"
+logo_link = "https://example.com/"
+logo_width = 48
+logo_height = 40
+favicon = "icon.ico"
+favicon_version = "4"
+og_image = "og.png"
+og_locale = "zh_CN"
+custom_css = "css/site.css"
+feed_url = "/feed.rss"
+outline_level = [2, 4]
+pagefind = true
+math = true
+lightbox = true
+copy_code = true
+integrity = false
+last_updated_date_style = "long"
+last_updated_time_style = "short"
+last_updated_locale = "zh-CN"
 
 [[nav_extra]]
 text = "社区"
@@ -302,17 +780,76 @@ copyright = "© 2026"
 "##;
         let site = parse_site_config(text, "theme.toml").expect("site");
         assert_eq!(site.title, "站点");
-        assert_eq!(site.logo_width, 48.0);
-        assert_eq!(site.logo_height, 40.0);
+        assert_eq!(site.site_title.as_deref(), Some("社区"));
+        assert_eq!(site.show_site_title, Some(false));
+        assert_eq!(site.logo.as_deref(), Some("brand.svg"));
+        assert_eq!(site.logo_dark.as_deref(), Some("brand-dark.svg"));
+        assert_eq!(site.logo_alt.as_deref(), Some("站点"));
+        assert_eq!(site.logo_link.as_deref(), Some("https://example.com/"));
+        assert_eq!(site.logo_width, Some(48.0));
+        assert_eq!(site.logo_height, Some(40.0));
+        assert_eq!(site.favicon.as_deref(), Some("icon.ico"));
+        assert_eq!(site.favicon_version.as_deref(), Some("4"));
+        assert_eq!(site.og_image.as_deref(), Some("og.png"));
+        assert_eq!(site.og_locale.as_deref(), Some("zh_CN"));
+        assert_eq!(site.custom_css.as_deref(), Some("css/site.css"));
+        assert_eq!(site.feed_url.as_deref(), Some("/feed.rss"));
+        assert_eq!(
+            site.outline_level,
+            Some(TomlValue::Array(vec![
+                TomlValue::Integer(2),
+                TomlValue::Integer(4),
+            ]))
+        );
+        assert_eq!(site.pagefind, Some(true));
+        assert_eq!(site.math, Some(true));
+        assert_eq!(site.lightbox, Some(true));
+        assert_eq!(site.copy_code, Some(true));
+        assert_eq!(site.integrity, Some(false));
+        assert_eq!(site.last_updated_date_style.as_deref(), Some("long"));
+        assert_eq!(site.last_updated_time_style.as_deref(), Some("short"));
+        assert_eq!(site.last_updated_locale.as_deref(), Some("zh-CN"));
         assert_eq!(site.home, "# 首页\n");
         // An entry without a link is dropped, not defaulted.
         assert_eq!(site.nav_extra.len(), 1);
         assert_eq!(site.nav_extra[0].text, "社区");
         // A social link without a label keeps an empty label.
-        assert_eq!(site.social_links[0].label, "");
+        let links = site.social_links.expect("social links");
+        assert_eq!(links[0].label, "");
         let footer = site.footer.expect("footer");
         assert_eq!(footer.message.as_deref(), Some("页脚"));
         assert_eq!(footer.copyright.as_deref(), Some("© 2026"));
+    }
+
+    #[test]
+    fn legacy_flat_layout_is_still_accepted() {
+        let text = r##"
+title = "站点"
+site_title = "社区"
+logo = "brand.svg"
+logo_width = 48
+pagefind = true
+last_updated_date_style = "medium"
+
+[[social_links]]
+icon = "github"
+link = "https://github.com/example"
+label = "GitHub"
+"##;
+        let site = parse_site_config(text, "theme.toml").expect("site");
+        assert_eq!(site.site_title.as_deref(), Some("社区"));
+        assert_eq!(site.logo.as_deref(), Some("brand.svg"));
+        assert_eq!(site.logo_width, Some(48.0));
+        assert_eq!(site.pagefind, Some(true));
+        assert_eq!(site.last_updated_date_style.as_deref(), Some("medium"));
+        assert_eq!(site.social_links.expect("links")[0].icon, "github");
+    }
+
+    #[test]
+    fn extra_overrides_the_flat_layout() {
+        let text = "logo = \"old.svg\"\n[extra]\nlogo = \"new.svg\"\n";
+        let site = parse_site_config(text, "theme.toml").expect("site");
+        assert_eq!(site.logo.as_deref(), Some("new.svg"));
     }
 
     #[test]
@@ -327,6 +864,183 @@ copyright = "© 2026"
         assert_eq!(site.title, SiteConfig::default().title);
         assert_eq!(site.analytics_google, "");
         assert_eq!(site.home, "");
+        assert!(site.social_links.is_none());
+        assert!(site.pagefind.is_none());
+    }
+
+    #[test]
+    fn rejects_control_characters_in_single_line_values() {
+        for text in [
+            "title = \"a\\u0000b\"",
+            "description = \"a\\bb\"",
+            "site_title = \"a\\u007fb\"",
+            "logo = \"a\\tb\"",
+            "last_updated_locale = \"zh\\u0007CN\"",
+        ] {
+            assert!(
+                parse_site_config(text, "theme.toml").is_err(),
+                "expected rejection for {text:?}"
+            );
+        }
+        // Multi-line home text keeps newlines and tabs.
+        let site = parse_site_config("home = \"# 标题\\n\\n正文\\t\\n\"", "theme.toml")
+            .expect("multi-line home");
+        assert_eq!(site.home, "# 标题\n\n正文\t\n");
+    }
+
+    #[test]
+    fn rejects_unsafe_links() {
+        for (key, value) in [
+            ("logo_link", "javascript:alert(1)"),
+            ("logo_link", "java\tscript:alert(1)"),
+            ("logo_link", "data:text/html,x"),
+            ("feed_url", "mailto:a@example.com"),
+            ("og_image", "javascript:alert(1)"),
+            ("favicon", "data:image/svg+xml,x"),
+        ] {
+            let text = format!("[extra]\n{key} = \"{value}\"\n");
+            assert!(
+                parse_site_config(&text, "theme.toml").is_err(),
+                "expected rejection for {key} = {value:?}"
+            );
+        }
+        let nav = parse_site_config(
+            "[[nav_extra]]\ntext = \"x\"\nlink = \"javascript:alert(1)\"\n",
+            "theme.toml",
+        );
+        assert!(nav.is_err());
+        let social = parse_site_config(
+            "[[social_links]]\nicon = \"rss\"\nlink = \"vbscript:x\"\n",
+            "theme.toml",
+        );
+        assert!(social.is_err());
+    }
+
+    #[test]
+    fn accepts_relative_and_safe_scheme_links() {
+        let safe_links = [
+            "https://example.com/x",
+            "http://example.com/x",
+            "//cdn.example.com/x.js",
+            "/feed.rss",
+            "brand/logo.svg",
+            "mailto:a@example.com",
+            "tel:+123",
+            "@/guide/_index.md",
+        ];
+        for value in safe_links {
+            let text = format!("[[nav_extra]]\ntext = \"x\"\nlink = \"{value}\"\n");
+            assert!(
+                parse_site_config(&text, "theme.toml").is_ok(),
+                "expected acceptance for {value:?}"
+            );
+        }
+        for value in ["https://example.com/x", "//cdn.example.com/x", "/x.svg"] {
+            let text = format!("[extra]\nfeed_url = \"{value}\"\n");
+            assert!(
+                parse_site_config(&text, "theme.toml").is_ok(),
+                "expected acceptance for feed_url {value:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn rejects_unsafe_asset_paths() {
+        for value in [
+            "../secret",
+            "a/../b",
+            "/absolute",
+            "a\\\\b",
+            "C:\\\\x",
+            "http://x/y",
+        ] {
+            let text = format!("[extra]\nlogo = \"{value}\"\n");
+            assert!(
+                parse_site_config(&text, "theme.toml").is_err(),
+                "expected rejection for logo {value:?}"
+            );
+        }
+        let custom = parse_site_config("[extra]\ncustom_css = \"../x.css\"\n", "theme.toml");
+        assert!(custom.is_err());
+    }
+
+    #[test]
+    fn validates_outline_level_and_date_styles() {
+        for value in ["\"deep\"", "\"2\"", "\"6\"", "2", "6", "[2, 5]", "false"] {
+            let text = format!("[extra]\noutline_level = {value}\n");
+            assert!(
+                parse_site_config(&text, "theme.toml").is_ok(),
+                "expected acceptance for outline_level = {value}"
+            );
+        }
+        for value in ["\"1\"", "\"7\"", "1", "7", "[5, 2]", "[2]", "\"x\"", "true"] {
+            let text = format!("[extra]\noutline_level = {value}\n");
+            assert!(
+                parse_site_config(&text, "theme.toml").is_err(),
+                "expected rejection for outline_level = {value}"
+            );
+        }
+        for value in ["full", "long", "medium", "short", "none", "relative"] {
+            let text = format!("[extra]\nlast_updated_date_style = \"{value}\"\n");
+            assert!(parse_site_config(&text, "theme.toml").is_ok());
+        }
+        assert!(parse_site_config(
+            "[extra]\nlast_updated_date_style = \"tiny\"\n",
+            "theme.toml"
+        )
+        .is_err());
+        assert!(parse_site_config(
+            "[extra]\nlast_updated_time_style = \"relative\"\n",
+            "theme.toml"
+        )
+        .is_err());
+        assert!(
+            parse_site_config("[extra]\nlast_updated_locale = \"zh CN\"\n", "theme.toml").is_err()
+        );
+    }
+
+    #[test]
+    fn rejects_wrong_types() {
+        for text in [
+            "title = 1",
+            "[extra]\npagefind = \"yes\"",
+            "[extra]\nlogo_width = \"32\"",
+            "[extra]\nsocial_links = \"rss\"",
+            "footer = \"none\"",
+            "[[social_links]]\nicon = \"<svg>\"\nlink = \"/\"\n",
+            "[[social_links]]\nicon = \"rss\"\nlink = \"/\"\nlabel = 1\n",
+        ] {
+            assert!(
+                parse_site_config(text, "theme.toml").is_err(),
+                "expected rejection for {text:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn parses_not_found_and_rejects_unsafe_links() {
+        let site = parse_site_config(
+            "[extra]\nnot_found = { code = \"404\", quote = \"哎呀\", link = \"\", link_label = \"返回首页\" }\n",
+            "site.toml",
+        )
+        .expect("site");
+        assert_eq!(
+            site.not_found,
+            Some(NotFound {
+                code: Some("404".to_string()),
+                quote: Some("哎呀".to_string()),
+                link: Some(String::new()),
+                link_label: Some("返回首页".to_string()),
+                ..NotFound::default()
+            })
+        );
+        let bad = parse_site_config(
+            "[extra]\nnot_found = { link = \"javascript:alert(1)\" }\n",
+            "site.toml",
+        );
+        assert!(bad.is_err());
+        let wrong = parse_site_config("[extra]\nnot_found = \"404\"\n", "site.toml");
+        assert!(wrong.is_err());
     }
 
     #[test]
