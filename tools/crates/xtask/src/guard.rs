@@ -12,7 +12,7 @@
 //!    `scripts/no-node-whitelist.txt` **逐行相等**（排序后比较，多一条少一条都算漂移）。
 //! 2. **工作流禁令**：`.github/workflows/*.yml` 不得出现 `setup-node|setup-bun|bun install|
 //!    bun run|npm |npx `，`pages.yml` 另禁 `python3 -m pip`。
-//! 3. **生成站点纯净**：`build.sh` 模板（TS 与 Rust 两份）与可选的实际 `build.sh` 里，
+//! 3. **生成站点纯净**：统一的 `scripts/build-site.sh` 模板与可选的实际 `build.sh` 里，
 //!    可执行命令只能是 `zola` / `pagefind` / `pagefind_extended`，且不得出现
 //!    `node_modules`。
 //! 4. **冻结哈希**：`package.json` 与 `bun.lock` 的 sha256 必须等于
