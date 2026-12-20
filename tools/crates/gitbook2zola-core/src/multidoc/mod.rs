@@ -72,12 +72,10 @@ const THEME_SOURCE_DIRS: &[&str] = &[
 ];
 
 /// Fixed UI labels that appear in every page's first screen; their subsets are
-/// added to every page so the chrome never falls back to a system face.
-const CHROME_LABELS: &str =
-    "搜索 目录 本页目录 主题 浅色 深色 跟随系统 复制 已复制 上一页 下一页 编辑此页 最后修改于";
-
-/// Theme directory name written into `zola.toml` and mounted under `themes/`.
-const THEME_NAME: &str = "zola-vitepress-theme";
+/// added to every page so the chrome never falls back to a system face. These
+/// are the English defaults plus the Chinese translation, covering the shipped
+/// catalogs without tying the converter to one site's copy.
+const CHROME_LABELS: &str = "Search Menu On this page Theme Light System Dark Copy Copied Previous Next Edit this page Last updated 搜索 目录 本页目录 主题 浅色 深色 跟随系统 复制 已复制 上一页 下一页 编辑此页 最后更新于";
 
 /// Options for [`build`]. Paths may be relative; they are resolved once at the
 /// start of the run.
@@ -90,8 +88,10 @@ pub struct MultiDocOptions {
     pub theme_path: PathBuf,
     pub preset: Option<PathBuf>,
     pub site_config: Option<PathBuf>,
-    /// Site-level brand assets (`logo.svg`, `favicon.ico`). When set, these
-    /// override both the theme default and any copy found in the first book.
+    /// Site-level static asset directory. Every regular file below it is
+    /// copied into the generated site's `static/` root; symbolic links are
+    /// rejected. Icon file names are chosen by the site configuration
+    /// (`logo`, `favicon`), never guessed by the builder.
     pub site_assets: Option<PathBuf>,
     /// Skip the (unsupported) inline font subsetting step; `critical_text`
     /// stays in the front matter either way.
@@ -324,6 +324,7 @@ pub fn build(options: &MultiDocOptions) -> Result<MultiDocReport, MultiDocError>
     let _guard = Scratch(scratch.clone());
 
     let subsets = load_font_subsets_from(&theme_root);
+    let theme_name = site::theme_name(&theme_root);
 
     let all_slugs: Vec<String> = docs.iter().map(|doc| doc.slug.clone()).collect();
     // Site chrome is visible on every page, so its glyphs are preloaded with
@@ -410,6 +411,7 @@ pub fn build(options: &MultiDocOptions) -> Result<MultiDocReport, MultiDocError>
             preset: None,
             book: None,
             language: Some(&site.default_language),
+            theme_name: &theme_name,
             multilingual: None,
             site_assets: None,
             asset_mode: match doc.assets.unwrap_or(AssetMode::All) {
@@ -475,23 +477,11 @@ pub fn build(options: &MultiDocOptions) -> Result<MultiDocReport, MultiDocError>
         )?;
     }
 
-    // Site icons come from the first book's static root, as before.
-    if let Some(first) = docs.first() {
-        for name in ["favicon.ico", "logo.svg"] {
-            let from = scratch.join(&first.slug).join("static").join(name);
-            if from.is_file() {
-                fs::copy(&from, static_dir.join(name)).map_err(|source| MultiDocError::Write {
-                    path: from.display().to_string(),
-                    source,
-                })?;
-            }
-        }
-    }
-
-    // The deployment owner's brand files win: the aggregate site's logo and
-    // favicon belong to the site repo's `static/`, not to whichever book
-    // happens to be first in docs.json. Books are untrusted input, so this is
-    // an explicit CLI path rather than a convention inside the source tree.
+    // Site brand files belong to the site repo's `static/`, not to whichever
+    // book happens to be first in docs.json. Books are untrusted input, so the
+    // builder never promotes a book icon to the site root: the site's own
+    // `--site-assets` directory is the only source, and icon file names come
+    // from the site configuration (`logo`, `favicon`).
     if let Some(site_assets) = &options.site_assets {
         copy_site_assets(&absolute(site_assets)?, &static_dir)?;
     }
@@ -515,11 +505,11 @@ pub fn build(options: &MultiDocOptions) -> Result<MultiDocReport, MultiDocError>
     let section_nav = nav::build_section_nav(&docs, &site.nav_docs_title)?;
     write_text(
         &output.join("zola.toml"),
-        &emit::zola_toml(&options.base_url, &site, &docs, &section_nav),
+        &emit::zola_toml(&options.base_url, &site, &docs, &section_nav, &theme_name),
     )?;
 
     create_dir(&output.join("themes"))?;
-    link_theme(&theme_root, &output.join("themes").join(THEME_NAME))?;
+    link_theme(&theme_root, &output.join("themes").join(&theme_name))?;
 
     // Keep the theme's own Pagefind exclusions with the generated site.
     fs::copy(theme_root.join("pagefind.yml"), output.join("pagefind.yml")).map_err(|source| {
@@ -918,8 +908,13 @@ fn clone_temporary(dir: &Path) -> PathBuf {
     dir.with_file_name(format!("{name}.clone-tmp"))
 }
 
-/// Copy the deployment owner's brand files into the site's `static/` root.
-/// Missing files are skipped; a present file overwrites any book-provided copy.
+/// Copy every regular file below the deployment owner's `--site-assets`
+/// directory into the site's `static/` root, preserving subdirectories.
+///
+/// The directory is site-owned, but links are still rejected so a link inside
+/// it cannot copy a host file into the published output. Icon and logo names
+/// are not guessed here: `site.toml [extra]` points `logo` and `favicon` at the
+/// files the site actually provides.
 fn copy_site_assets(source: &Path, static_dir: &Path) -> Result<(), MultiDocError> {
     let source_root = fs::canonicalize(source).map_err(|error| {
         MultiDocError::Io(format!(
@@ -927,41 +922,68 @@ fn copy_site_assets(source: &Path, static_dir: &Path) -> Result<(), MultiDocErro
             source.display()
         ))
     })?;
-    for name in ["logo.svg", "favicon.ico"] {
-        let from = source.join(name);
-        let metadata = match fs::symlink_metadata(&from) {
-            Ok(metadata) => metadata,
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
-            Err(error) => {
+    let metadata = fs::symlink_metadata(source).map_err(|error| {
+        MultiDocError::Io(format!(
+            "无法读取站点资源目录 {}: {error}",
+            source.display()
+        ))
+    })?;
+    if metadata.file_type().is_symlink() {
+        return Err(MultiDocError::Io(format!(
+            "站点资源目录不能是符号链接: {}",
+            source.display()
+        )));
+    }
+    let mut stack = vec![source_root.clone()];
+    while let Some(dir) = stack.pop() {
+        let entries = fs::read_dir(&dir).map_err(|error| {
+            MultiDocError::Io(format!("无法读取目录 {}: {error}", dir.display()))
+        })?;
+        for entry in entries {
+            let entry = entry.map_err(|error| {
+                MultiDocError::Io(format!("无法读取 {} 的目录项: {error}", dir.display()))
+            })?;
+            let path = entry.path();
+            let metadata = fs::symlink_metadata(&path).map_err(|error| {
+                MultiDocError::Io(format!("无法读取 {}: {error}", path.display()))
+            })?;
+            if metadata.file_type().is_symlink() {
                 return Err(MultiDocError::Io(format!(
-                    "无法读取站点资源 {}: {error}",
-                    from.display()
-                )))
+                    "站点资源不能是符号链接: {}",
+                    path.display()
+                )));
             }
-        };
-        if metadata.file_type().is_symlink() {
-            return Err(MultiDocError::Io(format!(
-                "站点资源不能是符号链接: {}",
-                from.display()
-            )));
+            if metadata.is_dir() {
+                stack.push(path);
+                continue;
+            }
+            if !metadata.is_file() {
+                continue;
+            }
+            let relative = path
+                .strip_prefix(&source_root)
+                .map_err(|_| {
+                    MultiDocError::Io(format!("站点资源越过资源目录: {}", path.display()))
+                })?
+                .to_path_buf();
+            let real = fs::canonicalize(&path).map_err(|error| {
+                MultiDocError::Io(format!("无法解析站点资源 {}: {error}", path.display()))
+            })?;
+            if !real.starts_with(&source_root) {
+                return Err(MultiDocError::Io(format!(
+                    "站点资源越过资源目录: {}",
+                    path.display()
+                )));
+            }
+            let to = static_dir.join(&relative);
+            if let Some(parent) = to.parent() {
+                create_dir(parent)?;
+            }
+            fs::copy(&real, &to).map_err(|source| MultiDocError::Write {
+                path: to.display().to_string(),
+                source,
+            })?;
         }
-        if !metadata.is_file() {
-            continue;
-        }
-        let real = fs::canonicalize(&from).map_err(|error| {
-            MultiDocError::Io(format!("无法解析站点资源 {}: {error}", from.display()))
-        })?;
-        if !real.starts_with(&source_root) {
-            return Err(MultiDocError::Io(format!(
-                "站点资源越过资源目录: {}",
-                from.display()
-            )));
-        }
-        let to = static_dir.join(name);
-        fs::copy(&real, &to).map_err(|source| MultiDocError::Write {
-            path: to.display().to_string(),
-            source,
-        })?;
     }
     Ok(())
 }
@@ -1225,17 +1247,20 @@ mod tests {
     }
 
     #[test]
-    fn site_assets_override_book_icons() {
+    fn site_assets_copy_the_whole_directory() {
         let assets = tempfile::tempdir().expect("assets");
         let out = tempfile::tempdir().expect("out");
-        fs::write(assets.path().join("logo.svg"), "site-logo").expect("write");
-        fs::write(out.path().join("logo.svg"), "book-logo").expect("write");
+        fs::write(assets.path().join("brand-mark.svg"), "site-logo").expect("write");
+        fs::create_dir_all(assets.path().join("css")).expect("dir");
+        fs::write(assets.path().join("css/site.css"), "body{}").expect("write");
         copy_site_assets(assets.path(), out.path()).expect("copy");
         assert_eq!(
-            fs::read_to_string(out.path().join("logo.svg")).expect("read"),
+            fs::read_to_string(out.path().join("brand-mark.svg")).expect("read"),
             "site-logo"
         );
-        // Missing brand files are simply skipped.
-        assert!(!out.path().join("favicon.ico").exists());
+        assert_eq!(
+            fs::read_to_string(out.path().join("css/site.css")).expect("read"),
+            "body{}"
+        );
     }
 }

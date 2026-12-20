@@ -36,6 +36,11 @@ custom_css = ""
 # Only the default language advertises it; other languages advertise their own
 # generated feed. Empty falls back to the feed_filenames Zola generates.
 feed_url = ""
+# iOS home-screen metadata. Empty `apple_mobile_web_app_title` falls back to
+# the site title; the status bar style is one of "default", "black", or
+# "black-translucent".
+apple_mobile_web_app_title = ""
+apple_mobile_web_app_status_bar_style = "default"
 
 # Layout ---------------------------------------------------------------------
 # Desktop sidebar top alignment: "content" follows the main column's top edge
@@ -45,6 +50,22 @@ sidebar_offset = "content"
 # Top-bar site title width: "column" keeps the fixed sidebar-width column and
 # truncates long titles; "content" lets the title expand to its natural width.
 nav_title_fit = "column"
+# Strip a leading section number ("7.2.1 ") from outline labels in the
+# right-hand outline and the mobile outline dropdown; the full title stays in
+# the `title` attribute. Set to `false` to show heading text verbatim.
+outline_strip_numbering = true
+# First-screen font subsets to preload on every page (static/-relative paths).
+# The five defaults cover Latin, dense common hanzi and fullwidth punctuation;
+# an empty list disables the preloads.
+font_preload = [
+  "fonts/lxgw-wenkai-gb-screen/0.woff2",
+  "fonts/lxgw-wenkai-gb-screen/3.woff2",
+  "fonts/lxgw-wenkai-gb-screen/26.woff2",
+  "fonts/lxgw-wenkai-gb-screen/4.woff2",
+  "fonts/lxgw-wenkai-gb-screen/256.woff2",
+]
+# Extra subset indices appended to every page's preloads, e.g. [5, 7].
+font_preload_extra = []
 
 # Navigation ----------------------------------------------------------------
 # Links and dropdowns share the same item shape. `items` turns an entry into a
@@ -82,46 +103,57 @@ section_nav = []
 social_links = []
 
 # UI strings ----------------------------------------------------------------
-# Defaults mirror the reference site's configuration. Per-language overrides
-# live in `extra.i18n.<lang>`.
+# Neutral English defaults for any language without a translation. Per-language
+# overrides live in `extra.i18n.<lang>`; the shipped `zh-CN` table translates
+# every key. A site overrides one key at a time without copying the whole table.
 nav_menu_label = "Main Navigation"
 menu_label = "Menu"
 extra_menu_label = "More options"
 skip_to_content_label = "Skip to content"
-outline_label = "此页目录"
-outline_close_label = "关闭"
+outline_label = "On this page"
+outline_close_label = "Close"
 # "deep" (h2–h6), a single level (2–6), [min, max], or false to hide the
 # outline entirely. `outline_level` is resolved per page/section.
 outline_level = "deep"
-sidebar_menu_label = "目录"
-return_to_top_label = "回到顶部"
-# 外观切换是三态（浅色 / 跟随系统 / 深色）：dark_mode_switch_label 是控件名，
-# *_mode_option 是三个选项的文字，*_mode_switch_title 是各选项的悬停提示。
-dark_mode_switch_label = "主题"
-light_mode_switch_title = "切换到浅色模式"
-dark_mode_switch_title = "切换到深色模式"
-auto_mode_switch_title = "跟随系统"
-light_mode_option = "浅色"
-auto_mode_option = "跟随系统"
-dark_mode_option = "深色"
-breadcrumb_label = "面包屑"
-section_nav_label = "图书分类"
-lang_menu_label = "多语言"
-search_label = "搜索"
-search_prompt = "询问或搜索…"
-search_placeholder = "搜索文档"
-search_empty_text = "空空如也"
-search_loading_text = "正在搜索…"
-search_heading = "共: {{searchResult}} 条结果"
+sidebar_menu_label = "Menu"
+return_to_top_label = "Return to top"
+# Appearance switch is three-state (light / system / dark):
+# dark_mode_switch_label is the control name, *_mode_option holds the option
+# labels and *_mode_switch_title the hover hints.
+dark_mode_switch_label = "Theme"
+light_mode_switch_title = "Switch to light mode"
+dark_mode_switch_title = "Switch to dark mode"
+auto_mode_switch_title = "Use system theme"
+light_mode_option = "Light"
+auto_mode_option = "System"
+dark_mode_option = "Dark"
+# Separator between the control name and the active mode, e.g. "Theme: System".
+appearance_label_separator = ": "
+breadcrumb_label = "Breadcrumb"
+section_nav_label = "Sections"
+lang_menu_label = "Languages"
+search_label = "Search"
+search_prompt = "Ask or search…"
+search_placeholder = "Search docs"
+search_empty_text = "No results found"
+search_loading_text = "Searching…"
+search_heading = "Total: {{searchResult}} search results"
 search_close = "Close search"
 search_detail = "Display detailed list"
 search_reset = "Reset search"
 search_by = "Search by"
 search_select = "to select"
 search_navigate = "to navigate"
-# 404 页面的中性默认文案；站点可在 [extra] 覆盖整个表（演示站与
-# 有自己口吻的站点显式配置自己的 code/title/quote/link_text/link）。
-not_found = { code = "404 - 页面未找到", title = "页面未找到", quote = "", link_text = "返回首页", link = "", link_label = "返回首页" }
+search_index_missing = "The search index has not been built yet. Run zola build and pagefind --site public first."
+search_key_enter_label = "Enter key"
+search_key_arrow_down_label = "Arrow down"
+search_key_arrow_up_label = "Arrow up"
+search_key_escape_label = "Escape key"
+not_found_title = "Page not found"
+not_found_link_text = "Back to home"
+# 404 page copy table. An empty `title`/`link_text` falls back to the i18n keys
+# `not_found_title` / `not_found_link_text`; a site may override any field.
+not_found = { code = "404", title = "", quote = "", link_text = "", link = "", link_label = "" }
 
 # Document page -------------------------------------------------------------
 # Site footer. Rendered on the home page and document pages (including pages
@@ -131,11 +163,11 @@ not_found = { code = "404 - 页面未找到", title = "页面未找到", quote =
 # The footer shows an optional `logo`, `message` and `copyright` only. The
 # three-way theme switch and social links stay in the top bar so the bottom of
 # the page does not repeat them.
-edit_link_text = "在 GitHub 上编辑此页面"
+edit_link_text = "Edit this page on GitHub"
 # Use :path as the placeholder for the page path relative to content/.
 # Example: edit_link_pattern = "https://github.com/user/repo/edit/main/:path"
 edit_link_pattern = ""
-last_updated_text = "最后更新于"
+last_updated_text = "Last updated"
 # Intl.DateTimeFormat dateStyle/timeStyle: full, long, medium, short, or none.
 # `last_updated_date_style = "relative"` renders “5 months ago” instead; the
 # exact date stays in the element's title.
@@ -143,16 +175,16 @@ last_updated_date_style = "full"
 last_updated_time_style = "full"
 # Force a locale for the timestamp; empty uses the browser locale.
 last_updated_locale = ""
-prev_text = "上一页"
-next_text = "下一页"
-copy_code_label = "复制"
-copied_label = "已复制"
-feature_link_text = "了解更多"
-toggle_section_label = "展开或收起本节"
-sidebar_nav_label = "侧栏导航"
-pager_label = "翻页"
-section_scroll_prev = "向后滚动"
-section_scroll_next = "向前滚动"
+prev_text = "Previous"
+next_text = "Next"
+copy_code_label = "Copy"
+copied_label = "Copied"
+feature_link_text = "Learn more"
+toggle_section_label = "Toggle section"
+sidebar_nav_label = "Sidebar navigation"
+pager_label = "Pager"
+section_scroll_prev = "Scroll backward"
+section_scroll_next = "Scroll forward"
 
 # Localisation --------------------------------------------------------------
 # Display names for the language switcher, keyed by Zola language code.
@@ -184,10 +216,13 @@ integrity = true
 # Pagefind needs a post-build `pagefind --site public` run. It is opt-in so a
 # plain `zola build` never shows a search box without an index behind it.
 pagefind = false
+# Show the "Search by Pagefind" attribution link in the search dialog footer.
+# Set to `false` to keep only the keyboard shortcut hints.
+pagefind_branding = true
 
 # Analytics is opt-in: `analytics_google = "G-XXXXXXXXXX"`.
 # `analytics_google_loader` is the id of the gtag loader script; it defaults to
-# `analytics_google` (the FreeBSD 中文社区 site loads and configures two ids).
+# `analytics_google` when left empty.
 analytics_google = ""
 analytics_google_loader = ""
 
@@ -213,6 +248,7 @@ auto_mode_switch_title = "Use system theme"
 light_mode_option = "Light"
 auto_mode_option = "System"
 dark_mode_option = "Dark"
+appearance_label_separator = ": "
 breadcrumb_label = "Breadcrumb"
 section_nav_label = "Sections"
 lang_menu_label = "Languages"
@@ -228,6 +264,13 @@ search_reset = "Reset search"
 search_by = "Search by"
 search_select = "to select"
 search_navigate = "to navigate"
+search_index_missing = "The search index has not been built yet. Run zola build and pagefind --site public first."
+search_key_enter_label = "Enter key"
+search_key_arrow_down_label = "Arrow down"
+search_key_arrow_up_label = "Arrow up"
+search_key_escape_label = "Escape key"
+not_found_title = "Page not found"
+not_found_link_text = "Back to home"
 edit_link_text = "Edit this page on GitHub"
 last_updated_text = "Last updated"
 prev_text = "Previous"
@@ -242,10 +285,10 @@ section_scroll_prev = "Scroll backward"
 section_scroll_next = "Scroll forward"
 
 [extra.i18n.zh-CN]
-nav_menu_label = "Main Navigation"
-menu_label = "Menu"
-extra_menu_label = "More options"
-skip_to_content_label = "Skip to content"
+nav_menu_label = "主导航"
+menu_label = "菜单"
+extra_menu_label = "更多选项"
+skip_to_content_label = "跳到主要内容"
 outline_label = "此页目录"
 outline_close_label = "关闭"
 sidebar_menu_label = "目录"
@@ -257,6 +300,7 @@ auto_mode_switch_title = "跟随系统"
 light_mode_option = "浅色"
 auto_mode_option = "跟随系统"
 dark_mode_option = "深色"
+appearance_label_separator = "："
 breadcrumb_label = "面包屑"
 section_nav_label = "图书分类"
 lang_menu_label = "多语言"
@@ -266,12 +310,19 @@ search_placeholder = "搜索文档"
 search_empty_text = "空空如也"
 search_loading_text = "正在搜索…"
 search_heading = "共: {{searchResult}} 条结果"
-search_close = "Close search"
-search_detail = "Display detailed list"
-search_reset = "Reset search"
-search_by = "Search by"
-search_select = "to select"
-search_navigate = "to navigate"
+search_close = "关闭搜索"
+search_detail = "显示详细列表"
+search_reset = "重置搜索"
+search_by = "搜索由"
+search_select = "选择"
+search_navigate = "浏览"
+search_index_missing = "搜索索引尚未生成。请先运行 zola build 与 pagefind --site public。"
+search_key_enter_label = "回车键"
+search_key_arrow_down_label = "向下方向键"
+search_key_arrow_up_label = "向上方向键"
+search_key_escape_label = "Esc 键"
+not_found_title = "页面未找到"
+not_found_link_text = "返回首页"
 edit_link_text = "在 GitHub 上编辑此页面"
 last_updated_text = "最后更新于"
 prev_text = "上一页"

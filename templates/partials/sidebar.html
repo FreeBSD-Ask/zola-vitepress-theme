@@ -13,20 +13,22 @@
 {% if not sidebar_site_title %}{% set sidebar_site_title = config.title %}{% endif %}
 {% set sidebar_show_title = config.extra.show_site_title is not defined or config.extra.show_site_title %}
 {% set sidebar_logo_link = config.extra.logo_link | default(value="/") %}
+{% set sidebar_logo_width = config.extra.logo_width | default(value=32) %}
+{% set sidebar_logo_height = config.extra.logo_height | default(value=32) %}
 {% set sidebar_logo_href %}{{<nav.href link={sidebar_logo_link} />}}{% endset %}
 {% if not sidebar_logo_href %}{% set sidebar_logo_href = get_url(path="/") %}{% endif %}
 <aside class="VPSidebar" data-sidebar>
   <div class="curtain"></div>
   {% if sidebar_logo_light or sidebar_logo_dark or sidebar_show_title %}
   <div class="VPSidebarHeader">
-    <a class="title" href="{{ sidebar_logo_href | trim }}">
+    <a class="title" href="{{ sidebar_logo_href | trim }}" style="--vp-sidebar-logo-width: {{ sidebar_logo_width }}px; --vp-sidebar-logo-height: {{ sidebar_logo_height }}px;">
       {% if sidebar_logo_light and sidebar_logo_dark %}
-      <img class="logo light" src="{{ get_url(path=sidebar_logo_light, cachebust=true) }}" width="32" height="32" alt="{{ sidebar_logo_alt }}">
-      <img class="logo dark" src="{{ get_url(path=sidebar_logo_dark, cachebust=true) }}" width="32" height="32" alt="{{ sidebar_logo_alt }}">
+      <img class="logo light" src="{{ get_url(path=sidebar_logo_light, cachebust=true) }}" width="{{ sidebar_logo_width }}" height="{{ sidebar_logo_height }}" alt="{{ sidebar_logo_alt }}">
+      <img class="logo dark" src="{{ get_url(path=sidebar_logo_dark, cachebust=true) }}" width="{{ sidebar_logo_width }}" height="{{ sidebar_logo_height }}" alt="{{ sidebar_logo_alt }}">
       {% elif sidebar_logo_light %}
-      <img class="logo" src="{{ get_url(path=sidebar_logo_light, cachebust=true) }}" width="32" height="32" alt="{{ sidebar_logo_alt }}">
+      <img class="logo" src="{{ get_url(path=sidebar_logo_light, cachebust=true) }}" width="{{ sidebar_logo_width }}" height="{{ sidebar_logo_height }}" alt="{{ sidebar_logo_alt }}">
       {% elif sidebar_logo_dark %}
-      <img class="logo" src="{{ get_url(path=sidebar_logo_dark, cachebust=true) }}" width="32" height="32" alt="{{ sidebar_logo_alt }}">
+      <img class="logo" src="{{ get_url(path=sidebar_logo_dark, cachebust=true) }}" width="{{ sidebar_logo_width }}" height="{{ sidebar_logo_height }}" alt="{{ sidebar_logo_alt }}">
       {% endif %}
       {% if sidebar_show_title %}<span>{{ sidebar_site_title }}</span>{% endif %}
     </a>

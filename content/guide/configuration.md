@@ -13,7 +13,7 @@ edit_path = "guide/configuration.md"
 
 演示站的 `zola.toml` 列出了全部选项；下表按用途说明。未写出的键使用 `theme.toml` 中的同名默认值。
 
-多文档站点由 `gitbook2zola build --config` 生成，项目配置（如聚合站点的 `site.toml`）与主题配置分离：站点身份和构建输入（`title`、`description`、`default_language`、`analytics_google`、`nav_extra`、`social_links`、`[footer]`、首页 Markdown 等）写在顶层，主题选项的覆盖写在 `[extra]` 表中（包括 `pagefind`、`logo`、`favicon`、站点自己的 `not_found` 与“最后更新于”的日期格式选项）。未在项目配置中写出的主题选项不会进入生成的 `zola.toml`，由 Zola 沿用主题 `theme.toml` 的默认值。
+多文档站点由 `gitbook2zola build --config` 生成，项目配置（如聚合站点的 `site.toml`）与主题配置分离：站点身份和构建输入（`title`、`description`、`default_language`、`analytics_google`、`nav_extra`、`social_links`、`[footer]`、首页 Markdown 等）写在顶层；主题选项的覆盖写在 `[extra]` 表中，构建器会把其中的键**通用透传**到生成的 `zola.toml`（包括尚未在构建器里强类型的主题新选项、`i18n`、`language_names`、`font_preload` 等嵌套表），未写出的键由 Zola 递归合并主题 `theme.toml` 的默认值。Zola 顶层设置（`minify_html`、`feed_limit`、`markdown.highlighting`、`generate_sitemap` 等）可在可选的 `[zola]` 表中覆盖，键会按白名单校验。
 
 ## 品牌、导航与布局
 
@@ -30,11 +30,18 @@ edit_path = "guide/configuration.md"
 | `feed_url` | 字符串 | 空 | 默认语言 RSS 自动发现地址（如 `/feed.rss` 别名）；其他语言使用 Zola 生成的 feed |
 | `sidebar_offset` | 字符串 | `content` | 桌面端左栏顶边：`content` 跟随正文列顶边；`nav` 紧贴顶栏下沿并占满剩余高度 |
 | `nav_title_fit` | 字符串 | `column` | 顶栏站名区宽度：`column` 固定为侧栏列宽、超出省略；`content` 按站名内容展开、不截断 |
+| `outline_strip_numbering` | 布尔 | `true` | 目录标签去掉开头的章节编号（完整标题保留在 `title` 属性） |
+| `font_preload` | 数组 | 五个首屏子集 | 每页预加载的字体子集路径（相对 `static/`）；空数组关闭 |
+| `font_preload_extra` | 数组 | `[]` | 每页额外追加的子集编号 |
+| `apple_mobile_web_app_title` | 字符串 | 站点标题 | iOS 主屏幕标题 |
+| `apple_mobile_web_app_status_bar_style` | 字符串 | `default` | iOS 状态栏样式：`default`、`black` 或 `black-translucent` |
 | `nav` | 数组 | `[]` | 顶部导航，元素为 `{ text, texts, link }` |
 | `social_links` | 数组 | `[]` | 右上角社交链接，元素为 `{ icon, link, label }` |
 | `outline_level` | 字符串/数字/数组 | `deep` | 页内目录层级：`deep`、单层或 `[min, max]` |
 
 ## 界面文案
+
+顶层选项给出**中性英文默认值**，任何未提供翻译的语言都回落到英文；主题同时附带完整的 `[extra.i18n.en]` 与 `[extra.i18n.zh-CN]` 两份文案，Zola 会与站点配置递归合并，站点只需覆盖想改的键：
 
 | 选项 | 默认值 |
 | ---- | ------ |
@@ -42,43 +49,54 @@ edit_path = "guide/configuration.md"
 | `menu_label` | `Menu` |
 | `extra_menu_label` | `More options` |
 | `skip_to_content_label` | `Skip to content` |
-| `outline_label` | `此页目录` |
-| `outline_close_label` | `关闭` |
-| `sidebar_menu_label` | `目录` |
-| `return_to_top_label` | `回到顶部` |
-| `dark_mode_switch_label` | `主题` |
-| `light_mode_switch_title` | `切换到浅色模式` |
-| `dark_mode_switch_title` | `切换到深色模式` |
-| `auto_mode_switch_title` | `跟随系统` |
-| `light_mode_option` | `浅色` |
-| `auto_mode_option` | `跟随系统` |
-| `dark_mode_option` | `深色` |
-| `breadcrumb_label` | `面包屑` |
-| `section_nav_label` | `图书分类` |
-| `lang_menu_label` | `多语言` |
-| `search_label` | `搜索` |
-| `search_prompt` | `询问或搜索…` |
-| `search_placeholder` | `搜索文档` |
-| `search_empty_text` | `空空如也` |
-| `search_heading` | `共: {{searchResult}} 条结果` |
+| `outline_label` | `On this page` |
+| `outline_close_label` | `Close` |
+| `sidebar_menu_label` | `Menu` |
+| `return_to_top_label` | `Return to top` |
+| `dark_mode_switch_label` | `Theme` |
+| `light_mode_switch_title` | `Switch to light mode` |
+| `dark_mode_switch_title` | `Switch to dark mode` |
+| `auto_mode_switch_title` | `Use system theme` |
+| `light_mode_option` | `Light` |
+| `auto_mode_option` | `System` |
+| `dark_mode_option` | `Dark` |
+| `appearance_label_separator` | `: ` |
+| `breadcrumb_label` | `Breadcrumb` |
+| `section_nav_label` | `Sections` |
+| `lang_menu_label` | `Languages` |
+| `search_label` | `Search` |
+| `search_prompt` | `Ask or search…` |
+| `search_placeholder` | `Search docs` |
+| `search_empty_text` | `No results found` |
+| `search_loading_text` | `Searching…` |
+| `search_heading` | `Total: {{searchResult}} search results` |
 | `search_close` | `Close search` |
 | `search_detail` | `Display detailed list` |
 | `search_reset` | `Reset search` |
 | `search_by` | `Search by` |
 | `search_select` | `to select` |
 | `search_navigate` | `to navigate` |
-| `edit_link_text` | `在 GitHub 上编辑此页面` |
-| `last_updated_text` | `最后更新于` |
-| `prev_text` | `上一页` |
-| `next_text` | `下一页` |
-| `copy_code_label` | `复制` |
-| `copied_label` | `已复制` |
-| `feature_link_text` | `了解更多` |
-| `toggle_section_label` | `展开或收起本节` |
-| `sidebar_nav_label` | `侧栏导航` |
-| `pager_label` | `翻页` |
+| `search_index_missing` | `The search index has not been built yet. Run zola build and pagefind --site public first.` |
+| `search_key_enter_label` | `Enter key` |
+| `search_key_arrow_down_label` | `Arrow down` |
+| `search_key_arrow_up_label` | `Arrow up` |
+| `search_key_escape_label` | `Escape key` |
+| `not_found_title` | `Page not found` |
+| `not_found_link_text` | `Back to home` |
+| `edit_link_text` | `Edit this page on GitHub` |
+| `last_updated_text` | `Last updated` |
+| `prev_text` | `Previous` |
+| `next_text` | `Next` |
+| `copy_code_label` | `Copy` |
+| `copied_label` | `Copied` |
+| `feature_link_text` | `Learn more` |
+| `toggle_section_label` | `Toggle section` |
+| `sidebar_nav_label` | `Sidebar navigation` |
+| `pager_label` | `Pager` |
 
-主题自带 `[extra.i18n.en]` 与 `[extra.i18n.zh-CN]` 两份文案，Zola 会与站点配置递归合并，站点只需覆盖想改的键。新增或修改文案后运行 `cargo run -p xtask -- check-ui-strings`（在 `tools/` 下），它会校验主题、演示站与模板默认表的键集一致。
+语言相关的呈现不再由模板或脚本猜语言代码：外观按钮的分隔符取 `appearance_label_separator`（`[extra.i18n.<lang>]` 可为中文写成 `：`）；搜索索引缺失提示取 `search_index_missing`；404 页的 `title`/`link_text` 留空时回退 `not_found_title` / `not_found_link_text`。标题锚点的 `aria-label` 由 Zola 用独立上下文渲染 `anchor-link.html`，该模板无法读取 `config.extra`，需要本地化时由站点覆写 `templates/anchor-link.html`。
+
+新增或修改文案后运行 `cargo run -p xtask -- check-ui-strings`（在 `tools/` 下），它会校验主题、演示站与模板默认表的键集一致。
 
 ## 导航、侧栏与布局
 
@@ -100,12 +118,12 @@ edit_path = "guide/configuration.md"
 | `last_updated_locale` | 字符串 | 空 | 强制时间戳语言；留空使用浏览器语言 |
 | `footer.message` | 字符串 | 空 | 站点页脚说明；首页与文档页（含带侧栏的页面）都渲染，404 不显示 |
 | `footer.copyright` | 字符串 | 空 | 站点页脚版权行 |
-| `not_found.code` | 字符串 | `404 - 页面未找到` | 404 页面顶部代码 |
-| `not_found.title` | 字符串 | `页面未找到` | 404 页面标题 |
+| `not_found.code` | 字符串 | `404` | 404 页面顶部代码 |
+| `not_found.title` | 字符串 | 空 | 404 页面标题；空则回退 i18n 键 `not_found_title` |
 | `not_found.quote` | 字符串 | 空 | 404 页面引文；站点可在自己的配置里写入口吻文案 |
-| `not_found.link_text` | 字符串 | `返回首页` | 404 页面返回链接文字 |
+| `not_found.link_text` | 字符串 | 空 | 404 页面返回链接文字；空则回退 i18n 键 `not_found_link_text` |
 | `not_found.link` | 字符串 | 空 | 返回链接地址；空则指向站点首页 |
-| `not_found.link_label` | 字符串 | `返回首页` | 返回链接的 `aria-label` |
+| `not_found.link_label` | 字符串 | 空 | 返回链接的 `aria-label` 补充说明 |
 
 ## 功能与统计
 
@@ -116,6 +134,7 @@ edit_path = "guide/configuration.md"
 | `copy_code` | 布尔 | `true` | 是否为代码块追加复制按钮；页面/分区可覆盖。按钮是常驻的文字按钮，文案取 `copy_code_label` / `copied_label`；启用后代码块不再显示语言标签 |
 | `integrity` | 布尔 | `true` | 为本地 CSS/JS 输出 SRI；CDN 或代理会改写资源时设为 `false` |
 | `pagefind` | 布尔 | `false` | 是否渲染搜索界面；启用后需在 `zola build` 之后运行 `pagefind --site public` |
+| `pagefind_branding` | 布尔 | `true` | 搜索弹窗页脚是否显示 Pagefind 署名链接；`false` 仅保留快捷键提示 |
 | `analytics_google` | 字符串 | 空 | Google Analytics 的 `G-` id；空则不加载 |
 | `analytics_google_loader` | 字符串 | 空 | gtag 加载脚本的 id；空则同 `analytics_google` |
 

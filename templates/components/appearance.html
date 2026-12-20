@@ -25,7 +25,7 @@
    aria-label 里，并在菜单项上打勾。labelledby 参数已不再使用，保留只为兼容
    旧调用。 #}
 {% component appearance.switch(labelledby: string = "", @config, @lang) %}
-{%- set name %}{{<t key="dark_mode_switch_label" />}}{% if lang is matching(pat=`^(?i)(zh|ja)`) %}：{% else %}: {% endif %}{{<t key="auto_mode_option" />}}{% endset -%}
+{%- set name %}{{<t key="dark_mode_switch_label" />}}{{<t key="appearance_label_separator" />}}{{<t key="auto_mode_option" />}}{% endset -%}
 <div class="VPFlyout VPAppearanceFlyout" data-appearance-menu><button type="button" class="button VPSwitch VPSwitchAppearance" aria-haspopup="menu" aria-expanded="false" aria-controls="vp-appearance-menu" data-appearance-toggle data-appearance-label="{{<t key="dark_mode_switch_label" />}}" aria-label="{{ name }}" title="{{ name }}"><span class="check"><span class="icon"><span class="vpi-sun sun" aria-hidden="true"></span><span class="vpi-moon moon" aria-hidden="true"></span></span></span></button><div class="menu" id="vp-appearance-menu"><div class="VPMenu"><div class="VPAppearanceMenu" role="menu" aria-label="{{<t key="dark_mode_switch_label" />}}">{{<appearance.option value="light" place="menu" />}}{{<appearance.option value="auto" place="menu" />}}{{<appearance.option value="dark" place="menu" />}}</div></div></div></div>{% endcomponent %}
 
 {# 导航屏幕里带标签的一行：分段按钮列出三个选项（radiogroup），与顶栏菜单共用

@@ -155,7 +155,7 @@ b {
 }
 
 // 浅色表面统一走 GitBook 的暖色 tint 梯级（tint-2 代码块、tint-3 行内代码、
-// tint-6 分割线、tint-7/8 描边、tint-11/12 文字），否则 VitePress 的冷灰
+// tint-6 分割线、tint-7/8 描边、tint-11/12 文字），否则上游默认主题的冷灰
 // 表面（#f6f6f7、#e2e2e3）会在暖色渐变上形成色块。必须用 :not(.dark)，
 // 否则与 .dark 同特异性却更靠后的 :root 会把这些值带进夜间模式。
 :root:not(.dark) {
@@ -378,7 +378,7 @@ html:not(.dark) .vp-doc div[class*="language-"] {
   border-radius: 0.75rem;
 }
 
-// 引用块左侧竖线用 tint-7（VitePress 默认是冷灰 tint 外的 divider）
+// 引用块左侧竖线用 tint-7（上游默认主题用冷灰 divider）
 html:not(.dark) .vp-doc blockquote {
   border-inline-start-color: #e0d8cd;
 }

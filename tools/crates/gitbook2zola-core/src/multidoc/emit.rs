@@ -68,11 +68,14 @@ fn footer_toml(footer: &super::site::Footer) -> String {
 pub fn home_markdown(site: &SiteConfig, docs: &[DocSpec]) -> String {
     let doc_list = docs
         .iter()
-        .map(|doc| format!("- [《{}》](@/{}/_index.md)", doc.title, doc.slug))
+        .map(|doc| format!("- [{}](@/{}/_index.md)", doc.title, doc.slug))
         .collect::<Vec<_>>()
         .join("\n");
     let home = if site.home.is_empty() {
-        format!("# {}\n\n这里汇总以下文档：\n\n{{{{docs}}}}\n", site.title)
+        format!(
+            "# {}\n\nDocuments in this site:\n\n{{{{docs}}}}\n",
+            site.title
+        )
     } else {
         site.home.clone()
     };
@@ -138,7 +141,7 @@ pub fn toc_index_json(docs: &[DocSpec]) -> String {
         out.push_str("    {\n");
         out.push_str(&format!(
             "      \"title\": {},\n      \"link\": {}\n",
-            escape_json_string(&format!("《{}》", doc.title)),
+            escape_json_string(&doc.title),
             escape_json_string(&format!("@/{}/_index.md", doc.slug))
         ));
         out.push_str("    }");
@@ -151,22 +154,138 @@ pub fn toc_index_json(docs: &[DocSpec]) -> String {
     out
 }
 
-/// Serialize a scalar/array TOML value using TOML basic strings.
-fn render_toml_value(value: &toml::Value) -> String {
+/// TOML key: bare when it only uses `A-Za-z0-9_-`, quoted otherwise.
+fn toml_key(key: &str) -> String {
+    if !key.is_empty()
+        && key
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
+    {
+        key.to_string()
+    } else {
+        escape_json_string(key)
+    }
+}
+
+/// Serialize any TOML value as an inline TOML expression. Tables become inline
+/// tables so nested theme options (`i18n`, `language_names`, `hero`, …) can be
+/// passed through without hand-written emitters. Datetimes are dropped.
+fn render_toml_inline(value: &toml::Value) -> Option<String> {
     match value {
-        toml::Value::String(text) => escape_json_string(text),
-        toml::Value::Integer(number) => number.to_string(),
-        toml::Value::Float(number) => format_js_number(*number),
-        toml::Value::Boolean(flag) => flag.to_string(),
-        toml::Value::Array(items) => format!(
-            "[{}]",
-            items
-                .iter()
-                .map(render_toml_value)
-                .collect::<Vec<_>>()
-                .join(", ")
-        ),
-        _ => String::new(),
+        toml::Value::String(text) => Some(escape_json_string(text)),
+        toml::Value::Integer(number) => Some(number.to_string()),
+        toml::Value::Float(number) => Some(format_js_number(*number)),
+        toml::Value::Boolean(flag) => Some(flag.to_string()),
+        toml::Value::Array(items) => {
+            let mut parts = Vec::with_capacity(items.len());
+            for item in items {
+                parts.push(render_toml_inline(item)?);
+            }
+            Some(format!("[{}]", parts.join(", ")))
+        }
+        toml::Value::Table(table) => {
+            if table.is_empty() {
+                return Some("{}".to_string());
+            }
+            let mut parts = Vec::with_capacity(table.len());
+            for (key, item) in table {
+                parts.push(format!("{} = {}", toml_key(key), render_toml_inline(item)?));
+            }
+            Some(format!("{{ {} }}", parts.join(", ")))
+        }
+        toml::Value::Datetime(_) => None,
+    }
+}
+
+/// `[extra]` keys already emitted from the typed `SiteConfig` fields. Anything
+/// else in `site.extra` is emitted verbatim after them.
+const TYPED_EXTRA_KEYS: &[&str] = &[
+    "site_title",
+    "show_site_title",
+    "logo",
+    "logo_dark",
+    "logo_alt",
+    "logo_link",
+    "logo_width",
+    "logo_height",
+    "favicon",
+    "favicon_version",
+    "og_image",
+    "og_locale",
+    "custom_css",
+    "analytics_google",
+    "analytics_google_loader",
+    "feed_url",
+    "outline_level",
+    "pagefind",
+    "math",
+    "lightbox",
+    "copy_code",
+    "integrity",
+    "last_updated_date_style",
+    "last_updated_time_style",
+    "last_updated_locale",
+    "not_found",
+    "nav",
+    "section_nav",
+    "social_links",
+    "footer",
+];
+
+fn zola_bool(site: &SiteConfig, key: &str, default: bool) -> bool {
+    site.zola
+        .get(key)
+        .and_then(toml::Value::as_bool)
+        .unwrap_or(default)
+}
+
+fn zola_int(site: &SiteConfig, key: &str, default: i64) -> i64 {
+    site.zola
+        .get(key)
+        .and_then(toml::Value::as_integer)
+        .unwrap_or(default)
+}
+
+fn zola_array(site: &SiteConfig, key: &str) -> Option<String> {
+    site.zola
+        .get(key)
+        .and_then(toml::Value::as_array)
+        .map(|items| {
+            format!(
+                "[{}]",
+                items
+                    .iter()
+                    .filter_map(render_toml_inline)
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            )
+        })
+}
+
+fn zola_table<'a>(site: &'a SiteConfig, key: &str) -> Option<&'a toml::Table> {
+    site.zola.get(key).and_then(toml::Value::as_table)
+}
+
+/// Emit a flat `[name]` table header and its scalar lines. Defaults keep their
+/// documented order; override-only keys follow in sorted order.
+fn emit_table(out: &mut String, header: &str, table: &toml::Table, defaults: &[(&str, &str)]) {
+    out.push_str(&format!("\n[{header}]\n"));
+    let mut seen: Vec<&str> = Vec::new();
+    for (key, fallback) in defaults {
+        seen.push(key);
+        let value = table
+            .get(*key)
+            .and_then(render_toml_inline)
+            .unwrap_or_else(|| (*fallback).to_string());
+        out.push_str(&format!("{} = {}\n", toml_key(key), value));
+    }
+    for (key, value) in table {
+        if seen.contains(&key.as_str()) {
+            continue;
+        }
+        if let Some(text) = render_toml_inline(value) {
+            out.push_str(&format!("{} = {}\n", toml_key(key), text));
+        }
     }
 }
 
@@ -179,6 +298,7 @@ pub fn zola_toml(
     site: &SiteConfig,
     docs: &[DocSpec],
     section_nav: &[SectionNavGroup],
+    theme_name: &str,
 ) -> String {
     let feed_url = match &site.feed_url {
         Some(value) => value.clone(),
@@ -246,37 +366,111 @@ pub fn zola_toml(
         "default_language = {}\n",
         escape_json_string(&site.default_language)
     ));
-    out.push_str("theme = \"zola-vitepress-theme\"\n");
-    out.push_str("compile_sass = false\n");
-    out.push_str("minify_html = false\n");
-    out.push_str("build_search_index = false\n");
-    out.push_str("generate_feeds = true\n");
-    out.push_str("feed_filenames = [\"feed.xml\"]\n");
-    out.push_str("feed_limit = 20\n");
-    out.push_str("hard_link_static = false\n");
-    out.push_str("skip_content_templating = [\"**/*.md\"]\n");
-    out.push_str("\n[slugify]\npaths = \"safe\"\ntaxonomies = \"on\"\nanchors = \"on\"\n");
-    out.push_str(
-        "\n[markdown]\n\
-         smart_punctuation = false\n\
-         bottom_footnotes = true\n\
-         lazy_async_image = false\n\
-         github_alerts = true\n\
-         insert_anchor_links = \"right\"\n\
-         external_links_target_blank = true\n\
-         external_links_no_referrer = true\n\
-         external_links_external = false\n",
+    out.push_str(&format!("theme = {}\n", escape_json_string(theme_name)));
+    out.push_str(&format!(
+        "compile_sass = {}\n",
+        zola_bool(site, "compile_sass", false)
+    ));
+    out.push_str(&format!(
+        "minify_html = {}\n",
+        zola_bool(site, "minify_html", false)
+    ));
+    out.push_str(&format!(
+        "build_search_index = {}\n",
+        zola_bool(site, "build_search_index", false)
+    ));
+    out.push_str(&format!(
+        "generate_feeds = {}\n",
+        zola_bool(site, "generate_feeds", true)
+    ));
+    let feed_filenames =
+        zola_array(site, "feed_filenames").unwrap_or_else(|| "[\"feed.xml\"]".to_string());
+    out.push_str(&format!("feed_filenames = {feed_filenames}\n"));
+    out.push_str(&format!(
+        "feed_limit = {}\n",
+        zola_int(site, "feed_limit", 20)
+    ));
+    if site.zola.contains_key("generate_sitemap") {
+        out.push_str(&format!(
+            "generate_sitemap = {}\n",
+            zola_bool(site, "generate_sitemap", true)
+        ));
+    }
+    if site.zola.contains_key("generate_robots_txt") {
+        out.push_str(&format!(
+            "generate_robots_txt = {}\n",
+            zola_bool(site, "generate_robots_txt", true)
+        ));
+    }
+    out.push_str(&format!(
+        "hard_link_static = {}\n",
+        zola_bool(site, "hard_link_static", false)
+    ));
+    let skip_templating =
+        zola_array(site, "skip_content_templating").unwrap_or_else(|| "[\"**/*.md\"]".to_string());
+    out.push_str(&format!("skip_content_templating = {skip_templating}\n"));
+
+    let empty = toml::Table::new();
+    let slugify = zola_table(site, "slugify").unwrap_or(&empty);
+    emit_table(
+        &mut out,
+        "slugify",
+        slugify,
+        &[
+            ("paths", "\"safe\""),
+            ("taxonomies", "\"on\""),
+            ("anchors", "\"on\""),
+        ],
     );
-    out.push_str(
-        "\n[markdown.highlighting]\n\
-         style = \"inline\"\n\
-         light_theme = \"github-light\"\n\
-         dark_theme = \"github-dark\"\n\
-         error_on_missing_language = false\n\
-         add_color_scheme = false\n\
-         data_attr_position = \"pre\"\n",
+
+    let markdown = zola_table(site, "markdown").unwrap_or(&empty);
+    let mut markdown_flat = markdown.clone();
+    let highlighting_override = markdown_flat.remove("highlighting");
+    emit_table(
+        &mut out,
+        "markdown",
+        &markdown_flat,
+        &[
+            ("smart_punctuation", "false"),
+            ("bottom_footnotes", "true"),
+            ("lazy_async_image", "false"),
+            ("github_alerts", "true"),
+            ("insert_anchor_links", "\"right\""),
+            ("external_links_target_blank", "true"),
+            ("external_links_no_referrer", "true"),
+            ("external_links_external", "false"),
+        ],
     );
-    out.push_str("\n[link_checker]\ninternal_level = \"error\"\n");
+    let highlighting = highlighting_override
+        .as_ref()
+        .and_then(toml::Value::as_table)
+        .unwrap_or(&empty);
+    emit_table(
+        &mut out,
+        "markdown.highlighting",
+        highlighting,
+        &[
+            ("style", "\"inline\""),
+            ("light_theme", "\"github-light\""),
+            ("dark_theme", "\"github-dark\""),
+            ("error_on_missing_language", "false"),
+            ("add_color_scheme", "false"),
+            ("data_attr_position", "\"pre\""),
+        ],
+    );
+
+    let link_checker = zola_table(site, "link_checker").unwrap_or(&empty);
+    emit_table(
+        &mut out,
+        "link_checker",
+        link_checker,
+        &[("internal_level", "\"error\"")],
+    );
+
+    if let Some(search) = zola_table(site, "search") {
+        emit_table(&mut out, "search", search, &[]);
+    }
+
     out.push_str("\n[extra]\n");
     if let Some(value) = &site.site_title {
         out.push_str(&format!("site_title = {}\n", escape_json_string(value)));
@@ -322,7 +516,9 @@ pub fn zola_toml(
     }
     out.push_str(&format!("feed_url = {}\n", escape_json_string(&feed_url)));
     if let Some(value) = &site.outline_level {
-        out.push_str(&format!("outline_level = {}\n", render_toml_value(value)));
+        if let Some(rendered) = render_toml_inline(value) {
+            out.push_str(&format!("outline_level = {rendered}\n"));
+        }
     }
     if let Some(value) = site.pagefind {
         out.push_str(&format!("pagefind = {value}\n"));
@@ -368,6 +564,16 @@ pub fn zola_toml(
         out.push_str(&not_found_toml(value));
     }
     out.push_str(&footer);
+    // 通用透传：`[extra]` 中未被强类型字段消费的键原样写出（含嵌套表与数组
+    // 的数组），这样主题新增选项时构建器不需要跟着改。
+    for (key, value) in &site.extra {
+        if TYPED_EXTRA_KEYS.contains(&key.as_str()) {
+            continue;
+        }
+        if let Some(rendered) = render_toml_inline(value) {
+            out.push_str(&format!("{} = {}\n", toml_key(key), rendered));
+        }
+    }
     out
 }
 
@@ -400,7 +606,7 @@ mod tests {
         let home = home_markdown(&site, &docs);
         assert_eq!(
             home,
-            "# 欢迎\n\n- [《甲》](@/a/_index.md)\n- [《乙》](@/b/_index.md)\n\n{{docs}}\n"
+            "# 欢迎\n\n- [甲](@/a/_index.md)\n- [乙](@/b/_index.md)\n\n{{docs}}\n"
         );
     }
 
@@ -413,7 +619,7 @@ mod tests {
         let docs = vec![doc("a", "甲")];
         assert_eq!(
             home_markdown(&site, &docs),
-            "# 多文档\n\n这里汇总以下文档：\n\n- [《甲》](@/a/_index.md)\n"
+            "# 多文档\n\nDocuments in this site:\n\n- [甲](@/a/_index.md)\n"
         );
     }
 
@@ -448,7 +654,7 @@ mod tests {
         let docs = vec![doc("a", "甲"), doc("b", "乙")];
         assert_eq!(
             toc_index_json(&docs),
-            "{\n  \"groups\": [\n    {\n      \"title\": \"《甲》\",\n      \"link\": \"@/a/_index.md\"\n    },\n    {\n      \"title\": \"《乙》\",\n      \"link\": \"@/b/_index.md\"\n    }\n  ]\n}\n"
+            "{\n  \"groups\": [\n    {\n      \"title\": \"甲\",\n      \"link\": \"@/a/_index.md\"\n    },\n    {\n      \"title\": \"乙\",\n      \"link\": \"@/b/_index.md\"\n    }\n  ]\n}\n"
         );
     }
 
@@ -456,8 +662,14 @@ mod tests {
     fn zola_toml_starts_with_the_reference_header_and_omits_theme_defaults() {
         let docs = vec![doc("a", "甲")];
         let site = SiteConfig::default();
-        let toml = zola_toml("https://example.com", &site, &docs, &[]);
-        assert!(toml.starts_with("# 由 gitbook2zola 生成，请勿手工修改。\nbase_url = \"https://example.com\"\ntitle = \"多文档站点\"\n"));
+        let toml = zola_toml(
+            "https://example.com",
+            &site,
+            &docs,
+            &[],
+            "zola-vitepress-theme",
+        );
+        assert!(toml.starts_with("# 由 gitbook2zola 生成，请勿手工修改。\nbase_url = \"https://example.com\"\ntitle = \"Multi-document site\"\n"));
         assert!(toml.contains("\n[link_checker]\ninternal_level = \"error\"\n"));
         assert!(toml.contains("feed_url = \"https://example.com/feed.rss\"\n"));
         // Theme-owned keys come from the theme's `theme.toml` when the project
@@ -499,7 +711,13 @@ mod tests {
             }]),
             ..SiteConfig::default()
         };
-        let toml = zola_toml("https://example.com", &site, &docs, &[]);
+        let toml = zola_toml(
+            "https://example.com",
+            &site,
+            &docs,
+            &[],
+            "zola-vitepress-theme",
+        );
         assert!(toml.contains("\nsite_title = \"社区\"\n"));
         assert!(toml.contains("\nlogo = \"brand.svg\"\n"));
         assert!(toml.contains("\nlogo_width = 48\nlogo_height = 40\n"));
@@ -518,13 +736,97 @@ mod tests {
     }
 
     #[test]
+    fn zola_toml_passes_through_unknown_extra_keys() {
+        let docs = vec![doc("a", "甲")];
+        let mut extra = toml::Table::new();
+        extra.insert(
+            "outline_strip_numbering".to_string(),
+            toml::Value::Boolean(false),
+        );
+        extra.insert(
+            "font_preload".to_string(),
+            toml::Value::Array(vec![toml::Value::String("fonts/x.woff2".to_string())]),
+        );
+        let mut zh = toml::Table::new();
+        zh.insert(
+            "outline_label".to_string(),
+            toml::Value::String("本页".to_string()),
+        );
+        let mut i18n = toml::Table::new();
+        i18n.insert("zh-CN".to_string(), toml::Value::Table(zh));
+        extra.insert("i18n".to_string(), toml::Value::Table(i18n));
+        let site = SiteConfig {
+            extra,
+            ..SiteConfig::default()
+        };
+        let toml = zola_toml(
+            "https://example.com",
+            &site,
+            &docs,
+            &[],
+            "zola-vitepress-theme",
+        );
+        assert!(toml.contains("\noutline_strip_numbering = false\n"));
+        assert!(toml.contains("font_preload = [\"fonts/x.woff2\"]\n"));
+        assert!(toml.contains("i18n = { zh-CN = { outline_label = \"本页\" } }\n"));
+    }
+
+    #[test]
+    fn zola_toml_applies_zola_overrides() {
+        let docs = vec![doc("a", "甲")];
+        let mut markdown = toml::Table::new();
+        markdown.insert(
+            "insert_anchor_links".to_string(),
+            toml::Value::String("false".to_string()),
+        );
+        let mut highlighting = toml::Table::new();
+        highlighting.insert(
+            "light_theme".to_string(),
+            toml::Value::String("github-light-high-contrast".to_string()),
+        );
+        markdown.insert("highlighting".to_string(), toml::Value::Table(highlighting));
+        let mut link_checker = toml::Table::new();
+        link_checker.insert(
+            "external_level".to_string(),
+            toml::Value::String("warning".to_string()),
+        );
+        let mut zola = toml::Table::new();
+        zola.insert("minify_html".to_string(), toml::Value::Boolean(true));
+        zola.insert("feed_limit".to_string(), toml::Value::Integer(50));
+        zola.insert("generate_sitemap".to_string(), toml::Value::Boolean(true));
+        zola.insert(
+            "feed_filenames".to_string(),
+            toml::Value::Array(vec![toml::Value::String("atom.xml".to_string())]),
+        );
+        zola.insert("markdown".to_string(), toml::Value::Table(markdown));
+        zola.insert("link_checker".to_string(), toml::Value::Table(link_checker));
+        let site = SiteConfig {
+            zola,
+            ..SiteConfig::default()
+        };
+        let toml = zola_toml("https://example.com", &site, &docs, &[], "my-theme");
+        assert!(toml.contains("theme = \"my-theme\"\n"));
+        assert!(toml.contains("minify_html = true\n"));
+        assert!(toml.contains("feed_filenames = [\"atom.xml\"]\n"));
+        assert!(toml.contains("feed_limit = 50\n"));
+        assert!(toml.contains("generate_sitemap = true\n"));
+        assert!(toml.contains("[markdown]\n"));
+        assert!(toml.contains("insert_anchor_links = \"false\"\n"));
+        assert!(toml.contains("[markdown.highlighting]\n"));
+        assert!(toml.contains("light_theme = \"github-light-high-contrast\"\n"));
+        assert!(toml.contains(
+            "[link_checker]\ninternal_level = \"error\"\nexternal_level = \"warning\"\n"
+        ));
+    }
+
+    #[test]
     fn zola_toml_writes_empty_social_links_when_explicitly_cleared() {
         let docs = vec![doc("a", "甲")];
         let site = SiteConfig {
             social_links: Some(Vec::new()),
             ..SiteConfig::default()
         };
-        let toml = zola_toml("", &site, &docs, &[]);
+        let toml = zola_toml("", &site, &docs, &[], "zola-vitepress-theme");
         assert!(toml.ends_with("social_links = []\n"));
         assert!(toml.contains("feed_url = \"\"\n"));
     }
@@ -545,7 +847,7 @@ mod tests {
             }),
             ..SiteConfig::default()
         };
-        let toml = zola_toml("", &site, &docs, &[]);
+        let toml = zola_toml("", &site, &docs, &[], "zola-vitepress-theme");
         let extra = toml.split("[extra]").nth(1).expect("extra");
         let analytics = extra.find("analytics_google = \"G-1\"").expect("analytics");
         let loader = extra
@@ -553,7 +855,7 @@ mod tests {
             .expect("loader");
         let nav = extra.find("nav = [").expect("nav");
         assert!(analytics < loader && loader < nav);
-        assert!(extra.contains("  { text = \"文档\", items = ["));
+        assert!(extra.contains("  { text = \"Documents\", items = ["));
         assert!(extra.ends_with("footer = { message = \"页脚\", copyright = \"© 2026\" }\n"));
         assert!(toml.contains("feed_url = \"\"\n"));
     }
@@ -570,14 +872,27 @@ mod tests {
     fn not_found_table_is_emitted_only_for_supplied_fields() {
         let mut site = SiteConfig::default();
         let docs = vec![doc("a", "甲")];
-        assert!(!zola_toml("https://example.com", &site, &docs, &[]).contains("not_found"));
+        assert!(!zola_toml(
+            "https://example.com",
+            &site,
+            &docs,
+            &[],
+            "zola-vitepress-theme"
+        )
+        .contains("not_found"));
 
         site.not_found = Some(NotFound {
             code: Some("404".to_string()),
             quote: Some("哎呀".to_string()),
             ..NotFound::default()
         });
-        let toml = zola_toml("https://example.com", &site, &docs, &[]);
+        let toml = zola_toml(
+            "https://example.com",
+            &site,
+            &docs,
+            &[],
+            "zola-vitepress-theme",
+        );
         assert!(toml.contains("not_found = { code = \"404\", quote = \"哎呀\" }\n"));
     }
 }

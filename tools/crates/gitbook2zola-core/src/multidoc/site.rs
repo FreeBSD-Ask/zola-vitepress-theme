@@ -105,14 +105,20 @@ pub struct SiteConfig {
     pub nav_extra: Vec<NavItem>,
     pub social_links: Option<Vec<SocialLink>>,
     pub footer: Option<Footer>,
+    /// `[extra]` 中原样透传的选项表（含未在 `SiteConfig` 里强类型的主题选项与
+    /// 嵌套表，如 `i18n`、`language_names`、`font_preload`、`sidebar_offset`）。
+    pub extra: toml::Table,
+    /// `[zola]` 表：对生成 `zola.toml` 顶层设置的覆盖（`minify_html`、`feed_limit`、
+    /// `markdown.highlighting` 等）。键在解析时按白名单校验。
+    pub zola: toml::Table,
 }
 
 impl Default for SiteConfig {
     fn default() -> Self {
         Self {
-            title: "多文档站点".to_string(),
+            title: "Multi-document site".to_string(),
             description: String::new(),
-            default_language: "zh-CN".to_string(),
+            default_language: "en".to_string(),
             site_title: None,
             show_site_title: None,
             logo: None,
@@ -140,10 +146,12 @@ impl Default for SiteConfig {
             last_updated_locale: None,
             not_found: None,
             home: String::new(),
-            nav_docs_title: "文档".to_string(),
+            nav_docs_title: "Documents".to_string(),
             nav_extra: Vec::new(),
             social_links: None,
             footer: None,
+            extra: toml::Table::new(),
+            zola: toml::Table::new(),
         }
     }
 }
@@ -299,11 +307,42 @@ pub fn parse_site_config(text: &str, label: &str) -> Result<SiteConfig, SiteErro
         TomlValue::Table(table) => table.clone(),
         _ => Default::default(),
     };
-    let extra = table
+    let extra_table = table
         .get("extra")
         .and_then(TomlValue::as_table)
         .cloned()
         .unwrap_or_default();
+    // 透传表：`[extra]` 的键优先，旧版平铺布局中不属于顶层身份/构建输入的
+    // 未知键（例如主题新增选项、`i18n`、`language_names`）也一并保留。
+    let passthrough: toml::Table = {
+        const TOP_LEVEL_KEYS: &[&str] = &[
+            "title",
+            "description",
+            "default_language",
+            "analytics_google",
+            "analytics_google_loader",
+            "home",
+            "nav_docs_title",
+            "nav_extra",
+            "social_links",
+            "footer",
+            "zola",
+            "extra",
+        ];
+        let mut merged = toml::Table::new();
+        for (key, value) in &table {
+            if TOP_LEVEL_KEYS.contains(&key.as_str()) {
+                continue;
+            }
+            // 顶层显式写的 `title` 等不会被当作主题选项；其余键保留。
+            merged.insert(key.clone(), value.clone());
+        }
+        for (key, value) in &extra_table {
+            merged.insert(key.clone(), value.clone());
+        }
+        merged
+    };
+    let extra = extra_table;
     let default = SiteConfig::default();
     let lookup = |key: &str| extra.get(key).or_else(|| table.get(key));
 
@@ -639,6 +678,12 @@ pub fn parse_site_config(text: &str, label: &str) -> Result<SiteConfig, SiteErro
         Some(_) => return Err(invalid(label, "not_found 必须是表")),
     };
 
+    let zola = match table.get("zola") {
+        None => toml::Table::new(),
+        Some(TomlValue::Table(table)) => validate_zola_table(label, table)?,
+        Some(_) => return Err(invalid(label, "[zola] 必须是表")),
+    };
+
     Ok(SiteConfig {
         title: text_string("title", &default.title, false)?,
         description: text_string("description", &default.description, false)?,
@@ -674,7 +719,199 @@ pub fn parse_site_config(text: &str, label: &str) -> Result<SiteConfig, SiteErro
         nav_extra,
         social_links,
         footer,
+        extra: passthrough,
+        zola,
     })
+}
+
+/// 允许在 `[zola]` 中覆盖的顶层标量键。
+const ZOLA_TOP_BOOL: &[&str] = &[
+    "compile_sass",
+    "minify_html",
+    "build_search_index",
+    "generate_feeds",
+    "generate_sitemap",
+    "generate_robots_txt",
+    "hard_link_static",
+];
+
+const ZOLA_TOP_ARRAY: &[&str] = &["feed_filenames", "skip_content_templating"];
+
+/// 校验 `[zola]` 表：只允许安全的顶层设置与已知子表，拒绝构建器负责的键
+/// （`base_url`、`title`、`description`、`default_language`、`theme`、`extra`）。
+fn validate_zola_table(label: &str, table: &toml::Table) -> Result<toml::Table, SiteError> {
+    for (key, value) in table {
+        match key.as_str() {
+            key if ZOLA_TOP_BOOL.contains(&key) => {
+                if value.as_bool().is_none() {
+                    return Err(invalid(label, format!("zola.{key} 必须是布尔值")));
+                }
+            }
+            "feed_limit" => {
+                if !matches!(value.as_integer(), Some(limit) if limit >= 0) {
+                    return Err(invalid(label, "zola.feed_limit 必须是非负整数"));
+                }
+            }
+            key if ZOLA_TOP_ARRAY.contains(&key) => {
+                let Some(items) = value.as_array() else {
+                    return Err(invalid(label, format!("zola.{key} 必须是字符串数组")));
+                };
+                for item in items {
+                    match item.as_str() {
+                        Some(text) if !has_control(text, false) => {}
+                        _ => {
+                            return Err(invalid(
+                                label,
+                                format!("zola.{key} 的每一项都必须是无控制字符的字符串"),
+                            ))
+                        }
+                    }
+                }
+            }
+            "slugify" => {
+                validate_zola_string_table(label, "zola.slugify", value, &["paths", "taxonomies", "anchors"])?;
+            }
+            "link_checker" => {
+                validate_zola_string_table(
+                    label,
+                    "zola.link_checker",
+                    value,
+                    &["internal_level", "external_level"],
+                )?;
+            }
+            "markdown" => validate_zola_markdown(label, value)?,
+            "search" => validate_zola_scalar_table(label, "zola.search", value)?,
+            "base_url" | "title" | "description" | "default_language" | "theme" | "extra" => {
+                return Err(invalid(
+                    label,
+                    format!("zola.{key} 由构建器或 site.toml 顶层负责，不能在 [zola] 中覆盖"),
+                ))
+            }
+            other => {
+                return Err(invalid(
+                    label,
+                    format!("不支持的 [zola] 键：{other}（可用：{ZOLA_TOP_BOOL:?}、feed_limit、{ZOLA_TOP_ARRAY:?}、slugify、markdown、link_checker、search）"),
+                ))
+            }
+        }
+    }
+    Ok(table.clone())
+}
+
+fn validate_zola_string_table(
+    label: &str,
+    name: &str,
+    value: &TomlValue,
+    allowed: &[&str],
+) -> Result<(), SiteError> {
+    let Some(table) = value.as_table() else {
+        return Err(invalid(label, format!("{name} 必须是表")));
+    };
+    for (key, item) in table {
+        if !allowed.contains(&key.as_str()) {
+            return Err(invalid(
+                label,
+                format!("{name}.{key} 不是支持的键（可用：{allowed:?}）"),
+            ));
+        }
+        match item.as_str() {
+            Some(text) if !has_control(text, false) => {}
+            _ => {
+                return Err(invalid(
+                    label,
+                    format!("{name}.{key} 必须是无控制字符的字符串"),
+                ))
+            }
+        }
+    }
+    Ok(())
+}
+
+fn validate_zola_scalar_table(label: &str, name: &str, value: &TomlValue) -> Result<(), SiteError> {
+    let Some(table) = value.as_table() else {
+        return Err(invalid(label, format!("{name} 必须是表")));
+    };
+    for (key, item) in table {
+        let ok = match item {
+            TomlValue::Boolean(_) | TomlValue::Integer(_) | TomlValue::Float(_) => true,
+            TomlValue::String(text) => !has_control(text, false),
+            TomlValue::Array(items) => items
+                .iter()
+                .all(|it| it.is_str() && !has_control(it.as_str().unwrap_or(""), false)),
+            TomlValue::Table(_) => false,
+            TomlValue::Datetime(_) => false,
+        };
+        if !ok {
+            return Err(invalid(
+                label,
+                format!("{name}.{key} 必须是标量或字符串数组"),
+            ));
+        }
+    }
+    Ok(())
+}
+
+fn validate_zola_markdown(label: &str, value: &TomlValue) -> Result<(), SiteError> {
+    let Some(table) = value.as_table() else {
+        return Err(invalid(label, "zola.markdown 必须是表"));
+    };
+    const BOOLS: &[&str] = &[
+        "smart_punctuation",
+        "bottom_footnotes",
+        "lazy_async_image",
+        "github_alerts",
+        "external_links_target_blank",
+        "external_links_no_referrer",
+        "external_links_external",
+        "definition_lists",
+        "superscript",
+        "subscript",
+        "strikethrough",
+        "task_lists",
+        "footnotes",
+    ];
+    const STRINGS: &[&str] = &["insert_anchor_links", "emoji"];
+    for (key, item) in table {
+        match key.as_str() {
+            k if BOOLS.contains(&k) => {
+                if item.as_bool().is_none() {
+                    return Err(invalid(label, format!("zola.markdown.{k} 必须是布尔值")));
+                }
+            }
+            k if STRINGS.contains(&k) => {
+                if item.as_str().is_none() {
+                    return Err(invalid(label, format!("zola.markdown.{k} 必须是字符串")));
+                }
+            }
+            "highlighting" => {
+                validate_zola_scalar_table(label, "zola.markdown.highlighting", item)?;
+            }
+            other => {
+                return Err(invalid(
+                    label,
+                    format!("不支持的 [zola.markdown] 键：{other}"),
+                ))
+            }
+        }
+    }
+    Ok(())
+}
+
+/// 读取主题仓库 `theme.toml` 中的 `name`，用于生成 `theme = "..."` 与
+/// `themes/<name>` 挂载点；没有可读的 `theme.toml` 时使用兼容默认名
+/// `zola-vitepress-theme`，这样生成器不依赖固定安装路径，也兼容未检出主题的
+/// 单测/最小构建。
+pub fn theme_name(theme_root: &Path) -> String {
+    if let Ok(text) = std::fs::read_to_string(theme_root.join("theme.toml")) {
+        if let Ok(value) = toml::from_str::<TomlValue>(&text) {
+            if let Some(name) = value.get("name").and_then(TomlValue::as_str) {
+                if !name.is_empty() {
+                    return name.to_string();
+                }
+            }
+        }
+    }
+    "zola-vitepress-theme".to_string()
 }
 
 /// Render a number the way JavaScript's `String(number)` does.
@@ -714,9 +951,9 @@ mod tests {
     #[test]
     fn defaults_match_the_reference() {
         let site = SiteConfig::default();
-        assert_eq!(site.title, "多文档站点");
-        assert_eq!(site.default_language, "zh-CN");
-        assert_eq!(site.nav_docs_title, "文档");
+        assert_eq!(site.title, "Multi-document site");
+        assert_eq!(site.default_language, "en");
+        assert_eq!(site.nav_docs_title, "Documents");
         // Theme-owned options stay unset so the theme's `theme.toml` applies.
         assert!(site.logo.is_none());
         assert!(site.logo_width.is_none());
@@ -850,6 +1087,103 @@ label = "GitHub"
         let text = "logo = \"old.svg\"\n[extra]\nlogo = \"new.svg\"\n";
         let site = parse_site_config(text, "theme.toml").expect("site");
         assert_eq!(site.logo.as_deref(), Some("new.svg"));
+    }
+
+    #[test]
+    fn keeps_unknown_extra_keys_and_nested_tables_for_passthrough() {
+        let text = r##"
+title = "站点"
+outline_strip_numbering = false
+
+[extra]
+font_preload = ["fonts/x.woff2"]
+sidebar_offset = "content"
+
+[extra.i18n.zh-CN]
+outline_label = "本页"
+"##;
+        let site = parse_site_config(text, "theme.toml").expect("site");
+        assert_eq!(
+            site.extra.get("sidebar_offset").and_then(TomlValue::as_str),
+            Some("content")
+        );
+        assert_eq!(
+            site.extra
+                .get("outline_strip_numbering")
+                .and_then(TomlValue::as_bool),
+            Some(false)
+        );
+        assert_eq!(
+            site.extra
+                .get("i18n")
+                .and_then(TomlValue::as_table)
+                .and_then(|table| table.get("zh-CN"))
+                .and_then(TomlValue::as_table)
+                .and_then(|table| table.get("outline_label"))
+                .and_then(TomlValue::as_str),
+            Some("本页")
+        );
+    }
+
+    #[test]
+    fn parses_and_validates_zola_overrides() {
+        let text = r##"
+[zola]
+minify_html = true
+feed_limit = 50
+generate_sitemap = true
+skip_content_templating = ["**/*.md", "**/feed*"]
+[zola.markdown.highlighting]
+light_theme = "github-light-high-contrast"
+"##;
+        let site = parse_site_config(text, "site.toml").expect("zola");
+        assert_eq!(
+            site.zola.get("minify_html").and_then(TomlValue::as_bool),
+            Some(true)
+        );
+        assert_eq!(
+            site.zola.get("feed_limit").and_then(TomlValue::as_integer),
+            Some(50)
+        );
+        assert_eq!(
+            site.zola
+                .get("markdown")
+                .and_then(TomlValue::as_table)
+                .and_then(|table| table.get("highlighting"))
+                .and_then(TomlValue::as_table)
+                .and_then(|table| table.get("light_theme"))
+                .and_then(TomlValue::as_str),
+            Some("github-light-high-contrast")
+        );
+        for text in [
+            "[zola]\nbase_url = \"https://example.com\"\n",
+            "[zola]\ntheme = \"x\"\n",
+            "[zola]\ntitle = \"x\"\n",
+            "[zola]\ndescription = \"x\"\n",
+            "[zola]\ndefault_language = \"en\"\n",
+            "[zola]\nextra = {}\n",
+            "[zola]\nminify_html = \"yes\"\n",
+            "[zola]\nfeed_limit = -1\n",
+            "[zola]\nunknown_option = true\n",
+            "[zola.markdown]\nunknown_option = true\n",
+        ] {
+            assert!(
+                parse_site_config(text, "site.toml").is_err(),
+                "expected rejection for {text:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn reads_theme_name_from_theme_toml() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        assert_eq!(theme_name(dir.path()), "zola-vitepress-theme");
+        std::fs::write(
+            dir.path().join("theme.toml"),
+            "name = \"my-theme\"\nother = true\n",
+        )
+        .expect("write");
+        assert_eq!(theme_name(dir.path()), "my-theme");
     }
 
     #[test]

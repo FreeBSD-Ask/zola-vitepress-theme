@@ -93,8 +93,8 @@
 
 .VPSidebarHeader .logo {
   flex: none;
-  width: 2rem;
-  height: 2rem;
+  width: var(--vp-sidebar-logo-width, 2rem);
+  height: var(--vp-sidebar-logo-height, 2rem);
   object-fit: contain;
 }
 

@@ -105,7 +105,9 @@
    the mobile outline button exist. A separate "has any heading" probe would
    ignore `max` and render an empty outline for pages whose headings are all
    outside the configured range. #}
-{% set outline_html %}{{<toc.items items={doc.toc} min={outline_min} max={outline_max} />}}{% endset %}
+{% set outline_strip_raw = config.extra.outline_strip_numbering | default(value=true) %}
+{% set outline_strip = outline_strip_raw != false and outline_strip_raw != "false" %}
+{% set outline_html %}{{<toc.items items={doc.toc} min={outline_min} max={outline_max} strip={outline_strip} />}}{% endset %}
 {% set outline_html = outline_html | trim %}
 {% set has_outline = outline_html != "" %}
 {% set nav_key_raw = doc.extra.nav_key | default(value=doc.relative_path) %}

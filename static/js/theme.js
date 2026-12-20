@@ -126,8 +126,10 @@
     dark: optionLabel('dark')
   };
   // 触发按钮的名字由控件名与当前模式拼成，如“主题：跟随系统”。
-  // 中日文用全角冒号，其余语言用半角冒号加空格。
-  var appearanceSeparator = /^(zh|ja)/i.test(root.lang || '') ? '：' : ': ';
+  // 分隔符由 `appearance_label_separator` 主题选项（经 data 属性）提供，
+  // 不再按语言代码猜全角或半角标点。
+  var appearanceSeparator = root.getAttribute('data-appearance-separator');
+  if (appearanceSeparator === null) appearanceSeparator = ': ';
 
   function storedAppearance() {
     try {

@@ -12,15 +12,15 @@
       <item>
           <title>{% if page.title %}{{ page.title | escape_xml | safe }}{% endif %}</title>
           <pubDate>{{ page.date | date(format="%a, %d %b %Y %H:%M:%S %z") }}</pubDate>
+          {%- if page.authors or config.author %}
           <author>
             {%- if page.authors -%}
               {{ page.authors[0] | escape_xml | safe }}
-            {%- elif config.author -%}
-              {{ config.author | escape_xml | safe }}
             {%- else -%}
-              Unknown
+              {{ config.author | escape_xml | safe }}
             {%- endif -%}
           </author>
+          {%- endif %}
           <link>{{ page.permalink | escape_xml | safe }}</link>
           <guid>{{ page.permalink | escape_xml | safe }}</guid>
           <description xml:base="{{ page.permalink | escape_xml | safe }}">{% if page.summary %}{{ page.summary | escape_xml | safe }}{% else %}{{ page.content | escape_xml | safe }}{% endif %}</description>

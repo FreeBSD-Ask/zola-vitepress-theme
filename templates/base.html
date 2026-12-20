@@ -10,13 +10,14 @@
 {% if sidebar_offset != "nav" %}{% set sidebar_offset = "content" %}{% endif %}
 {% set nav_title_fit = config.extra.nav_title_fit | default(value="column") %}
 {% if nav_title_fit != "content" %}{% set nav_title_fit = "column" %}{% endif %}
-<html dir="{{ text_direction(lang=lang) }}" lang="{{ lang }}"{% if config.extra.section_nav is defined and config.extra.section_nav and (config.extra.section_nav | length) > 0 %} class="has-section-nav"{% endif %} data-sidebar-offset="{{ sidebar_offset }}" data-nav-title-fit="{{ nav_title_fit }}" data-copy-code="{{ copy_code_raw | trim }}" data-copy-code-label="{{<t key="copy_code_label" />}}" data-copied-label="{{<t key="copied_label" />}}">
+<html dir="{{ text_direction(lang=lang) }}" lang="{{ lang }}"{% if config.extra.section_nav is defined and config.extra.section_nav and (config.extra.section_nav | length) > 0 %} class="has-section-nav"{% endif %} data-sidebar-offset="{{ sidebar_offset }}" data-nav-title-fit="{{ nav_title_fit }}" data-appearance-separator="{{<t key="appearance_label_separator" />}}" data-copy-code="{{ copy_code_raw | trim }}" data-copy-code-label="{{<t key="copy_code_label" />}}" data-copied-label="{{<t key="copied_label" />}}">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
   <meta name="color-scheme" content="light dark">
   <meta name="mobile-web-app-capable" content="yes">
-  <meta name="apple-mobile-web-app-title" content="{{ config.extra.apple_mobile_web_app_title | default(value=config.title) }}">
+  {% set apple_title = config.extra.apple_mobile_web_app_title | default(value="") %}
+  <meta name="apple-mobile-web-app-title" content="{% if apple_title %}{{ apple_title }}{% else %}{{ config.title }}{% endif %}">
   <meta name="apple-mobile-web-app-status-bar-style" content="{{ config.extra.apple_mobile_web_app_status_bar_style | default(value='default') }}">
   <title>{% block title %}{{ config.title }}{% endblock %}</title>
   <meta name="description" content="{% block description %}{{ config.description }}{% endblock %}">
@@ -27,7 +28,7 @@
      replacement a new URL; bump `favicon_version` when shipping a new icon.
      Only http(s) URLs or site paths are accepted; other schemes fall back to
      the local static path. #}
-  {% set favicon_path = config.extra.favicon | default(value='favicon.ico') %}
+  {% set favicon_path = config.extra.favicon | default(value='logo.svg') %}
   {% set favicon_version = config.extra.favicon_version | default(value='3') %}
   {% set favicon_probe = favicon_path | regex_replace(pattern="[\\s\\x00-\\x1f]+", rep="") %}
   <link rel="icon" href="{% if favicon_probe is starting_with(pat="//") or favicon_probe is matching(pat=`(?i)^https?://`) %}{{ favicon_path }}{% else %}{{ get_url(path=favicon_path) }}?v={{ favicon_version }}{% endif %}">

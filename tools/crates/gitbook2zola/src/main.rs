@@ -119,7 +119,8 @@ struct BuildArgs {
     /// 默认语言码，写入生成的 zola.toml；省略时保持 Zola 的 en。
     #[arg(long)]
     lang: Option<String>,
-    /// 站点级品牌资源目录（logo.svg、favicon.ico）；覆盖书稿根的同名文件。
+    /// 站点级静态资源目录；目录内全部普通文件按相对路径复制到 static/，
+    /// 拒绝符号链接。图标文件名由预设的 logo/favicon 指定，构建器不猜文件名。
     #[arg(long)]
     site_assets: Option<PathBuf>,
     /// `.gitbook/assets` 复制模式：referenced 只复制正文引用（v1 默认），all 全量。
@@ -747,6 +748,7 @@ fn run_build(args: BuildArgs) -> Result<i32> {
             };
             let _ = args.no_git;
 
+            let theme_name = gitbook2zola_core::multidoc::site::theme_name(&theme_root);
             let options = build_options(
                 &args,
                 &source_abs,
@@ -754,6 +756,7 @@ fn run_build(args: BuildArgs) -> Result<i32> {
                 base_url,
                 &title,
                 args.lang.as_deref(),
+                &theme_name,
                 None,
                 preset.as_ref(),
             );
@@ -769,7 +772,7 @@ fn run_build(args: BuildArgs) -> Result<i32> {
                         eprintln!("error: {error:#}");
                         status_code = 1;
                     }
-                    if !link_theme(&final_output, &theme_root, "zola-vitepress-theme") {
+                    if !link_theme(&final_output, &theme_root, &theme_name) {
                         eprintln!(
                             "提示: 无法把主题链接到 {}，请手动安装主题",
                             final_output.join("themes").display()
@@ -847,6 +850,7 @@ fn run_build(args: BuildArgs) -> Result<i32> {
         OutputSetup::Exit(code) => return Ok(code),
     };
     let _ = args.no_git;
+    let theme_name = gitbook2zola_core::multidoc::site::theme_name(&theme_root);
     let options = build_options(
         &args,
         &source_abs,
@@ -854,6 +858,7 @@ fn run_build(args: BuildArgs) -> Result<i32> {
         base_url,
         &title,
         Some(&default_language.spec.code),
+        &theme_name,
         Some(&multilingual),
         preset.as_ref(),
     );
@@ -868,7 +873,7 @@ fn run_build(args: BuildArgs) -> Result<i32> {
                 eprintln!("error: {error:#}");
                 status_code = 1;
             }
-            if !link_theme(&final_output, &theme_root, "zola-vitepress-theme") {
+            if !link_theme(&final_output, &theme_root, &theme_name) {
                 eprintln!(
                     "提示: 无法把主题链接到 {}，请手动安装主题",
                     final_output.join("themes").display()
@@ -1069,9 +1074,14 @@ fn build_options<'a>(
     base_url: &'a str,
     title: &'a str,
     language: Option<&'a str>,
+    theme_name: &'a str,
     multilingual: Option<&'a MultilingualBuild<'a>>,
     preset: Option<&'a gitbook2zola_core::preset::Preset>,
 ) -> BuildOptions<'a> {
+    let theme_root = args
+        .theme_path
+        .clone()
+        .unwrap_or_else(|| PathBuf::from("."));
     BuildOptions {
         source_root: source_abs,
         output_dir: output_abs,
@@ -1083,6 +1093,7 @@ fn build_options<'a>(
         preset,
         book: args.book.as_deref(),
         language,
+        theme_name,
         multilingual,
         site_assets: args.site_assets.as_deref(),
         asset_mode: args.assets.into(),
@@ -1090,10 +1101,6 @@ fn build_options<'a>(
         force: args.force,
         include_license_files: false,
         font_subsets: {
-            let theme_root = args
-                .theme_path
-                .clone()
-                .unwrap_or_else(|| PathBuf::from("."));
             let subsets = load_font_subsets(&theme_root);
             if subsets.is_empty() {
                 None

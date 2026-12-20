@@ -130,9 +130,10 @@ Zola 的模板引擎就是 Tera，本仓库的 `.html` 模板全部由 Tera 2.4.
 
 ## 配置与主题契约
 
-- `theme.toml` 的 `[extra]` 会与站点 `[extra]` **递归合并**，站点标量优先。主题默认值必须保持可被单键覆盖，不要把整张表写死。
-- 演示站 `zola.toml` 与转换器生成的配置要写出主题选项，作为可复制的完整参考；新增选项时三处（`theme.toml`、演示站 `zola.toml`、`templates/components/i18n.html` 的默认表）与 `cargo run -p xtask -- check-ui-strings` 必须同步。
-- 界面文案的查找顺序是 `extra.i18n.<lang>.<key>` → `extra.<key>` → 模板内置默认表。新增文案键必须同时更新 `templates/components/i18n.html` 的默认表，否则脱离 `theme.toml` 复制模板时会缺键。
+- `theme.toml` 的 `[extra]` 会与站点 `[extra]` **递归合并**，站点标量优先。主题默认值必须保持可被单键覆盖，不要把整张表写死。多书构建器的 `site.toml [extra]` 是通用透传表：未知键与嵌套表原样写入生成的 `zola.toml [extra]`，不要把新主题选项写进转换器白名单才能使用；Zola 顶层设置覆盖走可选的 `[zola]` 表（按白名单校验，`base_url`/`title`/`description`/`default_language`/`theme`/`extra` 不可覆盖）。
+- 演示站 `zola.toml` 与转换器生成的配置要写出主题选项，作为可复制的完整参考；新增选项时三处（`theme.toml`、演示站 `zola.toml`、`templates/components/i18n.html` 的默认表）与 `cargo run -p xtask -- check-ui-strings` 必须同步。主题顶层界面文案默认中性英文，`[extra.i18n.zh-CN]` 是完整中文翻译，其他语言缺翻译时回退英文；模板与脚本不得按语言代码写死文案或分隔符（如外观按钮分隔符取 `appearance_label_separator`）。
+- 界面文案的查找顺序是 `extra.i18n.<lang>.<key>` → `extra.<key>` → 模板内置默认表。新增文案键必须同时更新 `templates/components/i18n.html` 的默认表，否则脱离 `theme.toml` 复制模板时会缺键。`templates/anchor-link.html` 由 Zola 以 bare 上下文渲染（只有 `id`/`level`/`lang`，没有 `config`），不能在其中调用 `<t>` 组件。
+- `--site-assets <目录>` 把目录内全部普通文件按相对路径安全复制到生成站点 `static/` 根（拒绝符号链接与越界），不按固定文件名猜图标；图标名由 `site.toml [extra]` 的 `logo`/`favicon` 显式指定，多书模式不把任何一本书的图标提升为站点图标。主题名由 `--theme-path` 下 `theme.toml` 的 `name` 读取，不要在各处硬编码 `zola-vitepress-theme`。
 - 配置类型必须与 `theme.toml` 默认值一致：Zola 递归合并时**不做联合类型**。字符串默认值不能被子站改成布尔/表（例如 `site_title` 不能写 `false`，要用 `show_site_title = false`；`logo` 不能写表，要用 `logo_dark`/`logo_alt`）。新增选项时先确认默认值类型，需要“关闭/多值”语义就增加独立键。
 - 导航条目支持 `items`（下拉/手风琴/溢出分组）、`activeMatch`、`target`、`rel`、`noIcon`；`nav.active` 是唯一实现 activeMatch 与精确路径回退的组件。新增导航形态时同时补 bar、screen、menu 三处标记与样式。
 - 顶栏第二行图书分类导航：`[extra] section_nav` 非空时 `partials/section-nav.html` 渲染分类行，`base.html` 同时给 `<html>` 加 `has-section-nav`。第一行的高度一律用 `--vp-nav-bar-height`（恒为 64px）；正文、侧栏与右侧目录的顶部偏移用 `--vp-nav-height`（有第二行时为 64 + 45 = 109px），不要把第一行的尺寸改回依赖 `--vp-nav-height`。带 `link` 的分类渲染为直接链接，其余是复用 `.VPFlyout` 的下拉，不另写脚本。

@@ -1,3 +1,6 @@
 {#- heading anchor, inserted after the heading text ("right"): the reference
     site emits text + space + <a class="header-anchor">&#8203;</a>; Zola
-    provides the id only, so the aria-label cannot repeat the heading title. -#} <a class="header-anchor" href="#{{ id }}" aria-label="Permalink">&#8203;</a>
+    provides the id only, so the aria-label cannot repeat the heading title.
+    Zola renders this template with a bare context (id, level, lang), so it
+    cannot read `config.extra` or call the i18n component; sites that need a
+    localized label override this template. -#} <a class="header-anchor" href="#{{ id }}" aria-label="Permalink">&#8203;</a>

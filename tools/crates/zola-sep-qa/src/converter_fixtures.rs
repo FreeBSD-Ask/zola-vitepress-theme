@@ -94,8 +94,8 @@ fn multi_book(harness: &mut Harness) {
         "# Beta\n\n* [Three](three.md)\n",
     );
     harness.write(site, "sources/beta/three.md", "# Three\n");
-    // The builder points the merged site at the first book's favicon; the
-    // cachebust needs the file to exist, as it would in a real book.
+    // A book-root favicon stays book scoped; it is never promoted to the
+    // merged site root (site brand files come from --site-assets).
     harness.write(site, "sources/alpha/favicon.ico", "ICO\n");
     harness.write(
         site,

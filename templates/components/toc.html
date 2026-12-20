@@ -8,6 +8,6 @@
    这样的中文序号、`2024` 这类后面没有空白的纯数字都不动。`title` 属性保留
    完整标题，鼠标悬停仍能看到编号。输出同时用于右侧 aside 与移动端 local-nav
    的下拉，两处一起生效；滚动高亮按 href 匹配，不依赖这里的文本。 #}
-{% component toc.items(items: array, min: integer = 2, max: integer = 6) %}
-{% for h in items %}{% if h.level >= min and h.level <= max %}{% set label = h.title | regex_replace(pattern="^[0-9]+(?:\\.[0-9]+)*\\s+", rep="") %}<li><a class="outline-link" href="#{{ h.id }}" title="{{ h.title }}"><bdi>{{ label }}</bdi></a>{% if h.children %}<ul class="VPDocOutlineItem nested">{{<toc.items items={h.children} min={min} max={max} />}}</ul>{% endif %}</li>{% else %}{% if h.children %}{{<toc.items items={h.children} min={min} max={max} />}}{% endif %}{% endif %}{% endfor %}
+{% component toc.items(items: array, min: integer = 2, max: integer = 6, strip: bool = true) %}
+{% for h in items %}{% if h.level >= min and h.level <= max %}{% set label = h.title %}{% if strip %}{% set label = h.title | regex_replace(pattern="^[0-9]+(?:\\.[0-9]+)*\\s+", rep="") %}{% endif %}<li><a class="outline-link" href="#{{ h.id }}" title="{{ h.title }}"><bdi>{{ label }}</bdi></a>{% if h.children %}<ul class="VPDocOutlineItem nested">{{<toc.items items={h.children} min={min} max={max} strip={strip} />}}</ul>{% endif %}</li>{% else %}{% if h.children %}{{<toc.items items={h.children} min={min} max={max} strip={strip} />}}{% endif %}{% endif %}{% endfor %}
 {% endcomponent %}

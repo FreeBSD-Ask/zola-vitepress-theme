@@ -30,7 +30,8 @@ cargo run --release --manifest-path tools/Cargo.toml -p gitbook2zola -- build \
 | `--output` | 生成的 Zola 站点目录 |
 | `--base-url` | 站点根 URL |
 | `--preset` | JSON 预设，提供标题、导航、社交链接、语言、编辑链接等 |
-| `--theme-path` | 把主题链接到 `themes/`，便于本地构建 |
+| `--theme-path` | 主题根目录：读取 `theme.toml` 的 `name` 作为生成配置的主题名，并链接到 `themes/<name>` 便于本地构建 |
+| `--site-assets` | 站点级静态资源目录；目录内普通文件按相对路径复制到 `static/`，拒绝符号链接；图标名由预设的 `logo`/`favicon` 指定 |
 | `--assets referenced` | 只复制被引用的 `.gitbook/assets` 文件 |
 | `--config docs.json` | 多书聚合模式：把多本 GitBook 仓库合并成一个站点 |
 
@@ -39,7 +40,7 @@ cargo run --release --manifest-path tools/Cargo.toml -p gitbook2zola -- build \
 - 读取 `SUMMARY.md`，生成 `toc.json` 与页面 `weight`；
 - 把 `README.md` 映射为 `_index.md`（Zola 章节）；
 - 把相对 `.md` 链接改写为 `@/` 内部链接；
-- 把 `.gitbook/assets` 与 `public/` 复制到 `static/`；如果书稿根目录有 `logo.svg`、`favicon.ico`，也一并复制，供预设里的站点图标使用；
+- 把 `.gitbook/assets` 与 `public/` 复制到 `static/`；如果书稿根目录有 `logo.svg`、`favicon.ico`，也一并复制（仅作为书稿资源，不会被提升为站点级图标）；
 - 按 VitePress 规则为标题编号，并写入兼容 VitePress 的锚点 ID；
 - 给每个代码块追加 `label=<书写的语言>`，让标签显示 `sh` 而不是 Giallo 的 `shellscript`；
 - 从 Git 提交时间生成“最后更新于”；

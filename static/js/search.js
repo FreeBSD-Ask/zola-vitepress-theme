@@ -10,6 +10,7 @@
 
   var emptyText = modal.getAttribute('data-search-empty-text') || 'No results found.';
   var loadingText = modal.getAttribute('data-search-loading-text') || 'Searching…';
+  var indexMissingText = modal.getAttribute('data-search-index-missing-text') || 'The search index has not been built yet. Run zola build and pagefind --site public first.';
   var headingTemplate = modal.getAttribute('data-search-heading') || 'Total: {{searchResult}} search results.';
   var pagefindPath = modal.getAttribute('data-search-pagefind') || '/pagefind/pagefind.js';
 
@@ -433,7 +434,7 @@
       render();
     }).catch(function () {
       if (text !== query) return;
-      setEmpty('搜索索引尚未生成。请先运行 zola build 与 pagefind --site public。');
+      setEmpty(indexMissingText);
     });
   }
 
@@ -457,7 +458,7 @@
     input.focus();
     if (!input.value) setEmpty(emptyText);
     loadPagefind().catch(function () {
-      setEmpty('搜索索引尚未生成。请先运行 zola build 与 pagefind --site public。');
+      setEmpty(indexMissingText);
     });
   }
 

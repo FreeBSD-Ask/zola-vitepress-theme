@@ -111,9 +111,12 @@ pub struct BuildOptions<'a> {
     pub book: Option<&'a str>,
     /// Default language written to `zola.toml`. `None` keeps Zola's `en`.
     pub language: Option<&'a str>,
+    /// Theme directory name written into `zola.toml` (`theme = "..."`).
+    pub theme_name: &'a str,
     /// `LANGS.md` plan. `None` keeps the single-language output byte-stable.
     pub multilingual: Option<&'a MultilingualBuild<'a>>,
-    /// Optional directory with site-level `logo.svg` and `favicon.ico`.
+    /// Optional directory whose regular files are copied into `static/`.
+    /// Symbolic links are rejected; icon names are not guessed from file names.
     pub site_assets: Option<&'a Path>,
     pub asset_mode: AssetMode,
     pub html_mode: HtmlMode,
@@ -1166,7 +1169,7 @@ fn write_zola_config(options: &BuildOptions<'_>) -> Result<(), BuildError> {
         config.push_str(&toml_string(language));
         config.push('\n');
     }
-    config.push_str("theme = \"zola-vitepress-theme\"\n");
+    config.push_str(&format!("theme = {}\n", toml_string(options.theme_name)));
     config.push_str("compile_sass = false\n");
     // GitBook bodies may contain `{{ … }}` or `{% … %}` fragments; keep them
     // untouched instead of letting Tera evaluate book text.
@@ -1228,24 +1231,8 @@ fn write_zola_config(options: &BuildOptions<'_>) -> Result<(), BuildError> {
         }
         extra.insert("language_names".to_string(), toml::Value::Table(names));
     }
-    if options
-        .site_assets
-        .is_some_and(|dir| dir.join("logo.svg").is_file())
-    {
-        extra.insert(
-            "logo".to_string(),
-            toml::Value::String("logo.svg".to_string()),
-        );
-    }
-    if options
-        .site_assets
-        .is_some_and(|dir| dir.join("favicon.ico").is_file())
-    {
-        extra.insert(
-            "favicon".to_string(),
-            toml::Value::String("favicon.ico".to_string()),
-        );
-    }
+    // `--site-assets` copies files verbatim; the preset names `logo` and
+    // `favicon`, so the converter never guesses icon file names.
     config.push_str("\n[extra]\n");
     config.push_str(&render_extra(&extra)?);
 
@@ -1506,45 +1493,71 @@ fn create_parent(path: &Path) -> Result<(), BuildError> {
     })
 }
 
-/// Copy the deployment owner's brand files over any book-root files. The
-/// directory is an explicit CLI input, not part of the (untrusted) book, but
-/// links are still rejected so a link inside `--site-assets` cannot copy a
-/// host file into the published output.
+/// Copy every regular file below `--site-assets` into `static/`, preserving
+/// subdirectories. The directory is an explicit CLI input, not part of the
+/// (untrusted) book, but links are rejected so a link inside `--site-assets`
+/// cannot copy a host file into the published output. Icon names are chosen by
+/// the preset (`logo`, `favicon`), not guessed here.
 fn copy_site_assets(source: &Path, static_dir: &Path) -> Result<(), BuildError> {
     let source_root = fs::canonicalize(source).map_err(|error| BuildError::Read {
         path: source.display().to_string(),
         source: error,
     })?;
-    for name in ["logo.svg", "favicon.ico"] {
-        let from = source.join(name);
-        let metadata = match fs::symlink_metadata(&from) {
-            Ok(metadata) => metadata,
-            Err(error) if error.kind() == io::ErrorKind::NotFound => continue,
-            Err(source) => {
-                return Err(BuildError::Read {
-                    path: from.display().to_string(),
-                    source,
-                })
+    let metadata = fs::symlink_metadata(source).map_err(|error| BuildError::Read {
+        path: source.display().to_string(),
+        source: error,
+    })?;
+    if metadata.file_type().is_symlink() {
+        return Err(BuildError::UnsafePath(source.display().to_string()));
+    }
+    let mut stack = vec![source_root.clone()];
+    while let Some(dir) = stack.pop() {
+        let entries = fs::read_dir(&dir).map_err(|source| BuildError::ReadDirectory {
+            path: dir.display().to_string(),
+            source,
+        })?;
+        for entry in entries {
+            let entry = entry.map_err(|source| BuildError::ReadDirectory {
+                path: dir.display().to_string(),
+                source,
+            })?;
+            let path = entry.path();
+            let metadata = fs::symlink_metadata(&path).map_err(|source| BuildError::Read {
+                path: path.display().to_string(),
+                source,
+            })?;
+            if metadata.file_type().is_symlink() {
+                return Err(BuildError::UnsafePath(path.display().to_string()));
             }
-        };
-        if metadata.file_type().is_symlink() {
-            return Err(BuildError::UnsafePath(from.display().to_string()));
+            if metadata.is_dir() {
+                stack.push(path);
+                continue;
+            }
+            if !metadata.is_file() {
+                continue;
+            }
+            let relative = path
+                .strip_prefix(&source_root)
+                .map_err(|_| BuildError::UnsafePath(path.display().to_string()))?;
+            let real = fs::canonicalize(&path).map_err(|source| BuildError::Read {
+                path: path.display().to_string(),
+                source,
+            })?;
+            if !real.starts_with(&source_root) {
+                return Err(BuildError::UnsafePath(path.display().to_string()));
+            }
+            let to = static_dir.join(relative);
+            if let Some(parent) = to.parent() {
+                fs::create_dir_all(parent).map_err(|source| BuildError::Write {
+                    path: parent.display().to_string(),
+                    source,
+                })?;
+            }
+            fs::copy(&real, &to).map_err(|source| BuildError::Read {
+                path: path.display().to_string(),
+                source,
+            })?;
         }
-        if !metadata.is_file() {
-            continue;
-        }
-        let real = fs::canonicalize(&from).map_err(|source| BuildError::Read {
-            path: from.display().to_string(),
-            source,
-        })?;
-        if !real.starts_with(&source_root) {
-            return Err(BuildError::UnsafePath(from.display().to_string()));
-        }
-        let to = static_dir.join(name);
-        fs::copy(&real, &to).map_err(|source| BuildError::Read {
-            path: from.display().to_string(),
-            source,
-        })?;
     }
     Ok(())
 }
@@ -2493,6 +2506,24 @@ mod tests {
     }
 
     #[test]
+    fn site_assets_copy_every_regular_file() {
+        let assets = tempfile::tempdir().expect("assets");
+        let out = tempfile::tempdir().expect("out");
+        fs::write(assets.path().join("brand.svg"), "<svg/>").expect("write");
+        fs::create_dir_all(assets.path().join("css")).expect("dir");
+        fs::write(assets.path().join("css/site.css"), "body{}").expect("write");
+        copy_site_assets(assets.path(), out.path()).expect("copy");
+        assert_eq!(
+            fs::read_to_string(out.path().join("brand.svg")).expect("read"),
+            "<svg/>"
+        );
+        assert_eq!(
+            fs::read_to_string(out.path().join("css/site.css")).expect("read"),
+            "body{}"
+        );
+    }
+
+    #[test]
     fn materialize_writes_preset_values_into_the_site_config() {
         let book = tempfile::tempdir().expect("book");
         let summary = "# Summary\n\n* [书](README.md)\n";
@@ -2514,6 +2545,7 @@ mod tests {
             preset: Some(&preset),
             book: None,
             language: None,
+            theme_name: "zola-vitepress-theme",
             multilingual: None,
             site_assets: None,
             asset_mode: AssetMode::Referenced,
