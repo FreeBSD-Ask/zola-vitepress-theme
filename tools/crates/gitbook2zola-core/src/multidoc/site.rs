@@ -983,11 +983,15 @@ fn validate_zola_markdown(label: &str, value: &TomlValue) -> Result<(), SiteErro
                     return Err(invalid(label, format!("zola.markdown.{k} 必须是布尔值")));
                 }
             }
-            k if STRINGS.contains(&k) => {
-                if item.as_str().is_none() {
-                    return Err(invalid(label, format!("zola.markdown.{k} 必须是字符串")));
+            k if STRINGS.contains(&k) => match item.as_str() {
+                Some(text) if !has_control(text, false) => {}
+                _ => {
+                    return Err(invalid(
+                        label,
+                        format!("zola.markdown.{k} 必须是无控制字符的字符串"),
+                    ))
                 }
-            }
+            },
             "highlighting" => {
                 validate_zola_scalar_table(label, "zola.markdown.highlighting", item)?;
             }
@@ -1300,6 +1304,7 @@ light_theme = "github-light-high-contrast"
             "[zola]\nskip_content_templating = [\"/abs\"]\n",
             "[zola]\nskip_content_templating = [\"../x\"]\n",
             "[zola]\nskip_content_templating = [\"a\\\\b\"]\n",
+            "[zola.markdown]\ninsert_anchor_links = \"a\\u0001b\"\n",
             "[zola]\nunknown_option = true\n",
             "[zola.markdown]\nunknown_option = true\n",
         ] {
