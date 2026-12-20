@@ -842,8 +842,11 @@ mjx-container[jax="SVG"] {
     margin: 0;
   }
 
-  // 正文图片统一 4px 圆角，与参考站一致。
+  // 正文图片统一 4px 圆角，并限制在内容列宽度内，避免自然尺寸大的图片把
+  // 页面撑出横向滚动（与参考站一致）。
   img {
+    max-width: 100%;
+    height: auto;
     border-radius: 0.25rem;
   }
 

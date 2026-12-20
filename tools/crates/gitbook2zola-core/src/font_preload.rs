@@ -336,32 +336,6 @@ mod tests {
     }
 
     #[test]
-    fn debug_real_body() {
-        let path =
-            "D:/zola-vitepress-theme/tmp/parity/ts-m1/content/quarter/mix/Attached_Photos.md";
-        let Ok(text) = std::fs::read_to_string(path) else {
-            return;
-        };
-        let body = match text.find("\n+++\n") {
-            Some(index) => &text[index + 5..],
-            None => return,
-        };
-        let rendered = rendered_markdown_text(body);
-        println!(
-            "keeps paragraph: {}",
-            rendered.contains("Debbie Scherrer 与 Teus Hagen")
-        );
-        println!(
-            "rule lines: {}",
-            body.lines().filter(|line| *line == "---").count()
-        );
-        let re = Regex::new(r"(?ms)^---.*?---[\s\u{feff}]*").expect("re");
-        println!("raw matches: {}", re.find_iter(body).count());
-        let js_like = Regex::new(r"(?m)^---[\s\S]*?---[\s\u{feff}]*").expect("re2");
-        println!("js-like matches: {}", js_like.find_iter(body).count());
-    }
-
-    #[test]
     fn removes_only_the_first_horizontal_rule_pair() {
         // The reference rule has no `g` flag: only the first `---`…`---` span
         // goes away. Later rules and the text after them stay visible.

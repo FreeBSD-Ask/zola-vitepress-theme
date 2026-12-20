@@ -109,7 +109,7 @@ cargo run --release --manifest-path tools/Cargo.toml -p gitbook2zola -- build \
   --force
 ```
 
-不给 `--config` 时是单书模式（`--source` 加 `--summary`）。`--config` 接受数组或 `{ "docs": [...] }`；`slug` 必须是单段安全字符，`dir` 必须是 `--sources` 下的安全相对路径。`--site-config` 是部署方的 TOML 项目配置（标题、导航、社交链接、统计与可带 `{{docs}}` 的首页正文，主题选项的覆盖写在 `[extra]`），`--site-assets` 是部署方的站点图标目录；主题仓库不保存站点值。书稿目录缺失时加 `--auto-clone`，构建器按 `docs.json` 的 `repo` 完整克隆（页面的 `date`/`updated` 依赖完整提交历史，不能浅克隆）。每本书的侧栏写到 `toc.doc.<slug>.json`，主题按当前页面顶层目录读取；单文档站点仍使用 `toc.<lang>.json`/`toc.json`。
+不给 `--config` 时是单书模式（`--source` 加 `--summary`）。`--config` 接受数组或 `{ "docs": [...] }`；`slug` 必须是单段安全字符，`dir` 必须是 `--sources` 下的安全相对路径。`--site-config` 是部署方的 TOML 项目配置（标题、导航、社交链接、统计与可带 `{{docs}}` 的首页正文；主题选项的覆盖写在 `[extra]`，构建器通用透传到生成的 `zola.toml`，Zola 顶层设置可在可选的 `[zola]` 表中按白名单覆盖），`--site-assets` 是部署方的站点静态资源目录（整目录安全复制到生成站点 `static/` 根，拒绝符号链接与越界，不按固定文件名猜图标）；主题仓库不保存站点值。书稿目录缺失时加 `--auto-clone`，构建器按 `docs.json` 的 `repo` 完整克隆（页面的 `date`/`updated` 依赖完整提交历史，不能浅克隆）。每本书的侧栏写到 `toc.doc.<slug>.json`，主题按当前页面顶层目录读取；单文档站点仍使用 `toc.<lang>.json`/`toc.json`。
 
 输出目录非空时必须 `--force`，即使带 `--force` 也只清掉本命令生成的条目（`content/`、`static/`、`.build/`、`zola.toml`、`build.sh`、`pagefind.yml` 与 `toc.*.json`），不删 `themes/`；输出不能包含工作目录、主题目录或 `--sources`，也不能落在它们里面。新增目录参数时沿用 `is_same_or_inside()` 校验。
 

@@ -292,7 +292,7 @@ cargo run --release --manifest-path tools/Cargo.toml -p gitbook2zola -- build \
 - [无 Node 工具链契约](docs/contracts/no-node.md)
 - [运行时性能分析（2026-12-10）](docs/performance/runtime-2026-12-10.md)
 
-v1 与 1.x 导入器的**主要差异**（`key` 带 `.md`、`referenced` 资产默认、HTML 清洗、退出码分层、根 section 的 `nav_key`、多书 `nav_key` 前缀、多语言资源深度等）在 `docs/contracts/gitbook.md` 各节的“差异”段落中逐项标注。Rust 导入器已经落地，产物与 1.x 实现逐字节一致（清单见 `tests/parity/manifest.sha256`）。
+v1 与 1.x 导入器的**主要差异**（`key` 带 `.md`、`referenced` 资产默认、HTML 清洗、退出码分层、根 section 的 `nav_key`、多书 `nav_key` 前缀、多语言资源深度等）在 `docs/contracts/gitbook.md` 各节的“差异”段落中逐项标注。Rust 导入器迁移落地时产物与 1.x 实现逐字节一致（冻结基线清单见 `tests/parity/manifest.sha256`）；后续选项化与去硬编码改动（居中性默认文案、`[extra]` 透传、根 TOC 不强制书名号等）以 `CHANGELOG.md` 为准，不再逐字节追该冻结基线。
 
 ## 多文档站点
 
