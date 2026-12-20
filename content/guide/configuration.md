@@ -118,6 +118,8 @@ edit_path = "guide/configuration.md"
 | `last_updated_locale` | 字符串 | 空 | 强制时间戳语言；留空使用浏览器语言 |
 | `footer.message` | 字符串 | 空 | 站点页脚说明；首页与文档页（含带侧栏的页面）都渲染，404 不显示 |
 | `footer.copyright` | 字符串 | 空 | 站点页脚版权行 |
+| `footer.logo` | 字符串 | 空 | 页脚 Logo 的 `static/` 相对路径（站内资源路径校验） |
+| `footer.logo_alt` | 字符串 | 空 | 页脚 Logo 的替代文字 |
 | `not_found.code` | 字符串 | `404` | 404 页面顶部代码 |
 | `not_found.title` | 字符串 | 空 | 404 页面标题；空则回退 i18n 键 `not_found_title` |
 | `not_found.quote` | 字符串 | 空 | 404 页面引文；站点可在自己的配置里写入口吻文案 |
@@ -145,6 +147,7 @@ edit_path = "guide/configuration.md"
 - 本地 `main.css`、`fonts.css`、`theme.js`、`search.js` 与 medium-zoom 默认带 `integrity`（sha384）与 `crossorigin`；`integrity = false` 仅用于 CDN/代理会改写资源的部署。
 - 主题不使用运行时第三方 CDN；MathJax、Pagefind 与 medium-zoom 均随主题分发。Google Analytics 仅在配置 `analytics_google` 后加载。
 - 转换器会拒绝逃出源目录/输出目录的路径，并过滤 `javascript:`、`data:`、`vbscript:`、`file:` 链接；导入的书稿仍应视为可信内容（Zola 会渲染 Markdown 中的原始 HTML）。
+- 多书 `site.toml` 的通用 `[extra]` 透传拒绝键名与字符串值中的控制字符（含 C1）；`[zola]` 的 `feed_filenames` 只接受单段安全文件名，`skip_content_templating` 只接受站内相对 glob；`--theme-path` 的 `theme.toml` 顶层 `name` 必须是安全单段目录名（仅字母、数字、`.`、`_`、`-`，不能是 `.` 或 `..`），否则构建停止。`--site-assets` 拒绝符号链接与越界路径，并按规范化已访问目录集合防重解析环。
 - 主题不内置 CSP：内联脚本、MathJax 与 Pagefind 的动态导入使严格 CSP 需要按站点定制；需要时在托管层添加。
 
 ## 设置优先级

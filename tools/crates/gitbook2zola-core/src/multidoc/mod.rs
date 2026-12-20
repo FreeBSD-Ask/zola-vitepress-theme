@@ -324,7 +324,7 @@ pub fn build(options: &MultiDocOptions) -> Result<MultiDocReport, MultiDocError>
     let _guard = Scratch(scratch.clone());
 
     let subsets = load_font_subsets_from(&theme_root);
-    let theme_name = site::theme_name(&theme_root);
+    let theme_name = site::theme_name(&theme_root)?;
 
     let all_slugs: Vec<String> = docs.iter().map(|doc| doc.slug.clone()).collect();
     // Site chrome is visible on every page, so its glyphs are preloaded with
@@ -935,6 +935,7 @@ fn copy_site_assets(source: &Path, static_dir: &Path) -> Result<(), MultiDocErro
         )));
     }
     let mut stack = vec![source_root.clone()];
+    let mut visited: Vec<PathBuf> = vec![source_root.clone()];
     while let Some(dir) = stack.pop() {
         let entries = fs::read_dir(&dir).map_err(|error| {
             MultiDocError::Io(format!("无法读取目录 {}: {error}", dir.display()))
@@ -954,7 +955,20 @@ fn copy_site_assets(source: &Path, static_dir: &Path) -> Result<(), MultiDocErro
                 )));
             }
             if metadata.is_dir() {
-                stack.push(path);
+                let real = fs::canonicalize(&path).map_err(|error| {
+                    MultiDocError::Io(format!("无法解析站点资源目录 {}: {error}", path.display()))
+                })?;
+                if !real.starts_with(&source_root) {
+                    return Err(MultiDocError::Io(format!(
+                        "站点资源越过资源目录: {}",
+                        path.display()
+                    )));
+                }
+                if visited.contains(&real) {
+                    continue;
+                }
+                visited.push(real.clone());
+                stack.push(real);
                 continue;
             }
             if !metadata.is_file() {
@@ -1045,6 +1059,17 @@ fn count_files(root: &Path) -> Result<usize, MultiDocError> {
 /// `std` does not expose junctions, so a `mklink /J` fallback is used when the
 /// symlink call is refused.
 fn link_theme(theme_root: &Path, destination: &Path) -> Result<(), MultiDocError> {
+    let Some(dest_name) = destination.file_name().and_then(|name| name.to_str()) else {
+        return Err(MultiDocError::Io(format!(
+            "主题链接目标缺少名称: {}",
+            destination.display()
+        )));
+    };
+    if !site::is_safe_theme_name(dest_name) {
+        return Err(MultiDocError::Io(format!(
+            "主题链接目标名不安全: {dest_name}"
+        )));
+    }
     if fs::symlink_metadata(destination).is_ok() {
         // Remove the old mount without ever walking into it: a directory
         // junction is deleted with `remove_dir`, which unlinks the junction
@@ -1262,5 +1287,34 @@ mod tests {
             fs::read_to_string(out.path().join("css/site.css")).expect("read"),
             "body{}"
         );
+    }
+
+    #[test]
+    fn site_assets_reject_directory_links() {
+        let assets = tempfile::tempdir().expect("assets");
+        let outside = tempfile::tempdir().expect("outside");
+        let out = tempfile::tempdir().expect("out");
+        fs::create_dir_all(assets.path().join("nested")).expect("dir");
+        fs::write(outside.path().join("secret.txt"), "secret").expect("write");
+        let link = assets.path().join("nested").join("escape");
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink(outside.path(), &link).expect("symlink");
+        }
+        #[cfg(windows)]
+        {
+            let status = std::process::Command::new("cmd")
+                .args(["/C", "mklink", "/J"])
+                .arg(&link)
+                .arg(outside.path())
+                .status()
+                .expect("mklink");
+            if !status.success() {
+                std::os::windows::fs::symlink_dir(outside.path(), &link).expect("symlink_dir");
+            }
+        }
+        let result = copy_site_assets(assets.path(), out.path());
+        assert!(result.is_err(), "directory link must be rejected");
+        assert!(!out.path().join("nested/escape/secret.txt").exists());
     }
 }

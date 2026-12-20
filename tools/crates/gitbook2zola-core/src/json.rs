@@ -166,7 +166,9 @@ pub fn escape_json_string(value: &str) -> String {
             '\n' => out.push_str("\\n"),
             '\r' => out.push_str("\\r"),
             '\t' => out.push_str("\\t"),
-            character if (character as u32) < 0x20 || (character as u32) == 0x7f => {
+            character
+                if (character as u32) < 0x20 || (0x7f..=0x9f).contains(&(character as u32)) =>
+            {
                 out.push_str(&format!("\\u{:04x}", character as u32));
             }
             character => out.push(character),
@@ -203,6 +205,14 @@ mod tests {
         // DEL is a C0/C1 boundary control character and must be escaped like
         // the other controls; CJK and emoji stay raw UTF-8.
         assert_eq!(escape_json_string("\u{7f}中文🎉"), "\"\\u007f中文🎉\"");
+    }
+
+    #[test]
+    fn escapes_c1_controls_as_unicode() {
+        assert_eq!(
+            escape_json_string("\u{80}\u{85}\u{9f}"),
+            "\"\\u0080\\u0085\\u009f\""
+        );
     }
 
     #[test]

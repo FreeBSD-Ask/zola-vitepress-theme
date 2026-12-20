@@ -748,7 +748,7 @@ fn run_build(args: BuildArgs) -> Result<i32> {
             };
             let _ = args.no_git;
 
-            let theme_name = gitbook2zola_core::multidoc::site::theme_name(&theme_root);
+            let theme_name = gitbook2zola_core::multidoc::site::theme_name(&theme_root)?;
             let options = build_options(
                 &args,
                 &source_abs,
@@ -850,7 +850,7 @@ fn run_build(args: BuildArgs) -> Result<i32> {
         OutputSetup::Exit(code) => return Ok(code),
     };
     let _ = args.no_git;
-    let theme_name = gitbook2zola_core::multidoc::site::theme_name(&theme_root);
+    let theme_name = gitbook2zola_core::multidoc::site::theme_name(&theme_root)?;
     let options = build_options(
         &args,
         &source_abs,
@@ -1188,6 +1188,9 @@ fn check_theme_output(output: &Path, theme_root: &Path) -> Result<OutputSetup> {
 /// Zola only finds a theme under `themes/<name>`; the reference converter
 /// creates a link so the generated site builds straight away.
 fn link_theme(output: &Path, theme_root: &Path, theme_name: &str) -> bool {
+    if !gitbook2zola_core::multidoc::site::is_safe_theme_name(theme_name) {
+        return false;
+    }
     if !theme_root.join("theme.toml").is_file() {
         // Not a theme checkout: linking it would break the generated site.
         return false;

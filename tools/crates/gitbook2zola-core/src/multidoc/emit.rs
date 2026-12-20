@@ -45,7 +45,7 @@ fn not_found_toml(not_found: &NotFound) -> String {
     }
 }
 
-/// Footer table as a TOML inline table; only the texts that exist are written.
+/// Footer table as a TOML inline table; only the fields that exist are written.
 fn footer_toml(footer: &super::site::Footer) -> String {
     let mut fields: Vec<String> = Vec::new();
     if let Some(message) = &footer.message {
@@ -53,6 +53,12 @@ fn footer_toml(footer: &super::site::Footer) -> String {
     }
     if let Some(copyright) = &footer.copyright {
         fields.push(format!("copyright = {}", escape_json_string(copyright)));
+    }
+    if let Some(logo) = &footer.logo {
+        fields.push(format!("logo = {}", escape_json_string(logo)));
+    }
+    if let Some(logo_alt) = &footer.logo_alt {
+        fields.push(format!("logo_alt = {}", escape_json_string(logo_alt)));
     }
     if fields.is_empty() {
         String::new()
@@ -844,6 +850,8 @@ mod tests {
             footer: Some(Footer {
                 message: Some("页脚".to_string()),
                 copyright: Some("© 2026".to_string()),
+                logo: Some("footer-logo.svg".to_string()),
+                logo_alt: Some("页脚标志".to_string()),
             }),
             ..SiteConfig::default()
         };
@@ -856,7 +864,9 @@ mod tests {
         let nav = extra.find("nav = [").expect("nav");
         assert!(analytics < loader && loader < nav);
         assert!(extra.contains("  { text = \"Documents\", items = ["));
-        assert!(extra.ends_with("footer = { message = \"页脚\", copyright = \"© 2026\" }\n"));
+        assert!(extra.ends_with(
+            "footer = { message = \"页脚\", copyright = \"© 2026\", logo = \"footer-logo.svg\", logo_alt = \"页脚标志\" }\n"
+        ));
         assert!(toml.contains("feed_url = \"\"\n"));
     }
 

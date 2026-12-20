@@ -33,6 +33,8 @@ pub struct SocialLink {
 pub struct Footer {
     pub message: Option<String>,
     pub copyright: Option<String>,
+    pub logo: Option<String>,
+    pub logo_alt: Option<String>,
 }
 
 /// 404 page copy, mirroring the theme's `extra.not_found` table. Every field
@@ -342,6 +344,7 @@ pub fn parse_site_config(text: &str, label: &str) -> Result<SiteConfig, SiteErro
         }
         merged
     };
+    validate_passthrough(label, &passthrough)?;
     let extra = extra_table;
     let default = SiteConfig::default();
     let lookup = |key: &str| extra.get(key).or_else(|| table.get(key));
@@ -604,8 +607,8 @@ pub fn parse_site_config(text: &str, label: &str) -> Result<SiteConfig, SiteErro
         Some(_) => return Err(invalid(label, "social_links 必须是数组")),
     };
 
-    // Both footer texts are optional; blank counts as unset, and when neither
-    // is set the generated `zola.toml` has no `footer` field at all.
+    // Both footer texts are optional; blank counts as unset, and when none of
+    // the fields is set the generated `zola.toml` has no `footer` field at all.
     let footer_table = match lookup("footer") {
         None => None,
         Some(TomlValue::Table(table)) => Some(table.clone()),
@@ -626,10 +629,23 @@ pub fn parse_site_config(text: &str, label: &str) -> Result<SiteConfig, SiteErro
     };
     let footer_message = footer_text("message")?;
     let footer_copyright = footer_text("copyright")?;
-    let footer = if footer_message.is_some() || footer_copyright.is_some() {
+    let footer_logo = footer_text("logo")?;
+    if let Some(value) = &footer_logo {
+        if !is_safe_asset_path(value) {
+            return Err(invalid(label, "footer.logo 必须是站内资源路径"));
+        }
+    }
+    let footer_logo_alt = footer_text("logo_alt")?;
+    let footer = if footer_message.is_some()
+        || footer_copyright.is_some()
+        || footer_logo.is_some()
+        || footer_logo_alt.is_some()
+    {
         Some(Footer {
             message: footer_message,
             copyright: footer_copyright,
+            logo: footer_logo,
+            logo_alt: footer_logo_alt,
         })
     } else {
         None
@@ -737,6 +753,70 @@ const ZOLA_TOP_BOOL: &[&str] = &[
 
 const ZOLA_TOP_ARRAY: &[&str] = &["feed_filenames", "skip_content_templating"];
 
+/// 通用透传表的安全校验：键名与字符串值拒绝控制字符（含 C1），嵌套表与数组
+/// 递归检查。未知键仍按站点配置信任边界原样透传，但不能夹带控制字符。
+fn validate_passthrough(label: &str, table: &toml::Table) -> Result<(), SiteError> {
+    for (key, value) in table {
+        if key.is_empty() || has_control(key, false) {
+            return Err(invalid(label, "extra 的键名不能为空或包含控制字符"));
+        }
+        validate_passthrough_value(label, &format!("extra.{key}"), value)?;
+    }
+    Ok(())
+}
+
+fn validate_passthrough_value(label: &str, path: &str, value: &TomlValue) -> Result<(), SiteError> {
+    match value {
+        TomlValue::String(text) => {
+            if has_control(text, false) {
+                return Err(invalid(label, format!("{path} 不能包含控制字符")));
+            }
+        }
+        TomlValue::Array(items) => {
+            for (index, item) in items.iter().enumerate() {
+                validate_passthrough_value(label, &format!("{path}[{index}]"), item)?;
+            }
+        }
+        TomlValue::Table(table) => {
+            for (key, item) in table {
+                if key.is_empty() || has_control(key, false) {
+                    return Err(invalid(
+                        label,
+                        format!("{path} 的键名不能为空或包含控制字符"),
+                    ));
+                }
+                validate_passthrough_value(label, &format!("{path}.{key}"), item)?;
+            }
+        }
+        TomlValue::Integer(_)
+        | TomlValue::Float(_)
+        | TomlValue::Boolean(_)
+        | TomlValue::Datetime(_) => {}
+    }
+    Ok(())
+}
+
+fn is_safe_feed_file_name(text: &str) -> bool {
+    !text.is_empty()
+        && !text.starts_with('.')
+        && text
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.'))
+}
+
+fn is_safe_content_glob(text: &str) -> bool {
+    !text.is_empty()
+        && !text.starts_with('/')
+        && !text.starts_with('\\')
+        && !text.contains("..")
+        && !text.contains('\\')
+        && !text.contains(':')
+        && !has_control(text, false)
+        && text
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '*' | '?' | '.' | '/' | '_' | '-'))
+}
+
 /// 校验 `[zola]` 表：只允许安全的顶层设置与已知子表，拒绝构建器负责的键
 /// （`base_url`、`title`、`description`、`default_language`、`theme`、`extra`）。
 fn validate_zola_table(label: &str, table: &toml::Table) -> Result<toml::Table, SiteError> {
@@ -752,19 +832,44 @@ fn validate_zola_table(label: &str, table: &toml::Table) -> Result<toml::Table, 
                     return Err(invalid(label, "zola.feed_limit 必须是非负整数"));
                 }
             }
-            key if ZOLA_TOP_ARRAY.contains(&key) => {
+            "feed_filenames" => {
                 let Some(items) = value.as_array() else {
-                    return Err(invalid(label, format!("zola.{key} 必须是字符串数组")));
+                    return Err(invalid(label, "zola.feed_filenames 必须是字符串数组"));
                 };
                 for item in items {
-                    match item.as_str() {
-                        Some(text) if !has_control(text, false) => {}
-                        _ => {
-                            return Err(invalid(
-                                label,
-                                format!("zola.{key} 的每一项都必须是无控制字符的字符串"),
-                            ))
-                        }
+                    let Some(text) = item.as_str() else {
+                        return Err(invalid(
+                            label,
+                            "zola.feed_filenames 的每一项都必须是无控制字符的字符串",
+                        ));
+                    };
+                    if !is_safe_feed_file_name(text) {
+                        return Err(invalid(
+                            label,
+                            "zola.feed_filenames 只接受单段安全文件名（无路径分隔符、不以点开头）",
+                        ));
+                    }
+                }
+            }
+            "skip_content_templating" => {
+                let Some(items) = value.as_array() else {
+                    return Err(invalid(
+                        label,
+                        "zola.skip_content_templating 必须是字符串数组",
+                    ));
+                };
+                for item in items {
+                    let Some(text) = item.as_str() else {
+                        return Err(invalid(
+                            label,
+                            "zola.skip_content_templating 的每一项都必须是无控制字符的字符串",
+                        ));
+                    };
+                    if !is_safe_content_glob(text) {
+                        return Err(invalid(
+                            label,
+                            "zola.skip_content_templating 只接受站内相对 glob（拒绝绝对路径、反斜杠、冒号与 ..）",
+                        ));
                     }
                 }
             }
@@ -897,21 +1002,41 @@ fn validate_zola_markdown(label: &str, value: &TomlValue) -> Result<(), SiteErro
     Ok(())
 }
 
+/// 主题目录名必须是安全的单段名称，不能用于路径遍历。
+pub fn is_safe_theme_name(name: &str) -> bool {
+    !name.is_empty()
+        && name != "."
+        && name != ".."
+        && name
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'))
+}
+
 /// 读取主题仓库 `theme.toml` 中的 `name`，用于生成 `theme = "..."` 与
 /// `themes/<name>` 挂载点；没有可读的 `theme.toml` 时使用兼容默认名
-/// `zola-vitepress-theme`，这样生成器不依赖固定安装路径，也兼容未检出主题的
-/// 单测/最小构建。
-pub fn theme_name(theme_root: &Path) -> String {
-    if let Ok(text) = std::fs::read_to_string(theme_root.join("theme.toml")) {
-        if let Ok(value) = toml::from_str::<TomlValue>(&text) {
-            if let Some(name) = value.get("name").and_then(TomlValue::as_str) {
-                if !name.is_empty() {
-                    return name.to_string();
-                }
-            }
-        }
+/// `zola-vitepress-theme`。存在 `name` 但不是安全单段名称时返回错误，防止
+/// 路径遍历到输出目录之外。
+pub fn theme_name(theme_root: &Path) -> Result<String, SiteError> {
+    let path = theme_root.join("theme.toml");
+    let Ok(text) = std::fs::read_to_string(&path) else {
+        return Ok("zola-vitepress-theme".to_string());
+    };
+    let Ok(value) = toml::from_str::<TomlValue>(&text) else {
+        return Ok("zola-vitepress-theme".to_string());
+    };
+    let Some(name) = value.get("name").and_then(TomlValue::as_str) else {
+        return Ok("zola-vitepress-theme".to_string());
+    };
+    if name.is_empty() {
+        return Ok("zola-vitepress-theme".to_string());
     }
-    "zola-vitepress-theme".to_string()
+    if !is_safe_theme_name(name) {
+        return Err(invalid(
+            &path.display().to_string(),
+            "theme.toml 的 name 必须是安全的单段目录名（仅允许字母、数字、.、_、-，且不能是 . 或 ..）",
+        ));
+    }
+    Ok(name.to_string())
 }
 
 /// Render a number the way JavaScript's `String(number)` does.
@@ -1014,6 +1139,8 @@ link = "/feed.rss"
 [footer]
 message = "  页脚  "
 copyright = "© 2026"
+logo = "footer-logo.svg"
+logo_alt = "页脚标志"
 "##;
         let site = parse_site_config(text, "theme.toml").expect("site");
         assert_eq!(site.title, "站点");
@@ -1056,6 +1183,8 @@ copyright = "© 2026"
         let footer = site.footer.expect("footer");
         assert_eq!(footer.message.as_deref(), Some("页脚"));
         assert_eq!(footer.copyright.as_deref(), Some("© 2026"));
+        assert_eq!(footer.logo.as_deref(), Some("footer-logo.svg"));
+        assert_eq!(footer.logo_alt.as_deref(), Some("页脚标志"));
     }
 
     #[test]
@@ -1164,6 +1293,13 @@ light_theme = "github-light-high-contrast"
             "[zola]\nextra = {}\n",
             "[zola]\nminify_html = \"yes\"\n",
             "[zola]\nfeed_limit = -1\n",
+            "[zola]\nfeed_filenames = [\"../x.xml\"]\n",
+            "[zola]\nfeed_filenames = [\"a/b.xml\"]\n",
+            "[zola]\nfeed_filenames = [\"\"]\n",
+            "[zola]\nfeed_filenames = [\".hidden\"]\n",
+            "[zola]\nskip_content_templating = [\"/abs\"]\n",
+            "[zola]\nskip_content_templating = [\"../x\"]\n",
+            "[zola]\nskip_content_templating = [\"a\\\\b\"]\n",
             "[zola]\nunknown_option = true\n",
             "[zola.markdown]\nunknown_option = true\n",
         ] {
@@ -1177,13 +1313,29 @@ light_theme = "github-light-high-contrast"
     #[test]
     fn reads_theme_name_from_theme_toml() {
         let dir = tempfile::tempdir().expect("tempdir");
-        assert_eq!(theme_name(dir.path()), "zola-vitepress-theme");
+        assert_eq!(
+            theme_name(dir.path()).expect("default theme name"),
+            "zola-vitepress-theme"
+        );
         std::fs::write(
             dir.path().join("theme.toml"),
             "name = \"my-theme\"\nother = true\n",
         )
         .expect("write");
-        assert_eq!(theme_name(dir.path()), "my-theme");
+        assert_eq!(theme_name(dir.path()).expect("theme name"), "my-theme");
+        std::fs::write(dir.path().join("theme.toml"), "name = \"\"\n").expect("write");
+        assert_eq!(
+            theme_name(dir.path()).expect("empty name fallback"),
+            "zola-vitepress-theme"
+        );
+        for bad in ["../escape", "a/b", "..", ".", "bad:name", "spa ce"] {
+            std::fs::write(dir.path().join("theme.toml"), format!("name = \"{bad}\"\n"))
+                .expect("write");
+            assert!(
+                theme_name(dir.path()).is_err(),
+                "expected rejection for theme name {bad:?}"
+            );
+        }
     }
 
     #[test]
@@ -1210,6 +1362,9 @@ light_theme = "github-light-high-contrast"
             "site_title = \"a\\u007fb\"",
             "logo = \"a\\tb\"",
             "last_updated_locale = \"zh\\u0007CN\"",
+            "[extra]\nunknown_option = \"a\\u0085b\"",
+            "[extra.i18n.zh-CN]\noutline_label = \"a\\u0001b\"",
+            "[footer]\nlogo = \"a\\u0085b\"",
         ] {
             assert!(
                 parse_site_config(text, "theme.toml").is_err(),
@@ -1296,6 +1451,8 @@ light_theme = "github-light-high-contrast"
         }
         let custom = parse_site_config("[extra]\ncustom_css = \"../x.css\"\n", "theme.toml");
         assert!(custom.is_err());
+        let footer_logo = parse_site_config("[footer]\nlogo = \"../x.svg\"\n", "theme.toml");
+        assert!(footer_logo.is_err());
     }
 
     #[test]

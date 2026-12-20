@@ -1511,6 +1511,7 @@ fn copy_site_assets(source: &Path, static_dir: &Path) -> Result<(), BuildError> 
         return Err(BuildError::UnsafePath(source.display().to_string()));
     }
     let mut stack = vec![source_root.clone()];
+    let mut visited: Vec<PathBuf> = vec![source_root.clone()];
     while let Some(dir) = stack.pop() {
         let entries = fs::read_dir(&dir).map_err(|source| BuildError::ReadDirectory {
             path: dir.display().to_string(),
@@ -1530,7 +1531,18 @@ fn copy_site_assets(source: &Path, static_dir: &Path) -> Result<(), BuildError> 
                 return Err(BuildError::UnsafePath(path.display().to_string()));
             }
             if metadata.is_dir() {
-                stack.push(path);
+                let real = fs::canonicalize(&path).map_err(|source| BuildError::Read {
+                    path: path.display().to_string(),
+                    source,
+                })?;
+                if !real.starts_with(&source_root) {
+                    return Err(BuildError::UnsafePath(path.display().to_string()));
+                }
+                if visited.contains(&real) {
+                    continue;
+                }
+                visited.push(real.clone());
+                stack.push(real);
                 continue;
             }
             if !metadata.is_file() {
@@ -2521,6 +2533,35 @@ mod tests {
             fs::read_to_string(out.path().join("css/site.css")).expect("read"),
             "body{}"
         );
+    }
+
+    #[test]
+    fn site_assets_reject_directory_links() {
+        let assets = tempfile::tempdir().expect("assets");
+        let outside = tempfile::tempdir().expect("outside");
+        let out = tempfile::tempdir().expect("out");
+        fs::create_dir_all(assets.path().join("nested")).expect("dir");
+        fs::write(outside.path().join("secret.txt"), "secret").expect("write");
+        let link = assets.path().join("nested").join("escape");
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink(outside.path(), &link).expect("symlink");
+        }
+        #[cfg(windows)]
+        {
+            let status = std::process::Command::new("cmd")
+                .args(["/C", "mklink", "/J"])
+                .arg(&link)
+                .arg(outside.path())
+                .status()
+                .expect("mklink");
+            if !status.success() {
+                std::os::windows::fs::symlink_dir(outside.path(), &link).expect("symlink_dir");
+            }
+        }
+        let result = copy_site_assets(assets.path(), out.path());
+        assert!(result.is_err(), "directory link must be rejected");
+        assert!(!out.path().join("nested/escape/secret.txt").exists());
     }
 
     #[test]
