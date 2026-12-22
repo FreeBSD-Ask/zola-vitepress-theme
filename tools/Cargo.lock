@@ -317,7 +317,7 @@ dependencies = [
 
 [[package]]
 name = "gitbook2zola"
-version = "1.0.2"
+version = "1.0.3"
 dependencies = [
  "anyhow",
  "clap",

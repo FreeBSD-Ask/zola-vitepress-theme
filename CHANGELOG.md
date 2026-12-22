@@ -2,7 +2,7 @@
 
 ## 未发布
 
-- 无障碍与对比度修订（依据 `doc.bsdcn.org` 全量扫描与 axe 审计）：侧栏分组标题由 `h2` 改为 `p`（它们是可折叠导航标签而非文档小节标题，原先在每个页面打断标题层级）；新增 `nav_screen_menu_label` 文案键区分桌面主导航与移动端抽屉导航的地标名称（三处默认值 + 简中译文同步）；文档页脚移入 `<main>`，避免与站点 `<footer>` 形成重复的 `contentinfo` 地标；可横向滚动表格的 region 名称追加序号，避免同页多个表格产生重复地标名称。侧栏当前项前景色 `#ff0072`（3.48:1）压深到 `#d0005c`（浅粉底 4.99:1、悬停底 4.70:1），转换器与演示站的代码高亮统一改用 `github-*-high-contrast`，均满足 WCAG AA。品牌 Logo 设为空 `alt`（标题已在旁显示），消除重复朗读。
+- 无障碍与对比度修订（依据 `doc.bsdcn.org` 全量扫描与 axe 审计）：侧栏分组标题由 `h2` 改为 `p`（它们是可折叠导航标签而非文档小节标题，原先在每个页面打断标题层级）；递归侧栏各层级的 `h2`–`h6` 也一并改为 `p`，避免浅层去掉 `h2` 后深层 `h3` 触发 `heading_order`（出现 h3 但此前没有 h2）；新增 `nav_screen_menu_label` 文案键区分桌面主导航与移动端抽屉导航的地标名称（三处默认值 + 简中译文同步）；文档页脚移入 `<main>`，避免与站点 `<footer>` 形成重复的 `contentinfo` 地标；可横向滚动表格的 region 名称追加序号，避免同页多个表格产生重复地标名称。侧栏当前项前景色 `#ff0072`（3.48:1）压深到 `#d0005c`（浅粉底 4.99:1、悬停底 4.70:1），转换器与演示站的代码高亮统一改用 `github-*-high-contrast`，均满足 WCAG AA。品牌 Logo 设为空 `alt`（标题已在旁显示），消除重复朗读。
 - 夜间模式改为全站纯黑：正文、浮层、代码块、顶栏、搜索框、遮罩与侧栏悬停/当前项背景统一为 `#000000`，移除右上角青绿渐变（`--site-bg-from`/`--site-bg-to`、`body` 与顶栏 `::before` 的 `background-image` 与 `backdrop-filter`），仅靠细描边与文字色分层。
 - 表格滚动性能优化（依据线上火焰图）：`static/js/theme.js` 的表格边缘状态改为缓存 `scrollWidth`/`clientWidth` 差值，滚动帧只切换类名不再逐帧触发布局；`resize`、`ResizeObserver` 与字体加载回调用 `requestAnimationFrame` 合并为每帧一次测量。
 - 可复用工作流 `deploy-multidoc.yml` 修复：构建作业原先 `uses: ./.github/actions/build-multidoc`，本地复合 Action 在可复用工作流里按**调用方仓库**解析，聚合站仓库没有该目录导致构建失败；改为直接执行主题子模块的 `scripts/ci-build.sh`（`BUILD_MODE=multidoc`），并用该步骤输出的 `output` 作为生成站点根。
