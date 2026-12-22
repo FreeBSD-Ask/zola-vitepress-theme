@@ -60,11 +60,14 @@ jobs:
             archive: tar.gz
           - name: macOS aarch64
             # Cross-compile on the Intel runner: the arm64 hosted runner
-            # occasionally stays queued until GitHub cancels the job.
+            # occasionally stays queued until GitHub cancels the job. The
+            # binary cannot be executed here (Intel CPU), so the package step
+            # verifies its architecture with `lipo` instead of `--version`.
             os: macos-15-intel
             target: aarch64-apple-darwin
             ext: ""
             archive: tar.gz
+            cross: true
           - name: Windows x86_64
             os: windows-2025
             target: x86_64-pc-windows-msvc
@@ -97,7 +100,18 @@ jobs:
           STAGE="dist/${NAME}"
           mkdir -p "$STAGE"
           BINARY="tools/target/${{ matrix.target }}/release/${BIN}${{ matrix.ext }}"
-          BUILT="$("$BINARY" --version | awk '{print $2}')"
+          if [ "${{ matrix.cross }}" = "true" ]; then
+            # The cross-compiled binary cannot run on the Intel runner. Check
+            # its architecture with lipo and read the version from Cargo.toml.
+            ARCHS="$(lipo -archs "$BINARY")"
+            if [ "$ARCHS" != "arm64" ]; then
+              echo "cross-built binary architecture is ${ARCHS}, expected arm64" >&2
+              exit 1
+            fi
+            BUILT="$(sed -n 's/^version = "\(.*\)"$/\1/p' tools/crates/gitbook2zola/Cargo.toml | head -n 1)"
+          else
+            BUILT="$("$BINARY" --version | awk '{print $2}')"
+          fi
           if [ "$BUILT" != "$VERSION" ]; then
             echo "built converter reports ${BUILT}, expected ${VERSION}" >&2
             exit 1
