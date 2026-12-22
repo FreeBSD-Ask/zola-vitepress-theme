@@ -314,11 +314,11 @@ impl Resolver<'_> {
             return TargetKind::Drop;
         };
         let key = content_path_for_source(&source_rel);
-        if key.contains(' ') || key.contains('#') || key.contains('?') || key.contains('\\') {
+        if !is_safe_page_key(&key) {
             self.error(
                 line,
                 "GB001",
-                format!("页面路径包含不允许的字符（空白、#、? 或反斜杠）: {key}"),
+                format!("页面路径包含不允许的字符或保留名，已跳过: {key}"),
             );
             return TargetKind::Drop;
         }
@@ -495,6 +495,130 @@ fn push_unique(out: &mut Vec<String>, seen: &mut HashSet<String>, key: &str) {
     if seen.insert(key.to_string()) {
         out.push(key.to_string());
     }
+}
+
+/// URL target policy shared by Markdown links and raw HTML attributes.
+///
+/// Browsers ignore ASCII whitespace/control characters when resolving a scheme
+/// (`java\tscript:` still executes), so the probe strips them first. Relative
+/// targets (including `/root`, `#fragment`, `?query` and `//host/path` when no
+/// scheme is present) are accepted; a scheme must be on the content allowlist.
+/// `data:`, `blob:`, `javascript:`, `file:`, `intent:` and unknown schemes are
+/// rejected. Images handle `data:image/` separately where the contract allows.
+pub fn is_safe_url_target(target: &str) -> bool {
+    let probe: String = target
+        .chars()
+        .filter(|c| !c.is_whitespace() && !c.is_control())
+        .collect();
+    let Some(first) = probe.chars().next() else {
+        return true;
+    };
+    if !first.is_ascii_alphabetic() {
+        return true;
+    }
+    let mut colon = None;
+    for (index, ch) in probe.char_indices().skip(1) {
+        if ch == ':' {
+            colon = Some(index);
+            break;
+        }
+        if !(ch.is_ascii_alphanumeric() || matches!(ch, '+' | '-' | '.')) {
+            return true;
+        }
+    }
+    let Some(index) = colon else {
+        return true;
+    };
+    let scheme = probe[..index].to_ascii_lowercase();
+    matches!(
+        scheme.as_str(),
+        "http"
+            | "https"
+            | "mailto"
+            | "tel"
+            | "ftp"
+            | "ftps"
+            | "sftp"
+            | "rsync"
+            | "ssh"
+            | "git"
+            | "svn"
+            | "irc"
+            | "ircs"
+            | "news"
+            | "nntp"
+            | "magnet"
+            | "xmpp"
+            | "webcal"
+    )
+}
+
+/// A single path segment that is safe to place in Markdown links, TOC JSON and
+/// output file paths. Unicode letters (CJK names) are allowed; whitespace,
+/// control characters, Markdown/HTML metacharacters, Windows-reserved names
+/// and trailing dots/spaces are rejected. `page_url` writes keys verbatim
+/// into Markdown `@/` targets (Zola resolves those by path, not percent
+/// encoding), so `)` or whitespace in a filename would otherwise break out of
+/// the link syntax after sanitization has already run.
+pub fn is_safe_path_segment(segment: &str) -> bool {
+    if segment.is_empty() || segment == "." || segment == ".." {
+        return false;
+    }
+    if segment.ends_with('.') || segment.ends_with(' ') {
+        return false;
+    }
+    if segment.chars().any(|c| {
+        c.is_whitespace()
+            || c.is_control()
+            || matches!(
+                c,
+                '\\' | '/'
+                    | ':'
+                    | '<'
+                    | '>'
+                    | '"'
+                    | '\''
+                    | '|'
+                    | '?'
+                    | '*'
+                    | '#'
+                    | '%'
+                    | '('
+                    | ')'
+                    | '['
+                    | ']'
+                    | '{'
+                    | '}'
+                    | '&'
+                    | ','
+                    | ';'
+                    | '='
+                    | '@'
+                    | '!'
+                    | '~'
+                    | '^'
+                    | '`'
+            )
+    }) {
+        return false;
+    }
+    let stem = segment
+        .split('.')
+        .next()
+        .unwrap_or(segment)
+        .to_ascii_uppercase();
+    let reserved = matches!(stem.as_str(), "CON" | "PRN" | "AUX" | "NUL")
+        || (stem.len() == 4
+            && (stem.starts_with("COM") || stem.starts_with("LPT"))
+            && stem.as_bytes()[3].is_ascii_digit()
+            && stem.as_bytes()[3] != b'0');
+    !reserved
+}
+
+/// `true` when every slash-separated segment of `key` passes
+/// [`is_safe_path_segment`].
+pub fn is_safe_page_key(key: &str) -> bool {
+    !key.is_empty() && key.split('/').all(is_safe_path_segment)
 }
 
 /// Map `README.md`/`index.md` to `_index.md` while keeping other paths.
@@ -900,6 +1024,32 @@ mod tests {
         let parsed = resolve_text("* [A](has%20space.md)\n", dir.path());
         assert!(parsed.pages.is_empty());
         assert_eq!(parsed.diagnostics[0].code, "GB001");
+    }
+
+    #[test]
+    fn unsafe_page_segments_are_rejected() {
+        assert!(is_safe_page_key("guide/a.md"));
+        assert!(is_safe_page_key("参考/3.7.-c++.md"));
+        assert!(!is_safe_page_key("guide/a)b.md"));
+        assert!(!is_safe_page_key("guide/has space.md"));
+        assert!(!is_safe_page_key("guide/a<b>.md"));
+        assert!(!is_safe_page_key("guide/CON.md"));
+        assert!(!is_safe_page_key("guide/a.md."));
+        assert!(!is_safe_page_key("guide/a%20b.md"));
+        assert!(!is_safe_page_key("guide/a\\b.md"));
+    }
+
+    #[test]
+    fn url_target_allowlist_blocks_schemes_after_whitespace() {
+        assert!(is_safe_url_target("https://example.com/a"));
+        assert!(is_safe_url_target("../page.md#anchor"));
+        assert!(is_safe_url_target("ftp://host/file"));
+        assert!(!is_safe_url_target("java\tscript:alert(1)"));
+        assert!(!is_safe_url_target("JaVaScRiPt:alert(1)"));
+        assert!(!is_safe_url_target("data:text/html,x"));
+        assert!(!is_safe_url_target("file:///etc/passwd"));
+        assert!(!is_safe_url_target("blob:https://x/y"));
+        assert!(!is_safe_url_target("intent://x"));
     }
 
     #[test]

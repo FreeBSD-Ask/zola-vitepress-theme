@@ -76,6 +76,63 @@ pub fn run(harness: &mut Harness) {
     nested_summary(harness);
     path_guards(harness);
     audit_guards(harness);
+    auto_language(harness);
+}
+
+/// `--lang auto` picks a language from the title, while an explicit
+/// `--lang` or a preset `default_language` wins.
+fn auto_language(harness: &mut Harness) {
+    let site = "auto-lang";
+    harness.write(
+        site,
+        "src/SUMMARY.md",
+        "# 中文手册\n\n* [首页](README.md)\n",
+    );
+    harness.write(site, "src/README.md", "# 中文手册\n\n正文\n");
+    let source = harness.work.join(site).join("src");
+    let out = harness.work.join(site).join("out");
+    let result = convert_book(
+        harness,
+        &source.to_string_lossy(),
+        &out.to_string_lossy(),
+        &["--lang", "auto"],
+    );
+    let config = std::fs::read_to_string(out.join("zola.toml")).unwrap_or_default();
+    harness.check_with(
+        "converter auto-detects Chinese from the title",
+        result.code == 0 && config.contains("default_language = \"zh-CN\"\n"),
+        result.stderr.trim(),
+        &config,
+    );
+
+    let preset_site = "auto-lang-preset";
+    harness.write(
+        preset_site,
+        "src/SUMMARY.md",
+        "# English title\n\n* [Home](README.md)\n",
+    );
+    harness.write(preset_site, "src/README.md", "# English title\n\nBody\n");
+    harness.write(
+        preset_site,
+        "preset.json",
+        &json_text(&json!({ "title": "English title", "default_language": "de" })),
+    );
+    let source = harness.work.join(preset_site).join("src");
+    let out = harness.work.join(preset_site).join("out");
+    let preset = harness.work.join(preset_site).join("preset.json");
+    let result = convert_book(
+        harness,
+        &source.to_string_lossy(),
+        &out.to_string_lossy(),
+        &["--lang", "auto", "--preset", &preset.to_string_lossy()],
+    );
+    let config = std::fs::read_to_string(out.join("zola.toml")).unwrap_or_default();
+    harness.check_with(
+        "preset default_language wins over auto",
+        result.code == 0 && config.contains("default_language = \"de\"\n"),
+        result.stderr.trim(),
+        &config,
+    );
 }
 
 /// Multi-book merge keeps `nav_key` in sync with the toc keys.

@@ -186,6 +186,123 @@ fn fence_regex() -> &'static Regex {
     RE.get_or_init(|| Regex::new(r"^(\s*)(`{3,}|~{3,})(.*)$").expect("fence regex"))
 }
 
+/// Byte ranges that must never be rewritten by text-level legacy fixes:
+/// front matter, fenced code blocks (with CommonMark's fence-length rule)
+/// and inline code spans. The regex passes used to touch all of them, turning
+/// code examples into broken links/headings.
+pub(crate) fn protected_ranges(text: &str) -> Vec<(usize, usize)> {
+    let mut ranges: Vec<(usize, usize)> = Vec::new();
+    let bom = if text.starts_with('\u{feff}') {
+        3usize
+    } else {
+        0usize
+    };
+    let body = &text[bom.min(text.len())..];
+    for delimiter in ["+++", "---"] {
+        if let Some(rest) = body.strip_prefix(delimiter) {
+            let rest = rest
+                .strip_prefix("\r\n")
+                .or_else(|| rest.strip_prefix('\n'));
+            if let Some(rest) = rest {
+                let mut offset = text.len() - rest.len();
+                for line in rest.split_inclusive('\n') {
+                    offset += line.len();
+                    if line.trim_end_matches(['\r', '\n']) == delimiter {
+                        ranges.push((0, offset));
+                        break;
+                    }
+                }
+                if !ranges.is_empty() {
+                    break;
+                }
+            }
+        }
+    }
+
+    // Fences, tracking character and length so a ```` block is not closed by
+    // a bare ``` line.
+    let mut fence: Option<(char, usize, usize)> = None;
+    let mut offset = 0usize;
+    for line in text.split_inclusive('\n') {
+        let line_start = offset;
+        offset += line.len();
+        if let Some((marker, length, start)) = fence {
+            let trimmed = line.trim_start();
+            let count = trimmed.chars().take_while(|&c| c == marker).count();
+            let closing = count >= length && trimmed.chars().skip(count).all(char::is_whitespace);
+            if closing {
+                ranges.push((start, offset));
+                fence = None;
+            }
+            let _ = line_start;
+            continue;
+        }
+        let trimmed = line.trim_start();
+        let marker = match trimmed.chars().next() {
+            Some(c @ ('`' | '~')) => c,
+            _ => continue,
+        };
+        let count = trimmed.chars().take_while(|&c| c == marker).count();
+        if count < 3 {
+            continue;
+        }
+        let info = trimmed.chars().skip(count).collect::<String>();
+        if marker == '`' && info.contains('`') {
+            continue;
+        }
+        fence = Some((marker, count, line_start));
+    }
+    if let Some((_, _, start)) = fence {
+        ranges.push((start, text.len()));
+    }
+
+    // Inline code spans outside the fenced ranges, matching backtick runs of
+    // the same length.
+    let mut i = 0usize;
+    let bytes = text.as_bytes();
+    while i < bytes.len() {
+        if bytes[i] != b'`' {
+            i += 1;
+            continue;
+        }
+        if ranges.iter().any(|(start, end)| i >= *start && i < *end) {
+            i += 1;
+            continue;
+        }
+        let run_end = bytes[i..].iter().take_while(|b| **b == b'`').count();
+        let run_length = run_end;
+        let mut j = i + run_length;
+        let mut found = None;
+        while j < bytes.len() {
+            if bytes[j] == b'`' && !ranges.iter().any(|(start, end)| j >= *start && j < *end) {
+                let count = bytes[j..].iter().take_while(|b| **b == b'`').count();
+                if count == run_length {
+                    found = Some(j + count);
+                    break;
+                }
+                j += count;
+                continue;
+            }
+            j += 1;
+        }
+        match found {
+            Some(end) => {
+                ranges.push((i, end));
+                i = end;
+            }
+            None => i += run_length,
+        }
+    }
+    ranges.sort_by_key(|range| range.0);
+    ranges
+}
+
+pub(crate) fn is_protected(ranges: &[(usize, usize)], start: usize, end: usize) -> bool {
+    ranges
+        .iter()
+        .any(|(range_start, range_end)| start < *range_end && end > *range_start)
+}
+
 /// Decode one URI component the way `decodeURIComponent` does.
 ///
 /// Book links are author content, so `%` need not form a valid escape. A raw
@@ -328,6 +445,7 @@ pub fn fix_fenced_code_blocks(root: &Path) -> Result<usize, FixError> {
         let mut lines: Vec<String> = text.split('\n').map(str::to_string).collect();
         let mut in_fence = false;
         let mut marker = ' ';
+        let mut fence_length = 0usize;
         let mut indent = 0usize;
         let mut changed = false;
         for line in lines.iter_mut() {
@@ -339,12 +457,20 @@ pub fn fix_fenced_code_blocks(root: &Path) -> Result<usize, FixError> {
             let trailing = captures.get(3).map_or("", |m| m.as_str());
             let first = fence.chars().next().unwrap_or(' ');
             if !in_fence {
+                // A backtick fence's info string may not contain a backtick.
+                if first == '`' && trailing.contains('`') {
+                    continue;
+                }
                 in_fence = true;
                 marker = first;
+                fence_length = fence.chars().count();
                 indent = leading.chars().count();
                 continue;
             }
-            if first != marker || !trailing.trim().is_empty() {
+            if first != marker
+                || fence.chars().count() < fence_length
+                || !trailing.trim().is_empty()
+            {
                 continue;
             }
             if indent == 0 && !leading.is_empty() {
@@ -369,11 +495,15 @@ pub fn fix_summary_links(root: &Path) -> Result<usize, FixError> {
     let mut fixed = 0usize;
     for file in walk_markdown_files(root)? {
         let text = read(&file)?;
+        let ranges = protected_ranges(&text);
         let mut changed = false;
         let mut next = String::with_capacity(text.len());
         let mut last = 0usize;
         for captures in summary_link_regex().captures_iter(&text) {
             let whole = captures.get(0).expect("whole match");
+            if is_protected(&ranges, whole.start(), whole.end()) {
+                continue;
+            }
             let prefix = captures.get(1).map_or("", |m| m.as_str());
             let relative = format!("{prefix}_index.md");
             if !root.join(&relative).exists() {
@@ -398,8 +528,22 @@ pub fn soften_empty_links(root: &Path) -> Result<usize, FixError> {
     let mut count = 0usize;
     for file in walk_markdown_files(root)? {
         let text = read(&file)?;
-        let next = empty_link_regex().replace_all(&text, "$1").into_owned();
-        if next != text {
+        let ranges = protected_ranges(&text);
+        let mut changed = false;
+        let mut next = String::with_capacity(text.len());
+        let mut last = 0usize;
+        for captures in empty_link_regex().captures_iter(&text) {
+            let whole = captures.get(0).expect("whole match");
+            if is_protected(&ranges, whole.start(), whole.end()) {
+                continue;
+            }
+            next.push_str(&text[last..whole.start()]);
+            next.push_str(captures.get(1).map_or("", |m| m.as_str()));
+            last = whole.end();
+            changed = true;
+        }
+        if changed {
+            next.push_str(&text[last..]);
             count += 1;
             write(&file, &next)?;
         }
@@ -417,11 +561,20 @@ pub fn normalize_anchors(root: &Path) -> Result<AnchorReport, FixError> {
     let mut report = AnchorReport::default();
     for file in walk_markdown_files(root)? {
         let text = read(&file)?;
+        let ranges = protected_ranges(&text);
         let mut changed = false;
         let mut next = String::with_capacity(text.len());
         let mut last = 0usize;
         for captures in link_target_regex().captures_iter(&text) {
             let whole = captures.get(0).expect("whole match");
+            if is_protected(&ranges, whole.start(), whole.end()) {
+                continue;
+            }
+            // Images and non-page resources keep their fragment (an SVG
+            // symbol `#icon` or a PDF `#page=2` is not a heading anchor).
+            if whole.start() > 0 && text.as_bytes()[whole.start() - 1] == b'!' {
+                continue;
+            }
             let raw_target = captures.get(1).map_or("", |m| m.as_str());
             let Some(hash) = raw_target.find('#') else {
                 continue;
@@ -429,6 +582,18 @@ pub fn normalize_anchors(root: &Path) -> Result<AnchorReport, FixError> {
             let target = &raw_target[..hash];
             if has_scheme(target) {
                 continue;
+            }
+            if !target.is_empty() {
+                let path = target.strip_prefix("@/").unwrap_or(target);
+                if !path
+                    .split(['?', '#'])
+                    .next()
+                    .unwrap_or("")
+                    .to_ascii_lowercase()
+                    .ends_with(".md")
+                {
+                    continue;
+                }
             }
             let raw_fragment = &raw_target[hash + 1..];
             let fragment = decode_component(raw_fragment);
@@ -524,8 +689,16 @@ fn collect_headings(root: &Path) -> Result<BTreeMap<PathBuf, HeadingMap>, FixErr
     let mut maps: BTreeMap<PathBuf, HeadingMap> = BTreeMap::new();
     for file in walk_markdown_files(root)? {
         let text = read(&file)?;
+        let ranges = protected_ranges(&text);
         let mut map: HeadingMap = BTreeMap::new();
-        for line in text.split('\n') {
+        let mut offset = 0usize;
+        for line in text.split_inclusive('\n') {
+            let line_start = offset;
+            offset += line.len();
+            if is_protected(&ranges, line_start, line_start + 1) {
+                continue;
+            }
+            let line = line.trim_end_matches('\n');
             let line = line.strip_suffix('\r').unwrap_or(line);
             let Some(captures) = heading_regex().captures(line) else {
                 continue;

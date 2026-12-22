@@ -1,6 +1,9 @@
 [package]
 name = "gitbook2zola"
-version.workspace = true
+# Released as a standalone binary; keep this in sync with the `v*` release
+# tag and `.gitbook2zola-version`, because install-gitbook2zola.sh verifies
+# `--version` before accepting a download.
+version = "1.0.0"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true

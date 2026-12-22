@@ -116,7 +116,8 @@ struct BuildArgs {
     /// 站点标题；省略时取根 README 的首个 H1，再回退首个分组标题。
     #[arg(long)]
     title: Option<String>,
-    /// 默认语言码，写入生成的 zola.toml；省略时保持 Zola 的 en。
+    /// 默认语言码，写入生成的 zola.toml；`auto` 按站点标题自动判断
+    /// （假名/谚文/汉字/拉丁），省略时保持 Zola 的 en。
     #[arg(long)]
     lang: Option<String>,
     /// 站点级静态资源目录；目录内全部普通文件按相对路径复制到 static/，
@@ -434,9 +435,9 @@ fn run_build(args: BuildArgs) -> Result<i32> {
         }
     }
     if let Some(lang) = &args.lang {
-        if !is_identifier(lang) {
+        if lang != "auto" && !is_identifier(lang) {
             return usage(format!(
-                "--lang 必须匹配 ^[A-Za-z0-9][A-Za-z0-9_-]*$：{lang}"
+                "--lang 必须是 auto 或匹配 ^[A-Za-z0-9][A-Za-z0-9_-]*$：{lang}"
             ));
         }
     }
@@ -486,7 +487,7 @@ fn run_build(args: BuildArgs) -> Result<i32> {
             print_diagnostics(&language_diagnostics, OutputFormat::Text);
             return usage("LANGS.md 中没有有效的语言目录");
         }
-        let default_code = match args.lang.as_deref() {
+        let default_code = match args.lang.as_deref().filter(|code| *code != "auto") {
             Some(code) => {
                 if !specs.iter().any(|spec| spec.code == code) {
                     print_diagnostics(&language_diagnostics, OutputFormat::Text);
@@ -749,13 +750,32 @@ fn run_build(args: BuildArgs) -> Result<i32> {
             let _ = args.no_git;
 
             let theme_name = gitbook2zola_core::multidoc::site::theme_name(&theme_root)?;
+            let language = args
+                .lang
+                .as_deref()
+                .filter(|code| *code != "auto")
+                .map(str::to_string)
+                .or_else(|| {
+                    // `auto` only fills in a language when neither --lang nor
+                    // the preset pins one; an explicit preset value wins.
+                    if args.lang.as_deref() == Some("auto")
+                        && preset
+                            .as_ref()
+                            .and_then(|preset| preset.default_language.as_deref())
+                            .is_none()
+                    {
+                        Some(detect_language(&title).to_string())
+                    } else {
+                        None
+                    }
+                });
             let options = build_options(
                 &args,
                 &source_abs,
                 &final_output,
                 base_url,
                 &title,
-                args.lang.as_deref(),
+                language.as_deref(),
                 &theme_name,
                 None,
                 preset.as_ref(),
@@ -1401,6 +1421,41 @@ fn canonicalize_lenient(path: &Path) -> Result<PathBuf> {
     })
 }
 
+/// Pick a default language from the site title. Kana and Hangul win over Han
+/// so Japanese and Korean titles are not misread as Chinese; anything without
+/// CJK script stays English (Zola's default). An explicit `--lang` or a
+/// preset `default_language` always overrides this guess.
+fn detect_language(title: &str) -> &'static str {
+    if title.chars().any(is_kana) {
+        "ja"
+    } else if title.chars().any(is_hangul) {
+        "ko"
+    } else if title.chars().any(is_han) {
+        "zh-CN"
+    } else {
+        "en"
+    }
+}
+
+fn is_han(c: char) -> bool {
+    matches!(
+        c as u32,
+        0x3400..=0x4dbf
+            | 0x4e00..=0x9fff
+            | 0xf900..=0xfaff
+            | 0x20000..=0x2ebef
+            | 0x30000..=0x323af
+    )
+}
+
+fn is_kana(c: char) -> bool {
+    matches!(c as u32, 0x3040..=0x30ff | 0x31f0..=0x31ff | 0xff66..=0xff9f)
+}
+
+fn is_hangul(c: char) -> bool {
+    matches!(c as u32, 0x1100..=0x11ff | 0x3130..=0x318f | 0xac00..=0xd7af)
+}
+
 fn is_identifier(value: &str) -> bool {
     let mut chars = value.chars();
     match chars.next() {
@@ -1424,5 +1479,21 @@ fn summary_label(path: &Path, source: &Path) -> String {
     match path.strip_prefix(source) {
         Ok(relative) => relative.to_string_lossy().replace('\\', "/"),
         Err(_) => path.display().to_string(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::detect_language;
+
+    #[test]
+    fn detects_language_from_the_site_title() {
+        assert_eq!(detect_language("FreeBSD Handbook"), "en");
+        assert_eq!(detect_language("Café 指南"), "zh-CN");
+        assert_eq!(detect_language("FreeBSD 中文手册"), "zh-CN");
+        assert_eq!(detect_language("はじめに"), "ja");
+        assert_eq!(detect_language("FreeBSD ガイド"), "ja");
+        assert_eq!(detect_language("한국어 안내"), "ko");
+        assert_eq!(detect_language("12345"), "en");
     }
 }

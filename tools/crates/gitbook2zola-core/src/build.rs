@@ -26,7 +26,7 @@ use crate::markdown::{
     first_heading, heading_ids, internal_link_anchors, rewrite_headings, rewrite_markdown,
     sanitize_raw_html, Rewrite, TargetRewriter,
 };
-use crate::resolve::{content_path_for_source, scheme_of};
+use crate::resolve::{content_path_for_source, is_safe_page_key, is_safe_url_target, scheme_of};
 use crate::{PageEntry, ParsedSummary};
 
 /// Files and directories owned by `build`; `--force` removes only these.
@@ -187,7 +187,7 @@ pub fn materialize(
     parsed: &ParsedSummary,
     options: &BuildOptions<'_>,
 ) -> Result<BuildReport, BuildError> {
-    prepare_output(options.output_dir, options.force)?;
+    prepare_output(options.output_dir, options.force, options)?;
 
     let prefix = options
         .book
@@ -386,6 +386,22 @@ pub fn materialize(
     assets.copy_public()?;
     assets.copy_brand_files()?;
     if let Some(site_assets) = options.site_assets {
+        // Copying a directory into itself (or an ancestor/descendant overlap)
+        // can truncate generated static files or recurse into fresh output.
+        let source_real = fs::canonicalize(site_assets).map_err(|error| BuildError::Read {
+            path: site_assets.display().to_string(),
+            source: error,
+        })?;
+        let static_real = fs::canonicalize(&static_dir).map_err(|error| BuildError::Read {
+            path: static_dir.display().to_string(),
+            source: error,
+        })?;
+        if source_real == static_real
+            || source_real.starts_with(&static_real)
+            || static_real.starts_with(&source_real)
+        {
+            return Err(BuildError::UnsafePath(site_assets.display().to_string()));
+        }
         copy_site_assets(site_assets, &static_dir)?;
     }
 
@@ -1307,7 +1323,11 @@ exclude_selectors:
     })
 }
 
-fn prepare_output(output: &Path, force: bool) -> Result<(), BuildError> {
+fn prepare_output(
+    output: &Path,
+    force: bool,
+    options: &BuildOptions<'_>,
+) -> Result<(), BuildError> {
     match fs::symlink_metadata(output) {
         Ok(metadata) => {
             if metadata.file_type().is_symlink() || !metadata.is_dir() {
@@ -1340,29 +1360,32 @@ fn prepare_output(output: &Path, force: bool) -> Result<(), BuildError> {
         }
         // `toc.<lang>.json` and `toc.doc.<slug>.<lang>.json` are generated too;
         // leaving a stale language file behind would switch the site to an old
-        // sidebar after the LANGS list changes.
-        remove_generated_tocs(output)?;
+        // sidebar after the LANGS list changes. Only the exact names this
+        // build can emit are removed: `--force` must never delete a user's
+        // `toc.notes.json` or any other unrelated file.
+        remove_generated_tocs(output, options)?;
     }
     Ok(())
 }
 
-fn remove_generated_tocs(output: &Path) -> Result<(), BuildError> {
-    let entries = fs::read_dir(output).map_err(|source| BuildError::Write {
-        path: output.display().to_string(),
-        source,
-    })?;
-    for entry in entries {
-        let entry = entry.map_err(|source| BuildError::Write {
-            path: output.display().to_string(),
-            source,
-        })?;
-        let name = entry.file_name();
-        let Some(name) = name.to_str() else {
-            continue;
-        };
-        if name.starts_with("toc.") && name.ends_with(".json") {
-            remove_generated(&entry.path())?;
+fn remove_generated_tocs(output: &Path, options: &BuildOptions<'_>) -> Result<(), BuildError> {
+    let mut names = BTreeSet::new();
+    names.insert("toc.json".to_string());
+    if let Some(multilingual) = options.multilingual {
+        for language in multilingual.languages {
+            names.insert(format!("toc.{}.json", language.spec.code));
         }
+    }
+    if let Some(book) = options.book {
+        names.insert(format!("toc.doc.{book}.json"));
+        if let Some(multilingual) = options.multilingual {
+            for language in multilingual.languages {
+                names.insert(format!("toc.doc.{book}.{}.json", language.spec.code));
+            }
+        }
+    }
+    for name in names {
+        remove_generated(&output.join(name))?;
     }
     Ok(())
 }
@@ -1469,13 +1492,7 @@ fn strip_front_matter(content: &str) -> Body<'_> {
 fn content_path(content_dir: &Path, key: &str) -> Result<PathBuf, BuildError> {
     let mut path = content_dir.to_path_buf();
     for part in key.split('/') {
-        if part.is_empty()
-            || part == "."
-            || part == ".."
-            || part.contains('\\')
-            || part.contains(':')
-            || part.contains('\0')
-        {
+        if !crate::resolve::is_safe_path_segment(part) {
             return Err(BuildError::UnsafePath(key.to_string()));
         }
         path.push(part);
@@ -1748,6 +1765,18 @@ fn walk_markdown_dir(
             }
             walk_markdown_dir(root, root_real, &child_relative, diagnostics, files)?;
         } else if file_type.is_file() && has_markdown_extension(&name) {
+            // Filenames that would break Markdown links, TOC JSON or path
+            // validation are skipped (with a diagnostic) instead of aborting
+            // the whole site in content_path later.
+            if !is_safe_page_key(&content_path_for_source(&child_relative)) {
+                diagnostics.push(Diagnostic::warning(
+                    "GB001",
+                    &child_relative,
+                    None,
+                    "页面路径包含不允许的字符或保留名，已跳过",
+                ));
+                continue;
+            }
             files.push(child_relative);
         }
     }
@@ -1996,19 +2025,14 @@ impl<'a, 'b> PageLinkRewriter<'a, 'b> {
 
         let clean = decode_uri(path_part);
 
-        // Browsers strip ASCII control characters and spaces before parsing a
-        // scheme, so test the scheme after removing them.
-        let probe: String = clean
-            .chars()
-            .filter(|character| (*character as u32) > 0x20)
-            .collect();
-        let probe_lower = probe.to_ascii_lowercase();
-        let unsafe_scheme = probe_lower.starts_with("javascript:")
-            || probe_lower.starts_with("vbscript:")
-            || probe_lower.starts_with("file:")
-            || (probe_lower.starts_with("data:")
-                && !(is_image && probe_lower.starts_with("data:image/")));
-        if unsafe_scheme {
+        // Shared allowlist (resolve::is_safe_url_target): browsers strip
+        // whitespace/control characters before parsing a scheme, so a hidden
+        // `java\tscript:` must be checked on the stripped probe. Only images
+        // may keep `data:image/` (and get a warning so it shows in the report).
+        let data_image = is_image && clean.to_ascii_lowercase().starts_with("data:image/");
+        if data_image {
+            self.warn("GB002", line, "图片内联 data:image URI 已保留".to_string());
+        } else if !is_safe_url_target(&clean) {
             // The reference implementation keeps the link text and
             // replaces the target with "#"; the book still converts.
             self.warn(
@@ -2202,19 +2226,11 @@ impl<'a, 'b> PageLinkRewriter<'a, 'b> {
                 Ok(Rewrite::Keep)
             }
             CaseLookup::Missing => {
-                // The file may exist without being imported (a license page, or
-                // `SUMMARY.md`). The reference converter resolves it against the
-                // book tree, so keep the link and let the post-processing step
-                // decide what to do with it.
-                if matches!(self.file_index.lookup(resolved), CaseLookup::Exact(_)) {
-                    return Ok(Rewrite::Replace(page_url(
-                        resolved,
-                        fragment,
-                        self.lang_dir.as_deref(),
-                        self.book.as_deref(),
-                    )));
-                }
-                // Otherwise it is a guaranteed 404; degrade it to plain text.
+                // A file that exists in the book tree but is not an imported
+                // page (LICENSE, SUMMARY.md, an excluded file) has no content
+                // file under content/, so turning it into `@/...md` produced a
+                // dead link that `link_checker = "error"` rejected. Degrade it
+                // to plain text like any other unresolved Markdown link.
                 self.warn(
                     "GB006",
                     line,

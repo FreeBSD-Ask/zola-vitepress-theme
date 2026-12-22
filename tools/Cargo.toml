@@ -23,6 +23,9 @@ base64 = "0.23"
 clap = { version = "4", features = ["derive"] }
 flate2 = "1.1"
 gitbook2zola-core = { path = "crates/gitbook2zola-core" }
+# Markdown 块/行内解析器：只用于定位原始 HTML 事件（代码块与行内代码由解析器
+# 识别，不能再用正则猜 CommonMark 边界）。与 Zola 使用的版本系列一致。
+pulldown-cmark = { version = "0.13", default-features = false }
 regex = "1"
 # TLS 只走 rustls + ring：不引入 openssl，也不用 aws-lc-rs（后者需要 CMake/nasm
 # 级别的 C 工具链，在 windows-gnu 上一装就炸）。ureq 3.6 的 `rustls` feature 默认

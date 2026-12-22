@@ -18,10 +18,12 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::OnceLock;
 
+use pulldown_cmark::{Event, Options, Parser};
 use regex::{Captures, Regex};
 use unicode_normalization::UnicodeNormalization;
 
 use crate::parse::strip_inline_markdown;
+use crate::resolve::is_safe_url_target;
 
 /// Outcome of rewriting one link target.
 ///
@@ -947,101 +949,439 @@ fn link_anchor_regex() -> &'static Regex {
 
 /// Sanitize raw HTML in a Markdown body before link rewriting.
 ///
-/// Fenced and indented code are left untouched. Block HTML (a line starting
-/// with a tag, collected until a blank line) and lines with inline tags are
-/// passed through `ammonia`; Markdown syntax outside tags is preserved as
-/// text. The reference contract allows `--html=allow` to bypass this pass.
+/// The Markdown block/inline structure is taken from `pulldown-cmark`, so
+/// fenced/indented code, list content, inline code spans and HTML blocks are
+/// classified the same way the renderer (Zola) classifies them. Only
+/// `Event::Html` / `Event::InlineHtml` ranges are rewritten, with the custom
+/// allowlist from docs/contracts/gitbook.md: disallowed tags and attributes
+/// are dropped while text is kept, URL attributes must pass the shared
+/// scheme allowlist, and HTML entities in attribute values are decoded before
+/// validation and escaped again on output (fail closed on unknown entities).
 pub fn sanitize_raw_html(markdown: &str) -> String {
+    let mut options = Options::empty();
+    options.insert(Options::ENABLE_TABLES);
+    options.insert(Options::ENABLE_FOOTNOTES);
+    options.insert(Options::ENABLE_STRIKETHROUGH);
+    options.insert(Options::ENABLE_TASKLISTS);
+    options.insert(Options::ENABLE_HEADING_ATTRIBUTES);
+
     let mut out = String::with_capacity(markdown.len());
-    let lines: Vec<&str> = markdown.split_inclusive('\n').collect();
-    let mut index = 0usize;
-    let mut in_fence = false;
-    let mut fence_char = ' ';
-    let mut fence_len = 0usize;
+    let mut cursor = 0usize;
+    for (event, range) in Parser::new_ext(markdown, options).into_offset_iter() {
+        if !matches!(event, Event::Html(_) | Event::InlineHtml(_)) || range.start < cursor {
+            continue;
+        }
+        out.push_str(&markdown[cursor..range.start]);
+        out.push_str(&sanitize_html_fragment(&markdown[range.clone()]));
+        cursor = range.end;
+    }
+    out.push_str(&markdown[cursor..]);
+    out
+}
 
-    while index < lines.len() {
-        let line = lines[index];
-        if in_fence {
-            out.push_str(line);
-            let trimmed = line.trim_start();
-            let len = trimmed.chars().take_while(|&c| c == fence_char).count();
-            if len >= fence_len && trimmed.chars().skip(len).all(char::is_whitespace) {
-                in_fence = false;
-            }
-            index += 1;
-            continue;
-        }
-        let trimmed = line.trim_start();
-        let marker = trimmed.chars().next().unwrap_or(' ');
-        let len = trimmed.chars().take_while(|&c| c == marker).count();
-        if (marker == '`' || marker == '~') && len >= 3 {
-            in_fence = true;
-            fence_char = marker;
-            fence_len = len;
-            out.push_str(line);
-            index += 1;
-            continue;
-        }
-        if line.starts_with("    ") {
-            out.push_str(line);
-            index += 1;
-            continue;
-        }
+#[derive(Debug)]
+enum TagOutcome {
+    Keep(String),
+    Drop,
+    NotATag,
+}
 
-        if block_tag_regex().is_match(trimmed) {
-            let mut block = String::new();
-            while index < lines.len() && !lines[index].trim().is_empty() {
-                block.push_str(lines[index]);
-                index += 1;
-            }
-            let cleaned = ammonia::clean(&block);
-            out.push_str(&cleaned);
-            if !cleaned.ends_with('\n') {
-                out.push('\n');
-            }
-            continue;
-        }
+fn tag_allowed(name: &str) -> bool {
+    matches!(
+        name,
+        "a" | "abbr"
+            | "b"
+            | "blockquote"
+            | "br"
+            | "code"
+            | "dd"
+            | "del"
+            | "details"
+            | "div"
+            | "dl"
+            | "dt"
+            | "em"
+            | "h1"
+            | "h2"
+            | "h3"
+            | "h4"
+            | "h5"
+            | "h6"
+            | "hr"
+            | "i"
+            | "img"
+            | "kbd"
+            | "li"
+            | "mark"
+            | "ol"
+            | "p"
+            | "pre"
+            | "s"
+            | "small"
+            | "span"
+            | "strong"
+            | "sub"
+            | "summary"
+            | "sup"
+            | "table"
+            | "tbody"
+            | "td"
+            | "tfoot"
+            | "th"
+            | "thead"
+            | "tr"
+            | "u"
+            | "ul"
+    )
+}
 
-        // Protect inline code before looking for tags: `<Realtek ALC892>` in a
-        // code span is text, not an HTML tag, and must survive unchanged.
-        let mut code_spans: Vec<String> = Vec::new();
-        let protected = inline_code_regex()
-            .replace_all(line, |captures: &Captures<'_>| {
-                let token = format!("@@ZOLACODE{}@@", code_spans.len());
-                code_spans.push(captures[0].to_string());
-                token
-            })
-            .to_string();
-        if inline_tag_regex().is_match(&protected) {
-            let cleaned = ammonia::clean(&protected);
-            let mut restored = cleaned;
-            for (index, code) in code_spans.iter().enumerate() {
-                restored = restored.replace(&format!("@@ZOLACODE{index}@@"), code);
-            }
-            out.push_str(&restored);
-            if line.ends_with('\n') && !restored.ends_with('\n') {
-                out.push('\n');
-            }
-        } else {
-            out.push_str(line);
+fn is_void_tag(name: &str) -> bool {
+    matches!(name, "br" | "hr" | "img")
+}
+
+fn attribute_allowed(tag: &str, attr: &str) -> bool {
+    match attr {
+        "title" | "lang" | "dir" | "href" | "src" | "alt" | "width" | "height" | "colspan"
+        | "rowspan" | "start" => true,
+        "align" => matches!(
+            tag,
+            "table" | "thead" | "tbody" | "tfoot" | "tr" | "td" | "th"
+        ),
+        _ => false,
+    }
+}
+
+fn escape_html_attr(value: &str) -> String {
+    let mut out = String::with_capacity(value.len());
+    for ch in value.chars() {
+        match ch {
+            '&' => out.push_str("&amp;"),
+            '"' => out.push_str("&quot;"),
+            '<' => out.push_str("&lt;"),
+            '>' => out.push_str("&gt;"),
+            other => out.push(other),
         }
-        index += 1;
     }
     out
 }
 
-fn block_tag_regex() -> &'static Regex {
-    static RE: OnceLock<Regex> = OnceLock::new();
-    RE.get_or_init(|| {
-        Regex::new(r"^<[A-Za-z][A-Za-z0-9-]*(?:\s|/?>)").expect("block tag regex is valid")
-    })
+fn decode_html_entities(value: &str) -> Option<String> {
+    if !value.contains('&') {
+        return Some(value.to_string());
+    }
+    let bytes = value.as_bytes();
+    let mut out = String::with_capacity(value.len());
+    let mut i = 0usize;
+    while i < bytes.len() {
+        if bytes[i] != b'&' {
+            let ch = value[i..].chars().next()?;
+            out.push(ch);
+            i += ch.len_utf8();
+            continue;
+        }
+        let rest = &value[i..];
+        let Some(rel) = rest.find(';') else {
+            out.push('&');
+            i += 1;
+            continue;
+        };
+        if rel > 32 {
+            out.push('&');
+            i += 1;
+            continue;
+        }
+        let entity = &rest[1..rel];
+        let decoded = if let Some(hex) = entity
+            .strip_prefix("#x")
+            .or_else(|| entity.strip_prefix("#X"))
+        {
+            u32::from_str_radix(hex, 16)
+                .ok()
+                .and_then(char::from_u32)
+                .filter(|&c| c != '\0')
+        } else if let Some(dec) = entity.strip_prefix('#') {
+            dec.parse::<u32>()
+                .ok()
+                .and_then(char::from_u32)
+                .filter(|&c| c != '\0')
+        } else {
+            match entity {
+                "amp" => Some('&'),
+                "lt" => Some('<'),
+                "gt" => Some('>'),
+                "quot" => Some('"'),
+                "apos" => Some('\''),
+                "colon" => Some(':'),
+                "Tab" => Some('\t'),
+                "NewLine" => Some('\n'),
+                "nbsp" => Some('\u{a0}'),
+                "sol" => Some('/'),
+                "bsol" => Some('\\'),
+                "lpar" => Some('('),
+                "rpar" => Some(')'),
+                "semi" => Some(';'),
+                "comma" => Some(','),
+                "period" => Some('.'),
+                "copy" => Some('©'),
+                "reg" => Some('®'),
+                "hellip" => Some('…'),
+                "mdash" => Some('—'),
+                "ndash" => Some('–'),
+                _ => None,
+            }
+        };
+        let ch = decoded?;
+        out.push(ch);
+        i += rel + 1;
+    }
+    Some(out)
 }
 
-fn inline_tag_regex() -> &'static Regex {
-    static RE: OnceLock<Regex> = OnceLock::new();
-    RE.get_or_init(|| {
-        Regex::new(r"</?[A-Za-z][A-Za-z0-9-]*(?:\s[^>]*)?/?>").expect("inline tag regex is valid")
-    })
+fn ascii_attr_name_char(b: u8) -> bool {
+    b.is_ascii_alphanumeric() || matches!(b, b'_' | b':' | b'.' | b'-')
+}
+
+fn sanitize_html_fragment(fragment: &str) -> String {
+    let bytes = fragment.as_bytes();
+    let mut out = String::with_capacity(fragment.len());
+    let mut i = 0usize;
+    while i < bytes.len() {
+        if bytes[i] != b'<' {
+            let ch = fragment[i..].chars().next().expect("valid utf8 slice");
+            out.push(ch);
+            i += ch.len_utf8();
+            continue;
+        }
+        if fragment[i..].starts_with("<!--") {
+            let end = fragment[i + 4..]
+                .find("-->")
+                .map(|rel| i + 4 + rel + 3)
+                .unwrap_or(fragment.len());
+            append_newlines(fragment, i, end, &mut out);
+            i = end;
+            continue;
+        }
+        if fragment[i..].starts_with("<![CDATA[") {
+            let end = fragment[i + 9..]
+                .find("]]>")
+                .map(|rel| i + 9 + rel + 3)
+                .unwrap_or(fragment.len());
+            append_newlines(fragment, i, end, &mut out);
+            i = end;
+            continue;
+        }
+        if fragment[i..].starts_with("<!") || fragment[i..].starts_with("<?") {
+            let end = fragment[i..]
+                .find('>')
+                .map(|rel| i + rel + 1)
+                .unwrap_or(fragment.len());
+            append_newlines(fragment, i, end, &mut out);
+            i = end;
+            continue;
+        }
+        let next = bytes.get(i + 1).copied().unwrap_or(0);
+        let starts_tag = next.is_ascii_alphabetic()
+            || (next == b'/' && bytes.get(i + 2).is_some_and(u8::is_ascii_alphabetic));
+        if !starts_tag {
+            out.push_str("&lt;");
+            i += 1;
+            continue;
+        }
+        let (outcome, end) = sanitize_tag_at(fragment, i);
+        if let TagOutcome::Keep(tag) = outcome {
+            out.push_str(&tag);
+        }
+        append_newlines(fragment, i, end, &mut out);
+        i = end;
+    }
+    out
+}
+
+fn append_newlines(fragment: &str, start: usize, end: usize, out: &mut String) {
+    let end = end.min(fragment.len());
+    let start = start.min(end);
+    if let Some(slice) = fragment.get(start..end) {
+        for ch in slice.chars() {
+            if ch == '\n' {
+                out.push('\n');
+            }
+        }
+    }
+}
+
+// Parse one tag beginning at `start` (which points at '<'), returning the
+// outcome and the byte index just past it (or `fragment.len()` on malformed
+// input). Any malformed tag is dropped together with its attributes so a
+// malformed token can never smuggle an event handler through.
+fn sanitize_tag_at(fragment: &str, start: usize) -> (TagOutcome, usize) {
+    let bytes = fragment.as_bytes();
+    let len = bytes.len();
+    let mut i = start + 1;
+    let mut closing = false;
+    if bytes.get(i) == Some(&b'/') {
+        closing = true;
+        i += 1;
+    }
+    let name_start = i;
+    if !bytes.get(i).is_some_and(u8::is_ascii_alphabetic) {
+        return (TagOutcome::NotATag, start + 1);
+    }
+    while bytes
+        .get(i)
+        .is_some_and(|b| b.is_ascii_alphanumeric() || *b == b'-')
+    {
+        i += 1;
+    }
+    let name = fragment[name_start..i].to_ascii_lowercase();
+    if closing {
+        while bytes.get(i).is_some_and(|b| b.is_ascii_whitespace()) {
+            i += 1;
+        }
+        if bytes.get(i) == Some(&b'>') {
+            let outcome = if tag_allowed(&name) && !is_void_tag(&name) {
+                TagOutcome::Keep(format!("</{name}>"))
+            } else {
+                TagOutcome::Drop
+            };
+            return (outcome, i + 1);
+        }
+        return (TagOutcome::Drop, find_gt(bytes, i));
+    }
+    if !tag_allowed(&name) {
+        return (TagOutcome::Drop, find_tag_end(bytes, i));
+    }
+    let mut attrs: Vec<(String, String)> = Vec::new();
+    loop {
+        while bytes.get(i).is_some_and(|b| b.is_ascii_whitespace()) {
+            i += 1;
+        }
+        match bytes.get(i) {
+            Some(b'>') => return (render_open_tag(&name, &attrs), i + 1),
+            Some(b'/') if bytes.get(i + 1) == Some(&b'>') => {
+                return (render_open_tag(&name, &attrs), i + 2);
+            }
+            Some(b'/') if bytes.get(i + 1).is_some_and(|b| b.is_ascii_whitespace()) => {
+                return (TagOutcome::Drop, find_tag_end(bytes, i));
+            }
+            Some(_) => {}
+            None => return (TagOutcome::Drop, len),
+        }
+        let attr_start = i;
+        if !bytes
+            .get(i)
+            .is_some_and(|b| b.is_ascii_alphabetic() || *b == b'_' || *b == b':')
+        {
+            return (TagOutcome::Drop, find_gt(bytes, i));
+        }
+        while bytes.get(i).is_some_and(|b| ascii_attr_name_char(*b)) {
+            i += 1;
+        }
+        let attr_lower = fragment[attr_start..i].to_ascii_lowercase();
+        if bytes
+            .get(i)
+            .is_some_and(|b| !b.is_ascii_whitespace() && *b != b'=' && *b != b'>' && *b != b'/')
+        {
+            return (TagOutcome::Drop, find_gt(bytes, i));
+        }
+        while bytes.get(i).is_some_and(|b| b.is_ascii_whitespace()) {
+            i += 1;
+        }
+        let mut raw_value: Option<&str> = None;
+        if bytes.get(i) == Some(&b'=') {
+            i += 1;
+            while bytes.get(i).is_some_and(|b| b.is_ascii_whitespace()) {
+                i += 1;
+            }
+            match bytes.get(i) {
+                Some(&quote @ (b'"' | b'\'')) => {
+                    let value_start = i + 1;
+                    let mut j = value_start;
+                    while bytes.get(j).is_some_and(|b| *b != quote) {
+                        j += 1;
+                    }
+                    if bytes.get(j).is_none() {
+                        return (TagOutcome::Drop, len);
+                    }
+                    raw_value = Some(&fragment[value_start..j]);
+                    i = j + 1;
+                }
+                Some(_) => {
+                    let value_start = i;
+                    while bytes
+                        .get(i)
+                        .is_some_and(|b| !b.is_ascii_whitespace() && *b != b'>')
+                    {
+                        i += 1;
+                    }
+                    raw_value = Some(&fragment[value_start..i]);
+                }
+                None => return (TagOutcome::Drop, len),
+            }
+        }
+        if let Some(raw) = raw_value {
+            if attribute_allowed(&name, &attr_lower) {
+                let Some(decoded) = decode_html_entities(raw) else {
+                    continue;
+                };
+                if matches!(attr_lower.as_str(), "href" | "src") && !is_safe_url_target(&decoded) {
+                    continue;
+                }
+                if !attrs.iter().any(|(existing, _)| existing == &attr_lower) {
+                    attrs.push((attr_lower, decoded));
+                }
+            }
+        }
+    }
+}
+
+fn render_open_tag(name: &str, attrs: &[(String, String)]) -> TagOutcome {
+    let mut out = format!("<{name}");
+    for (attr, value) in attrs {
+        out.push(' ');
+        out.push_str(attr);
+        out.push_str("=\"");
+        out.push_str(&escape_html_attr(value));
+        out.push('"');
+    }
+    out.push('>');
+    TagOutcome::Keep(out)
+}
+
+fn find_gt(bytes: &[u8], start: usize) -> usize {
+    match bytes[start.min(bytes.len())..]
+        .iter()
+        .position(|b| *b == b'>')
+    {
+        Some(rel) => start + rel + 1,
+        None => bytes.len(),
+    }
+}
+
+fn find_tag_end(bytes: &[u8], start: usize) -> usize {
+    let mut i = start;
+    let mut quote: Option<u8> = None;
+    let mut after_eq = false;
+    while i < bytes.len() {
+        let b = bytes[i];
+        match quote {
+            Some(q) => {
+                if b == q {
+                    quote = None;
+                }
+            }
+            None => {
+                if b == b'>' {
+                    return i + 1;
+                }
+                if (b == b'"' || b == b'\'') && after_eq {
+                    quote = Some(b);
+                }
+                after_eq = b == b'=';
+            }
+        }
+        i += 1;
+    }
+    bytes.len()
 }
 
 #[cfg(test)]
@@ -1391,5 +1731,66 @@ mod tests {
     fn sanitize_raw_html_keeps_tags_inside_inline_code() {
         let source = "code `pcm6: <Realtek ALC892 (Rear Digital)> (play)` text\n";
         assert_eq!(sanitize_raw_html(source), source);
+    }
+
+    #[test]
+    fn sanitize_raw_html_cleans_four_space_list_html() {
+        // CommonMark treats four spaces under `1. ` as list-item content, not
+        // an indented code block; the old line-based sanitizer skipped it.
+        let source = "1. item\n\n    <img src=x onerror=alert(1)>\n";
+        let cleaned = sanitize_raw_html(source);
+        assert!(!cleaned.contains("onerror"), "{cleaned}");
+        assert!(cleaned.contains("<img src=\"x\">"), "{cleaned}");
+    }
+
+    #[test]
+    fn sanitize_raw_html_rejects_entity_hidden_schemes_and_unknown_attrs() {
+        let source = "<a href=\"java&#x73;cript:alert(1)\" onclick=\"x\" class=\"y\">x</a>\n";
+        let cleaned = sanitize_raw_html(source);
+        assert!(!cleaned.contains("href"), "{cleaned}");
+        assert!(!cleaned.contains("onclick"), "{cleaned}");
+        assert!(!cleaned.contains("class="), "{cleaned}");
+        assert!(cleaned.contains("<a>x</a>"), "{cleaned}");
+    }
+
+    #[test]
+    fn sanitize_raw_html_uses_the_contract_tag_allowlist() {
+        let source = "<article class=\"a\">hi</article>\n\n<figure>f</figure>\n\n<span align=\"left\" title=\"t\">s</span>\n";
+        let cleaned = sanitize_raw_html(source);
+        assert!(!cleaned.contains("<article"), "{cleaned}");
+        assert!(!cleaned.contains("<figure"), "{cleaned}");
+        assert!(!cleaned.contains("class="), "{cleaned}");
+        assert!(!cleaned.contains("align="), "{cleaned}");
+        assert!(cleaned.contains("hi"), "{cleaned}");
+        assert!(cleaned.contains("<span title=\"t\">s</span>"), "{cleaned}");
+    }
+
+    #[test]
+    fn sanitize_raw_html_escapes_quotes_and_keeps_query_ampersands() {
+        let source =
+            "<a href=\"https://example.com/?a=1&amp;b=2\" title=\"A &amp; &quot;B&quot;\">x</a>\n";
+        let cleaned = sanitize_raw_html(source);
+        assert!(
+            cleaned.contains("href=\"https://example.com/?a=1&amp;b=2\""),
+            "{cleaned}"
+        );
+        assert!(
+            cleaned.contains("title=\"A &amp; &quot;B&quot;\""),
+            "{cleaned}"
+        );
+    }
+
+    #[test]
+    fn sanitize_raw_html_leaves_code_fences_untouched() {
+        let source = "````md\n```\n<img src=x onerror=alert(1)>\n````\n";
+        assert_eq!(sanitize_raw_html(source), source);
+    }
+
+    #[test]
+    fn sanitize_raw_html_keeps_safe_relative_and_content_links() {
+        let source = "<a href=\"../guide/a.md\">a</a> <a href=\"ftp://host/x\">f</a>\n";
+        let cleaned = sanitize_raw_html(source);
+        assert!(cleaned.contains("href=\"../guide/a.md\""), "{cleaned}");
+        assert!(cleaned.contains("href=\"ftp://host/x\""), "{cleaned}");
     }
 }
