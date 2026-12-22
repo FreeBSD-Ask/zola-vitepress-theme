@@ -11,9 +11,9 @@
               <div class="search-actions before">
                 <button class="back-button" type="button" title="{{<t key="search_close" />}}" aria-label="{{<t key="search_close" />}}" data-search-close><span class="vpi-arrow-left local-search-icon" aria-hidden="true"></span></button>
               </div>
-              <input command-input auto-focus autocomplete="off" autocorrect="off" spellcheck="false" aria-autocomplete="list" role="combobox" aria-expanded="true" aria-haspopup="listbox" aria-controls="VPSearchList" placeholder="{{<t key="search_placeholder" />}}" aria-label="{{<t key="search_placeholder" />}}" id="VPSearchInput">
+              <input command-input auto-focus autocomplete="off" autocorrect="off" spellcheck="false" aria-autocomplete="list" role="combobox" aria-expanded="false" aria-haspopup="listbox" aria-controls="VPSearchList" placeholder="{{<t key="search_placeholder" />}}" aria-label="{{<t key="search_placeholder" />}}" id="VPSearchInput">
               <div class="search-actions">
-                <button class="toggle-layout-button" type="button" title="{{<t key="search_detail" />}}" aria-label="{{<t key="search_detail" />}}" data-search-detail><span class="vpi-layout-list local-search-icon" aria-hidden="true"></span></button>
+                <button class="toggle-layout-button" type="button" title="{{<t key="search_detail" />}}" aria-label="{{<t key="search_detail" />}}" aria-pressed="false" data-search-detail><span class="vpi-layout-list local-search-icon" aria-hidden="true"></span></button>
                 <button class="clear-button" type="reset" title="{{<t key="search_reset" />}}" aria-label="{{<t key="search_reset" />}}" data-search-clear disabled><span class="vpi-delete local-search-icon" aria-hidden="true"></span></button>
               </div>
             </div>
@@ -22,9 +22,9 @@
             <div class="search-dialog" data-search-dialog>
               <div command-list id="VPSearchList" aria-label="{{<t key="search_label" />}}" data-search-list>
                 <div command-list-sizer>
-                  <div command-empty data-search-empty hidden>{{<t key="search_empty_text" />}}</div>
+                  <div command-empty data-search-empty role="status" aria-live="polite" aria-atomic="true" hidden>{{<t key="search_empty_text" />}}</div>
                   <div command-group data-search-group hidden>
-                    <div command-group-heading data-search-heading></div>
+                    <div command-group-heading data-search-heading role="status" aria-live="polite" aria-atomic="true"></div>
                     <div command-group-items role="group" data-search-items></div>
                   </div>
                 </div>

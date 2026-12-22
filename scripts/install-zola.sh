@@ -1,15 +1,42 @@
 #!/usr/bin/env bash
-# Install Zola 0.23.6 (musl static build) into .local/bin.
-# Used by deployment pipelines (for example Vercel's Install Command).
-# INSTALL_DIR overrides the destination; the default is .local/bin at the
-# repository root. Verified against the release asset's sha256 before use.
+# Install a pinned Zola release into INSTALL_DIR (default: <repo>/.local/bin).
+# Used by deployment pipelines and by local checkouts.
+# The release asset is verified against its publish digest (sha256) before use.
 set -euo pipefail
 
 script_dir="$(CDPATH= cd -- "$(dirname "$0")" && pwd)"
 repo_root="$(CDPATH= cd -- "$script_dir/.." && pwd)"
 
+version="0.23.6"
+archive="tar.gz"
+
 case "$(uname -s)-$(uname -m)" in
-  Linux-x86_64) ;;
+  Linux-x86_64 | Linux-amd64)
+    target="x86_64-unknown-linux-musl"
+    sha256="7d77a4220a4f699cba2fc0e0c7859f780e887e269159ad4fab90e11ea16c906f"
+    ;;
+  Linux-aarch64 | Linux-arm64)
+    target="aarch64-unknown-linux-gnu"
+    sha256="266448fffbf7c7004ca399d0e76dd699541771096d8a42aede98cebe2a029d02"
+    ;;
+  Darwin-arm64 | Darwin-aarch64)
+    target="aarch64-apple-darwin"
+    sha256="cbffbd29b3f59c3f52633507c8cb945a7a02d8b1399b43b235f5932912297aa3"
+    ;;
+  Darwin-x86_64)
+    target="x86_64-apple-darwin"
+    sha256="79a4d0ab51a4d863c068e6e594c6fce36f0aa17429a414ea63066f5910d14460"
+    ;;
+  MINGW* | MSYS* | CYGWIN*)
+    if [ "$(uname -m)" != "x86_64" ]; then
+      echo "unsupported Windows architecture: $(uname -m)" >&2
+      echo "install Zola manually: https://github.com/getzola/zola/releases" >&2
+      exit 1
+    fi
+    target="x86_64-pc-windows-msvc"
+    sha256="79179284f816febc281adbedb27189806cf22f83e8be4d0fca6835fbeeb09587"
+    archive="zip"
+    ;;
   *)
     echo "unsupported platform for the pinned Zola asset: $(uname -s) $(uname -m)" >&2
     echo "install Zola manually: https://github.com/getzola/zola/releases" >&2
@@ -18,29 +45,70 @@ case "$(uname -s)-$(uname -m)" in
 esac
 
 install_dir="${INSTALL_DIR:-$repo_root/.local/bin}"
+case "$install_dir" in
+  /* | [A-Za-z]:[/\\]*) ;;
+  *) install_dir="$PWD/$install_dir" ;;
+esac
 mkdir -p "$install_dir"
 install_dir="$(CDPATH= cd -- "$install_dir" && pwd)"
 
-version="0.23.6"
-# 校验和来自 GitHub Releases 资产的 digest（sha256），版本升级时同步更新。
-sha256="7d77a4220a4f699cba2fc0e0c7859f780e887e269159ad4fab90e11ea16c906f"
-url="https://github.com/getzola/zola/releases/download/v${version}/zola-v${version}-x86_64-unknown-linux-musl.tar.gz"
-
+url="https://github.com/getzola/zola/releases/download/v${version}/zola-v${version}-${target}.${archive}"
 binary="$install_dir/zola"
-if [ -x "$binary" ] && "$binary" --version 2>&1 | grep -q "$version"; then
+[ "$archive" = "zip" ] && binary="$binary.exe"
+
+add_to_path() {
+  if [ -n "${GITHUB_PATH:-}" ] && [ -f "$GITHUB_PATH" ]; then
+    grep -qxF "$install_dir" "$GITHUB_PATH" 2>/dev/null || echo "$install_dir" >> "$GITHUB_PATH"
+  fi
+}
+
+# Reuse an already-correct binary, but still check its version.
+if [ -x "$binary" ] && "$binary" --version 2>&1 | grep -qF "zola $version"; then
+  add_to_path
   exit 0
 fi
 
 tmp="$(mktemp -d)"
-trap 'rm -rf "$tmp"' EXIT
+cleanup() {
+  # `mktemp -d` returns an absolute path; never delete a shallow path.
+  case "$tmp" in
+    /?*) [ "$tmp" != "/" ] && rm -rf -- "$tmp" ;;
+  esac
+}
+trap cleanup EXIT INT TERM
 
-curl -fsSL --connect-timeout 15 --max-time 300 --retry 3 --retry-delay 5 \
-  -o "$tmp/zola.tar.gz" "$url"
+curl -fsSL --proto '=https' --proto-redir '=https' \
+  --connect-timeout 15 --max-time 300 --retry 3 --retry-delay 5 \
+  -o "$tmp/zola.${archive}" "$url"
 
-echo "${sha256}  $tmp/zola.tar.gz" | sha256sum -c -
-tar -xzf "$tmp/zola.tar.gz" -C "$install_dir"
+# Verify before extracting. macOS ships `shasum`, not `sha256sum`.
+if command -v sha256sum >/dev/null 2>&1; then
+  echo "${sha256}  $tmp/zola.${archive}" | sha256sum -c -
+else
+  echo "${sha256}  $tmp/zola.${archive}" | shasum -a 256 -c -
+fi
 
-if ! "$binary" --version 2>&1 | grep -q "$version"; then
+mkdir -p "$tmp/unpacked"
+if [ "$archive" = "zip" ]; then
+  if ! command -v unzip >/dev/null 2>&1; then
+    echo "unzip is required to extract the Windows Zola archive" >&2
+    exit 1
+  fi
+  unzip -q -o "$tmp/zola.zip" -d "$tmp/unpacked"
+else
+  tar -xzf "$tmp/zola.tar.gz" -C "$tmp/unpacked"
+fi
+found="$(find "$tmp/unpacked" -type f \( -name zola -o -name zola.exe \) | head -n 1)"
+if [ -z "$found" ]; then
+  echo "zola ${version} archive did not contain the binary" >&2
+  exit 1
+fi
+install -m 0755 "$found" "$binary" 2>/dev/null || cp "$found" "$binary"
+
+if ! "$binary" --version 2>&1 | grep -qF "zola $version"; then
   echo "zola ${version} install failed" >&2
   exit 1
 fi
+
+add_to_path
+echo "zola ${version} installed to ${install_dir}"

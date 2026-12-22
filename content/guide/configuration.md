@@ -60,7 +60,7 @@ edit_path = "guide/configuration.md"
 | `light_mode_option` | `Light` |
 | `auto_mode_option` | `System` |
 | `dark_mode_option` | `Dark` |
-| `appearance_label_separator` | `: ` |
+| `appearance_label_separator` | `": "` |
 | `breadcrumb_label` | `Breadcrumb` |
 | `section_nav_label` | `Sections` |
 | `lang_menu_label` | `Languages` |
@@ -76,7 +76,7 @@ edit_path = "guide/configuration.md"
 | `search_by` | `Search by` |
 | `search_select` | `to select` |
 | `search_navigate` | `to navigate` |
-| `search_index_missing` | `The search index has not been built yet. Run zola build and pagefind --site public first.` |
+| `search_index_missing` | `The search index has not been built yet. Run zola build and pagefind_extended --site public first.` |
 | `search_key_enter_label` | `Enter key` |
 | `search_key_arrow_down_label` | `Arrow down` |
 | `search_key_arrow_up_label` | `Arrow up` |
@@ -84,7 +84,7 @@ edit_path = "guide/configuration.md"
 | `not_found_title` | `Page not found` |
 | `not_found_link_text` | `Back to home` |
 | `edit_link_text` | `Edit this page on GitHub` |
-| `last_updated_text` | `Last updated` |
+| `last_updated_text` | `Last updated:` |
 | `prev_text` | `Previous` |
 | `next_text` | `Next` |
 | `copy_code_label` | `Copy` |
@@ -93,6 +93,7 @@ edit_path = "guide/configuration.md"
 | `toggle_section_label` | `Toggle section` |
 | `sidebar_nav_label` | `Sidebar navigation` |
 | `pager_label` | `Pager` |
+| `table_scroll_label` | `Scrollable table` |
 
 语言相关的呈现不再由模板或脚本猜语言代码：外观按钮的分隔符取 `appearance_label_separator`（`[extra.i18n.<lang>]` 可为中文写成 `：`）；搜索索引缺失提示取 `search_index_missing`；404 页的 `title`/`link_text` 留空时回退 `not_found_title` / `not_found_link_text`。标题锚点的 `aria-label` 由 Zola 用独立上下文渲染 `anchor-link.html`，该模板无法读取 `config.extra`，需要本地化时由站点覆写 `templates/anchor-link.html`。
 
@@ -135,7 +136,7 @@ edit_path = "guide/configuration.md"
 | `lightbox` | 布尔 | `true` | 是否启用图片缩放；页面/分区可覆盖；链接图片不接管，`data-no-zoom` 可单独关闭 |
 | `copy_code` | 布尔 | `true` | 是否为代码块追加复制按钮；页面/分区可覆盖。按钮是常驻的文字按钮，文案取 `copy_code_label` / `copied_label`；启用后代码块不再显示语言标签 |
 | `integrity` | 布尔 | `true` | 为本地 CSS/JS 输出 SRI；CDN 或代理会改写资源时设为 `false` |
-| `pagefind` | 布尔 | `false` | 是否渲染搜索界面；启用后需在 `zola build` 之后运行 `pagefind --site public` |
+| `pagefind` | 布尔 | `false` | 是否渲染搜索界面；启用后需在 `zola build` 之后运行 `pagefind_extended --site public`（中文/日文/泰文必须用扩展版） |
 | `pagefind_branding` | 布尔 | `true` | 搜索弹窗页脚是否显示 Pagefind 署名链接；`false` 仅保留快捷键提示 |
 | `analytics_google` | 字符串 | 空 | Google Analytics 的 `G-` id；空则不加载 |
 | `analytics_google_loader` | 字符串 | 空 | gtag 加载脚本的 id；空则同 `analytics_google` |
@@ -202,7 +203,7 @@ social_links = [
 
 `link` 以 `@/` 开头时按 Zola 内部链接解析；当前语言缺少对应译文时回退到默认语言，任何语言都不存在时隐藏该条目。以 `http://` 或 `https://` 开头时作为外链；其他写法按站点根路径解析。
 
-`social_links` 的 `icon` 可以是主题预编译的 Simple Icons 名称（`bilibili`、`discord`、`github`、`gitlab`、`gitee`、`mastodon`、`rss`、`telegram`、`x`、`youtube`），也可以是 `{ svg = "<svg …>" }` 内联图标。导航栏只渲染配置里的条目；主题不会额外添加入口。
+`social_links` 的 `icon` 可以是主题预编译的 Simple Icons 名称（`bilibili`、`discord`、`github`、`gitlab`、`gitee`、`mastodon`、`rss`、`telegram`、`x`、`youtube`），也可以是 `{ svg = "<svg …>" }` 内联图标；内联 SVG 只允许单个闭合的 `<svg>` 根、表现类元素（`path`/`g`/`circle`/`rect` 等）与普通属性，含实体、事件属性、`href`/`src`/`style`/`xlink` 或白名单外标签的值会被拒绝而不输出。导航栏只渲染配置里的条目；主题不会额外添加入口。
 
 ## 字体
 
@@ -245,12 +246,12 @@ sidebar_menu_label = "Menu"
 
 ```sh
 zola build
-pagefind --site public
+pagefind_extended --site public
 ```
 
-`pagefind` 使用官方发布的独立二进制，从 [Pagefind 发布页](https://github.com/Pagefind/pagefind/releases) 下载对应平台的压缩包并解压到 `PATH` 即可，不需要 Node.js 或 bun。
+`pagefind_extended` 使用官方发布的独立二进制，从 [Pagefind 发布页](https://github.com/Pagefind/pagefind/releases) 下载文件名带 `pagefind_extended-` 前缀的压缩包并解压到 `PATH` 即可，不需要 Node.js 或 bun。中文、日文、泰文必须使用扩展版，标准版不会切分没有空格的文本；仓库的 `scripts/install-pagefind.sh` 会按平台安装扩展版并校验 SHA-256。
 
-Pagefind 按 `<html lang>` 分别建索引，浏览器端也只搜索当前语言；查询分词使用页面自身语言，中文/日文/泰文按词切分，英文等以空格分词的语言保持原样。
+Pagefind 按 `<html lang>` 分别建索引，浏览器端也只搜索当前语言；中文/日文/泰文查询在客户端按词切分，英文等以空格分词的语言保持原样（不会改写连字符或符号）。
 
 ```toml
 [extra]
@@ -260,7 +261,7 @@ search_empty_text = "空空如也"
 search_heading = "共: {{searchResult}} 条结果"
 ```
 
-搜索框左缘与正文首字对齐：正文段落有 2em 首行缩进，主题据此把搜索框右移 2rem。若改动了首行缩进，可同步调整 `sass/_custom.scss` 中的 `.VPNavBar .content-body > .search`。
+桌面端搜索框左缘与正文列左缘（H1 左缘）对齐，不随段落 2em 首行缩进移动；位置由 `sass/_custom.scss` 的 `.VPNavBar .content-body > .search` 控制。
 
 ## 代码块
 
@@ -268,7 +269,7 @@ search_heading = "共: {{searchResult}} 条结果"
 
 - 行号由 CSS 计数器逐行生成，横向滚动时固定在左侧；
 - 语言标签读取 `data-label`（作者书写的别名）或 `data-lang`（Giallo 的语法名）；
-- 复制按钮由 `static/js/theme.js` 追加，悬停显示。
+- 复制按钮由 `static/js/theme.js` 追加，为常驻文字按钮；复制成功后短暂显示“已复制”。
 
 要让标签显示为书写的别名（如 `sh` 而不是 `shellscript`），在围栏信息里加 `label=`：
 

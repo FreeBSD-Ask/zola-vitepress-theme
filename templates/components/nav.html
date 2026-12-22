@@ -45,11 +45,18 @@
    available names) or an `{ svg = "<svg …>…</svg>" }` object. Only a plain
    `<svg>` icon is rendered; scripts, event handlers, links, styles and other
    active elements are rejected before the value reaches `| safe`. #}
-{% component nav.icon(social: map) %}{% if social.icon is string %}<span class="vpi-simple-icons-{{ social.icon }}"></span>{% elif social.icon is map %}{% set svg = social.icon.svg | default(value="") %}{% set svg_probe = svg | regex_replace(pattern="[\\s\\x00-\\x1f]+", rep="") %}{% set svg_lower = svg_probe | lower %}{% if svg_probe is starting_with(pat="<svg") and not (svg_lower is matching(pat=`<(?:script|foreignobject|iframe|object|embed|a|animate|set|image|style|use)`)) and not (svg_lower is matching(pat=`on[a-z]+=`)) and not (svg_lower is matching(pat=`(?:javascript|data|vbscript|file):`)) %}<span class="VPIcon">{{ svg | safe }}</span>{% endif %}{% endif %}{% endcomponent %}
+{% component nav.icon(social: map) %}{% if social.icon is string %}<span class="vpi-simple-icons-{{ social.icon }}"></span>{% elif social.icon is map %}{% set svg = social.icon.svg | default(value="") %}{% set svg_probe = svg | regex_replace(pattern="[\\s\\x00-\\x1f]+", rep="") %}{% set svg_lower = svg_probe | lower %}
+{# A configured SVG enters `| safe`, so only accept a single closed <svg> root built
+   from presentational elements and plain attributes. Reject entities (&#x73; or
+   &colon; decode to executable schemes), every tag outside the whitelist, attributes
+   that can load or style content, event handlers, and any content after </svg>. #}
+{% set svg_rest = svg_lower | regex_replace(pattern="</?(?:svg|path|g|circle|rect|line|polyline|polygon|ellipse|defs|title|desc|clippath|mask|lineargradient|radialgradient|stop)\\b", rep="") %}
+{% set svg_after_root = svg_lower | regex_replace(pattern="<svg", rep="") %}
+{% if svg_probe is starting_with(pat="<svg") and svg_lower is ending_with(pat="</svg>") and not (svg_probe is containing(pat="&")) and not (svg_rest is containing(pat="<")) and not (svg_after_root is containing(pat="<svg")) and not (svg_lower is matching(pat=`on[a-z]+=`)) and not (svg_lower is matching(pat=`(?:href|src|style|xlink)\\s*=`)) and not (svg_lower is matching(pat=`(?:javascript|data|vbscript|file):`)) %}<span class="VPIcon">{{ svg | safe }}</span>{% endif %}{% endif %}{% endcomponent %}
 
 {# `extra_class` carries the variant classes used by the bar and the mobile
    screen, e.g. "VPNavSocialLinks VPNavBarSocialLinks". #}
-{% component nav.social_list(links: array, extra_class: string = "", cluster: bool = false, @config, @lang) %}<ul class="VPSocialLinks {{ extra_class }}"{% if cluster %} data-nav-cluster="socialLinks"{% endif %}>{% for social in links %}{% set href %}{{<nav.href link={social.link} />}}{% endset %}{% if href %}{% set external = social.link is matching(pat=`^[A-Za-z][A-Za-z0-9+.-]*:`) or social.link is starting_with(pat="//") %}<li><a class="VPSocialLink no-icon" href="{{ href }}" aria-label="{% if social.label is defined %}{{ social.label }}{% elif social.icon is string %}{{ social.icon }}{% endif %}"{% if external %} target="_blank"{% endif %} rel="me noopener noreferrer">{{<nav.icon social={social} />}}</a></li>{% endif %}{% endfor %}</ul>{% endcomponent %}
+{% component nav.social_list(links: array, extra_class: string = "", cluster: bool = false, @config, @lang) %}<ul class="VPSocialLinks {{ extra_class }}"{% if cluster %} data-nav-cluster="socialLinks"{% endif %}>{% for social in links %}{% set href %}{{<nav.href link={social.link} />}}{% endset %}{% if href %}{% set link_probe = social.link | default(value="") | regex_replace(pattern="[\\s\\x00-\\x1f]+", rep="") %}{% set external = link_probe is matching(pat=`^[A-Za-z][A-Za-z0-9+.-]*:`) or link_probe is starting_with(pat="//") %}<li><a class="VPSocialLink no-icon" href="{{ href }}" aria-label="{% if social.label is defined %}{{ social.label }}{% elif social.icon is string %}{{ social.icon }}{% endif %}"{% if external %} target="_blank"{% endif %} rel="me noopener noreferrer">{{<nav.icon social={social} />}}</a></li>{% endif %}{% endfor %}</ul>{% endcomponent %}
 
 {# Localised text of one nav item. Group titles and links share this. #}
 {% component nav.label(item, @config, @lang) -%}
@@ -73,11 +80,19 @@
     {%- if current_path and current_path is matching(pat=item.activeMatch) -%}1{%- endif -%}
   {%- else -%}
     {%- set href %}{{<nav.href link={item.link} />}}{% endset -%}
-    {%- set external = item.link is matching(pat=`^[A-Za-z][A-Za-z0-9+.-]*:`) or item.link is starting_with(pat="//") -%}
+    {%- set link_probe = item.link | default(value="") | regex_replace(pattern="[\\s\\x00-\\x1f]+", rep="") -%}
+    {%- set external = link_probe is matching(pat=`^[A-Za-z][A-Za-z0-9+.-]*:`) or link_probe is starting_with(pat="//") -%}
     {%- if not external and current_path and href -%}
-      {%- set target_path = (href | replace(from=config.base_url, to="") ~ "/") | replace(from="//", to="/") -%}
-      {%- set self_path = (current_path ~ "/") | replace(from="//", to="/") -%}
-      {%- if self_path == target_path -%}1{%- endif -%}
+      {# Compare URL pathnames, not raw strings: base_url may carry a trailing slash
+         or a subpath, and an internal link can carry a #fragment or ?query. #}
+      {%- set href_path = href | split(pat="#") | first | split(pat="?") | first | regex_replace(pattern="^https?://[^/]+", rep="") -%}
+      {%- set base_path = config.base_url | regex_replace(pattern="^https?://[^/]+", rep="") | regex_replace(pattern="/+$", rep="") -%}
+      {%- set target_full = (href_path | regex_replace(pattern="/+$", rep="")) ~ "/" -%}
+      {%- set target_rel = href_path -%}
+      {%- if base_path and target_rel is starting_with(pat=base_path) -%}{%- set target_rel = target_rel | replace(from=base_path, to="") -%}{%- endif -%}
+      {%- set target_rel = (target_rel | regex_replace(pattern="/+$", rep="")) ~ "/" -%}
+      {%- set self_path = (current_path | regex_replace(pattern="/+$", rep="")) ~ "/" -%}
+      {%- if self_path == target_full or self_path == target_rel -%}1{%- endif -%}
     {%- endif -%}
   {%- endif -%}
 {%- endif -%}
@@ -91,7 +106,8 @@
 {% component nav.link(item, place, current_path = "", index = 0, @config, @lang) %}
 {%- set href %}{{<nav.href link={item.link} />}}{% endset -%}
 {%- if href -%}
-{%- set external = item.link is matching(pat=`^[A-Za-z][A-Za-z0-9+.-]*:`) or item.link is starting_with(pat="//") -%}
+{%- set link_probe = item.link | default(value="") | regex_replace(pattern="[\\s\\x00-\\x1f]+", rep="") -%}
+{%- set external = link_probe is matching(pat=`^[A-Za-z][A-Za-z0-9+.-]*:`) or link_probe is starting_with(pat="//") -%}
 {%- set marker %}{{<nav.active item={item} current_path={current_path} />}}{% endset -%}
 {%- set active = marker | trim != "" -%}
 {%- set label %}{{<nav.label item={item} />}}{% endset -%}

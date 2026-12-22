@@ -93,6 +93,7 @@
   }
 
   function unlockBody() {
+    if (overflowLocks <= 0) return;
     if (--overflowLocks > 0) return;
     document.body.style.overflow = initialOverflow || '';
     if (initialGutter !== undefined) {
@@ -100,6 +101,46 @@
       initialGutter = undefined;
     }
     initialOverflow = undefined;
+  }
+
+  // search.js is a separate file and used to save/restore body.style.overflow
+  // on its own. That clobbered the drawer's lock: opening the search dialog
+  // on top of an open sidebar, then closing both, left the page with
+  // overflow:hidden. Both scripts now share this counted lock.
+  window.__zolaScrollLock = { lock: lockBody, unlock: unlockBody };
+
+  function focusableIn(container) {
+    if (!container) return [];
+    return Array.prototype.filter.call(
+      container.querySelectorAll('a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'),
+      function (el) {
+        return el.offsetParent !== null || el.getClientRects().length > 0;
+      }
+    );
+  }
+
+  function focusFirst(container) {
+    var items = focusableIn(container);
+    if (items.length) items[0].focus();
+  }
+
+  function trapFocus(container, event) {
+    if (event.key !== 'Tab') return;
+    var items = focusableIn(container);
+    if (!items.length) return;
+    var first = items[0];
+    var last = items[items.length - 1];
+    if (event.shiftKey && (document.activeElement === first || !container.contains(document.activeElement))) {
+      event.preventDefault();
+      last.focus();
+    } else if (!event.shiftKey && (document.activeElement === last || !container.contains(document.activeElement))) {
+      event.preventDefault();
+      first.focus();
+    }
+  }
+
+  function isVisibleElement(el) {
+    return !!(el && el.getClientRects().length && getComputedStyle(el).visibility !== 'hidden');
   }
 
   /* ------------------------------------------------------------------------
@@ -206,9 +247,19 @@
   // (including the one fired after scroll restoration) keep the state in sync.
 
   var inertTargets = document.querySelectorAll('.VPSkipLink, .VPLocalNav, .VPSidebar, .VPContent, .VPBackdrop');
+  // The mobile screen covers the viewport, but its header row still holds the
+  // logo, search, appearance and social links. Inert those too while it is
+  // open; the hamburger itself stays usable so the same button can close it.
+  var navBarInertTargets = navBar ? Array.prototype.slice.call(navBar.querySelectorAll(
+    '.VPNavBarTitle, .blog-search, .VPNavBarMenu, .VPNavBarTranslations, .VPNavBarAppearance, .VPNavBarSocialLinks, .VPNavBarExtra, .VPNavBarSections'
+  )) : [];
 
   function setInert(on) {
     each(inertTargets, function (el) {
+      if (on) el.setAttribute('inert', '');
+      else el.removeAttribute('inert');
+    });
+    each(navBarInertTargets, function (el) {
       if (on) el.setAttribute('inert', '');
       else el.removeAttribute('inert');
     });
@@ -225,14 +276,22 @@
     if (open) {
       lockBody();
       transition(navScreen, 'fade', true);
+      // Focus moves into the modal screen; the hamburger is still reached by
+      // Escape (which closes and returns focus to it).
+      requestAnimationFrame(function () { focusFirst(navScreen); });
     } else {
       unlockBody();
       transition(navScreen, 'fade', false);
+      if (navScreen.contains(document.activeElement) && navToggle) navToggle.focus();
     }
   }
 
   if (navToggle && navScreen) {
     navToggle.addEventListener('click', function () { setScreen(!screenOpen); });
+    navScreen.addEventListener('keydown', function (event) {
+      if (!screenOpen) return;
+      trapFocus(navScreen, event);
+    });
     // The screen fills the viewport, so the only way back used to be the
     // hamburger. Treat a tap on blank screen space as a dismissal, while
     // leaving controls (links, buttons, inputs, the appearance switch) alone.
@@ -303,6 +362,14 @@
   var sidebarToggles = document.querySelectorAll('[data-sidebar-toggle]');
   var sidebarOpen = false;
   var backdropShown = false;
+  var sidebarOpener = null;
+  var sidebarInertTargets = ['.VPNavBar', '.VPContent', '.VPLocalNav', '.VPFooter', '.VPSkipLink']
+    .map(function (selector) { return document.querySelector(selector); })
+    .filter(Boolean);
+
+  function setSidebarInert(on) {
+    sidebarInertTargets.forEach(function (target) { target.inert = on; });
+  }
 
   function setSidebar(open) {
     if (!sidebar || open === sidebarOpen) return;
@@ -318,8 +385,25 @@
         transition(backdrop, 'fade', false);
       }
     }
-    if (open) lockBody();
-    else unlockBody();
+    if (open) {
+      sidebarOpener = document.activeElement;
+      setSidebarInert(true);
+      lockBody();
+      requestAnimationFrame(function () { focusFirst(sidebar); });
+    } else {
+      setSidebarInert(false);
+      unlockBody();
+      var focusInside = sidebar && (sidebar.contains(document.activeElement) || !document.activeElement || document.activeElement === document.body);
+      if (focusInside && sidebarOpener && document.contains(sidebarOpener)) sidebarOpener.focus();
+      sidebarOpener = null;
+    }
+  }
+
+  if (sidebar) {
+    sidebar.addEventListener('keydown', function (event) {
+      if (!sidebarOpen) return;
+      trapFocus(sidebar, event);
+    });
   }
 
   each(sidebarToggles, function (btn) {
@@ -417,7 +501,7 @@
   // The panel is marked aria-modal; make the rest of the shell inert while it
   // is open so Tab and screen readers cannot wander behind it. The panel lives
   // inside .VPLocalNav, so that element (and its toggle) stays active.
-  var outlineInertTargets = ['.VPNavBar', '.VPContent', '.VPSidebar', '.VPFooter', '.VPSkipLink']
+  var outlineInertTargets = ['.VPNavBar', '.VPContent', '.VPSidebar', '.VPFooter', '.VPSkipLink', '.VPLocalNav > .container > .menu']
     .map(function (selector) { return document.querySelector(selector); })
     .filter(Boolean);
 
@@ -476,6 +560,10 @@
       if (outlinePanel.contains(event.target)) return;
       if (event.target instanceof Element && event.target.closest('[data-outline-toggle]')) return;
       closeOutline();
+    });
+    outlinePanel.addEventListener('keydown', function (event) {
+      if (!outlineOpen) return;
+      trapFocus(outlinePanel, event);
     });
     outlinePanel.addEventListener('click', function (event) {
       if (event.target.closest('[data-outline-close]')) {
@@ -897,10 +985,27 @@
   // 载入）时置空，下一次滚动重新测量。
   var outlineCache = null;
 
+  // One heading is only a candidate if the rendered outline actually has a
+  // link for it. With a restricted outline_level (e.g. only h2 or [2, 3]) the
+  // old code still activated excluded h3–h6 headings, which pointed at no
+  // link and cleared every visible highlight.
+  function outlineLinkForId(id) {
+    for (var i = 0; i < outlineLinks.length; i++) {
+      var href = outlineLinks[i].getAttribute('href') || '';
+      if (href === '#' + id) return outlineLinks[i];
+      if (href.charAt(0) === '#') {
+        var decoded = href.slice(1);
+        try { decoded = decodeURIComponent(decoded); } catch (e) { /* keep raw */ }
+        if (decoded === id) return outlineLinks[i];
+      }
+    }
+    return null;
+  }
+
   function outlineHeadings() {
     if (outlineCache) return outlineCache;
     outlineCache = Array.prototype.slice.call(document.querySelectorAll('.VPDoc h1[id], .VPDoc h2[id], .VPDoc h3[id], .VPDoc h4[id], .VPDoc h5[id], .VPDoc h6[id]'))
-      .filter(function (el) { return el.id && el.hasChildNodes(); })
+      .filter(function (el) { return el.id && el.hasChildNodes() && outlineLinkForId(el.id); })
       .map(function (el) {
         return {
           link: '#' + el.id,
@@ -913,8 +1018,14 @@
     return outlineCache;
   }
 
+  var outlineReschedule = null;
+
   function invalidateOutline() {
     outlineCache = null;
+    // Clearing the cache without re-running the spy left the highlight stale
+    // until the next scroll event, which may never come (lazy images, font
+    // swap, caption wrapping can all move headings after load).
+    if (outlineReschedule) outlineReschedule();
   }
 
   function activateOutlineLink(hash) {
@@ -923,7 +1034,14 @@
       var id = hash.replace(/^#/, '');
       try { id = decodeURIComponent(id); } catch (e) { /* keep the raw fragment */ }
       for (var i = 0; i < outlineLinks.length; i++) {
-        if (outlineLinks[i].getAttribute('href') === '#' + id) matched.push(outlineLinks[i]);
+        var href = outlineLinks[i].getAttribute('href') || '';
+        var sameHash = href === '#' + id;
+        if (!sameHash && href.charAt(0) === '#') {
+          var decoded = href.slice(1);
+          try { decoded = decodeURIComponent(decoded); } catch (e2) { /* keep the raw fragment */ }
+          sameHash = decoded === id;
+        }
+        if (sameHash) matched.push(outlineLinks[i]);
       }
     }
     var same = matched.length === activeOutlineLinks.length;
@@ -936,11 +1054,11 @@
     each(activeOutlineLinks, function (link) { link.classList.add('active'); });
 
     var asideLink = null;
+    var panelLink = null;
     for (var k = 0; k < activeOutlineLinks.length; k++) {
-      if (activeOutlineLinks[k].closest('.VPDocAside')) {
-        asideLink = activeOutlineLinks[k];
-        break;
-      }
+      if (!isVisibleElement(activeOutlineLinks[k])) continue;
+      if (!asideLink && activeOutlineLinks[k].closest('.VPDocAside')) asideLink = activeOutlineLinks[k];
+      if (!panelLink && activeOutlineLinks[k].closest('.VPLocalNavOutlineDropdown')) panelLink = activeOutlineLinks[k];
     }
     if (marker) {
       if (asideLink) {
@@ -952,7 +1070,7 @@
         marker.style.opacity = '0';
       }
     }
-    var scrollTarget = asideLink || (outlineOpen ? activeOutlineLinks[0] : null);
+    var scrollTarget = asideLink || (outlineOpen ? panelLink : null);
     if (scrollTarget) scrollTarget.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
   }
 
@@ -991,6 +1109,7 @@
         updateOutline();
       }, 100);
     }
+    outlineReschedule = scheduleOutline;
     window.addEventListener('scroll', scheduleOutline, { passive: true });
     var aside = document.querySelector('.VPDocAside');
     if (aside) {
@@ -1148,26 +1267,40 @@
         var clone = code.cloneNode(true);
         each(clone.querySelectorAll('.giallo-ln'), function (ln) { ln.remove(); });
         var text = clone.textContent;
-        var done = function () {
+        var resetTimer = null;
+        var announce = function () {
+          clearTimeout(resetTimer);
           copy.classList.add('copied');
           copy.textContent = copiedLabel;
-          setTimeout(function () {
+          resetTimer = setTimeout(function () {
             copy.classList.remove('copied');
             copy.textContent = copyLabel;
           }, 1500);
         };
-        if (navigator.clipboard && navigator.clipboard.writeText) {
-          navigator.clipboard.writeText(text).then(done, done);
-        } else {
+        var legacyCopy = function () {
           var area = document.createElement('textarea');
           area.value = text;
+          area.setAttribute('readonly', '');
           area.style.position = 'fixed';
           area.style.opacity = '0';
           document.body.appendChild(area);
           area.select();
-          try { document.execCommand('copy'); } catch (e) {}
+          var ok = false;
+          try { ok = document.execCommand('copy'); } catch (e) { ok = false; }
           document.body.removeChild(area);
-          done();
+          // Removing the focused textarea drops focus on the floor; hand it
+          // back to the button that was clicked.
+          if (copy.focus) copy.focus();
+          return ok;
+        };
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          // Only claim success after the write resolves; a rejected permission
+          // (insecure context, denied clipboard) used to show "Copied" anyway.
+          navigator.clipboard.writeText(text).then(announce, function () {
+            if (legacyCopy()) announce();
+          });
+        } else if (legacyCopy()) {
+          announce();
         }
       });
     });
@@ -1296,6 +1429,7 @@
    * 只有真正溢出时才加 is-scrollable，样式据此在两端画渐隐。
    * --------------------------------------------------------------------- */
 
+  var tableScrollLabel = root.getAttribute('data-table-scroll-label') || 'Scrollable table';
   each(document.querySelectorAll('.vp-doc table'), function (table) {
     if (table.parentElement && table.parentElement.classList.contains('vp-table-scroll')) return;
     var wrap = document.createElement('div');
@@ -1307,19 +1441,31 @@
       wrap.classList.toggle('is-scrollable', scrollable);
       wrap.classList.toggle('at-start', wrap.scrollLeft <= 1);
       wrap.classList.toggle('at-end', wrap.scrollLeft >= wrap.scrollWidth - wrap.clientWidth - 1);
-      // A region that scrolls has to be reachable by keyboard (WCAG 2.1.1).
-      // Only tables that actually overflow get a tab stop, so the keyboard
-      // order stays clean on the pages whose tables fit.
+      // A region that scrolls has to be reachable by keyboard (WCAG 2.1.1) and
+      // carry an accessible name (axe: role=region requires a name). Only
+      // tables that actually overflow get a tab stop.
       if (scrollable) {
         if (!wrap.hasAttribute('tabindex')) wrap.setAttribute('tabindex', '0');
         if (!wrap.hasAttribute('role')) wrap.setAttribute('role', 'region');
+        if (!wrap.hasAttribute('aria-label')) wrap.setAttribute('aria-label', tableScrollLabel);
       } else {
         wrap.removeAttribute('tabindex');
         wrap.removeAttribute('role');
+        wrap.removeAttribute('aria-label');
       }
     }
     wrap.addEventListener('scroll', updateTableFade, { passive: true });
     window.addEventListener('resize', updateTableFade);
+    // Fonts loading or container width changes can turn a fitting table into
+    // an overflowing one after the initial pass; resize alone misses that.
+    if (window.ResizeObserver) {
+      var tableObserver = new ResizeObserver(updateTableFade);
+      tableObserver.observe(wrap);
+      tableObserver.observe(table);
+    }
+    if (document.fonts && document.fonts.ready) {
+      document.fonts.ready.then(updateTableFade).catch(function () {});
+    }
     updateTableFade();
   });
 
@@ -1351,10 +1497,29 @@
     });
   }
 
-  if (window.MathJax && window.MathJax.startup && window.MathJax.startup.promise) {
-    window.MathJax.startup.promise.then(labelMathSvgs, labelMathSvgs);
-  } else {
-    window.setTimeout(labelMathSvgs, 1200);
+  function attachMathLabels() {
+    if (!(window.MathJax && window.MathJax.startup && window.MathJax.startup.promise)) return false;
+    window.MathJax.startup.promise.then(function () {
+      // typeset may still be finishing right after startup resolves; label
+      // now and once more on the next tick.
+      labelMathSvgs();
+      window.setTimeout(labelMathSvgs, 300);
+    }, labelMathSvgs);
+    return true;
+  }
+  if (!attachMathLabels()) {
+    // This file is deferred before the MathJax loader script in the document,
+    // so startup.promise does not exist yet when theme.js executes. Poll
+    // briefly instead of guessing with a single 1.2s timeout, which missed on
+    // slow loads, and also label after window.load.
+    var mathTries = 0;
+    var mathPoll = window.setInterval(function () {
+      mathTries += 1;
+      if (attachMathLabels() || mathTries > 150) window.clearInterval(mathPoll);
+    }, 100);
+    window.addEventListener('load', function () {
+      if (!attachMathLabels()) window.setTimeout(labelMathSvgs, 600);
+    });
   }
 
   // A Markdown task list renders as a bare checkbox: without a name the

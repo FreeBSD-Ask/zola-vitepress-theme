@@ -16,6 +16,8 @@
 .github/CODEOWNERS
 .github/ISSUE_TEMPLATE/bug_report.yml
 .github/ISSUE_TEMPLATE/feature_request.yml
+.github/actions/build-multidoc/action.yml
+.github/actions/build/action.yml
 .github/dependabot.yml
 .github/pull_request_template.md
 .github/workflows/ci.yml

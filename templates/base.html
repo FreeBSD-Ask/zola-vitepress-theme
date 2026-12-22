@@ -10,7 +10,7 @@
 {% if sidebar_offset != "nav" %}{% set sidebar_offset = "content" %}{% endif %}
 {% set nav_title_fit = config.extra.nav_title_fit | default(value="column") %}
 {% if nav_title_fit != "content" %}{% set nav_title_fit = "column" %}{% endif %}
-<html dir="{{ text_direction(lang=lang) }}" lang="{{ lang }}"{% if config.extra.section_nav is defined and config.extra.section_nav and (config.extra.section_nav | length) > 0 %} class="has-section-nav"{% endif %} data-sidebar-offset="{{ sidebar_offset }}" data-nav-title-fit="{{ nav_title_fit }}" data-appearance-separator="{{<t key="appearance_label_separator" />}}" data-copy-code="{{ copy_code_raw | trim }}" data-copy-code-label="{{<t key="copy_code_label" />}}" data-copied-label="{{<t key="copied_label" />}}">
+<html dir="{{ text_direction(lang=lang) }}" lang="{{ lang }}"{% if config.extra.section_nav is defined and config.extra.section_nav and (config.extra.section_nav | length) > 0 %} class="has-section-nav"{% endif %} data-sidebar-offset="{{ sidebar_offset }}" data-nav-title-fit="{{ nav_title_fit }}" data-appearance-separator="{{<t key="appearance_label_separator" />}}" data-copy-code="{{ copy_code_raw | trim }}" data-copy-code-label="{{<t key="copy_code_label" />}}" data-copied-label="{{<t key="copied_label" />}}" data-table-scroll-label="{{<t key="table_scroll_label" />}}">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
@@ -110,9 +110,11 @@
       // 未知或缺失的值一律按“跟随系统”处理，避免旧值把页面锁在错误主题。
       var value = stored === 'light' || stored === 'dark' ? stored : 'auto';
       var prefersDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
-      if (value === 'dark' || (value === 'auto' && prefersDark)) {
-        document.documentElement.classList.add('dark');
-      }
+      var dark = value === 'dark' || (value === 'auto' && prefersDark);
+      if (dark) document.documentElement.classList.add('dark');
+      // Giallo 的内联代码颜色用 light-dark()，它在 CSS 加载前就按根元素的
+      // color-scheme 求值；只切换 .dark 类会晚一帧，代码块首屏配色与页面反相。
+      document.documentElement.style.colorScheme = dark ? 'dark' : 'light';
     })();
   </script>
   <script id="check-mac-os">document.documentElement.classList.toggle('mac', /Mac|iPhone|iPod|iPad/i.test(navigator.platform));</script>
@@ -121,7 +123,6 @@
 <body>
   {% block body_start %}{% endblock %}
   <div class="Layout">
-    <span tabindex="-1"></span>
     <a href="#VPContent" class="VPSkipLink visually-hidden">{{<t key="skip_to_content_label" />}}</a>
     <div class="VPBackdrop" hidden></div>
     {% block page %}{% endblock %}

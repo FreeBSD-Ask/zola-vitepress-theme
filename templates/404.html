@@ -20,7 +20,7 @@
 {% if not nf_link_text %}{% set nf_link_text %}{{<t key="not_found_link_text" />}}{% endset %}{% endif %}
 {% set nf_link_label = nf.link_label | default(value="") %}
 {% include "partials/nav.html" %}
-<div class="VPContent" id="VPContent">
+<main class="VPContent" id="VPContent" tabindex="-1">
   <div class="NotFound">
     <p class="code">{{ nf.code | default(value="404") }}</p>
     <h1 class="title"><bdi>{{ nf_title }}</bdi></h1>
@@ -30,5 +30,5 @@
       <a class="link" href="{% if nf_link %}{{ nf_link }}{% else %}{{ get_url(path='/') }}{% endif %}" aria-label="{{ nf_link_text }}{% if nf_link_label and nf_link_label != nf_link_text %} ({{ nf_link_label }}){% endif %}"><bdi>{{ nf_link_text }}</bdi></a>
     </div>
   </div>
-</div>
+</main>
 {% endblock %}

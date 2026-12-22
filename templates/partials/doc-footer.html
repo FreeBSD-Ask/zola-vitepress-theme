@@ -31,7 +31,7 @@
     {% endif %}
     {% if updated %}
     <div class="last-updated">
-      <p class="VPLastUpdated"><bdi>{{<t key="last_updated_text" />}}:</bdi><time dir="auto" datetime="{{ updated }}" class="last-updated-time" data-last-updated data-date-style="{{ last_updated_date_style }}" data-time-style="{{ last_updated_time_style }}"{% if last_updated_locale %} data-locale="{{ last_updated_locale }}"{% endif %}>{{ updated | date(format="%Y-%m-%d %H:%M:%S") }}</time></p>
+      <p class="VPLastUpdated"><bdi>{{<t key="last_updated_text" />}}</bdi><time dir="auto" datetime="{{ updated }}" class="last-updated-time" data-last-updated data-date-style="{{ last_updated_date_style }}" data-time-style="{{ last_updated_time_style }}"{% if last_updated_locale %} data-locale="{{ last_updated_locale }}"{% endif %}>{{ updated | date(format="%Y-%m-%d %H:%M:%S") }}</time></p>
     </div>
     {% endif %}
   </div>

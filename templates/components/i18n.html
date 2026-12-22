@@ -40,7 +40,7 @@
   "search_by": "Search by",
   "search_select": "to select",
   "search_navigate": "to navigate",
-  "search_index_missing": "The search index has not been built yet. Run zola build and pagefind --site public first.",
+  "search_index_missing": "The search index has not been built yet. Run zola build and pagefind_extended --site public first.",
   "search_key_enter_label": "Enter key",
   "search_key_arrow_down_label": "Arrow down",
   "search_key_arrow_up_label": "Arrow up",
@@ -48,7 +48,7 @@
   "not_found_title": "Page not found",
   "not_found_link_text": "Back to home",
   "edit_link_text": "Edit this page on GitHub",
-  "last_updated_text": "Last updated",
+  "last_updated_text": "Last updated:",
   "prev_text": "Previous",
   "next_text": "Next",
   "copy_code_label": "Copy",
@@ -56,7 +56,8 @@
   "feature_link_text": "Learn more",
   "toggle_section_label": "Toggle section",
   "sidebar_nav_label": "Sidebar navigation",
-  "pager_label": "Pager"
+  "pager_label": "Pager",
+  "table_scroll_label": "Scrollable table"
 } -%}
 {%- if config.extra.i18n is defined and config.extra.i18n[lang] is defined and config.extra.i18n[lang][key] is defined %}{{ config.extra.i18n[lang][key] }}{% elif config.extra[key] is defined %}{{ config.extra[key] }}{% elif defaults[key] is defined %}{{ defaults[key] }}{%- endif -%}
 {%- endcomponent %}

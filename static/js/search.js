@@ -10,7 +10,7 @@
 
   var emptyText = modal.getAttribute('data-search-empty-text') || 'No results found.';
   var loadingText = modal.getAttribute('data-search-loading-text') || 'Searching…';
-  var indexMissingText = modal.getAttribute('data-search-index-missing-text') || 'The search index has not been built yet. Run zola build and pagefind --site public first.';
+  var indexMissingText = modal.getAttribute('data-search-index-missing-text') || 'The search index has not been built yet. Run zola build and pagefind_extended --site public first.';
   var headingTemplate = modal.getAttribute('data-search-heading') || 'Total: {{searchResult}} search results.';
   var pagefindPath = modal.getAttribute('data-search-pagefind') || '/pagefind/pagefind.js';
 
@@ -66,19 +66,24 @@
     if (window.Intl && Intl.Segmenter) segmenter = new Intl.Segmenter(pageLang, { granularity: 'word' });
   } catch (e) { /* optional */ }
 
-  /* Segment in the page's own language: Pagefind indexes each language
-     separately and CJK queries need word segmentation, while spaced
-     languages pass through unchanged. */
+  /* Segment only languages that have no word delimiters. Intl.Segmenter's
+     word granularity also splits Latin queries on punctuation
+     (getting-started → getting - started, C++ → C + +), which changes
+     Pagefind's tokens and breaks hyphenated/punctuated queries. Spaced
+     languages are passed through unchanged, as the comment always claimed. */
   function optimizeQuery(text) {
-    if (!segmenter) return text;
+    if (!segmenter || !isCjkQuery(text)) return text;
     var words = [];
     var iter = segmenter.segment(text);
     for (var item of iter) words.push(item.segment);
     return words.join(' ').replace(/\s+/g, ' ').trim() || text;
   }
 
+  // Tokens for excerpt verification must come from the raw query: the
+  // segmented form for CJK inserts separators that never appear in a page's
+  // highlighted text, and Latin queries must keep hyphenated words intact.
   function queryTokens(text) {
-    return optimizeQuery(text).toLowerCase().split(/\s+/).filter(function (token) {
+    return text.toLowerCase().split(/\s+/).filter(function (token) {
       return token.length > 0;
     });
   }
@@ -96,6 +101,16 @@
      整词相同）才保留。freebs → FreeBSD、connected → Connect 这类
      正常的前缀与词干命中不受影响；标题命中没有高亮片段，无法判断，
      照旧保留。 */
+  // Excerpts are HTML: entities like &amp; or &#39; would otherwise survive
+  // into the comparison and make a perfectly relevant hit look unrelated.
+  var entityDecoder = null;
+  function decodeEntities(text) {
+    if (text.indexOf('&') === -1) return text;
+    if (!entityDecoder) entityDecoder = document.createElement('textarea');
+    entityDecoder.innerHTML = text;
+    return entityDecoder.value;
+  }
+
   function hasRelevantMark(data, tokens) {
     var marks = [];
     function collect(html) {
@@ -103,7 +118,7 @@
       var re = /<mark>([\s\S]*?)<\/mark>/gi;
       var match;
       while ((match = re.exec(html))) {
-        var text = match[1].replace(/<[^>]*>/g, '').trim().toLowerCase();
+        var text = decodeEntities(match[1].replace(/<[^>]*>/g, '')).trim().toLowerCase();
         if (text) marks.push(text);
       }
     }
@@ -301,11 +316,16 @@
     if (pagefind) return Promise.resolve(pagefind);
     if (pagefindLoading) return pagefindLoading;
     pagefindLoading = import(pagefindPath).then(function (module) {
-      pagefind = module;
-      if (typeof module.init === 'function') {
-        return module.init().then(function () { return module; });
-      }
-      return module;
+      var ready = typeof module.init === 'function'
+        ? module.init().then(function () { return module; })
+        : Promise.resolve(module);
+      // Only cache the module once init() succeeded: assigning it before init
+      // left a broken module in `pagefind` after a transient wasm/index
+      // failure, so every later call returned the uninitialised object.
+      return ready.then(function (initialized) {
+        pagefind = initialized;
+        return initialized;
+      });
     }).catch(function (error) {
       pagefindLoading = null;
       throw error;
@@ -329,6 +349,8 @@
     // 屏幕阅读器与 axe 都报“缺少必需子元素”。只在 render() 注入结果后
     // 才把列表暴露成 listbox。
     if (list) list.removeAttribute('role');
+    input.setAttribute('aria-expanded', 'false');
+    input.removeAttribute('aria-activedescendant');
   }
 
   function render() {
@@ -344,12 +366,13 @@
     groupBox.hidden = false;
     footer.hidden = false;
     if (list) list.setAttribute('role', 'listbox');
+    input.setAttribute('aria-expanded', 'true');
     headingBox.textContent = headingTemplate.replace('{{searchResult}}', String(results.length));
     var html = '';
     results.forEach(function (item, index) {
       var title = escapeHtml(item.meta.title || '');
       var description = sanitizeExcerpt(item.meta.description || '');
-      html += '<div command-item role="option" aria-selected="' + (index === active) + '" aria-disabled="false" command-item-key="' + index + '" data-value="' + escapeHtml(item.route) + '" data-index="' + index + '">';
+      html += '<div command-item role="option" id="vp-search-option-' + index + '" aria-selected="' + (index === active) + '" aria-disabled="false" command-item-key="' + index + '" data-value="' + escapeHtml(item.route) + '" data-index="' + index + '">';
       html += '<div class="link"><div class="title"><span class="headings"><i class="prefix"># </i>' + title + '</span></div>';
       if (description) html += '<div class="des">' + description + '</div>';
       html += '</div></div>';
@@ -374,7 +397,11 @@
       el.setAttribute('aria-selected', String(i === index));
     });
     var current = itemsBox.querySelector('[command-item][aria-selected="true"]');
-    if (!current || !list) return;
+    if (!current) return;
+    // The focus stays in the combobox input; aria-activedescendant tells
+    // assistive technology which option the arrow keys moved to.
+    if (current.id) input.setAttribute('aria-activedescendant', current.id);
+    if (!list) return;
     if (scroll === false) return;
     // Only scroll when the item is actually outside the scroll container.
     // An unconditional scrollIntoView also scrolls the "N results" heading
@@ -441,33 +468,59 @@
   function applyDetail() {
     dialog.classList.toggle('detail-list', detail);
     detailBtn.classList.toggle('active', detail);
+    detailBtn.setAttribute('aria-pressed', String(detail));
   }
 
   var lastFocus = null;
   var previousOverflow = null;
+  var holdsScrollLock = false;
+
+  function lockScroll() {
+    if (window.__zolaScrollLock) {
+      window.__zolaScrollLock.lock();
+    } else {
+      if (previousOverflow === null) previousOverflow = document.body.style.overflow;
+      document.body.style.overflow = 'hidden';
+    }
+    holdsScrollLock = true;
+  }
+
+  function unlockScroll() {
+    if (!holdsScrollLock) return;
+    holdsScrollLock = false;
+    if (window.__zolaScrollLock) {
+      window.__zolaScrollLock.unlock();
+    } else {
+      document.body.style.overflow = previousOverflow || '';
+      previousOverflow = null;
+    }
+  }
 
   function open() {
+    if (!modal.hidden) return;
     lastFocus = document.activeElement;
     modal.hidden = false;
     // aria-modal 承诺背景不可操作；inert 一并移除 Tab 顺序与屏幕阅读器
     // 对正文的访问，关闭后恢复。
     if (layout) layout.inert = true;
-    if (previousOverflow === null) previousOverflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
+    lockScroll();
     applyDetail();
     input.focus();
     if (!input.value) setEmpty(emptyText);
     loadPagefind().catch(function () {
+      if (modal.hidden) return;
       setEmpty(indexMissingText);
     });
   }
 
   function close() {
+    if (modal.hidden) return;
     modal.hidden = true;
     if (layout) layout.inert = false;
-    document.body.style.overflow = previousOverflow || '';
-    previousOverflow = null;
+    unlockScroll();
     input.blur();
+    input.setAttribute('aria-expanded', 'false');
+    input.removeAttribute('aria-activedescendant');
     if (lastFocus && typeof lastFocus.focus === 'function') lastFocus.focus();
   }
 
@@ -498,8 +551,15 @@
     observer.observe(sizer);
   }
 
+  function prefetchPagefind() {
+    // Loading the module (not the index) on hover/focus trims the first open.
+    loadPagefind().catch(function () {});
+  }
+
   Array.prototype.forEach.call(document.querySelectorAll('[data-search-open]'), function (btn) {
     btn.addEventListener('click', open);
+    btn.addEventListener('pointerenter', prefetchPagefind, { once: true });
+    btn.addEventListener('focus', prefetchPagefind, { once: true });
     btn.addEventListener('keydown', function (event) {
       if (event.key === 'Enter' || event.key === ' ') {
         event.preventDefault();
@@ -588,9 +648,15 @@
     applyDetail();
   });
 
-  itemsBox.addEventListener('click', function () { close(); });
+  // Each result item's own click handler closes the dialog; the old
+  // container-level listener called close() a second time on every click.
+  // close() is also guarded, so stray callers are harmless.
 
   document.addEventListener('keydown', function (event) {
+    // IME candidates use Enter/Arrow/Escape while composition is active;
+    // handling them as search-result navigation would confirm/cancel the
+    // candidate and jump to a result at the same time.
+    if (event.isComposing || event.keyCode === 229) return;
     var key = event.key;
     if ((event.ctrlKey || event.metaKey) && (key === 'k' || key === 'K')) {
       event.preventDefault();

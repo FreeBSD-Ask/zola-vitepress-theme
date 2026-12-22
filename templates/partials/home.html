@@ -16,7 +16,7 @@
 {% set doc_toc = [] %}
 {% set doc_translations = section.translations %}
 {% include "partials/nav.html" %}
-<div class="VPContent is-home" id="VPContent">
+<div class="VPContent is-home" id="VPContent" tabindex="-1">
   <main class="VPHome">
     <section class="VPHero{% if hero_image %} has-image{% endif %}">
       <div class="container">
@@ -34,9 +34,11 @@
             {% set action_theme = action | get(key="theme", default="") %}
             {% set action_target = action | get(key="target", default="") %}
             {% set action_rel = action | get(key="rel", default="") %}
+            {% set action_probe = action_link | regex_replace(pattern="[\\s\\x00-\\x1f]+", rep="") %}
+            {% set action_external = action_probe is matching(pat=`^[A-Za-z][A-Za-z0-9+.-]*:`) or action_probe is starting_with(pat="//") %}
             {% set action_href %}{{<nav.href link={action_link} />}}{% endset %}
             {% if action_href %}
-            <div class="action"><a class="VPButton medium{% if action_theme %} {{ action_theme }}{% endif %}" href="{{ action_href }}"{% if action_target %} target="{{ action_target }}"{% elif action_link is matching(pat=`^[A-Za-z][A-Za-z0-9+.-]*:`) or action_link is starting_with(pat="//") %} target="_blank"{% endif %}{% if action_rel %} rel="{{ action_rel }}"{% elif action_link is matching(pat=`^[A-Za-z][A-Za-z0-9+.-]*:`) or action_link is starting_with(pat="//") %} rel="noopener noreferrer"{% endif %}>{{ action_text }}</a></div>
+            <div class="action"><a class="VPButton medium{% if action_theme %} {{ action_theme }}{% endif %}" href="{{ action_href }}"{% if action_target %} target="{{ action_target }}"{% elif action_external %} target="_blank"{% endif %}{% if action_rel %} rel="{{ action_rel }}"{% elif action_external %} rel="noopener noreferrer"{% endif %}>{{ action_text }}</a></div>
             {% endif %}
             {% endfor %}
           </div>
@@ -70,8 +72,12 @@
               <h2 class="title">{{ feature_title }}</h2>
               {% if feature_details %}<p class="details">{{ feature_details }}</p>{% endif %}
               {% if feature_link %}
+              {% set feature_target = feature | get(key="target", default="") %}
+              {% set feature_rel = feature | get(key="rel", default="") %}
+              {% set feature_probe = feature_link | regex_replace(pattern="[\\s\\x00-\\x1f]+", rep="") %}
+              {% set feature_external = feature_probe is matching(pat=`^[A-Za-z][A-Za-z0-9+.-]*:`) or feature_probe is starting_with(pat="//") %}
               {% set feature_href %}{{<nav.href link={feature_link} />}}{% endset %}
-              {% if feature_href %}<a class="link-text" href="{{ feature_href }}"{% if feature | get(key="target", default="") %} target="{{ feature | get(key="target", default="") }}"{% endif %}{% if feature | get(key="rel", default="") %} rel="{{ feature | get(key="rel", default="") }}"{% endif %}><span class="link-text-value">{{ feature_link_text }}</span><span class="vpi-arrow-right link-text-icon" aria-hidden="true"></span></a>{% endif %}
+              {% if feature_href %}<a class="link-text" href="{{ feature_href }}"{% if feature_target %} target="{{ feature_target }}"{% elif feature_external %} target="_blank"{% endif %}{% if feature_rel %} rel="{{ feature_rel }}"{% elif feature_external %} rel="noopener noreferrer"{% endif %}><span class="link-text-value">{{ feature_link_text }}</span><span class="vpi-arrow-right link-text-icon" aria-hidden="true"></span></a>{% endif %}
               {% endif %}
             </article>
           </li>

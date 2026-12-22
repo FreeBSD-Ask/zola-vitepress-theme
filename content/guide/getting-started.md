@@ -55,11 +55,11 @@ zola serve
 
 ```sh
 zola build
-pagefind --site public
+pagefind_extended --site public
 ```
 
 > **注意**
 >
-> Pagefind 是独立的索引工具，从 [Pagefind 发布页](https://github.com/Pagefind/pagefind/releases) 下载对应平台的压缩包，解压后把 `pagefind` 放进 `PATH` 即可，不需要 Node.js 或 bun。未开启搜索的站点可以跳过这一步。
+> Pagefind 是独立的索引工具，从 [Pagefind 发布页](https://github.com/Pagefind/pagefind/releases) 下载对应平台的压缩包，解压后把 `pagefind_extended`（或它的兼容别名 `pagefind`）放进 `PATH` 即可，不需要 Node.js 或 bun。中文、日文、泰文必须使用扩展版：标准版不切分没有空格的文本，整段汉字会被当成一个词。未开启搜索的站点可以跳过这一步。
 >
-> 站点若由转换器生成，会自带 `build.sh`，运行 `sh build.sh` 会依次执行 `zola build`、发布 `/feed.rss` 并运行 `pagefind`（见[从 GitBook 迁移](@/guide/gitbook.md)）。
+> 站点若由转换器生成，会自带 `build.sh`，运行 `sh build.sh` 会依次执行 `zola build`、发布 `/feed.rss` 并优先运行 `pagefind_extended`（见[从 GitBook 迁移](@/guide/gitbook.md)）。

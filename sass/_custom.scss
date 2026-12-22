@@ -102,9 +102,14 @@ b {
 // 取最接近它的达标粉 #dc0062：白底/白字 4.98:1，浅粉底 #fff1f4 4.54:1。
 // 色相与参考站一致，明度只压到刚好达标的一档。
 :root {
+  // 浅色下 2/3 必须仍是粉色系：hover/按下与按钮底色都要求白底/白字
+  // ≥ 4.5:1（旧值沿用夜间绿色，浅色悬停会变绿且 #3dd68c 只有 1.88:1）。
+  // 三档明度递减，hover 更深而不是更浅，白底白字均达标。
   --vp-c-brand-1: #dc0062;
-  --vp-c-brand-2: #3dd68c;
-  --vp-c-brand-3: #30a46c;
+  --vp-c-brand-2: #b8004f;
+  --vp-c-brand-3: #a30045;
+  // 5% 粉色底：品牌色 #dc0062 在其上约 4.56:1（tip 徽章文字达标）。
+  --vp-c-brand-soft: rgb(220 0 98 / 0.05);
 }
 
 // 夜间配色
@@ -112,6 +117,7 @@ b {
   --vp-c-brand-1: #3dd68c;
   --vp-c-brand-2: #30a46c;
   --vp-c-brand-3: #298459;
+  --vp-c-brand-soft: rgb(61 214 140 / 0.14);
   --book-outline-active-bg: rgba(61, 214, 140, 0.16);
   --book-outline-active-fg: #3dd68c;
 
@@ -414,6 +420,19 @@ html:not(.dark) .blog-search > .nav-search-btn-wait:hover {
 .algolia [command-item]:hover {
   background: var(--vp-c-brand-1);
   color: var(--vp-c-bg);
+}
+
+// 搜索占位符与页脚文字：vendor 的 gray9/gray11 在浅色下分别约 3.2:1 与
+// 4.3:1、夜间占位符约 3.7:1，均低于 AA 正文要求。改用主题二级文字色
+// （浅色 #6b6256、夜间 #98989f），不改 vendor 文件。
+.algolia [command-input]::placeholder {
+  color: var(--vp-c-text-2);
+  opacity: 1;
+}
+
+.algolia [command-dialog-footer],
+.dark .algolia [command-dialog-footer] {
+  color: var(--vp-c-text-2);
 }
 
 .algolia [command-item][aria-selected="true"] svg,
@@ -728,10 +747,8 @@ html:not(.dark) .blog-search > .nav-search-btn-wait:hover {
 // 顶栏已按参考站通栏布局，不再为右侧目录预留外边距。
 
 // 数学公式
-mjx-assistive-mml {
-  display: none !important;
-}
-
+// 不隐藏 mjx-assistive-mml：MathJax 默认已将其对视觉隐藏但留给辅助技术；
+// 隐藏后公式只剩 aria-label 一条可访问路径，脚本竞态时会被读成无名图片。
 mjx-container[jax="SVG"] {
   display: block;
   text-align: center;
@@ -760,7 +777,8 @@ mjx-container[jax="SVG"] {
 
   p {
     margin: 1.25rem 0 0;
-    text-indent: 0;
+    // 首行缩进由 `.content p { text-indent: 2em }` 负责（与 book.bsdcn.org
+    // 一致）；这里曾写 text-indent: 0，同特异性且更靠后，把缩进整个抵消了。
   }
 
   // 仅当正文以段落开头（没有标题）时才压掉段前距；紧跟 H1 的首段必须
@@ -992,7 +1010,9 @@ button,
 
 @media (max-width: 47.999rem) {
   .VPLocalNav > .container > .menu,
-  .VPLocalNavOutlineDropdown > button {
+  .VPLocalNavOutlineDropdown > button,
+  .VPLocalNavOutlineDropdown .top-link,
+  .VPLocalNavOutlineDropdown .close {
     min-height: 2.75rem;
   }
 
@@ -1000,9 +1020,48 @@ button,
     min-height: 2.75rem;
   }
 
-  .VPDocAsideOutline .outline-link {
+  // 可点区域落在 <a> 上，父级 .item 的 min-height 不会拉高链接命中区。
+  .VPSidebarItem > .item > a {
     display: flex;
     align-items: center;
+    min-height: 2.75rem;
+  }
+
+  .VPSidebarItem > .item > .caret {
+    width: 2.75rem;
+    height: 2.75rem;
+  }
+
+  .VPSocialLink {
+    width: 2.75rem;
+    height: 2.75rem;
+  }
+
+  .VPNavBarSections .section-link,
+  .VPNavBarSections .section-toggle {
+    min-height: 2.75rem;
+  }
+
+  // 手机上的“此页目录”是 VPLocalNavOutlineDropdown 里的链接；旧选择器
+  // .VPDocAsideOutline 在 <80rem 时整列 display:none，一直没生效。
+  .VPLocalNavOutlineDropdown .outline-link {
+    display: flex;
+    align-items: center;
+    min-height: 2.75rem;
+  }
+
+  .VPHome .VPButton.medium {
+    min-height: 2.75rem;
+  }
+
+  #VPSearchModal .search-actions button,
+  #VPSearchModal .back-button {
+    min-width: 2.75rem;
+    min-height: 2.75rem;
+  }
+
+  .blog-search > .nav-search-btn-wait {
+    min-width: 2.75rem;
     min-height: 2.75rem;
   }
 }

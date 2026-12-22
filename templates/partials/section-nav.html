@@ -21,9 +21,11 @@
       {% endif %}
       {% if section.link is defined and section.link %}
       {% set section_href %}{{<nav.href link={section.link} />}}{% endset %}
+      {% set section_probe = section.link | default(value="") | regex_replace(pattern="[\\s\\x00-\\x1f]+", rep="") %}
+      {% set section_external = section_probe is matching(pat=`^[A-Za-z][A-Za-z0-9+.-]*:`) or section_probe is starting_with(pat="//") %}
       {% if section_href | trim %}
       <li class="section-item">
-        <a class="section-link{% if section_active %} active{% endif %}" href="{{ section_href | trim }}"{% if section_active %} aria-current="page"{% endif %}><bdi>{{ section.title }}</bdi></a>
+        <a class="section-link{% if section_active %} active{% endif %}" href="{{ section_href | trim }}"{% if section_active %} aria-current="page"{% endif %}{% if section_external %} target="_blank" rel="noopener noreferrer"{% endif %}><bdi>{{ section.title }}</bdi></a>
       </li>
       {% endif %}
       {% else %}
