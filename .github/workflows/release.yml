@@ -59,7 +59,9 @@ jobs:
             ext: ""
             archive: tar.gz
           - name: macOS aarch64
-            os: macos-15
+            # Cross-compile on the Intel runner: the arm64 hosted runner
+            # occasionally stays queued until GitHub cancels the job.
+            os: macos-15-intel
             target: aarch64-apple-darwin
             ext: ""
             archive: tar.gz
@@ -82,6 +84,9 @@ jobs:
         run: cargo test --workspace --locked
       - name: Build
         working-directory: tools
+        env:
+          # Used when an Intel macOS runner cross-compiles the arm64 target.
+          CC_aarch64_apple_darwin: clang
         run: cargo build --release --locked -p gitbook2zola --bin ${{ env.BIN }} --target ${{ matrix.target }}
       - name: Package
         shell: bash
