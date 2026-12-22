@@ -99,10 +99,18 @@ jobs:
         run: cargo run --release -p zola-sep-audit -- ../public --config=../zola.toml
       - name: Audit the built output (strict rules)
         run: cargo run --release -p zola-sep-audit -- ../public --config=../zola.toml --strict
+      - name: Build a local-origin copy for browser acceptance
+        working-directory: .
+        run: |
+          # The production build embeds base_url, so its assets are absolute.
+          # Serve a second build on a fixed local origin to exercise the built
+          # CSS/JS instead of whatever happens to be deployed.
+          zola build --base-url http://127.0.0.1:1130/ --output-dir .cache/e2e-site
+          cp -r public/pagefind .cache/e2e-site/pagefind
       - name: Browser acceptance (console + failed requests)
         run: |
           cargo build --release -p zola-sep-e2e
-          cargo run --release -p zola-sep-e2e -- --site ../public --sample 9 --settle-ms 800
+          cargo run --release -p zola-sep-e2e -- --site ../.cache/e2e-site --port 1130 --settle-ms 800
       - name: Check internal links
         working-directory: .
         run: zola check --skip-external-links

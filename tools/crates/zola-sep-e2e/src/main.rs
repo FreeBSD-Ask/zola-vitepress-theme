@@ -24,6 +24,8 @@ use std::time::{Duration, Instant};
 use clap::Parser;
 use serde_json::{json, Value};
 
+mod profile;
+
 /// 命令行参数。
 #[derive(Parser, Debug)]
 #[command(about = "浏览器验收门：控制台零告警/零错误 + 无失败请求")]
@@ -47,12 +49,39 @@ struct Args {
     /// Chrome 可执行文件路径；缺省按常见位置探测。
     #[arg(long)]
     chrome: Option<PathBuf>,
+    /// 覆盖浏览器 User-Agent（线上站点经 Cloudflare 等代理时用普通 Chrome UA）。
+    #[arg(long)]
+    user_agent: Option<String>,
     /// JSON 报告输出路径（可选）。
     #[arg(long)]
     out: Option<PathBuf>,
+    /// 本地模式监听的端口；0 表示随机端口。需要与构建时的 base_url 端口一致。
+    #[arg(long, default_value_t = 0)]
+    port: u16,
     /// 每页加载后的静默等待（毫秒）。
     #[arg(long, default_value_t = 1200)]
     settle_ms: u64,
+    /// 性能采样模式：把 CPU profile、Web 指标与 SVG 火焰图写入该目录。
+    #[arg(long, value_name = "DIR")]
+    profile_dir: Option<PathBuf>,
+    /// 采样模式：load（冷加载）、search（首次搜索）、scroll（滚动）或 all，可逗号分隔。
+    #[arg(long = "profile-mode", value_delimiter = ',', default_value = "load")]
+    profile_modes: Vec<String>,
+    /// 采样产物的文件名前缀；默认本地为 local、线上为 deploy。
+    #[arg(long, default_value = "")]
+    profile_label: String,
+    /// 采样页面路径（配合 --url 或 --site）；默认 /。
+    #[arg(long, default_value = "/")]
+    profile_path: String,
+    /// 把已有的 V8 .cpuprofile 转成 SVG 火焰图（不需要启动浏览器）。
+    #[arg(long, value_name = "FILE")]
+    flamegraph: Option<PathBuf>,
+    /// 火焰图输出路径（配合 --flamegraph）。
+    #[arg(long, value_name = "FILE")]
+    flamegraph_out: Option<PathBuf>,
+    /// 火焰图标题。
+    #[arg(long, default_value = "CPU profile")]
+    flamegraph_title: String,
     /// 单页超时（毫秒）。
     #[arg(long, default_value_t = 30_000)]
     timeout_ms: u64,
@@ -76,6 +105,9 @@ struct PageSpec {
 }
 
 fn run(args: &Args) -> anyhow::Result<i32> {
+    if args.profile_dir.is_some() || args.flamegraph.is_some() {
+        return profile::run(args);
+    }
     let (pages, server) = match (&args.site, args.url.as_deref()) {
         (Some(_), Some(_)) => anyhow::bail!("--site 与 --url 只能给一个"),
         (None, None) => anyhow::bail!("需要 --site 或 --url"),
@@ -84,7 +116,7 @@ fn run(args: &Args) -> anyhow::Result<i32> {
                 .canonicalize()
                 .map_err(|e| anyhow::anyhow!("站点目录 {} 不存在: {e}", site.display()))?;
             let pages = collect_pages(&site, args.pages.as_deref())?;
-            (pages, Some(Server::start(&site)?))
+            (pages, Some(Server::start(&site, args.port)?))
         }
         (None, Some(origin)) => {
             anyhow::ensure!(
@@ -111,7 +143,7 @@ fn run(args: &Args) -> anyhow::Result<i32> {
         _ => &[("desktop", 1440, 900, false), ("mobile", 390, 844, true)],
     };
 
-    let chrome = Chrome::launch(args.chrome.as_deref())?;
+    let chrome = Chrome::launch(args.chrome.as_deref(), args.user_agent.as_deref())?;
     let mut cdp = Cdp::connect(&chrome.ws_url())?;
 
     let mut report: Vec<Value> = Vec::new();
@@ -258,8 +290,8 @@ struct Server {
 }
 
 impl Server {
-    fn start(site: &Path) -> anyhow::Result<Self> {
-        let listener = TcpListener::bind("127.0.0.1:0")?;
+    fn start(site: &Path, port: u16) -> anyhow::Result<Self> {
+        let listener = TcpListener::bind(("127.0.0.1", port))?;
         let port = listener.local_addr()?.port();
         let site = site.to_path_buf();
         std::thread::spawn(move || {
@@ -421,7 +453,7 @@ impl Drop for Chrome {
 }
 
 impl Chrome {
-    fn launch(explicit: Option<&Path>) -> anyhow::Result<Self> {
+    fn launch(explicit: Option<&Path>, user_agent: Option<&str>) -> anyhow::Result<Self> {
         let program = explicit
             .map(PathBuf::from)
             .or_else(|| std::env::var("CHROME_PATH").ok().map(PathBuf::from))
@@ -443,6 +475,10 @@ impl Chrome {
             .arg("--disable-extensions")
             .arg("--disable-background-networking")
             .arg(format!("--user-data-dir={}", user_data.display()))
+            .args(match user_agent {
+                Some(ua) => vec![format!("--user-agent={ua}")],
+                None => Vec::new(),
+            })
             .args(if std::env::var("CI").as_deref() == Ok("true") {
                 vec!["--no-sandbox"]
             } else {
@@ -734,6 +770,7 @@ fn audit_page(
         "Runtime.enable",
         "Log.enable",
         "Network.enable",
+        "Audits.enable",
     ] {
         let id = cdp.send(Some(&session), method, json!({}))?;
         cdp.wait_for(id, deadline)?;
@@ -796,13 +833,11 @@ fn audit_page(
         match method.as_str() {
             "Runtime.consoleAPICalled" => {
                 let level = params.get("type").and_then(Value::as_str).unwrap_or("");
-                if level == "error" || level == "warning" {
-                    violations.push(json!({
-                        "kind": "console",
-                        "level": level,
-                        "text": console_text(&params),
-                    }));
-                }
+                violations.push(json!({
+                    "kind": "console",
+                    "level": level,
+                    "text": console_text(&params),
+                }));
             }
             "Runtime.exceptionThrown" => {
                 let text = params
@@ -821,13 +856,20 @@ fn audit_page(
                     .pointer("/entry/level")
                     .and_then(Value::as_str)
                     .unwrap_or("");
+                let source = params
+                    .pointer("/entry/source")
+                    .and_then(Value::as_str)
+                    .unwrap_or("");
                 let text = params
                     .pointer("/entry/text")
                     .and_then(Value::as_str)
                     .unwrap_or("");
-                if level == "error" || level == "warning" {
-                    violations.push(json!({ "kind": "log", "level": level, "text": text }));
-                }
+                violations.push(json!({
+                    "kind": "log",
+                    "level": level,
+                    "source": source,
+                    "text": text,
+                }));
             }
             "Network.responseReceived" => {
                 let status = params
@@ -845,6 +887,23 @@ fn audit_page(
                         "text": format!("HTTP {status} {request_url}"),
                     }));
                 }
+            }
+            "Audits.issueAdded" => {
+                let code = params
+                    .pointer("/issue/code")
+                    .and_then(Value::as_str)
+                    .unwrap_or("");
+                let title = params
+                    .pointer("/issue/details/title")
+                    .or_else(|| params.pointer("/issue/details/deprecationIssue/detail"))
+                    .and_then(Value::as_str)
+                    .unwrap_or("");
+                violations.push(json!({
+                    "kind": "issue",
+                    "level": "warning",
+                    "code": code,
+                    "text": title,
+                }));
             }
             "Network.loadingFailed" => {
                 let text = params

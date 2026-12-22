@@ -24,3 +24,7 @@ Thumbs.db
 .vscode/
 .idea/
 /.local
+
+# 本地验收与性能采样产物
+.e2e-site/
+tmp/

@@ -85,7 +85,11 @@ enum Command {
     /// 校验界面文案键集在各副本间一致。
     CheckUiStrings,
     /// 构建演示站点：zola build → feed.rss → pagefind。
-    Build,
+    Build {
+        /// 覆盖站点 base_url（等价于 zola build --base-url）；CI 用 Pages 报告的地址。
+        #[arg(long, value_name = "URL")]
+        base_url: Option<String>,
+    },
     /// 防止 Node/Bun/Python 回潮的仓库门。
     Guard {
         /// 跑全部五项检查；任一失败退出 1。
@@ -150,7 +154,7 @@ fn dispatch(cli: Cli) -> Result<i32> {
         Command::BuildIcons { check } => icons::run(&repo, check),
         Command::BuildFonts { check } => fonts::run(&repo, check),
         Command::CheckUiStrings => ui_strings::run(&repo),
-        Command::Build => build_site::run(&repo),
+        Command::Build { base_url } => build_site::run(&repo, base_url.as_deref()),
         Command::Guard {
             check,
             self_test,

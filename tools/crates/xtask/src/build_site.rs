@@ -25,26 +25,40 @@ const PAGEFIND_HINT: &str = "pagefind 不在 PATH 中 — 安装 pagefind 1.6+\
 （`cargo install pagefind` 或下载官方 release 二进制）并加入 PATH";
 
 /// 执行任务，返回进程退出码（子进程失败时透传其退出码）。
-pub fn run(repo: &Repo) -> Result<i32> {
+///
+/// `base_url` 非空时作为 `zola build --base-url <url>` 传入，供部署流水线
+/// 使用托管平台报告的实际地址（例如 GitHub Pages 的自定义域名或子路径）。
+pub fn run(repo: &Repo, base_url: Option<&str>) -> Result<i32> {
     let root = repo.root().to_path_buf();
-    run_with(repo, find_program, move |program: &Path, args: &[&str]| {
-        let status = Command::new(program)
-            .args(args)
-            .current_dir(&root)
-            .status()
-            .with_context(|| format!("无法运行 {}", program.display()))?;
-        Ok(status.code().unwrap_or(1))
-    })
+    run_with(
+        repo,
+        base_url,
+        find_program,
+        move |program: &Path, args: &[&str]| {
+            let status = Command::new(program)
+                .args(args)
+                .current_dir(&root)
+                .status()
+                .with_context(|| format!("无法运行 {}", program.display()))?;
+            Ok(status.code().unwrap_or(1))
+        },
+    )
 }
 
 /// 可注入"查找器"与"执行器"的实现，便于在没有 zola/pagefind 的环境里测试分支。
 pub fn run_with(
     repo: &Repo,
+    base_url: Option<&str>,
     resolve: impl Fn(&str) -> Option<PathBuf>,
     execute: impl Fn(&Path, &[&str]) -> Result<i32>,
 ) -> Result<i32> {
     let zola = resolve("zola").ok_or_else(|| anyhow::anyhow!(ZOLA_HINT))?;
-    let code = execute(&zola, &["build"])?;
+    let mut zola_args: Vec<&str> = vec!["build"];
+    if let Some(url) = base_url {
+        zola_args.push("--base-url");
+        zola_args.push(url);
+    }
+    let code = execute(&zola, &zola_args)?;
     if code != 0 {
         // zola 已经把错误打印到 stderr；这里只透传退出码，不再重复。
         return Ok(code);
@@ -107,7 +121,7 @@ mod tests {
     fn missing_zola_is_reported_with_an_install_hint() {
         let temp = tempfile::tempdir().expect("tempdir");
         let repo = Repo::at(temp.path());
-        let err = run_with(&repo, |_| None, noop_execute).expect_err("缺少 zola 必须失败");
+        let err = run_with(&repo, None, |_| None, noop_execute).expect_err("缺少 zola 必须失败");
         assert!(err.to_string().contains("zola 不在 PATH 中"), "{err}");
         assert!(!repo.join("public/feed.rss").exists());
     }
@@ -120,6 +134,7 @@ mod tests {
         let fake_zola = PathBuf::from("zola");
         let err = run_with(
             &repo,
+            None,
             |name| match name {
                 "zola" => Some(fake_zola.clone()),
                 _ => None,
@@ -137,7 +152,8 @@ mod tests {
         fs::create_dir_all(repo.join("public")).expect("mkdir");
         fs::write(repo.join("public/feed.xml"), b"<rss/>").expect("write");
 
-        let code = run_with(&repo, |_| Some(PathBuf::from("zola")), |_, _| Ok(3)).expect("无错误");
+        let code =
+            run_with(&repo, None, |_| Some(PathBuf::from("zola")), |_, _| Ok(3)).expect("无错误");
         assert_eq!(code, 3, "子进程退出码必须透传");
         // zola 失败时不应继续复制 feed。
         assert!(!repo.join("public/feed.rss").exists());
@@ -150,7 +166,8 @@ mod tests {
         fs::create_dir_all(repo.join("public")).expect("mkdir");
         fs::write(repo.join("public/feed.xml"), b"<rss>demo</rss>").expect("write");
 
-        let code = run_with(&repo, |_| Some(PathBuf::from("zola")), noop_execute).expect("无错误");
+        let code =
+            run_with(&repo, None, |_| Some(PathBuf::from("zola")), noop_execute).expect("无错误");
         assert_eq!(code, 0);
         let copied = fs::read(repo.join("public/feed.rss")).expect("应已复制");
         assert_eq!(copied, b"<rss>demo</rss>");
@@ -165,6 +182,7 @@ mod tests {
         let calls = std::cell::RefCell::new(Vec::<String>::new());
         let code = run_with(
             &repo,
+            None,
             |name| Some(PathBuf::from(name)),
             |program, args| {
                 calls
@@ -181,6 +199,30 @@ mod tests {
                 "zola build".to_string(),
                 "pagefind --site public".to_string()
             ]
+        );
+    }
+
+    #[test]
+    fn base_url_is_forwarded_to_zola() {
+        let temp = tempfile::tempdir().expect("tempdir");
+        let repo = Repo::at(temp.path());
+        let calls = std::cell::RefCell::new(Vec::<String>::new());
+        let code = run_with(
+            &repo,
+            Some("https://docs.example.org/sub/"),
+            |name| Some(PathBuf::from(name)),
+            |program, args| {
+                calls
+                    .borrow_mut()
+                    .push(format!("{} {}", program.display(), args.join(" ")));
+                Ok(0)
+            },
+        )
+        .expect("无错误");
+        assert_eq!(code, 0);
+        assert_eq!(
+            calls.borrow().as_slice(),
+            ["zola build --base-url https://docs.example.org/sub/".to_string()]
         );
     }
 }
