@@ -499,14 +499,25 @@
   function open() {
     if (!modal.hidden) return;
     lastFocus = document.activeElement;
-    modal.hidden = false;
-    // aria-modal 承诺背景不可操作；inert 一并移除 Tab 顺序与屏幕阅读器
-    // 对正文的访问，关闭后恢复。
-    if (layout) layout.inert = true;
+    // Lock the scroll before mutating the DOM: lockBody reads innerWidth and
+    // clientWidth to detect a classic scrollbar. Reading layout after
+    // unhiding the dialog and setting `inert` on the layout container forced a
+    // full-document style recalc (~66 ms in the 2026-12-22 CPU profile).
     lockScroll();
+    modal.hidden = false;
     applyDetail();
-    input.focus();
+    // Focus before making the page inert: toggling `inert` on the layout
+    // container invalidates the whole document's style, and reading layout
+    // (focus) right after it forced a ~48 ms synchronous recalc. The inert
+    // attribute is applied on the next frame; the modal's own keydown trap
+    // already keeps Tab inside the dialog in the meantime.
+    input.focus({ preventScroll: true });
     if (!input.value) setEmpty(emptyText);
+    if (layout) {
+      requestAnimationFrame(function () {
+        if (!modal.hidden) layout.inert = true;
+      });
+    }
     loadPagefind().catch(function () {
       if (modal.hidden) return;
       setEmpty(indexMissingText);

@@ -947,12 +947,20 @@
     }
 
     window.addEventListener('resize', scheduleNavOverflow);
-    var navObserver = new ResizeObserver(scheduleNavOverflow);
-    navObserver.observe(navContent);
-    navItems.forEach(function (el) { navObserver.observe(el); });
-    COLLAPSIBLE_CLUSTERS.concat(PINNED_CLUSTERS).forEach(function (unit) {
-      if (clusterEls[unit]) navObserver.observe(clusterEls[unit]);
-    });
+    // Observe only the container width. Observing the items and clusters made
+    // applyNavFit's own class/hidden changes feed back into another measurement
+    // (a full style+layout pass each time); item widths only change with the
+    // container, fonts or a breakpoint, all handled here.
+    if (typeof ResizeObserver === 'function') {
+      var navObserverFirst = true;
+      var navObserver = new ResizeObserver(function () {
+        // The initial callback fires right after observe(); the synchronous
+        // measurement below already covers that layout.
+        if (navObserverFirst) { navObserverFirst = false; return; }
+        scheduleNavOverflow();
+      });
+      navObserver.observe(navContent);
+    }
     mq(BREAKPOINT_MD).addEventListener('change', scheduleNavOverflow);
     if (document.fonts && document.fonts.ready) {
       document.fonts.ready.then(scheduleNavOverflow).catch(function () {});

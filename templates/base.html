@@ -103,7 +103,7 @@
   <link rel="stylesheet" href="{{ get_url(path='css/fonts.css', cachebust=true) }}" {% if integrity_enabled %}integrity="sha384-{{ get_hash(path='css/fonts.css', sha_type=384, base64=true) }}" crossorigin="anonymous"{% endif %}>
   <link rel="stylesheet" href="{{ get_url(path='main.css', cachebust=true) }}" {% if integrity_enabled %}integrity="sha384-{{ get_hash(path='main.css', sha_type=384, base64=true) }}" crossorigin="anonymous"{% endif %}>
   {% if config.extra.custom_css %}<link rel="stylesheet" href="{{ get_url(path=config.extra.custom_css, cachebust=true) }}" {% if integrity_enabled %}integrity="sha384-{{ get_hash(path=config.extra.custom_css, sha_type=384, base64=true) }}" crossorigin="anonymous"{% endif %}>{% endif %}
-  <script id="check-dark-mode">
+  <script id="check-dark-mode" data-cfasync="false">
     (function () {
       var stored = null;
       try { stored = localStorage.getItem('zola-theme-appearance'); } catch (e) {}
@@ -117,7 +117,7 @@
       document.documentElement.style.colorScheme = dark ? 'dark' : 'light';
     })();
   </script>
-  <script id="check-mac-os">document.documentElement.classList.toggle('mac', /Mac|iPhone|iPod|iPad/i.test(navigator.platform));</script>
+  <script id="check-mac-os" data-cfasync="false">document.documentElement.classList.toggle('mac', /Mac|iPhone|iPod|iPad/i.test(navigator.platform));</script>
   {% block head %}{% endblock %}
 </head>
 <body>
