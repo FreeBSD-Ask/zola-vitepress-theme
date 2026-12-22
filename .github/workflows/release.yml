@@ -214,11 +214,15 @@ jobs:
           VERSION_INPUT: ${{ github.event.inputs.version }}
         run: |
           set -eu
+          # The checkout sets persist-credentials: false, so `origin` has no
+          # credentials. Push tags through an authenticated URL built from the
+          # job token; never rely on the ambient git credential helper.
+          remote="https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
           if [ -n "$VERSION_INPUT" ]; then
             TAG="v${RELEASE_VERSION#v}"
             if ! git rev-parse "$TAG" >/dev/null 2>&1; then
               git tag "$TAG"
-              git push origin "$TAG"
+              git push "$remote" "$TAG"
             fi
           else
             TAG="$GITHUB_REF_NAME"
@@ -228,7 +232,7 @@ jobs:
           # moving major tag on the newest release commit.
           MAJOR="v${VERSION%%.*}"
           git tag -f "$MAJOR" "$TAG^{commit}"
-          git push -f origin "$MAJOR"
+          git push -f "$remote" "$MAJOR"
           gh release view "$TAG" >/dev/null 2>&1 \
             || gh release create "$TAG" --title "$TAG" --generate-notes
           gh release upload "$TAG" assets/* --clobber
