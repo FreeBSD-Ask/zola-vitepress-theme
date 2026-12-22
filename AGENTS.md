@@ -8,7 +8,7 @@
 
 - **运行时**：Zola 0.23.6（模板引擎为 Tera 2.4.0）、Sass、原生 ES2020（无打包步骤）、Pagefind 1.x。
 - **脚本运行时**：Rust（`tools/` workspace）。仓库不再有 Node.js、Bun 或 Python 脚本：资源生成、fixture 验收、产物审计、GitBook 导入与多书聚合全部是 Rust 二进制。`cargo xtask guard --check` 会拦住任何 Node/Bun/Python 回潮。主题使用者与转换器生成的站点同样零运行时依赖：生成物自带 POSIX `build.sh`，只调用 `zola` 与独立 `pagefind_extended` 二进制（中文、日文、泰文分词只在扩展版提供，标准版 `pagefind` 不切分无空格文本）。
-- **演示站**：<https://docs.bsdcn.org/zola-vitepress-theme/>，由 `.github/workflows/pages.yml` 检出 `FreeBSD-Ask/FreeBSD-Ask` 书稿、用转换器生成站点后发布。
+- **演示与文档站**：<https://docs.bsdcn.org/zola-vitepress-theme/>，是纯粹的主题能力演示与部署文档站；`.github/workflows/pages.yml` 直接构建仓库根目录的 `content/`、`zola.toml`、`sass/` 与 `static/`（不再检出任何书稿），经 `xtask build --base-url`、`zola-sep-audit` 与 `zola-sep-e2e` 后发布。
 - **许可**：BSD-2-Clause。第三方资源与许可记录在 `THIRD-PARTY-NOTICES.md` 与 `licenses/`。
 
 ## 目录结构
@@ -27,7 +27,7 @@
 | `tools/crates/zola-sep-qa` | 主题 fixture 验收 |
 | `tools/crates/zola-sep-audit` | 构建产物审计 |
 | `tools/crates/zola-sep-e2e` | 浏览器验收门（自建 CDP，替代 Playwright） |
-| `content/`、`zola.toml` | 演示站点（主题仓库本身即可构建） |
+| `content/`、`zola.toml`、`toc.json` | 能力演示与部署文档站（主题仓库本身即可构建；含英文译文页面） |
 | `presets/` | 站点预设，例如 `presets/freebsd.json` |
 | `schema/` | TOC v1 与站点配置 v1 的 JSON Schema；导入器与主题的数据契约 |
 | `docs/contracts/` | GitBook 导入契约与无 Node/Bun 工具链契约；实现与测试的验收依据 |

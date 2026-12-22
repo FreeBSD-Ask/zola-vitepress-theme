@@ -1,18 +1,13 @@
 name: Pages
 
+# Builds this repository's own documentation and capability showcase (the
+# root content/, zola.toml, sass/ and static/) and deploys it to GitHub Pages.
+# It does not check out any book: the demo site is the theme repository itself.
+
 on:
   push:
     branches: [main]
   workflow_dispatch:
-    inputs:
-      book_ref:
-        description: "FreeBSD-Ask/FreeBSD-Ask ref (branch, tag or commit SHA)"
-        required: false
-        default: main
-      site_assets_ref:
-        description: "FreeBSD-Ask/FreeBSD-Ask.github.io ref"
-        required: false
-        default: main
 
 permissions:
   contents: read
@@ -23,45 +18,23 @@ concurrency:
 
 jobs:
   build:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     permissions:
       contents: read
+      # configure-pages reads the repository's Pages site with this token.
+      pages: read
     steps:
-      - name: 统一新仓库默认分支名
-        # actions/checkout 内部会执行裸 git init，未配置时 Git 会打印
-        # “Using 'master' as the name for the initial branch” 提示。
-        run: git config --global init.defaultBranch main
-
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-
-      - name: Checkout FreeBSD-Ask book
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          repository: FreeBSD-Ask/FreeBSD-Ask
-          path: book
-          ref: ${{ github.event.inputs.book_ref || 'main' }}
-          fetch-depth: 0
-          persist-credentials: false
-
-      - name: Checkout site assets
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          repository: FreeBSD-Ask/FreeBSD-Ask.github.io
-          path: site-assets
-          ref: ${{ github.event.inputs.site_assets_ref || 'main' }}
-          sparse-checkout: static
-          persist-credentials: false
-
-      - name: Install Zola
-        uses: taiki-e/install-action@501bf3595e5fdb7b77ce4ef5d2296dfecfe6602c # v2.91.3
-        with:
-          tool: zola@0.23.6
 
       - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
         with:
           toolchain: 1.100.1
+
+      - uses: taiki-e/install-action@501bf3595e5fdb7b77ce4ef5d2296dfecfe6602c # v2.91.3
+        with:
+          tool: zola@0.23.6
 
       - name: Install Pagefind
         run: bash scripts/install-pagefind.sh
@@ -77,61 +50,47 @@ jobs:
         env:
           BASE_URL: ${{ steps.pages.outputs.base_url }}
         run: |
-          # GitHub Pages 把自定义域名报告为 http://，站点实际由 https 提供。
+          # GitHub Pages reports custom domains as http://; the site is served
+          # over https and the theme expects no trailing slash.
           URL="$BASE_URL"
           echo "url=${URL/http:\/\//https:\/\/}" >> "$GITHUB_OUTPUT"
 
-      - name: Convert the book
-        env:
-          BASE_URL: ${{ steps.base.outputs.url }}
-        working-directory: tools
-        run: |
-          # The importer is a Rust binary; no Node, Bun or Python in this
-          # pipeline. Site icons come from the aggregator repository through
-          # `--site-assets` instead of being copied into the book checkout.
-          cargo run --release -p gitbook2zola -- build \
-            --source "$GITHUB_WORKSPACE/book" \
-            --output "$GITHUB_WORKSPACE/demo" \
-            --base-url "$BASE_URL" \
-            --preset "$GITHUB_WORKSPACE/presets/freebsd.json" \
-            --theme-path "$GITHUB_WORKSPACE" \
-            --site-assets "$GITHUB_WORKSPACE/site-assets/static"
-
-      - name: Verify the preset reached the site config
-        working-directory: demo
-        run: |
-          # A regression once left --preset applying only the fallback title:
-          # the Chinese book shipped with <html lang="en"> and English UI text.
-          grep -q '^default_language = "zh-CN"' zola.toml
-          grep -q '^\[\[extra.nav\]\]' zola.toml
-          grep -q '^site_title = ' zola.toml
-
       - name: Check internal links
-        working-directory: demo
         run: zola check --skip-external-links
 
-      - name: Build the demo site
-        working-directory: demo
+      - name: Build the site and the search index
+        env:
+          BASE_URL: ${{ steps.base.outputs.url }}
         run: |
-          # The converted site drives Zola and Pagefind directly; the Pagefind
-          # binary was installed by scripts/install-pagefind.sh.
-          export PATH="$GITHUB_WORKSPACE/.local/bin:$PATH"
-          sh build.sh
+          export PATH="$PWD/.local/bin:$PATH"
+          cargo run --release --manifest-path tools/Cargo.toml -p xtask -- \
+            build --base-url "$BASE_URL"
 
-      - name: Audit the built site
-        working-directory: tools
+      - name: Audit the built output
         run: |
-          cargo run --release -p zola-sep-audit -- \
-            "$GITHUB_WORKSPACE/demo/public" --config="$GITHUB_WORKSPACE/demo/zola.toml"
+          cargo run --release --manifest-path tools/Cargo.toml -p zola-sep-audit -- public --config=zola.toml
+          cargo run --release --manifest-path tools/Cargo.toml -p zola-sep-audit -- public --config=zola.toml --strict
+
+      - name: Build a local-origin copy for browser acceptance
+        run: |
+          # The production build embeds base_url, so its assets are absolute.
+          # Serve a second build on a fixed local origin to exercise the built
+          # CSS/JS instead of whatever happens to be deployed.
+          zola build --base-url http://127.0.0.1:1130/ --output-dir .cache/e2e-site
+          cp -r public/pagefind .cache/e2e-site/pagefind
+
+      - name: Browser acceptance (console + failed requests)
+        run: |
+          cargo run --release --manifest-path tools/Cargo.toml -p zola-sep-e2e -- --site .cache/e2e-site --port 1130 --settle-ms 800
 
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5
         with:
-          path: demo/public
+          path: public
 
   deploy:
     needs: build
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     permissions:
       pages: write
       id-token: write

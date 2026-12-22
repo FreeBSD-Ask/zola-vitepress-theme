@@ -1,112 +1,282 @@
 {
+  "version": 1,
   "groups": [
     {
-      "title": "目录",
+      "title": "指南",
+      "titles": {
+        "en": "Guide"
+      },
+      "link": "@/guide/_index.md",
       "keys": [
-        "_index",
-        "guide/getting-started",
-        "guide/configuration",
-        "guide/gitbook",
-        "reference/markdown",
-        "reference/math"
+        "guide/_index.md",
+        "guide/getting-started.md",
+        "guide/configuration.md",
+        "guide/deployment.md",
+        "guide/gitbook.md",
+        "guide/upgrade.md"
       ],
       "items": [
         {
-          "title": "简介",
-          "path": "@/_index.md",
-          "key": "_index",
-          "keys": [
-            "_index"
-          ],
-          "children": [],
+          "title": "快速开始",
           "titles": {
-            "en": "Introduction"
-          }
+            "en": "Getting started"
+          },
+          "path": "@/guide/getting-started.md",
+          "key": "guide/getting-started.md",
+          "keys": [
+            "guide/getting-started.md"
+          ],
+          "children": []
         },
         {
-          "title": "指南",
-          "keys": [
-            "guide/getting-started",
-            "guide/configuration",
-            "guide/gitbook"
-          ],
-          "children": [
-            {
-              "title": "快速开始",
-              "path": "@/guide/getting-started.md",
-              "key": "guide/getting-started",
-              "keys": [
-                "guide/getting-started"
-              ],
-              "children": [],
-              "titles": {
-                "en": "Getting started"
-              }
-            },
-            {
-              "title": "站点配置",
-              "path": "@/guide/configuration.md",
-              "key": "guide/configuration",
-              "keys": [
-                "guide/configuration"
-              ],
-              "children": [],
-              "titles": {
-                "en": "Configuration"
-              }
-            },
-            {
-              "title": "从 GitBook 迁移",
-              "path": "@/guide/gitbook.md",
-              "key": "guide/gitbook",
-              "keys": [
-                "guide/gitbook"
-              ],
-              "children": [],
-              "titles": {
-                "en": "Migrating from GitBook"
-              }
-            }
-          ],
+          "title": "站点配置",
           "titles": {
-            "en": "Guide"
-          }
+            "en": "Configuration"
+          },
+          "path": "@/guide/configuration.md",
+          "key": "guide/configuration.md",
+          "keys": [
+            "guide/configuration.md"
+          ],
+          "children": []
         },
         {
-          "title": "参考",
-          "keys": [
-            "reference/markdown",
-            "reference/math"
-          ],
-          "children": [
-            {
-              "title": "Markdown 支持",
-              "path": "@/reference/markdown.md",
-              "key": "reference/markdown",
-              "keys": [
-                "reference/markdown"
-              ],
-              "children": [],
-              "titles": {
-                "en": "Markdown"
-              }
-            },
-            {
-              "title": "数学公式",
-              "path": "@/reference/math.md",
-              "key": "reference/math",
-              "keys": [
-                "reference/math"
-              ],
-              "children": [],
-              "titles": {
-                "en": "Math"
-              }
-            }
-          ],
+          "title": "部署",
           "titles": {
-            "en": "Reference"
-          }
+            "en": "Deployment"
+          },
+          "path": "@/guide/deployment.md",
+          "key": "guide/deployment.md",
+          "keys": [
+            "guide/deployment.md"
+          ],
+          "children": []
+        },
+        {
+          "title": "从 GitBook 迁移",
+          "titles": {
+            "en": "Migrating from GitBook"
+          },
+          "path": "@/guide/gitbook.md",
+          "key": "guide/gitbook.md",
+          "keys": [
+            "guide/gitbook.md"
+          ],
+          "children": []
+        },
+        {
+          "title": "升级",
+          "titles": {
+            "en": "Upgrading"
+          },
+          "path": "@/guide/upgrade.md",
+          "key": "guide/upgrade.md",
+          "keys": [
+            "guide/upgrade.md"
+          ],
+          "children": []
+        }
+      ]
+    },
+    {
+      "title": "能力演示",
+      "titles": {
+        "en": "Showcase"
+      },
+      "link": "@/showcase/_index.md",
+      "keys": [
+        "showcase/_index.md",
+        "showcase/layout.md",
+        "showcase/content.md",
+        "showcase/search.md",
+        "showcase/i18n.md",
+        "showcase/accessibility.md",
+        "showcase/performance.md"
+      ],
+      "items": [
+        {
+          "title": "版式与导航",
+          "titles": {
+            "en": "Layout and navigation"
+          },
+          "path": "@/showcase/layout.md",
+          "key": "showcase/layout.md",
+          "keys": [
+            "showcase/layout.md"
+          ],
+          "children": []
+        },
+        {
+          "title": "内容与组件",
+          "titles": {
+            "en": "Content and components"
+          },
+          "path": "@/showcase/content.md",
+          "key": "showcase/content.md",
+          "keys": [
+            "showcase/content.md"
+          ],
+          "children": []
+        },
+        {
+          "title": "搜索",
+          "titles": {
+            "en": "Search"
+          },
+          "path": "@/showcase/search.md",
+          "key": "showcase/search.md",
+          "keys": [
+            "showcase/search.md"
+          ],
+          "children": []
+        },
+        {
+          "title": "多语言",
+          "titles": {
+            "en": "Languages"
+          },
+          "path": "@/showcase/i18n.md",
+          "key": "showcase/i18n.md",
+          "keys": [
+            "showcase/i18n.md"
+          ],
+          "children": []
+        },
+        {
+          "title": "外观与无障碍",
+          "titles": {
+            "en": "Appearance and accessibility"
+          },
+          "path": "@/showcase/accessibility.md",
+          "key": "showcase/accessibility.md",
+          "keys": [
+            "showcase/accessibility.md"
+          ],
+          "children": []
+        },
+        {
+          "title": "性能",
+          "titles": {
+            "en": "Performance"
+          },
+          "path": "@/showcase/performance.md",
+          "key": "showcase/performance.md",
+          "keys": [
+            "showcase/performance.md"
+          ],
+          "children": []
+        }
+      ]
+    },
+    {
+      "title": "参考",
+      "titles": {
+        "en": "Reference"
+      },
+      "link": "@/reference/_index.md",
+      "keys": [
+        "reference/_index.md",
+        "reference/front-matter.md",
+        "reference/components.md",
+        "reference/toc.md",
+        "reference/workflows.md",
+        "reference/faq.md"
+      ],
+      "items": [
+        {
+          "title": "Front matter",
+          "path": "@/reference/front-matter.md",
+          "key": "reference/front-matter.md",
+          "keys": [
+            "reference/front-matter.md"
+          ],
+          "children": []
+        },
+        {
+          "title": "组件",
+          "titles": {
+            "en": "Components"
+          },
+          "path": "@/reference/components.md",
+          "key": "reference/components.md",
+          "keys": [
+            "reference/components.md"
+          ],
+          "children": []
+        },
+        {
+          "title": "侧栏与 toc.json",
+          "titles": {
+            "en": "Sidebar and toc.json"
+          },
+          "path": "@/reference/toc.md",
+          "key": "reference/toc.md",
+          "keys": [
+            "reference/toc.md"
+          ],
+          "children": []
+        },
+        {
+          "title": "工作流与 Action",
+          "titles": {
+            "en": "Workflows and actions"
+          },
+          "path": "@/reference/workflows.md",
+          "key": "reference/workflows.md",
+          "keys": [
+            "reference/workflows.md"
+          ],
+          "children": []
+        },
+        {
+          "title": "常见问题",
+          "titles": {
+            "en": "FAQ"
+          },
+          "path": "@/reference/faq.md",
+          "key": "reference/faq.md",
+          "keys": [
+            "reference/faq.md"
+          ],
+          "children": []
+        }
+      ]
+    },
+    {
+      "title": "项目",
+      "titles": {
+        "en": "Project"
+      },
+      "collapsed": true,
+      "keys": [],
+      "items": [
+        {
+          "title": "GitHub 仓库",
+          "titles": {
+            "en": "GitHub repository"
+          },
+          "href": "https://github.com/FreeBSD-Ask/zola-vitepress-theme"
+        },
+        {
+          "title": "版本发布",
+          "titles": {
+            "en": "Releases"
+          },
+          "href": "https://github.com/FreeBSD-Ask/zola-vitepress-theme/releases"
+        },
+        {
+          "title": "变更日志",
+          "titles": {
+            "en": "Changelog"
+          },
+          "href": "https://github.com/FreeBSD-Ask/zola-vitepress-theme/blob/main/CHANGELOG.md"
+        },
+        {
+          "title": "贡献指南",
+          "titles": {
+            "en": "Contributing"
+          },
+          "href": "https://github.com/FreeBSD-Ask/zola-vitepress-theme/blob/main/CONTRIBUTING.md"
         }
       ]
     }

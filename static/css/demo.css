@@ -1,0 +1,71 @@
+/* Demo-only styles loaded through [extra] custom_css = "css/demo.css".
+   Everything here uses the theme's own CSS variables so both colour schemes
+   stay in sync. Site authors can replace this file with their own overrides. */
+
+.demo-grid {
+  display: grid;
+  gap: 1rem;
+  grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr));
+  margin: 1.5rem 0;
+}
+
+.demo-card {
+  border: 1px solid var(--vp-c-divider);
+  border-radius: 12px;
+  padding: 1rem 1.125rem;
+  background: var(--vp-c-bg-soft);
+}
+
+.demo-card h3 {
+  margin: 0 0 0.375rem;
+  font-size: 1rem;
+  border-top: 0;
+  padding-top: 0;
+}
+
+.demo-card p {
+  margin: 0;
+  font-size: 0.9rem;
+  color: var(--vp-c-text-2);
+  text-indent: 0;
+}
+
+.demo-swatches {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  margin: 1.25rem 0;
+  padding: 0;
+  list-style: none;
+}
+
+.demo-swatch {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 0.85rem;
+  color: var(--vp-c-text-2);
+}
+
+.demo-swatch::before {
+  content: "";
+  width: 1.5rem;
+  height: 1.5rem;
+  border-radius: 6px;
+  border: 1px solid var(--vp-c-divider);
+  background: var(--swatch, var(--vp-c-brand-1));
+}
+
+.demo-note {
+  border-left: 3px solid var(--vp-c-brand-1);
+  background: var(--vp-c-brand-soft);
+  border-radius: 0 8px 8px 0;
+  padding: 0.75rem 1rem;
+  margin: 1.25rem 0;
+}
+
+.demo-note p {
+  margin: 0;
+  text-indent: 0;
+}
+

@@ -2,7 +2,8 @@
 
 把 [FreeBSD 中文社区](https://bsdcn.org) 使用的 VitePress 2 默认主题移植到 [Zola](https://www.getzola.org/) 的文档主题，并附带 GitBook（`SUMMARY.md`）→ Zola 转换器。
 
-- 演示站：<https://docs.bsdcn.org/zola-vitepress-theme/>
+- 演示与文档站：<https://docs.bsdcn.org/zola-vitepress-theme/>（纯粹的主题能力演示 + 主题部署文档，由本仓库自身的 `content/` 构建）
+- 站内文档：[快速开始](content/guide/getting-started.md)、[站点配置](content/guide/configuration.md)、[部署](content/guide/deployment.md)、[能力演示](content/showcase/_index.md)
 - 许可：BSD-2-Clause（第三方资源见 [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md)）
 
 ## 三步部署一个 GitBook 项目
@@ -100,13 +101,17 @@ jobs:
       base-url: https://doc.bsdcn.org   # deploy: false 只构建不推送
 ```
 
+聚合仓库的每个内容子模块与主题子模块都要在 `.gitmodules` 里写 `branch = main`（新增用 `git submodule add -b main …`，已有用 `git submodule set-branch -b main <path>`）：同步作业只读这个字段，缺失时回退 `origin/HEAD` 并告警。输入与输出见[部署文档](content/guide/deployment.md#multidoc)与[工作流参考](content/reference/workflows.md)。
+
 ## 作为主题安装
 
 主题本身是标准 Zola 主题，任何 Zola 站点都可以直接使用：
 
 ```sh
-git submodule add https://github.com/FreeBSD-Ask/zola-vitepress-theme themes/zola-vitepress-theme
+git submodule add -b main https://github.com/FreeBSD-Ask/zola-vitepress-theme themes/zola-vitepress-theme
 ```
+
+`-b main` 会写入 `.gitmodules` 的 `branch = main`；已有子模块用 `git submodule set-branch -b main themes/zola-vitepress-theme` 补上。这一步不能省：没有 `branch` 时 `git submodule update --remote` 只能猜远端默认分支，多书聚合工作流的同步步骤也会回退到 `origin/HEAD`，详见[部署文档的子模块说明](content/guide/deployment.md#submodule-main)。
 
 ```toml
 # zola.toml
@@ -119,13 +124,13 @@ default_language = "zh-CN"
 # 代码块配色跟随明暗开关
 [markdown.highlighting]
 style = "inline"
-light_theme = "github-light"
-dark_theme = "github-dark"
+light_theme = "github-light-high-contrast"
+dark_theme = "github-dark-high-contrast"
 add_color_scheme = false
 data_attr_position = "pre"
 ```
 
-所有可调项在 `theme.toml` 的 `[extra]` 里都有默认值；站点只需覆盖想改的键（Zola 递归合并主题默认值）。完整选项、组件、多语言与无障碍说明见演示站的[站点配置](content/guide/configuration.md)与[从 GitBook 迁移](content/guide/gitbook.md)。
+所有可调项在 `theme.toml` 的 `[extra]` 里都有默认值；站点只需覆盖想改的键（Zola 递归合并主题默认值）。完整选项、组件、多语言、无障碍与部署说明见站内文档的[站点配置](content/guide/configuration.md)、[部署](content/guide/deployment.md)、[组件](content/reference/components.md)与[从 GitBook 迁移](content/guide/gitbook.md)。
 
 ## 仓库结构
 
@@ -137,11 +142,13 @@ data_attr_position = "pre"
 | `tools/crates/gitbook2zola-core` | 转换核心：SUMMARY 解析、链接/资源改写、多书合并 |
 | `tools/crates/xtask` | 资源生成、`guard`、`coverage-gate`、演示站构建 |
 | `tools/crates/zola-sep-{qa,audit,e2e}` | fixture 验收、产物审计、浏览器验收门 |
-| `scripts/` | 统一构建与安装脚本（`build-site.sh` 是生成站 `build.sh` 的唯一来源） |
-| `.github/workflows/deploy-pages.yml` | 单书 Pages 可复用工作流 |
+| `scripts/` | 统一构建与安装脚本（`build-site.sh` 是生成站 `build.sh` 的唯一来源，`ci-build.sh` 是两个复合 Action 的共同实现） |
+| `.github/workflows/deploy-pages.yml` | 单书 Pages 可复用工作流（`@v1` 为移动主版本标签） |
 | `.github/workflows/deploy-multidoc.yml` | 多书聚合可复用工作流 |
-| `.github/actions/build/` | 单书复合 Action（转换 + 构建 + Pagefind） |
-| `content/`、`zola.toml` | 可直接运行的演示站点 |
+| `.github/workflows/release.yml` | 多平台 `gitbook2zola` 发布与 `v1` 标签维护 |
+| `.github/actions/build/`、`.github/actions/build-multidoc/` | 单书与多书复合 Action |
+| `content/`、`zola.toml`、`toc.json` | 主题能力演示与部署文档站（Pages 直接构建仓库自身） |
+| `docs/performance/` | 运行时性能报告与 SVG 火焰图 |
 
 ## 开发
 

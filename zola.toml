@@ -1,6 +1,6 @@
 base_url = "https://docs.bsdcn.org/zola-vitepress-theme/"
 title = "Zola 文档主题"
-description = "面向技术文档的 Zola 主题，支持 GitBook 目录结构与原生多语言"
+description = "面向技术文档的 Zola 主题：VitePress 风格版式、原生多语言、GitBook 导入与开箱即用的部署工作流"
 default_language = "zh-CN"
 # 本仓库同时是演示站点，sass/ 属于站点自身，必须开启。作为主题安装到
 # 其他站点时，主题的 sass/ 由 Zola 无条件编译，此开关可保持 false。
@@ -12,7 +12,9 @@ feed_filenames = ["feed.xml"]
 feed_limit = 20
 generate_sitemap = true
 generate_robots_txt = true
-skip_content_templating = ["**/*.md"]
+# 演示站不设置 skip_content_templating：页面内容参与 Tera 渲染，
+# 这样 Badge（{{<badge …/>}}）与 image 组件才能直接使用。
+# GitBook 转换器生成的站点默认跳过内容模板化，书稿里的 {{ 不会被求值。
 
 [slugify]
 paths = "safe"
@@ -49,16 +51,18 @@ show_site_title = true
 # 相对于 static/ 的 Logo 路径；留空则不显示 Logo。
 logo = "logo.svg"
 logo_dark = ""
-logo_alt = ""
-logo_link = "/"
+logo_alt = "Zola 文档主题"
+logo_link = "@/_index.md"
 logo_width = 24
 logo_height = 24
 favicon = "logo.svg"
+# 图标 URL 的缓存版本查询参数；替换图标后递增。
+favicon_version = "3"
 # 社交预览图（static/ 路径或绝对 URL）与 Open Graph locale。
 og_image = ""
 og_locale = ""
 # 额外的站点样式表（相对于 static/），在 main.css 之后加载；留空则不加载。
-custom_css = ""
+custom_css = "css/demo.css"
 # RSS 自动发现地址；留空则使用 Zola 生成的 feed_filenames。
 feed_url = "https://docs.bsdcn.org/zola-vitepress-theme/feed.rss"
 # iOS 主屏幕元数据。标题留空回退站点标题；状态栏样式为 default、black 或
@@ -87,11 +91,57 @@ font_preload = [
 font_preload_extra = []
 
 # 导航 ----------------------------------------------------------------------
+# 顶栏导航：`items` 渲染为下拉（移动端手风琴，空间不足时收进 `⋯`），
+# `activeMatch` 是相对当前路径的正则；`texts.<lang>` 提供逐语言标题。
 nav = [
   { text = "简介", texts = { en = "Introduction" }, link = "@/_index.md" },
-  { text = "快速开始", texts = { en = "Getting started" }, link = "@/guide/getting-started.md" },
-  { text = "GitBook 迁移", texts = { en = "GitBook migration" }, link = "@/guide/gitbook.md" },
+  {
+    text = "指南",
+    texts = { en = "Guide" },
+    activeMatch = "^/guide/",
+    items = [
+      { text = "快速开始", texts = { en = "Getting started" }, link = "@/guide/getting-started.md" },
+      { text = "站点配置", texts = { en = "Configuration" }, link = "@/guide/configuration.md" },
+      { text = "部署", texts = { en = "Deployment" }, link = "@/guide/deployment.md" },
+      { text = "从 GitBook 迁移", texts = { en = "Migrating from GitBook" }, link = "@/guide/gitbook.md" },
+      { text = "升级", texts = { en = "Upgrading" }, link = "@/guide/upgrade.md" },
+    ],
+  },
+  {
+    text = "能力演示",
+    texts = { en = "Showcase" },
+    activeMatch = "^/showcase/",
+    items = [
+      { text = "能力总览", texts = { en = "Overview" }, link = "@/showcase/_index.md" },
+      { text = "版式与导航", texts = { en = "Layout and navigation" }, link = "@/showcase/layout.md" },
+      { text = "内容与组件", texts = { en = "Content and components" }, link = "@/showcase/content.md" },
+      { text = "搜索", texts = { en = "Search" }, link = "@/showcase/search.md" },
+      { text = "多语言", texts = { en = "Languages" }, link = "@/showcase/i18n.md" },
+      { text = "外观与无障碍", texts = { en = "Appearance and accessibility" }, link = "@/showcase/accessibility.md" },
+      { text = "性能", texts = { en = "Performance" }, link = "@/showcase/performance.md" },
+    ],
+  },
+  { text = "参考", texts = { en = "Reference" }, activeMatch = "^/reference/", link = "@/reference/_index.md" },
   { text = "GitHub", link = "https://github.com/FreeBSD-Ask/zola-vitepress-theme" }
+]
+# 顶栏第二行：分类导航。每项写 `title`、`activeMatch` 与 `items`（书目）；
+# 只有一项的分类可再写顶层 `link`，渲染为直接链接。非空时顶栏总高度从
+# 64px 变为 109px（`has-section-nav`）。
+section_nav = [
+  {
+    title = "主题文档",
+    activeMatch = "^/(guide|reference)/",
+    items = [
+      { text = "快速开始", texts = { en = "Getting started" }, link = "@/guide/getting-started.md", activeMatch = "^/guide/getting-started/" },
+      { text = "站点配置", texts = { en = "Configuration" }, link = "@/guide/configuration.md", activeMatch = "^/guide/configuration/" },
+      { text = "部署", texts = { en = "Deployment" }, link = "@/guide/deployment.md", activeMatch = "^/guide/deployment/" },
+      { text = "从 GitBook 迁移", texts = { en = "Migrating from GitBook" }, link = "@/guide/gitbook.md", activeMatch = "^/guide/gitbook/" },
+      { text = "升级", texts = { en = "Upgrading" }, link = "@/guide/upgrade.md", activeMatch = "^/guide/upgrade/" },
+      { text = "工作流参考", texts = { en = "Workflow reference" }, link = "@/reference/workflows.md", activeMatch = "^/reference/workflows/" },
+    ],
+  },
+  { title = "能力演示", link = "@/showcase/_index.md", activeMatch = "^/showcase/" },
+  { title = "GitHub", link = "https://github.com/FreeBSD-Ask/zola-vitepress-theme" },
 ]
 social_links = [
   { icon = "rss", link = "/feed.rss", label = "RSS" },
@@ -99,7 +149,7 @@ social_links = [
 ]
 
 # 布局 ----------------------------------------------------------------------
-# "deep"（H2–H6）、单个层级（2–6）或 [min, max]。
+# "deep"（H2–H6）、单个层级（2–6）、[min, max] 或 false。
 outline_level = "deep"
 
 # 界面文案 ------------------------------------------------------------------
@@ -160,19 +210,12 @@ appearance_label_separator = ": "
 breadcrumb_label = "Breadcrumb"
 section_nav_label = "Sections"
 not_found = { code = "404 - 页面未找到", title = "页面未找到", quote = "哎呀，抱歉！您访问的页面好像去“捉迷藏”了，没找着呀！", link_text = "返回首页", link = "", link_label = "前往首页" }
+# 语言切换器里的显示名；当前语言自己的 translations 不在模板上下文里，必须写在这里。
+language_names = { "zh-CN" = "简体中文", en = "English" }
 
 # 文档页脚 ------------------------------------------------------------------
 # :path 会替换为页面相对于 content/ 的路径；留空则隐藏编辑链接。
 edit_link_pattern = "https://github.com/FreeBSD-Ask/zola-vitepress-theme/edit/main/content/:path"
-
-# 本地化 --------------------------------------------------------------------
-# 多语言站点：语言代码即 <html lang> 与页面文件后缀；显示名放
-# language_names，逐语言界面文案放 extra.i18n.<lang>。示例：
-# [languages.en]
-# title = "Zola 文档主题"
-# [languages.en.translations]
-# language_name = "English"
-language_names = { "zh-CN" = "简体中文" }
 
 # 功能开关 ------------------------------------------------------------------
 math = true
@@ -245,3 +288,20 @@ pager_label = "翻页"
 table_scroll_label = "可滚动表格"
 section_scroll_prev = "向后滚动"
 section_scroll_next = "向前滚动"
+
+# 站点页脚：首页与文档页都渲染（404 不显示），页面可用 `[extra] footer = false` 关闭。
+[extra.footer]
+message = "用 Zola 构建的文档主题演示站"
+copyright = "© 2026 FreeBSD 中文社区 · BSD-2-Clause"
+logo = "logo.svg"
+logo_alt = "Zola 文档主题"
+
+# 本地化 --------------------------------------------------------------------
+# 多语言站点：语言代码即 <html lang> 与页面文件后缀（`page.en.md`）；显示名放
+# language_names，逐语言界面文案放 extra.i18n.<lang>。
+[languages.en]
+title = "Zola Docs Theme"
+description = "A Zola documentation theme with a VitePress-style layout, native multilingual sites, GitBook import and turnkey deployment workflows"
+
+[languages.en.translations]
+language_name = "English"

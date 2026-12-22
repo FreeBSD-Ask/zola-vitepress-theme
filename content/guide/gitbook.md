@@ -1,7 +1,8 @@
 +++
 title = "从 GitBook 迁移"
+description = "用 gitbook2zola 把 SUMMARY.md 书稿转换为 Zola 站点：目录、链接与资源改写、多语言书与多书聚合。"
 date = 2026-12-05
-weight = 3
+weight = 4
 [extra]
 nav_key = "guide/gitbook"
 edit_path = "guide/gitbook.md"
@@ -10,6 +11,10 @@ edit_path = "guide/gitbook.md"
 # 从 GitBook 迁移
 
 GitBook 用 `SUMMARY.md` 描述目录，正文是平铺的 Markdown 文件；Zola 则从内容目录推导章节。`gitbook2zola` 负责在构建时完成这层映射，不修改原书内容。
+
+> **提示**
+>
+> 如果只是想把书稿发布到 GitHub Pages，不必在本地安装转换器：直接使用[可复用工作流 deploy-pages.yml@v1](@/guide/deployment.md#deploy-pages)，它在流水线里完成同样的转换、检查与构建。
 
 ## 运行转换器
 
@@ -28,8 +33,11 @@ cargo run --release --manifest-path tools/Cargo.toml -p gitbook2zola -- build \
   --output ../site \
   --base-url https://docs.bsdcn.org \
   --preset presets/freebsd.json \
-  --theme-path ../zola-vitepress-theme
+  --theme-path ../zola-vitepress-theme \
+  --force
 ```
+
+`--output` 非空时必须显式加 `--force`；即使带 `--force`，也只删除本命令生成的条目（`content/`、`static/`、`toc.json`、`zola.toml`、`build.sh`、`pagefind.yml`），不删 `themes/`。不要把 `--output` 指向仓库根目录、主题目录或任何源码目录。
 
 常用参数：
 
@@ -56,7 +64,7 @@ cargo run --release --manifest-path tools/Cargo.toml -p gitbook2zola -- build \
 - 从 Git 提交时间生成“最后更新于”；
 - 按预设生成 `zola.toml`（含明暗高亮、语言与界面文案配置）、`build.sh` 与 `pagefind.yml`。
 
-## 多语言书籍（LANGS.md）
+## 多语言书籍（LANGS.md） {#langs}
 
 GitBook 的多语言书用 `LANGS.md` 列出每种语言所在的目录：
 

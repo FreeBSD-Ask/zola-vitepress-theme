@@ -1,0 +1,228 @@
++++
+title = "部署"
+description = "把主题站或 GitBook 书稿部署到 GitHub Pages、Vercel 与 Netlify：可复用工作流 deploy-pages.yml@v1、复合 Action、多书聚合工作流与发布流水线。"
+date = 2026-12-22
+weight = 3
+[extra]
+nav_key = "guide/deployment"
+edit_path = "guide/deployment.md"
++++
+
+# 部署
+
+主题提供三层部署入口，按仓库形态选用：
+
+| 场景 | 入口 | 目标平台 |
+| ---- | ---- | ---- |
+| 普通 Zola 站点（自己维护 `content/` 与 `zola.toml`） | 自行构建并上传 `public/`；可参考本仓库的 [Pages 工作流](#theme-pages) | 任意静态托管 |
+| GitBook 单书仓库（根目录有 `SUMMARY.md`） | 可复用工作流 `deploy-pages.yml@v1`，或复合 Action `build` | GitHub Pages；Vercel、Netlify、脚本 |
+| 多书聚合仓库（`docs.json` + `sources/` + `site.toml`） | 可复用工作流 `deploy-multidoc.yml@v1`，或复合 Action `build-multidoc` | Vercel（推送部署分支）或仅构建 |
+
+三种入口共用 `scripts/ci-build.sh` 的同一套逻辑：按固定版本安装 Zola、Pagefind 扩展版与 `gitbook2zola`（校验 SHA-256），执行转换、`zola check --skip-external-links`、`build.sh`（Zola 构建、`feed.rss` 别名与 Pagefind 索引）。
+
+## 可复用工作流 deploy-pages.yml {#deploy-pages}
+
+### 最小工作流
+
+前提：书稿仓库里有 `SUMMARY.md`，且仓库的 **Settings → Pages → Build and deployment → Source** 已设为 **GitHub Actions**。新建 `.github/workflows/deploy.yml`：
+
+```yaml
+name: Deploy
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+jobs:
+  deploy:
+    uses: FreeBSD-Ask/zola-vitepress-theme/.github/workflows/deploy-pages.yml@v1
+```
+
+提交并推送后，工作流会检出主题、安装固定版本的二进制、转换书稿、检查内链、构建并发布，最后在 Actions 摘要与 `page_url` 输出里给出站点地址。消费方不需要 Rust、Node、Python，也不需要写构建脚本。
+
+调用方作业必须授予 `pages: write` 与 `id-token: write`（部署作业需要），`contents: read` 用于检出；被调用的工作流只申请 `contents: read` 与 `pages: read`，部署作业单独申请 `pages: write` 与 `id-token: write`。
+
+### 输入与输出
+
+| 输入 | 默认值 | 说明 |
+| ---- | ------ | ---- |
+| `source` | `.` | 包含 `SUMMARY.md` 的目录 |
+| `summary` | `SUMMARY.md` | 相对 `source` 的 SUMMARY 路径 |
+| `preset` | 空 | 站点预设 JSON：标题、导航、社交链接、编辑链接、语言等 |
+| `site-assets` | 空 | 站点级静态资源目录，目录内普通文件按相对路径复制到生成站点 `static/` 根 |
+| `language` | `auto` | 默认语言码；`auto` 按站点标题自动判断，预设写了 `default_language` 时以预设为准 |
+| `base-url` | 空 | 覆盖 Pages 报告的基础 URL（自定义域名、子路径站点等） |
+| `theme-ref` | 空 | 主题修订（分支、标签或提交 SHA）；默认使用定义该工作流版本的提交 |
+
+| 输出 | 说明 |
+| ---- | ---- |
+| `page_url` | 部署后的站点地址 |
+
+只传想改的输入即可：
+
+```yaml
+jobs:
+  deploy:
+    uses: FreeBSD-Ask/zola-vitepress-theme/.github/workflows/deploy-pages.yml@v1
+    with:
+      preset: deploy/preset.json
+      site-assets: static
+      language: zh-CN
+```
+
+`preset.json` 是普通 JSON，只写站点自己的值：
+
+```json
+{
+  "title": "FreeBSD 中文手册",
+  "site_title": "FreeBSD 中文社区",
+  "default_language": "zh-CN",
+  "edit_link_pattern": "https://github.com/FreeBSD-Ask/Handbook/edit/main/:path"
+}
+```
+
+### 工作流做了什么
+
+1. 检出书稿（`fetch-depth: 0`，页面“最后更新于”取自完整 Git 历史；浅克隆会让所有页面落到同一时间）。
+2. 解析主题修订：使用 `job.workflow_repository` 与 `job.workflow_sha`，即**调用方固定下来的工作流版本对应的提交**（`@v1` 对应 v1 当前指向的提交），而不是主题 `main` 的最新提交；传 `theme-ref` 可临时换用其他修订。
+3. 调用 `actions/configure-pages` 读取站点 URL，把自定义域名报告的 `http://` 规范为 `https://` 并去掉末尾斜杠。
+4. 调用复合 Action `build`：安装固定版本 Zola 0.23.6、Pagefind 扩展版与 `gitbook2zola`，转换书稿、检查内链并执行生成站点的 `build.sh`。
+5. 上传 Pages 产物并由 `actions/deploy-pages` 发布。部署步骤关闭了 `deploy-pages` 打包客户端触发的一条 Node.js `DEP0040` 弃用提示（上游未修复）。
+
+### 主题版本与 v1 标签 {#versions}
+
+`@v1` 是**移动的主版本标签**：发布流水线（`.github/workflows/release.yml`）每发布一个 `v1.x.y` 版本，都会把 `v1` 强制移动到该版本的提交，同时保留不可变的 `v1.x.y` 标签。因此：
+
+- 日常使用 `@v1`：自动获得 v1 系列内的修复与新能力，调用方式不变。
+- 需要完全可复现时固定到完整版本（`@v1.0.0`）或提交 SHA；只临时换主题版本时传 `theme-ref`。
+- 可复用工作流以仓库路径加 `@标签` 的形式被引用；发布 `v1` 标签与 GitHub Release 就是它的正式发布形式（GitHub 没有为可复用工作流提供 Marketplace 上架入口，Marketplace 只收录带根 `action.yml` 的 Action）。
+
+发布新版本时，在 Actions 里手动运行 **Release** 工作流并填写版本号（例如 `1.0.1`），或推送一个 `v*` 标签。发布作业会：
+
+- 为 Linux x86_64/aarch64（musl）、macOS x86_64/aarch64、Windows x86_64、FreeBSD x86_64 构建 `gitbook2zola` 预编译包；macOS aarch64 在 Intel 运行器上交叉编译并用 `lipo` 校验架构；
+- 生成 `SHA256SUMS`，通过 `actions/attest-build-provenance` 生成 SLSA 构建来源证明；
+- 创建或更新 GitHub Release、上传全部资产，并移动主版本标签 `v1`。
+
+`.gitbook2zola-version` 固定消费方默认下载的转换器版本；`scripts/install-gitbook2zola.sh` 按它下载资产并校验 SHA-256，资产缺失或平台不受支持时退出非零，由调用方决定是否从源码编译。
+
+## 复合 Action {#composite-actions}
+
+不想用 GitHub Pages 时，同一套构建逻辑以两个复合 Action 提供：
+
+| Action | 输入 | 输出 |
+| ------ | ---- | ---- |
+| `.github/actions/build` | `source`、`summary`、`output`、`base-url`、`theme-path`、`preset`、`site-assets`、`language` | `site`：构建产物 `public/` 的绝对路径 |
+| `.github/actions/build-multidoc` | `config`、`sources`、`output`、`base-url`、`site-config`、`site-assets`、`theme-path` | `site`：生成的站点源码根；`public`：构建产物 |
+
+`theme-path` 指向主题检出目录（默认 `themes/zola-vitepress-theme`，对应[子模块](#submodule-main)）。Vercel、Netlify 或任何 CI 都可以这样复用：
+
+```yaml
+- uses: actions/checkout@v7
+- uses: actions/checkout@v7
+  with:
+    repository: FreeBSD-Ask/zola-vitepress-theme
+    path: .theme
+- id: build
+  uses: ./.theme/.github/actions/build
+  with:
+    base-url: https://example.com
+    preset: deploy/preset.json
+{% raw %}
+# ${{ steps.build.outputs.site }} 就是要发布的目录（已含 Pagefind 索引）
+{% endraw %}
+```
+
+`output` 为空时生成站点落在 `RUNNER_TEMP` 下，避免与检出目录重叠（转换器拒绝与 `--source` 重叠的输出目录）。
+
+## 多书聚合 deploy-multidoc.yml {#multidoc}
+
+多书仓库的布局是 `docs.json`（书目清单）、`sources/`（每本书一个子模块）、`site.toml`（站点配置）、`static/`（站点资源）与 `themes/zola-vitepress-theme`（主题子模块）。调用方式：
+
+```yaml
+name: Sync and deploy
+on:
+  push:
+    branches: [main]
+  schedule:
+    - cron: "*/30 * * * *"
+  workflow_dispatch:
+permissions:
+  contents: write
+  statuses: read
+jobs:
+  deploy:
+    uses: FreeBSD-Ask/zola-vitepress-theme/.github/workflows/deploy-multidoc.yml@v1
+    with:
+      base-url: https://doc.bsdcn.org
+```
+
+| 输入 | 默认值 | 说明 |
+| ---- | ------ | ---- |
+| `base-url` | 必填 | 部署站点的绝对 URL |
+| `deploy` | `true` | 是否把生成的站点源码推送到部署分支；`false` 只构建 |
+| `deploy-branch` | `zola-site` | Vercel 构建的部署分支 |
+| `theme-path` | `themes/zola-vitepress-theme` | 仓库内主题子模块路径 |
+| `docs` | `docs.json` | 书目清单路径 |
+| `site-config` | `site.toml` | 项目配置路径 |
+| `site-assets` | `static` | 复制到生成站点 `static/` 根的资源目录 |
+
+工作流分三个阶段：
+
+1. **sync**（仅 `main`）：初始化子模块，逐个读取 `.gitmodules` 的 `branch` 并检出远端同名分支；指针有变化时提交并推送回 `main`。配置的分支在远端不存在时回退到远端默认分支并打印告警。
+2. **build**：以 sync 后的提交构建多书站点，通过 `build-multidoc` 安装固定版本工具链、合并书目、检查内链并生成 Pagefind 索引；构建产物与源修订记录作为构件上传。
+3. **publish**：把生成的站点源码（不含 `public/`、`.build/` 与主题文件）推送到 `deploy-branch`，主题以 gitlink 记录，由 Vercel 按 `.gitmodules` 初始化。站点内容没有变化且上一次 Vercel 状态不是失败时跳过推送；上一次部署失败时会重新推送以触发重试。
+
+### 子模块必须指定 main {#submodule-main}
+
+聚合仓库的每个内容子模块与主题子模块都应在 `.gitmodules` 里写明分支：
+
+```ini
+[submodule "sources/handbook"]
+	path = sources/handbook
+	url = https://github.com/FreeBSD-Ask/Handbook.git
+	branch = main
+```
+
+新增子模块时用 `-b main`：
+
+```sh
+git submodule add -b main https://github.com/FreeBSD-Ask/Handbook.git sources/handbook
+```
+
+已有子模块补写分支：
+
+```sh
+git submodule set-branch -b main sources/handbook
+git add .gitmodules && git commit -m "子模块跟踪 main"
+```
+
+`deploy-multidoc.yml` 的 sync 阶段只认 `submodule.<name>.branch`；没有这个字段时它只能回退到 `origin/HEAD` 并打印告警。对主题子模块来说，`branch = main` 还决定 `git submodule update --remote` 的跟踪目标；对内容子模块来说，它让“每 30 分钟同步上游书稿”明确跟随各仓库的 `main`，不会被默认分支变化带偏。
+
+## 主题仓库自己的 Pages 站点 {#theme-pages}
+
+`https://docs.bsdcn.org/zola-vitepress-theme/` 就是本仓库：`.github/workflows/pages.yml` 直接构建仓库根目录的 `content/`、`zola.toml`、`sass/` 与 `static/`，不检出任何书稿。流程是：
+
+1. 检出本仓库，安装 Rust 工具链、Zola 0.23.6 与 Pagefind 扩展版。
+2. 用 `actions/configure-pages` 解析站点 URL，`zola check --skip-external-links` 检查内链。
+3. `cargo run --release -p xtask -- build --base-url <url>`：Zola 构建、复制 `feed.rss`、生成 Pagefind 索引。
+4. `zola-sep-audit` 审计构建产物（含 `--strict`），`zola-sep-e2e` 做浏览器验收（控制台零告警/零错误、无失败请求）。
+5. 上传 `public/` 并由 `actions/deploy-pages` 发布。
+
+自己维护 Zola 站点的读者可以把这份工作流当作模板，去掉 Rust 相关的审计步骤即可。
+
+## 常见问题 {#faq}
+
+**Pages 部署失败或站点 404**：确认仓库 Settings → Pages 的 Source 是 GitHub Actions，并且调用方工作流授予了 `pages: write` 与 `id-token: write`。自定义域名下项目站点位于 `https://<域名>/<仓库名>/`，`base_url` 必须与之一致。
+
+**部署后的链接指向错误域名或路径**：`actions/configure-pages` 报告的是 Pages 的基础 URL；使用自定义域名或反向代理时传 `base-url` 覆盖。工作流会自动把 `http://` 改成 `https://` 并去掉末尾斜杠。
+
+**页面“最后更新于”全是同一时间**：克隆用了浅克隆。工作流已经设置 `fetch-depth: 0`；自建流水线也要保留完整历史。
+
+**搜索没有结果或提示索引未生成**：构建后没有运行 Pagefind。中文、日文、泰文必须使用 `pagefind_extended`；转换器生成的 `build.sh` 会优先调用它，缺失时回退标准版并告警。
+
+**`install-gitbook2zola.sh` 下载失败**：当前平台没有对应发布资产或版本号与 `.gitbook2zola-version` 不一致。脚本会校验 SHA-256 并在失败时退出非零；复合 Action 在有 Rust 工具链时回退到源码编译，否则报错并提示需要 Rust。
+
+**子模块更新后工作流仍用旧内容**：确认 `.gitmodules` 写了 `branch = main`，并检查 sync 作业日志里是否有“configured branch unavailable”告警。手动触发工作流（`workflow_dispatch`）可以立即重跑同步。
