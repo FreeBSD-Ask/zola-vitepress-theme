@@ -1,0 +1,309 @@
+name: Sync GitBook submodules and deploy the aggregate site
+
+# The aggregator repository (docs.json + sources/ + site.toml) keeps its
+# content in submodules. This reusable workflow runs the whole pipeline: sync
+# the submodule pointers into `main`, build one Zola site from all books and,
+# by default, force-push the generated sources to a deploy branch that Vercel
+# builds (`deploy: false` stops after the build).
+#
+# Consumer workflow (the aggregator's own workflow is exactly this):
+#
+#   name: Sync and deploy
+#   on:
+#     push: { branches: [main] }
+#     schedule: [{ cron: '*/30 * * * *' }]
+#     workflow_dispatch:
+#   permissions: { contents: write, statuses: read }
+#   jobs:
+#     deploy:
+#       uses: FreeBSD-Ask/zola-vitepress-theme/.github/workflows/deploy-multidoc.yml@v1
+#       with:
+#         base-url: https://doc.bsdcn.org
+
+on:
+  workflow_call:
+    inputs:
+      base-url:
+        description: Absolute URL of the deployed site.
+        type: string
+        required: true
+      deploy:
+        description: Push the generated sources to the deploy branch (Vercel).
+        type: boolean
+        required: false
+        default: true
+      deploy-branch:
+        description: Branch Vercel builds from.
+        type: string
+        required: false
+        default: zola-site
+      theme-path:
+        description: Theme submodule path inside this repository.
+        type: string
+        required: false
+        default: themes/zola-vitepress-theme
+      docs:
+        description: docs.json path.
+        type: string
+        required: false
+        default: docs.json
+      site-config:
+        description: Project configuration (site.toml).
+        type: string
+        required: false
+        default: site.toml
+      site-assets:
+        description: Directory whose files are copied to the generated static/ root.
+        type: string
+        required: false
+        default: static
+
+permissions:
+  contents: write
+
+concurrency:
+  group: deploy-multidoc-${{ github.repository }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    outputs:
+      # 字段名不要用 sha / head / commit：CodeQL 的 actions/untrusted-checkout
+      # 会按字段名启发式把检出该值的 checkout ref 判为 PR head SHA。
+      revision: ${{ steps.sync.outputs.revision }}
+      changed: ${{ steps.commit.outputs.changed }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          fetch-depth: 0
+          persist-credentials: false
+          submodules: recursive
+      - name: Update submodules and commit pointers
+        id: commit
+        shell: bash
+        run: |
+          # `git submodule update --remote` hard-fails when a configured
+          # branch is missing; a stale worktree (CRLF attributes) blocks the
+          # checkout. Fetch each submodule and check out whatever branch the
+          # remote actually has instead.
+          set -euo pipefail
+          git submodule update --init --recursive
+          git submodule foreach --recursive '
+            set -eu
+            branch="$(git config -f "$toplevel/.gitmodules" "submodule.$name.branch" || true)"
+            git fetch -q --prune origin
+            if [ -z "$branch" ] || ! git rev-parse --verify --quiet "refs/remotes/origin/$branch" >/dev/null; then
+              git remote set-head origin --auto >/dev/null 2>&1 || true
+              branch="$(git symbolic-ref --short refs/remotes/origin/HEAD 2>/dev/null | sed "s#^origin/##")"
+              echo "$name: configured branch unavailable, using ${branch:-none}" >&2
+            fi
+            if [ -n "$branch" ] && git rev-parse --verify --quiet "refs/remotes/origin/$branch" >/dev/null; then
+              git checkout -qf -B "$branch" "refs/remotes/origin/$branch"
+            else
+              echo "$name: cannot resolve a tracking branch" >&2
+              exit 1
+            fi
+          '
+          changed="$(git diff --ignore-submodules=dirty --name-only -- sources themes)"
+          if [ -z "$changed" ]; then
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          while IFS= read -r path; do
+            [ -n "$path" ] && git add -- "$path"
+          done <<< "$changed"
+          if git diff --cached --quiet; then
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          {
+            echo "同步子模块指针"
+            echo
+            git diff --cached --raw | awk '{printf "- %s: %s -> %s\n", $6, substr($3, 1, 12), substr($4, 1, 12)}'
+          } > "$RUNNER_TEMP/message.txt"
+          git commit -q -F "$RUNNER_TEMP/message.txt"
+          echo "changed=true" >> "$GITHUB_OUTPUT"
+      - name: Push the pointer commit
+        id: sync
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          remote="https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+          if [ "${{ steps.commit.outputs.changed }}" = "true" ]; then
+            for attempt in 1 2 3; do
+              if git push -q "$remote" HEAD:main; then
+                break
+              fi
+              [ "$attempt" -eq 3 ] && { echo "push to main rejected three times" >&2; exit 1; }
+              git rebase --abort >/dev/null 2>&1 || true
+              git fetch -q "$remote" main
+              git rebase -q FETCH_HEAD
+            done
+          fi
+          echo "revision=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+  build:
+    # Always build, even when the sync found no new pointers: this retries a
+    # failed build on the next scheduled run without an upstream change.
+    needs: sync
+    if: always() && !cancelled() && (needs.sync.result == 'success' || needs.sync.result == 'skipped')
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    outputs:
+      revision: ${{ steps.source.outputs.revision }}
+    steps:
+      - name: Resolve the source revision
+        id: source
+        shell: bash
+        run: echo "revision=${{ needs.sync.outputs.revision || github.sha }}" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ steps.source.outputs.revision }}
+          fetch-depth: 0 # page dates come from git history
+          persist-credentials: false
+          submodules: recursive
+      - name: Record source revisions
+        shell: bash
+        run: |
+          set -eu
+          {
+            echo "main: $(git rev-parse HEAD)"
+            echo "theme: $(git -C "${{ inputs.theme-path }}" rev-parse HEAD)"
+            git submodule status | awk '{print $2 ": " $1}'
+          } > "$RUNNER_TEMP/source-revisions.txt"
+          cat "$RUNNER_TEMP/source-revisions.txt"
+      - name: Build the aggregate site
+        id: build
+        uses: ./.github/actions/build-multidoc
+        with:
+          config: ${{ inputs.docs }}
+          base-url: ${{ inputs.base-url }}
+          theme-path: ${{ inputs.theme-path }}
+          site-config: ${{ inputs.site-config }}
+          site-assets: ${{ inputs.site-assets }}
+      - name: Remove the theme symlink and upload the generated sources
+        shell: bash
+        env:
+          SITE: ${{ steps.build.outputs.site }}
+        run: |
+          set -eu
+          # The converter mounts the theme as a symlink to the runner's
+          # absolute path; it must never reach the deployment branch. The
+          # publish job registers the theme as a gitlink instead.
+          rm -rf "$SITE/themes"
+          mkdir -p "$SITE/themes"
+          du -sh "$SITE"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: generated-site
+          path: |
+            demo/**
+            !demo/public/**
+            !demo/.build/**
+          retention-days: 1
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: source-revisions
+          path: ${{ runner.temp }}/source-revisions.txt
+          retention-days: 1
+
+  publish:
+    needs: build
+    if: inputs.deploy && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+      statuses: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.build.outputs.revision }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        env:
+          NODE_OPTIONS: --disable-warning=DEP0005
+        with:
+          name: generated-site
+          path: demo
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        env:
+          NODE_OPTIONS: --disable-warning=DEP0005
+        with:
+          name: source-revisions
+          path: source-revisions
+      - name: Publish to the deploy branch
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DEPLOY_BRANCH: ${{ inputs.deploy-branch }}
+          THEME_PATH: ${{ inputs.theme-path }}
+        run: |
+          set -euo pipefail
+          remote="https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+          publish="$RUNNER_TEMP/publish"
+          rm -rf "$publish"
+          mkdir -p "$publish"
+          cp -r demo "$publish/demo"
+          rm -rf "$publish/demo/public" "$publish/demo/.build" "$publish/demo/themes"
+          mkdir -p "$publish/demo/themes"
+          cp vercel.json "$publish/vercel.json"
+          theme_dir="$(sed -n 's/^theme = "\([^"]*\)"[[:space:]]*$/\1/p' "$publish/demo/zola.toml" | head -n 1)"
+          if [ -z "$theme_dir" ]; then
+            theme_dir="${THEME_PATH##*/}"
+          fi
+          theme_path="demo/themes/${theme_dir}"
+          # The theme is a gitlink in the deploy branch; Vercel initialises it
+          # from .gitmodules, so no theme files are copied here.
+          theme_sha="$(git ls-tree HEAD "$THEME_PATH" | awk '{print $3}')"
+          theme_url="$(git config -f .gitmodules --get "submodule.${THEME_PATH}.url")"
+          [ -n "$theme_sha" ] && [ -n "$theme_url" ] || {
+            echo "cannot read the theme submodule from this commit" >&2
+            exit 1
+          }
+          {
+            printf '[submodule "%s"]\n' "$theme_path"
+            printf '\tpath = %s\n' "$theme_path"
+            printf '\turl = %s\n' "$theme_url"
+          } > "$publish/.gitmodules"
+          git -C "$publish" init -q -b "$DEPLOY_BRANCH"
+          git -C "$publish" config user.name "github-actions[bot]"
+          git -C "$publish" config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git -C "$publish" add -A
+          git -C "$publish" update-index --add --cacheinfo "160000,${theme_sha},${theme_path}"
+          has_previous=false
+          if git ls-remote --exit-code --heads "$remote" "$DEPLOY_BRANCH" >/dev/null 2>&1; then
+            git -C "$publish" fetch -q "$remote" "$DEPLOY_BRANCH:refs/deploy/previous"
+            has_previous=true
+          fi
+          if $has_previous && git -C "$publish" diff --cached --quiet refs/deploy/previous; then
+            prev_sha="$(git -C "$publish" rev-parse refs/deploy/previous)"
+            prev_state="$(gh api "repos/${GITHUB_REPOSITORY}/commits/${prev_sha}/statuses" \
+              --jq '([.[] | select(.context == "Vercel")] | first | .state) // ""' 2>/dev/null || true)"
+            case "$prev_state" in
+              failure | error)
+                echo "site unchanged but the last Vercel deployment ${prev_state}; pushing again"
+                ;;
+              *)
+                echo "site unchanged (last Vercel state: ${prev_state:-unknown}); skipping"
+                exit 0
+                ;;
+            esac
+          fi
+          {
+            echo "更新生成的 Zola 站点"
+            echo
+            cat source-revisions/source-revisions.txt
+          } > "$publish/commit-message.txt"
+          git -C "$publish" commit -q -F "$publish/commit-message.txt"
+          git -C "$publish" push --force "$remote" "HEAD:${DEPLOY_BRANCH}"

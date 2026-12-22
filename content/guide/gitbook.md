@@ -13,6 +13,15 @@ GitBook 用 `SUMMARY.md` 描述目录，正文是平铺的 Markdown 文件；Zol
 
 ## 运行转换器
 
+编译转换器需要 Rust；不想安装 Rust 时用仓库的安装脚本取预编译二进制（校验 SHA-256）：
+
+```sh
+INSTALL_DIR="$PWD/.local/bin" bash scripts/install-gitbook2zola.sh
+export PATH="$PWD/.local/bin:$PATH"
+```
+
+从源码运行：
+
 ```sh
 cargo run --release --manifest-path tools/Cargo.toml -p gitbook2zola -- build \
   --source ../FreeBSD-Ask \
@@ -31,6 +40,7 @@ cargo run --release --manifest-path tools/Cargo.toml -p gitbook2zola -- build \
 | `--base-url` | 站点根 URL |
 | `--preset` | JSON 预设，提供标题、导航、社交链接、语言、编辑链接等 |
 | `--theme-path` | 主题根目录：读取 `theme.toml` 的 `name` 作为生成配置的主题名，并链接到 `themes/<name>` 便于本地构建 |
+| `--lang` | 默认语言码；`auto` 按站点标题自动判断（假名/谚文/汉字/拉丁），预设写了 `default_language` 时以预设为准 |
 | `--site-assets` | 站点级静态资源目录；目录内普通文件按相对路径复制到 `static/`，拒绝符号链接；图标名由预设的 `logo`/`favicon` 指定 |
 | `--assets referenced` | 只复制被引用的 `.gitbook/assets` 文件 |
 | `--config docs.json` | 多书聚合模式：把多本 GitBook 仓库合并成一个站点 |

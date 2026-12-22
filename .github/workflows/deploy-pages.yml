@@ -1,0 +1,163 @@
+name: Deploy a GitBook to GitHub Pages
+
+# Reusable workflow: a book repository adds eight lines of YAML and gets a
+# GitHub Pages site. Everything else -- installing pinned Zola/Pagefind/the
+# converter, converting SUMMARY.md, the link check, the Pagefind index and the
+# Pages deployment -- lives here and in `.github/actions/build`.
+#
+# Consumer workflow:
+#
+#   name: Deploy
+#   on: { push: { branches: [main] }, workflow_dispatch: }
+#   permissions: { contents: read, pages: write, id-token: write }
+#   jobs:
+#     deploy:
+#       uses: FreeBSD-Ask/zola-vitepress-theme/.github/workflows/deploy-pages.yml@v1
+#
+# Optional inputs are listed below; every one of them can be left out.
+
+on:
+  workflow_call:
+    inputs:
+      source:
+        description: Directory that contains SUMMARY.md.
+        type: string
+        required: false
+        default: "."
+      summary:
+        description: SUMMARY.md path relative to source.
+        type: string
+        required: false
+        default: SUMMARY.md
+      preset:
+        description: Optional JSON site preset (title, nav, social links, edit link).
+        type: string
+        required: false
+        default: ""
+      site-assets:
+        description: Optional directory whose files are copied to the site static/ root.
+        type: string
+        required: false
+        default: ""
+      language:
+        description: Default language code, or auto to detect it from the book title.
+        type: string
+        required: false
+        default: auto
+      base-url:
+        description: Override the Pages base URL (for example a custom domain).
+        type: string
+        required: false
+        default: ""
+      theme-ref:
+        description: Theme revision to build with (defaults to the theme commit that defines this workflow).
+        type: string
+        required: false
+        default: ""
+    outputs:
+      page_url:
+        description: The deployed site URL.
+        value: ${{ jobs.deploy.outputs.page_url }}
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pages-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  OUTPUT: .zola-site
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      # configure-pages reads the repository's Pages site with this token.
+      pages: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          # Page dates come from git history; a shallow clone drops them.
+          fetch-depth: 0
+
+      - name: Resolve the theme revision
+        id: theme
+        env:
+          WORKFLOW_REPOSITORY: ${{ job.workflow_repository }}
+          WORKFLOW_SHA: ${{ job.workflow_sha }}
+          REQUESTED: ${{ inputs.theme-ref }}
+        run: |
+          # `github.workflow_ref` belongs to the caller workflow. In a reusable
+          # workflow `job.workflow_repository` / `job.workflow_sha` identify the
+          # called workflow file itself, so the theme checkout always matches
+          # the workflow that is running (even when the caller pins `@v1`).
+          set -eu
+          repo="${WORKFLOW_REPOSITORY:-FreeBSD-Ask/zola-vitepress-theme}"
+          ref="${REQUESTED:-$WORKFLOW_SHA}"
+          if [ -z "$ref" ]; then
+            echo "cannot determine the theme revision; pass theme-ref" >&2
+            exit 1
+          fi
+          echo "repository=$repo" >> "$GITHUB_OUTPUT"
+          echo "ref=$ref" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ steps.theme.outputs.repository }}
+          ref: ${{ steps.theme.outputs.ref }}
+          path: .theme
+          persist-credentials: false
+
+      - id: pages
+        uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6
+
+      - name: Resolve base URL
+        id: base
+        env:
+          OVERRIDE: ${{ inputs.base-url }}
+          PAGES_URL: ${{ steps.pages.outputs.base_url }}
+        run: |
+          set -eu
+          url="${OVERRIDE:-$PAGES_URL}"
+          # GitHub Pages reports custom domains as http://; the site is served
+          # over https. The converter and theme expect no trailing slash.
+          url="${url/http:\/\//https:\/\/}"
+          echo "url=${url%/}" >> "$GITHUB_OUTPUT"
+
+      - name: Build
+        id: build
+        uses: ./.theme/.github/actions/build
+        with:
+          source: ${{ inputs.source }}
+          summary: ${{ inputs.summary }}
+          output: ${{ env.OUTPUT }}
+          base-url: ${{ steps.base.outputs.url }}
+          theme-path: .theme
+          preset: ${{ inputs.preset }}
+          site-assets: ${{ inputs.site-assets }}
+          language: ${{ inputs.language }}
+
+      - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
+        with:
+          path: ${{ steps.build.outputs.site }}
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    outputs:
+      page_url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
+        env:
+          # deploy-pages 5.0.1 still bundles a client that requires punycode.
+          NODE_OPTIONS: --disable-warning=DEP0040

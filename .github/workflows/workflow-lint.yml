@@ -1,0 +1,27 @@
+# test the reusable workflow helper actions' shell fragments
+name: Workflow lint
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - .github/**
+      - scripts/**
+  pull_request:
+    paths:
+      - .github/**
+      - scripts/**
+
+permissions:
+  contents: read
+
+jobs:
+  shell-syntax:
+    name: Shell syntax of scripts/
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: bash -n / sh -n every script
+        run: bash tools/check-scripts.sh

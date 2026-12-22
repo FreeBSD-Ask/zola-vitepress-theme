@@ -1,0 +1,120 @@
+name: Build a multi-document Zola site
+description: >-
+  Convert and merge several GitBook checkouts into one Zola site (the
+  aggregator layout: docs.json + sources/ + site.toml), build it and index it
+  with Pagefind. Installs pinned Zola, Pagefind and gitbook2zola release
+  binaries; no Rust, Node or Python is needed. Used by the reusable
+  deploy-multidoc workflow and by any deployment that hosts many books.
+
+inputs:
+  config:
+    description: docs.json listing the books.
+    required: false
+    default: docs.json
+  sources:
+    description: Directory holding one checkout per book.
+    required: false
+    default: sources
+  output:
+    description: Directory the generated site is written to.
+    required: false
+    default: demo
+  base-url:
+    description: Absolute site URL.
+    required: true
+  site-config:
+    description: Project configuration (title, nav, social links, footer, [extra] overrides).
+    required: false
+    default: site.toml
+  site-assets:
+    description: Directory whose files are copied to the generated static/ root.
+    required: false
+    default: static
+  theme-path:
+    description: Checkout of this theme repository (provides scripts and theme files).
+    required: false
+    default: themes/zola-vitepress-theme
+
+outputs:
+  site:
+    description: Absolute path of the generated site sources.
+    value: ${{ steps.generate.outputs.site }}
+  public:
+    description: Absolute path of the built site (the directory to publish).
+    value: ${{ steps.build.outputs.public }}
+
+runs:
+  using: composite
+  steps:
+    - name: Install Zola, Pagefind and the converter
+      shell: bash
+      env:
+        THEME: ${{ inputs.theme-path }}
+        BIN: ${{ runner.temp }}/zvt-bin
+      run: |
+        set -eu
+        mkdir -p "$BIN"
+        INSTALL_DIR="$BIN" bash "$THEME/scripts/install-zola.sh"
+        INSTALL_DIR="$BIN" bash "$THEME/scripts/install-pagefind.sh"
+        # The converter is a prebuilt release asset; a source checkout of the
+        # theme (the theme's own CI) falls back to `cargo build`.
+        if ! INSTALL_DIR="$BIN" bash "$THEME/scripts/install-gitbook2zola.sh"; then
+          echo "release asset unavailable, building the converter from source" >&2
+          cargo build --release --locked --manifest-path "$THEME/tools/Cargo.toml" -p gitbook2zola
+          cp "$THEME/tools/target/release/gitbook2zola"* "$BIN/"
+        fi
+        echo "$BIN" >> "$GITHUB_PATH"
+
+    - name: Add swap
+      shell: bash
+      run: |
+        set -eu
+        # GitHub-hosted runners already carry zram swap; third-party swap
+        # actions delete /dev/zram0 and fail with "No space left on device".
+        if [ -n "$(swapon --show=NAME --noheadings)" ]; then
+          swapon --show
+          exit 0
+        fi
+        sudo fallocate -l 16G /swapfile
+        sudo chmod 600 /swapfile
+        sudo mkswap /swapfile
+        sudo swapon /swapfile
+
+    - name: Generate the multi-book site
+      id: generate
+      shell: bash
+      env:
+        CONFIG: ${{ inputs.config }}
+        SOURCES: ${{ inputs.sources }}
+        OUTPUT: ${{ inputs.output }}
+        BASE_URL: ${{ inputs.base-url }}
+        THEME: ${{ inputs.theme-path }}
+        SITE_CONFIG: ${{ inputs.site-config }}
+        SITE_ASSETS: ${{ inputs.site-assets }}
+      run: |
+        set -eu
+        args=(build --config "$CONFIG" --sources "$SOURCES" --output "$OUTPUT"
+              --base-url "$BASE_URL" --theme-path "$THEME" --force)
+        [ -n "$SITE_CONFIG" ] && args+=(--site-config "$SITE_CONFIG")
+        [ -n "$SITE_ASSETS" ] && args+=(--site-assets "$SITE_ASSETS")
+        gitbook2zola "${args[@]}"
+        echo "site=$(cd "$OUTPUT" && pwd)" >> "$GITHUB_OUTPUT"
+
+    - name: Check internal links
+      shell: bash
+      env:
+        OUTPUT: ${{ inputs.output }}
+      run: |
+        set -eu
+        cd "$OUTPUT"
+        zola check --skip-external-links
+
+    - name: Build the site and the search index
+      id: build
+      shell: bash
+      env:
+        OUTPUT: ${{ inputs.output }}
+      run: |
+        set -eu
+        sh "$OUTPUT/build.sh"
+        echo "public=$(cd "$OUTPUT/public" && pwd)" >> "$GITHUB_OUTPUT"
