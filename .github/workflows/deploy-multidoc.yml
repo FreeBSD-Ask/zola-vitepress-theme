@@ -184,17 +184,25 @@ jobs:
           cat "$RUNNER_TEMP/source-revisions.txt"
       - name: Build the aggregate site
         id: build
-        uses: ./.github/actions/build-multidoc
-        with:
-          config: ${{ inputs.docs }}
-          base-url: ${{ inputs.base-url }}
-          theme-path: ${{ inputs.theme-path }}
-          site-config: ${{ inputs.site-config }}
-          site-assets: ${{ inputs.site-assets }}
+        shell: bash
+        env:
+          THEME_PATH: ${{ inputs.theme-path }}
+          BUILD_MODE: multidoc
+          CONFIG: ${{ inputs.docs }}
+          SOURCES: sources
+          OUTPUT: demo
+          BASE_URL: ${{ inputs.base-url }}
+          SITE_CONFIG: ${{ inputs.site-config }}
+          SITE_ASSETS: ${{ inputs.site-assets }}
+        # Run the theme's shared build script directly. A reusable workflow's
+        # `uses: ./.github/actions/...` resolves inside the CALLER repository,
+        # where the theme's composite action does not exist; the aggregator
+        # already carries the theme as a submodule at inputs.theme-path.
+        run: bash "$THEME_PATH/scripts/ci-build.sh"
       - name: Remove the theme symlink and upload the generated sources
         shell: bash
         env:
-          SITE: ${{ steps.build.outputs.site }}
+          SITE: ${{ steps.build.outputs.output }}
         run: |
           set -eu
           # The converter mounts the theme as a symlink to the runner's
