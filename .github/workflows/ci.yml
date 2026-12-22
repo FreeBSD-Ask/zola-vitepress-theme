@@ -110,7 +110,7 @@ jobs:
       - name: Browser acceptance (console + failed requests)
         run: |
           cargo build --release -p zola-sep-e2e
-          cargo run --release -p zola-sep-e2e -- --site ../.cache/e2e-site --port 1130 --settle-ms 800
+          cargo run --release -p zola-sep-e2e -- --site ../.cache/e2e-site --port 1130 --settle-ms 800 --interact
       - name: Check internal links
         working-directory: .
         run: zola check --skip-external-links

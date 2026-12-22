@@ -81,7 +81,7 @@ jobs:
 
       - name: Browser acceptance (console + failed requests)
         run: |
-          cargo run --release --manifest-path tools/Cargo.toml -p zola-sep-e2e -- --site .cache/e2e-site --port 1130 --settle-ms 800
+          cargo run --release --manifest-path tools/Cargo.toml -p zola-sep-e2e -- --site .cache/e2e-site --port 1130 --settle-ms 800 --interact
 
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5

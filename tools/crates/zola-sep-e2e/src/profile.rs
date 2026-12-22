@@ -151,11 +151,26 @@ pub fn run(args: &Args) -> Result<i32> {
         modes.push("load".to_string());
     }
 
-    let chrome = Chrome::launch(args.chrome.as_deref(), args.user_agent.as_deref())?;
+    let chrome = Chrome::launch(
+        args.chrome.as_deref(),
+        args.user_agent.as_deref(),
+        args.headed,
+    )?;
     let mut cdp = Cdp::connect(&chrome.ws_url())?;
 
     for mode in &modes {
-        let outcome = profile_once(&mut cdp, &target, mode, args)?;
+        let mut attempts = 0u32;
+        let outcome = loop {
+            match profile_once(&mut cdp, &target, mode, args) {
+                Ok(outcome) => break outcome,
+                Err(error) if attempts < 2 && error.to_string().contains("挑战页") => {
+                    attempts += 1;
+                    println!("profile {mode}: {error}，2 秒后重试（{attempts}/2）");
+                    std::thread::sleep(Duration::from_secs(2));
+                }
+                Err(error) => return Err(error),
+            }
+        };
         let stem = format!("{label}-{mode}");
         let profile_path = dir.join(format!("{stem}.cpuprofile"));
         let metrics_path = dir.join(format!("{stem}.json"));
@@ -251,6 +266,9 @@ fn profile_once(cdp: &mut Cdp, url: &str, mode: &str, args: &Args) -> Result<Out
     ] {
         call(cdp, &session, method, json!({}), deadline)?;
     }
+    if let Some(ua) = args.user_agent.as_deref() {
+        super::apply_user_agent(cdp, &session, ua, deadline)?;
+    }
     call(
         cdp,
         &session,
@@ -293,6 +311,21 @@ fn profile_once(cdp: &mut Cdp, url: &str, mode: &str, args: &Args) -> Result<Out
     cdp.wait_for(id, deadline)?;
     wait_ready(cdp, &session, url, deadline)?;
     wait_quiet(cdp, Duration::from_millis(args.settle_ms), deadline)?;
+
+    if super::is_challenge_page(cdp, &session, deadline) {
+        // Wait for a managed challenge to clear and reload the target page.
+        let clear_by = Instant::now() + Duration::from_secs(20);
+        while super::is_challenge_page(cdp, &session, deadline) && Instant::now() < clear_by {
+            std::thread::sleep(Duration::from_millis(500));
+        }
+        if !super::is_challenge_page(cdp, &session, deadline) {
+            wait_quiet(cdp, Duration::from_millis(args.settle_ms), deadline)?;
+        } else {
+            let close = cdp.send(None, "Target.closeTarget", json!({ "targetId": target_id }))?;
+            let _ = cdp.wait_for(close, deadline);
+            anyhow::bail!("代理返回了挑战页而不是目标页面：{url}");
+        }
+    }
 
     match mode {
         "load" => {}

@@ -52,6 +52,13 @@ struct Args {
     /// 覆盖浏览器 User-Agent（线上站点经 Cloudflare 等代理时用普通 Chrome UA）。
     #[arg(long)]
     user_agent: Option<String>,
+    /// 以有头模式启动 Chrome（本地人工排查线上站点时使用；CI 保持无头）。
+    #[arg(long)]
+    headed: bool,
+    /// 每页加载后依次操作搜索弹窗、外观切换、移动端菜单、复制按钮与图片放大，
+    /// 再收集控制台消息（默认只做加载验收）。
+    #[arg(long)]
+    interact: bool,
     /// JSON 报告输出路径（可选）。
     #[arg(long)]
     out: Option<PathBuf>,
@@ -143,7 +150,11 @@ fn run(args: &Args) -> anyhow::Result<i32> {
         _ => &[("desktop", 1440, 900, false), ("mobile", 390, 844, true)],
     };
 
-    let chrome = Chrome::launch(args.chrome.as_deref(), args.user_agent.as_deref())?;
+    let chrome = Chrome::launch(
+        args.chrome.as_deref(),
+        args.user_agent.as_deref(),
+        args.headed,
+    )?;
     let mut cdp = Cdp::connect(&chrome.ws_url())?;
 
     let mut report: Vec<Value> = Vec::new();
@@ -155,15 +166,7 @@ fn run(args: &Args) -> anyhow::Result<i32> {
             None => remote_url(args.url.as_deref().unwrap_or_default(), &page.url),
         };
         for (name, width, height, mobile) in viewports {
-            let outcome = audit_page(
-                &mut cdp,
-                &url,
-                *width,
-                *height,
-                *mobile,
-                args.settle_ms,
-                args.timeout_ms,
-            )?;
+            let outcome = audit_page(&mut cdp, &url, *width, *height, *mobile, args)?;
             let count = outcome.len();
             violations += count;
             report.push(json!({
@@ -453,7 +456,11 @@ impl Drop for Chrome {
 }
 
 impl Chrome {
-    fn launch(explicit: Option<&Path>, user_agent: Option<&str>) -> anyhow::Result<Self> {
+    fn launch(
+        explicit: Option<&Path>,
+        user_agent: Option<&str>,
+        headed: bool,
+    ) -> anyhow::Result<Self> {
         let program = explicit
             .map(PathBuf::from)
             .or_else(|| std::env::var("CHROME_PATH").ok().map(PathBuf::from))
@@ -467,7 +474,11 @@ impl Chrome {
         ));
         std::fs::create_dir_all(&user_data)?;
         let mut child = SpawnCommand::new(&program)
-            .arg("--headless=new")
+            .args(if headed {
+                vec!["--window-size=1440,900"]
+            } else {
+                vec!["--headless=new"]
+            })
             .arg("--remote-debugging-port=0")
             .arg("--no-first-run")
             .arg("--no-default-browser-check")
@@ -742,10 +753,146 @@ fn audit_page(
     width: u32,
     height: u32,
     mobile: bool,
-    settle_ms: u64,
-    timeout_ms: u64,
+    args: &Args,
 ) -> anyhow::Result<Vec<Value>> {
-    let deadline = Instant::now() + Duration::from_millis(timeout_ms);
+    audit_page_attempt(cdp, url, width, height, mobile, args, 0)
+}
+
+/// 页面加载后的交互脚本：打开再关闭搜索、切换外观并还原、移动端开关菜单、
+/// 点击复制按钮与图片放大。只操作页面上存在的控件，不依赖固定页面。
+const INTERACT_SCRIPT: &str = r#"
+(async () => {
+  const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+  const q = (selector) => document.querySelector(selector);
+  const openSearch = q('[data-search-open]');
+  if (openSearch) {
+    openSearch.click();
+    await wait(250);
+    const input = q('#VPSearchInput');
+    if (input) {
+      input.focus();
+      input.value = '部署';
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+      await wait(1500);
+    }
+    const close = q('[data-search-close]');
+    if (close) close.click();
+    await wait(200);
+  }
+  const toggle = q('[data-appearance-toggle]');
+  if (toggle) {
+    toggle.click();
+    await wait(120);
+    const dark = q('[data-appearance-option="dark"]');
+    if (dark) dark.click();
+    await wait(80);
+    toggle.click();
+    await wait(120);
+    const auto = q('[data-appearance-option="auto"]');
+    if (auto) auto.click();
+    await wait(80);
+  }
+  const burger = q('[data-nav-toggle]');
+  if (burger && burger.offsetParent !== null) {
+    burger.click();
+    await wait(200);
+    burger.click();
+    await wait(200);
+  }
+  const copy = q('.vp-doc pre.giallo button.copy');
+  if (copy) {
+    copy.click();
+    await wait(150);
+  }
+  const image = q('.vp-doc img:not(a img):not([data-no-zoom])');
+  if (image) {
+    image.click();
+    await wait(250);
+    const overlay = q('.medium-zoom-overlay');
+    if (overlay) overlay.click();
+    await wait(200);
+  }
+})()
+"#;
+
+/// 把 --user-agent 同时写入 UA 与 UA 客户端提示元数据。
+///
+/// 只传 --user-agent 时 Chrome 仍会在 `Sec-CH-UA` 里暴露 `HeadlessChrome`，
+/// 经 Cloudflare 代理的站点会据此把无头浏览器送进挑战页；把 brands 换成
+/// 普通 Chrome 后，`zola-sep-e2e --url` 才能稳定验收真实页面。
+pub(crate) fn apply_user_agent(
+    cdp: &Cdp,
+    session: &str,
+    user_agent: &str,
+    deadline: Instant,
+) -> anyhow::Result<()> {
+    let major = user_agent
+        .split("Chrome/")
+        .nth(1)
+        .and_then(|rest| rest.split('.').next())
+        .filter(|value| !value.is_empty())
+        .unwrap_or("143");
+    let full = format!("{major}.0.0.0");
+    let params = json!({
+        "userAgent": user_agent,
+        "acceptLanguage": "zh-CN,zh;q=0.9,en;q=0.8",
+        "platform": "Windows",
+        "userAgentMetadata": {
+            "brands": [
+                { "brand": "Google Chrome", "version": major },
+                { "brand": "Chromium", "version": major },
+                { "brand": "Not_A Brand", "version": "24" }
+            ],
+            "fullVersionList": [
+                { "brand": "Google Chrome", "version": full },
+                { "brand": "Chromium", "version": full },
+                { "brand": "Not_A Brand", "version": "24.0.0.0" }
+            ],
+            "fullVersion": full,
+            "platform": "Windows",
+            "platformVersion": "10.0.0",
+            "architecture": "x86",
+            "model": "",
+            "mobile": false
+        }
+    });
+    let id = cdp.send(Some(session), "Emulation.setUserAgentOverride", params)?;
+    cdp.wait_for(id, deadline)?;
+    Ok(())
+}
+
+/// 判断当前文档是不是 Cloudflare 等代理的挑战页，而不是目标页面。
+fn is_challenge_page(cdp: &Cdp, session: &str, deadline: Instant) -> bool {
+    let id = match cdp.send(
+        Some(session),
+        "Runtime.evaluate",
+        json!({
+            "expression": "(() => { const t = (document.title || '').toLowerCase(); return /just a moment|attention required|请稍候/.test(t) || !!document.querySelector('#challenge-error-text, #challenge-running, #challenge-stage, #cf-challenge-running'); })()",
+            "returnByValue": true,
+        }),
+    ) {
+        Ok(id) => id,
+        Err(_) => return false,
+    };
+    cdp.wait_for(id, deadline)
+        .ok()
+        .and_then(|value| value.pointer("/result/value").and_then(Value::as_bool))
+        .unwrap_or(false)
+}
+
+fn audit_page_attempt(
+    cdp: &mut Cdp,
+    url: &str,
+    width: u32,
+    height: u32,
+    mobile: bool,
+    args: &Args,
+    attempt: u32,
+) -> anyhow::Result<Vec<Value>> {
+    let settle_ms = args.settle_ms;
+    let user_agent = args.user_agent.as_deref();
+    let interact = args.interact;
+    let deadline = Instant::now() + Duration::from_millis(args.timeout_ms);
     let result = cdp.send(None, "Target.createTarget", json!({ "url": "about:blank" }))?;
     let target = cdp.wait_for(result, deadline)?;
     let target_id = target
@@ -774,6 +921,9 @@ fn audit_page(
     ] {
         let id = cdp.send(Some(&session), method, json!({}))?;
         cdp.wait_for(id, deadline)?;
+    }
+    if let Some(ua) = user_agent {
+        apply_user_agent(cdp, &session, ua, deadline)?;
     }
     let id = cdp.send(
         Some(&session),
@@ -826,6 +976,45 @@ fn audit_page(
                 quiet = Instant::now();
             }
         }
+    }
+
+    if is_challenge_page(cdp, &session, deadline) {
+        // Cloudflare's managed challenge often clears by itself after the JS
+        // proof-of-work finishes and reloads the target page. Wait for that
+        // before giving up and retrying in a fresh tab.
+        let clear_by = Instant::now() + Duration::from_secs(20);
+        while is_challenge_page(cdp, &session, deadline) && Instant::now() < clear_by {
+            std::thread::sleep(Duration::from_millis(500));
+        }
+        if !is_challenge_page(cdp, &session, deadline) {
+            std::thread::sleep(Duration::from_millis(settle_ms));
+        } else {
+            let id = cdp.send(None, "Target.closeTarget", json!({ "targetId": target_id }))?;
+            let _ = cdp.wait_for(id, deadline);
+            if attempt < 2 {
+                std::thread::sleep(Duration::from_secs(2));
+                return audit_page_attempt(cdp, url, width, height, mobile, args, attempt + 1);
+            }
+            return Ok(vec![json!({
+                "kind": "challenge",
+                "level": "error",
+                "text": format!("代理返回了挑战页而不是目标页面：{url}"),
+            })]);
+        }
+    }
+
+    if interact {
+        let id = cdp.send(
+            Some(&session),
+            "Runtime.evaluate",
+            json!({
+                "expression": INTERACT_SCRIPT,
+                "awaitPromise": true,
+                "returnByValue": true,
+            }),
+        )?;
+        let _ = cdp.wait_for(id, deadline);
+        std::thread::sleep(Duration::from_millis(400));
     }
 
     let mut violations: Vec<Value> = Vec::new();
