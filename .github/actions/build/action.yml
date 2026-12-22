@@ -2,9 +2,9 @@ name: Build a GitBook site
 description: >-
   Convert a GitBook checkout (SUMMARY.md) into a Zola site with this theme and
   build it, including the Pagefind search index. Installs pinned Zola,
-  Pagefind and gitbook2zola release binaries: no Rust, Node or Python is
-  needed. Used by the reusable deploy workflow and by any other pipeline
-  (Vercel, Netlify, a script) that has the theme checked out.
+  Pagefind and gitbook2zola release binaries; no Rust, Node or Python is
+  needed. Used by the reusable deploy workflow and by other pipelines (Vercel,
+  Netlify, a script) that have the theme checked out.
 
 inputs:
   source:
@@ -53,79 +53,17 @@ outputs:
 runs:
   using: composite
   steps:
-    - name: Install Zola, Pagefind and the converter
+    - name: Convert, check and build
+      id: build
       shell: bash
       env:
-        THEME: ${{ inputs.theme-path }}
-        BIN: ${{ runner.temp }}/zvt-bin
-      run: |
-        set -eu
-        mkdir -p "$BIN"
-        INSTALL_DIR="$BIN" bash "$THEME/scripts/install-zola.sh"
-        INSTALL_DIR="$BIN" bash "$THEME/scripts/install-pagefind.sh"
-        # The converter is a prebuilt release asset; a source checkout of the
-        # theme (the theme's own CI) falls back to `cargo build`.
-        if ! INSTALL_DIR="$BIN" bash "$THEME/scripts/install-gitbook2zola.sh"; then
-          if command -v cargo >/dev/null 2>&1; then
-            echo "release asset unavailable, building the converter from source" >&2
-            cargo build --release --locked --manifest-path "$THEME/tools/Cargo.toml" -p gitbook2zola
-            cp "$THEME/tools/target/release/gitbook2zola"* "$BIN/"
-          else
-            echo "no release asset for this platform and no Rust toolchain to build the converter" >&2
-            exit 1
-          fi
-        fi
-        echo "$BIN" >> "$GITHUB_PATH"
-
-    - name: Resolve output path
-      shell: bash
-      env:
-        OUTPUT: ${{ inputs.output }}
-      run: |
-        set -eu
-        # The converter refuses an output that overlaps --source. The common
-        # case checks out the book into the workspace root, so the default
-        # output lives in RUNNER_TEMP instead of a sibling folder.
-        output="$OUTPUT"
-        [ -n "$output" ] || output="${RUNNER_TEMP}/zola-site"
-        case "$output" in
-          /* | [A-Za-z]:[/\\]*) ;;
-          *) output="$GITHUB_WORKSPACE/$output" ;;
-        esac
-        mkdir -p "$(dirname "$output")"
-        echo "ZOLA_SITE_OUTPUT=$output" >> "$GITHUB_ENV"
-
-    - name: Convert the book
-      shell: bash
-      env:
+        THEME_PATH: ${{ inputs.theme-path }}
+        BUILD_MODE: book
         SOURCE: ${{ inputs.source }}
         SUMMARY: ${{ inputs.summary }}
+        OUTPUT: ${{ inputs.output }}
         BASE_URL: ${{ inputs.base-url }}
-        THEME: ${{ inputs.theme-path }}
         PRESET: ${{ inputs.preset }}
         SITE_ASSETS: ${{ inputs.site-assets }}
         LANGUAGE: ${{ inputs.language }}
-      run: |
-        set -eu
-        args=(build --source "$SOURCE" --summary "$SUMMARY" --output "$ZOLA_SITE_OUTPUT"
-              --theme-path "$THEME" --force)
-        [ -n "$BASE_URL" ] && args+=(--base-url "$BASE_URL")
-        [ -n "$LANGUAGE" ] && args+=(--lang "$LANGUAGE")
-        [ -n "$PRESET" ] && args+=(--preset "$PRESET")
-        [ -n "$SITE_ASSETS" ] && args+=(--site-assets "$SITE_ASSETS")
-        gitbook2zola "${args[@]}"
-
-    - name: Check internal links
-      shell: bash
-      run: |
-        set -eu
-        cd "$ZOLA_SITE_OUTPUT"
-        zola check --skip-external-links
-
-    - name: Build the site and the search index
-      id: build
-      shell: bash
-      run: |
-        set -eu
-        sh "$ZOLA_SITE_OUTPUT/build.sh"
-        echo "site=$(cd "$ZOLA_SITE_OUTPUT/public" && pwd)" >> "$GITHUB_OUTPUT"
+      run: bash "$THEME_PATH/scripts/ci-build.sh"
