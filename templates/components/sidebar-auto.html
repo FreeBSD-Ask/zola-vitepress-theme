@@ -75,7 +75,7 @@
   <section class="VPSidebarItem level-0 collapsible{% if has_active %} has-active{% endif %}">
     <div class="item">
       <div class="indicator"></div>
-      <h2 class="text"><bdi>{{ section.title | default(value=section.relative_path) }}</bdi></h2>
+      <p class="text"><bdi>{{ section.title | default(value=section.relative_path) }}</bdi></p>
       {% if section.pages or section.subsections %}<button type="button" class="caret" aria-label="{{<t key="toggle_section_label" />}}" aria-expanded="true"><span class="vpi-chevron-right caret-icon"></span></button>{% endif %}
     </div>
     {% if section.pages or section.subsections %}<ul class="items"><li>{{<sidebar.auto_items section={section} depth={1} nav_key={nav_key} nav_key_bare={nav_key_bare} />}}</li></ul>{% endif %}
@@ -97,7 +97,7 @@
   <section class="VPSidebarItem level-0 collapsible{% if root_has_active %} has-active{% endif %}">
     <div class="item">
       <div class="indicator"></div>
-      <h2 class="text"><bdi>{{<t key="sidebar_menu_label" />}}</bdi></h2>
+      <p class="text"><bdi>{{<t key="sidebar_menu_label" />}}</bdi></p>
       <button type="button" class="caret" aria-label="{{<t key="toggle_section_label" />}}" aria-expanded="true"><span class="vpi-chevron-right caret-icon"></span></button>
     </div>
     <ul class="items"><li>{% for p in root.pages %}{{<sidebar.auto_page page={p} depth={1} nav_key={nav_key} nav_key_bare={nav_key_bare} />}}{% endfor %}</li></ul>

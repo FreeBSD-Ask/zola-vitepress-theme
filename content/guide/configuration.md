@@ -148,6 +148,7 @@ logo_alt = "Zola 文档主题"
 | 键 | 默认值（英文） |
 | ---- | ---- |
 | `nav_menu_label` | `Main Navigation` |
+| `nav_screen_menu_label` | `Navigation menu` |
 | `menu_label` | `Menu` |
 | `extra_menu_label` | `More options` |
 | `skip_to_content_label` | `Skip to content` |

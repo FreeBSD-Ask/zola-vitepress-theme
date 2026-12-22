@@ -107,6 +107,7 @@ social_links = []
 # overrides live in `extra.i18n.<lang>`; the shipped `zh-CN` table translates
 # every key. A site overrides one key at a time without copying the whole table.
 nav_menu_label = "Main Navigation"
+nav_screen_menu_label = "Navigation menu"
 menu_label = "Menu"
 extra_menu_label = "More options"
 skip_to_content_label = "Skip to content"
@@ -235,6 +236,7 @@ en = "English"
 
 [extra.i18n.en]
 nav_menu_label = "Main Navigation"
+nav_screen_menu_label = "Navigation menu"
 menu_label = "Menu"
 extra_menu_label = "More options"
 skip_to_content_label = "Skip to content"
@@ -288,6 +290,7 @@ section_scroll_next = "Scroll forward"
 
 [extra.i18n.zh-CN]
 nav_menu_label = "主导航"
+nav_screen_menu_label = "导航菜单"
 menu_label = "菜单"
 extra_menu_label = "更多选项"
 skip_to_content_label = "跳到主要内容"

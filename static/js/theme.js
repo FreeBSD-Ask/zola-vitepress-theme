@@ -1438,41 +1438,85 @@
    * --------------------------------------------------------------------- */
 
   var tableScrollLabel = root.getAttribute('data-table-scroll-label') || 'Scrollable table';
+  var tableScrollIndex = 0;
   each(document.querySelectorAll('.vp-doc table'), function (table) {
     if (table.parentElement && table.parentElement.classList.contains('vp-table-scroll')) return;
     var wrap = document.createElement('div');
     wrap.className = 'vp-table-scroll';
     table.parentNode.insertBefore(wrap, table);
     wrap.appendChild(table);
-    function updateTableFade() {
-      var scrollable = wrap.scrollWidth > wrap.clientWidth + 1;
-      wrap.classList.toggle('is-scrollable', scrollable);
-      wrap.classList.toggle('at-start', wrap.scrollLeft <= 1);
-      wrap.classList.toggle('at-end', wrap.scrollLeft >= wrap.scrollWidth - wrap.clientWidth - 1);
-      // A region that scrolls has to be reachable by keyboard (WCAG 2.1.1) and
-      // carry an accessible name (axe: role=region requires a name). Only
-      // tables that actually overflow get a tab stop.
-      if (scrollable) {
-        if (!wrap.hasAttribute('tabindex')) wrap.setAttribute('tabindex', '0');
-        if (!wrap.hasAttribute('role')) wrap.setAttribute('role', 'region');
-        if (!wrap.hasAttribute('aria-label')) wrap.setAttribute('aria-label', tableScrollLabel);
-      } else {
-        wrap.removeAttribute('tabindex');
-        wrap.removeAttribute('role');
-        wrap.removeAttribute('aria-label');
+    // Edge state only changes when a table scrolls; measuring scrollWidth/clientWidth
+    // forces a layout, so scroll frames reuse the cached max and resize/observer
+    // callbacks are coalesced to one measurement per animation frame. Flame graphs
+    // on doc.bsdcn.org put this handler at the top of mobile script time before.
+    var tableFrame = 0;
+    var tableMaxScroll = 0;
+    var tableState = { scrollable: null, start: null, end: null };
+    function applyTableEdges() {
+      if (!tableState.scrollable) return;
+      var start = wrap.scrollLeft <= 1;
+      var end = wrap.scrollLeft >= tableMaxScroll - 1;
+      if (start !== tableState.start) {
+        wrap.classList.toggle('at-start', start);
+        tableState.start = start;
+      }
+      if (end !== tableState.end) {
+        wrap.classList.toggle('at-end', end);
+        tableState.end = end;
       }
     }
-    wrap.addEventListener('scroll', updateTableFade, { passive: true });
-    window.addEventListener('resize', updateTableFade);
+    function updateTableFade() {
+      tableFrame = 0;
+      var scrollable = wrap.scrollWidth > wrap.clientWidth + 1;
+      if (scrollable !== tableState.scrollable) {
+        tableState.scrollable = scrollable;
+        wrap.classList.toggle('is-scrollable', scrollable);
+        // A region that scrolls has to be reachable by keyboard (WCAG 2.1.1) and
+        // carry an accessible name (axe: role=region requires a name). Only
+        // tables that actually overflow get a tab stop.
+        if (scrollable) {
+          if (!wrap.hasAttribute('tabindex')) wrap.setAttribute('tabindex', '0');
+          if (!wrap.hasAttribute('role')) wrap.setAttribute('role', 'region');
+          if (!wrap.hasAttribute('aria-label')) {
+            tableScrollIndex += 1;
+            wrap.setAttribute('aria-label', tableScrollLabel + ' ' + tableScrollIndex);
+          }
+        } else {
+          wrap.removeAttribute('tabindex');
+          wrap.removeAttribute('role');
+          wrap.removeAttribute('aria-label');
+        }
+      }
+      if (!scrollable) {
+        tableMaxScroll = 0;
+        return;
+      }
+      tableMaxScroll = wrap.scrollWidth - wrap.clientWidth;
+      tableState.start = null;
+      tableState.end = null;
+      applyTableEdges();
+    }
+    function scheduleTableFade() {
+      if (tableFrame) return;
+      tableFrame = requestAnimationFrame(updateTableFade);
+    }
+    wrap.addEventListener('scroll', function () {
+      if (tableFrame) return;
+      tableFrame = requestAnimationFrame(function () {
+        tableFrame = 0;
+        applyTableEdges();
+      });
+    }, { passive: true });
+    window.addEventListener('resize', scheduleTableFade);
     // Fonts loading or container width changes can turn a fitting table into
     // an overflowing one after the initial pass; resize alone misses that.
     if (window.ResizeObserver) {
-      var tableObserver = new ResizeObserver(updateTableFade);
+      var tableObserver = new ResizeObserver(scheduleTableFade);
       tableObserver.observe(wrap);
       tableObserver.observe(table);
     }
     if (document.fonts && document.fonts.ready) {
-      document.fonts.ready.then(updateTableFade).catch(function () {});
+      document.fonts.ready.then(scheduleTableFade).catch(function () {});
     }
     updateTableFade();
   });

@@ -110,7 +110,7 @@
   <section class="VPSidebarItem level-0 collapsible{% if is_root %} is-root{% endif %}{% if has_active %} has-active{% endif %}{% if is_collapsed %} collapsed{% endif %}{% if group_link %} is-book-link{% endif %}">
     <div class="item">
       <div class="indicator"></div>
-      {% if title %}{% if group_link %}<h2 class="text"><a class="VPSidebarGroupLink" href="{{ group_link }}"><bdi>{{ title }}</bdi></a></h2>{% else %}<h2 class="text"><bdi>{{ title }}</bdi></h2>{% endif %}{% endif %}
+      {% if title %}{% if group_link %}<p class="text"><a class="VPSidebarGroupLink" href="{{ group_link }}"><bdi>{{ title }}</bdi></a></p>{% else %}<p class="text"><bdi>{{ title }}</bdi></p>{% endif %}{% endif %}
       {% if has_child_rows %}<button type="button" class="caret" aria-label="{{<t key="toggle_section_label" />}}" aria-expanded="{% if is_collapsed %}false{% else %}true{% endif %}"><span class="vpi-chevron-right caret-icon"></span></button>{% endif %}
     </div>
     {% if has_child_rows %}<ul class="items"><li>{{<sidebar.items items={group.items} depth={1} nav_key={nav_key} nav_key_bare={nav_key_bare} doc_home={doc_home} doc_title={doc_title} in_root={is_root} />}}</li></ul>{% endif %}

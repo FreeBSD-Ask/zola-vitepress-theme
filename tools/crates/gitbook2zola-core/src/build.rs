@@ -1215,8 +1215,8 @@ fn write_zola_config(options: &BuildOptions<'_>) -> Result<(), BuildError> {
          external_links_external = false\n\
          \n[markdown.highlighting]\n\
          style = \"inline\"\n\
-         light_theme = \"github-light\"\n\
-         dark_theme = \"github-dark\"\n\
+         light_theme = \"github-light-high-contrast\"\n\
+         dark_theme = \"github-dark-high-contrast\"\n\
          error_on_missing_language = false\n\
          add_color_scheme = false\n\
          data_attr_position = \"pre\"\n",

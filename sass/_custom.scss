@@ -121,12 +121,12 @@ b {
   --book-outline-active-bg: rgba(61, 214, 140, 0.16);
   --book-outline-active-fg: #3dd68c;
 
-  // 夜间背景不再是纯黑，而是带青绿色的深色层次（与 book.bsdcn.org 夜间
-  // 渐变同色）：正文、浮层与代码块都在同一色系里，靠明度差与描边分层。
-  --vp-c-bg: #000407;
-  --vp-c-bg-alt: #0a1216;
-  --vp-c-bg-elv: #101a1e;
-  --vp-c-bg-soft: #0d1519;
+  // 夜间全部纯黑（用户要求：不要右上角渐变，也不要青绿深色层次）；
+  // 表面分层改由细描边与文字色承担，不引入非黑底色。
+  --vp-c-bg: #000000;
+  --vp-c-bg-alt: #000000;
+  --vp-c-bg-elv: #000000;
+  --vp-c-bg-soft: #000000;
 }
 
 // 站点背景与顶栏 ---------------------------------------------------------------
@@ -182,10 +182,10 @@ b {
 }
 
 .dark {
-  // 夜间同样保留 book.bsdcn.org 的青绿到深黑渐变，顶栏与正文共用。
-  --site-bg-from: #162127;
-  --site-bg-to: #000407;
-  --site-bg: #000407;
+  // 夜间纯黑：顶栏与正文共用同一纯黑，不再叠加右上角渐变。
+  --site-bg-from: #000000;
+  --site-bg-to: #000000;
+  --site-bg: #000000;
   --site-nav-pill-bg: #a8e6cf;
   --site-nav-pill-bg-hover: #639f89;
   --site-nav-pill-fg: #1d1d1d;
@@ -208,6 +208,10 @@ body {
   background-attachment: fixed;
 }
 
+.dark body {
+  background-image: none;
+}
+
 .VPNavBar::before {
   // book.bsdcn.org 的顶栏与页面共用同一条 fixed 渐变，叠 16px 背景模糊，
   // 底部再压一条 1px、8% 文字色的细线；渐变坐标与正文一致，因此滚动时
@@ -225,7 +229,10 @@ body {
 }
 
 .dark .VPNavBar::before {
-  background-color: rgb(0 4 7 / 0.88);
+  background-color: #000000;
+  background-image: none;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
   box-shadow: 0 1px 0 rgb(254 255 255 / 0.08);
 }
 
@@ -239,7 +246,13 @@ body {
 
 .dark .VPNavBar.home::before,
 .dark .VPNavBar.home.top::before {
-  background-color: rgb(0 4 7 / 0.88);
+  background-color: #000000;
+  background-image: none;
+}
+
+.dark .vp-doc pre.giallo,
+.dark .vp-doc div[class*="language-"] {
+  background-color: #000000 !important;
 }
 
 // 分隔线由背景面底部的 1px 阴影承担，不再叠加一条不透明横线。
@@ -401,9 +414,9 @@ html:not(.dark) .blog-search > .nav-search-btn-wait:hover {
   border-radius: 0.75rem;
 }
 
-// 夜间搜索框：与参考站一致使用深底 + 深青描边。
+// 夜间搜索框：用户要求全站纯黑，因此这里也用纯黑底 + 深青描边分层。
 .dark .blog-search > .nav-search-btn-wait {
-  background-color: rgb(0 4 7);
+  background-color: #000000;
   border-color: rgb(56 69 75);
 }
 
@@ -414,7 +427,7 @@ html:not(.dark) .blog-search > .nav-search-btn-wait:hover {
 
 // 搜索结果选中/悬停项：vendor 用 --vcp-c-brand（brand-2）配白字，浅色
 // 3.8:1、夜间 3.0:1，都低于 AA 的 4.5:1。改用 brand-1 配站点底色：
-// 浅色 #dc0062 对白 4.98:1，夜间 #3dd68c 对 #000407 约 11:1。
+// 浅色 #dc0062 对白 4.98:1，夜间 #3dd68c 对纯黑约 11:1。
 // 标题、摘要、高亮与 # 前缀统一继承，不再各自用品牌色。
 .algolia [command-item][aria-selected="true"],
 .algolia [command-item]:hover {

@@ -457,8 +457,8 @@ pub fn zola_toml(
         highlighting,
         &[
             ("style", "\"inline\""),
-            ("light_theme", "\"github-light\""),
-            ("dark_theme", "\"github-dark\""),
+            ("light_theme", "\"github-light-high-contrast\""),
+            ("dark_theme", "\"github-dark-high-contrast\""),
             ("error_on_missing_language", "false"),
             ("add_color_scheme", "false"),
             ("data_attr_position", "\"pre\""),

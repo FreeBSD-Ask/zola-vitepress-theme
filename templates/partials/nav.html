@@ -88,7 +88,7 @@
   <div class="VPNavScreen" id="VPNavScreen" hidden>
     <div class="container">
       {% if nav_items | length > 0 %}
-      <nav aria-label="{{<t key="nav_menu_label" />}}" class="VPNavMenu VPNavScreenMenu menu">
+      <nav aria-label="{{<t key="nav_screen_menu_label" />}}" class="VPNavMenu VPNavScreenMenu menu">
         <ul class="list">{% for item in nav_items %}{{<nav.item item={item} place="screen" index={loop.index0} current_path={current_path} />}}{% endfor %}</ul>
       </nav>
       {% endif %}

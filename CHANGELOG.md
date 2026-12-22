@@ -2,6 +2,9 @@
 
 ## 未发布
 
+- 无障碍与对比度修订（依据 `doc.bsdcn.org` 全量扫描与 axe 审计）：侧栏分组标题由 `h2` 改为 `p`（它们是可折叠导航标签而非文档小节标题，原先在每个页面打断标题层级）；新增 `nav_screen_menu_label` 文案键区分桌面主导航与移动端抽屉导航的地标名称（三处默认值 + 简中译文同步）；文档页脚移入 `<main>`，避免与站点 `<footer>` 形成重复的 `contentinfo` 地标；可横向滚动表格的 region 名称追加序号，避免同页多个表格产生重复地标名称。侧栏当前项前景色 `#ff0072`（3.48:1）压深到 `#d0005c`（浅粉底 4.99:1、悬停底 4.70:1），转换器与演示站的代码高亮统一改用 `github-*-high-contrast`，均满足 WCAG AA。品牌 Logo 设为空 `alt`（标题已在旁显示），消除重复朗读。
+- 夜间模式改为全站纯黑：正文、浮层、代码块、顶栏、搜索框、遮罩与侧栏悬停/当前项背景统一为 `#000000`，移除右上角青绿渐变（`--site-bg-from`/`--site-bg-to`、`body` 与顶栏 `::before` 的 `background-image` 与 `backdrop-filter`），仅靠细描边与文字色分层。
+- 表格滚动性能优化（依据线上火焰图）：`static/js/theme.js` 的表格边缘状态改为缓存 `scrollWidth`/`clientWidth` 差值，滚动帧只切换类名不再逐帧触发布局；`resize`、`ResizeObserver` 与字体加载回调用 `requestAnimationFrame` 合并为每帧一次测量。
 - 可复用工作流 `deploy-multidoc.yml` 修复：构建作业原先 `uses: ./.github/actions/build-multidoc`，本地复合 Action 在可复用工作流里按**调用方仓库**解析，聚合站仓库没有该目录导致构建失败；改为直接执行主题子模块的 `scripts/ci-build.sh`（`BUILD_MODE=multidoc`），并用该步骤输出的 `output` 作为生成站点根。
 - 演示与文档站重建：`https://docs.bsdcn.org/zola-vitepress-theme/` 改为纯粹的主题能力演示与主题部署文档站，`.github/workflows/pages.yml` 直接构建仓库根目录的 `content/`、`zola.toml`、`sass/` 与 `static/`，不再检出 FreeBSD-Ask 书稿。新增《部署》《升级》《能力演示》系列（版式与导航、内容与组件、搜索、多语言、外观与无障碍、性能）与《参考》系列（front matter、组件、侧栏与 toc.json、工作流与 Action、常见问题）；演示站启用内容模板化以展示 Badge 与 `image` 组件，配置 `section_nav`、下拉导航、`[extra.footer]`、`custom_css`、`toc.json` v1 的 `link`/`collapsed`/外链分组，并附英文首页、英文指南与部署译文（语言切换、`hreflang` 与侧栏回退）。部署文档与 README、快速开始、升级指南明确要求主题与内容子模块写 `branch = main`（`git submodule add -b main` 或 `git submodule set-branch -b main`），解释同步作业只读该字段。
 - 发布流水线修复与 v1 正式发布：`release.yml` 的 macOS aarch64 改在 `macos-15-intel` 交叉编译并用 `lipo -archs` 校验架构、从 `Cargo.toml` 读取版本（避免在 Intel 上执行 arm64 二进制）；发布作业改用作业令牌推送版本标签（检出设置 `persist-credentials: false`，原先 `git push origin` 因无凭据失败）；复合 Action 的安装、转换、检查与构建合并到共用脚本 `scripts/ci-build.sh`。已发布 `v1.0.0` 与 `v1.0.1`（六个平台资产、`SHA256SUMS`、SLSA 来源证明）并维护移动标签 `v1`，`deploy-pages.yml@v1` 与 `deploy-multidoc.yml@v1` 可直接引用。

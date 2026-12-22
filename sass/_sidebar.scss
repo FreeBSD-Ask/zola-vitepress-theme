@@ -11,8 +11,9 @@
   --book-sidebar-strong: #1f1d1a;
   --book-sidebar-hover: #f6f2ec;
   --book-sidebar-active-bg: #fff1f4;
-  // 与 book.bsdcn.org 的当前项完全一致：#fff1f4 底 + #ff0072 字。
-  --book-sidebar-active-fg: #ff0072;
+  // 与 book.bsdcn.org 当前项同色相（#fff1f4 底），文字由 #ff0072（3.48:1）
+  // 压到 #d0005c：#fff1f4 上 4.99:1、悬停底 #ffe8ee 上 4.70:1，均过 WCAG AA。
+  --book-sidebar-active-fg: #d0005c;
   --book-sidebar-active-hover-bg: #ffe8ee;
   --book-sidebar-active-hover-fg: #934859;
   --book-sidebar-border: #ebe4dc;
@@ -22,10 +23,10 @@
 .dark .VPSidebar {
   --book-sidebar-fg: #b1b7ba;
   --book-sidebar-strong: #feffff;
-  --book-sidebar-hover: #162127;
-  --book-sidebar-active-bg: #292d2b;
-  --book-sidebar-active-fg: #a8e6cf;
-  --book-sidebar-active-hover-bg: #26332e;
+  --book-sidebar-hover: #000000;
+  --book-sidebar-active-bg: #000000;
+  --book-sidebar-active-fg: #3dd68c;
+  --book-sidebar-active-hover-bg: #000000;
   --book-sidebar-active-hover-fg: #c6f2e1;
   --book-sidebar-border: #273338;
   --book-sidebar-muted: #273338;
@@ -427,7 +428,7 @@
 }
 
 .dark .VPBackdrop {
-  background-color: color-mix(in oklab, #000407 40%, transparent);
+  background-color: rgb(0 0 0 / 0.75);
 }
 
 .VPBackdrop.fade-enter-from,

@@ -897,7 +897,7 @@ template = "index.html"
     harness.check(
         "root 字段标记根组，与标题文案无关",
         other_nav.contains("VPSidebarItem level-0 collapsible is-root")
-            && other_nav.contains("<h2 class=\"text\"><bdi>目录</bdi></h2>"),
+            && other_nav.contains("<p class=\"text\"><bdi>目录</bdi></p>"),
         "",
     );
     harness.check(
