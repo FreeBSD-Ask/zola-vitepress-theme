@@ -1,6 +1,6 @@
 +++
 title = "部署"
-description = "把主题站或 GitBook 书稿部署到 GitHub Pages、Vercel 与 Netlify：可复用工作流 deploy-pages.yml@v1、复合 Action、多书聚合工作流与发布流水线。"
+description = "把主题站或 GitBook 书稿部署到 GitHub Pages、Vercel 与 Netlify：固定到提交 SHA 的可复用工作流 deploy-pages.yml、复合 Action、多书聚合工作流与发布流水线。"
 date = 2026-12-22
 weight = 3
 [extra]
@@ -15,8 +15,8 @@ edit_path = "guide/deployment.md"
 | 场景 | 入口 | 目标平台 |
 | ---- | ---- | ---- |
 | 普通 Zola 站点（自己维护 `content/` 与 `zola.toml`） | 自行构建并上传 `public/`；可参考本仓库的 [Pages 工作流](#theme-pages) | 任意静态托管 |
-| GitBook 单书仓库（根目录有 `SUMMARY.md`） | 可复用工作流 `deploy-pages.yml@v1`，或复合 Action `build` | GitHub Pages；Vercel、Netlify、脚本 |
-| 多书聚合仓库（`docs.json` + `sources/` + `site.toml`） | 可复用工作流 `deploy-multidoc.yml@v1`，或复合 Action `build-multidoc` | Vercel（推送部署分支）或仅构建 |
+| GitBook 单书仓库（根目录有 `SUMMARY.md`） | 可复用工作流 `deploy-pages.yml`（固定到提交 SHA），或复合 Action `build` | GitHub Pages；Vercel、Netlify、脚本 |
+| 多书聚合仓库（`docs.json` + `sources/` + `site.toml`） | 可复用工作流 `deploy-multidoc.yml`（固定到提交 SHA），或复合 Action `build-multidoc` | Vercel（推送部署分支）或仅构建 |
 
 三种入口共用 `scripts/ci-build.sh` 的同一套逻辑：按固定版本安装 Zola、Pagefind 扩展版与 `gitbook2zola`（校验 SHA-256），执行转换、`zola check --skip-external-links`、`build.sh`（Zola 构建、`feed.rss` 别名与 Pagefind 索引）。
 
@@ -38,8 +38,10 @@ permissions:
   id-token: write
 jobs:
   deploy:
-    uses: FreeBSD-Ask/zola-vitepress-theme/.github/workflows/deploy-pages.yml@v1
+    uses: FreeBSD-Ask/zola-vitepress-theme/.github/workflows/deploy-pages.yml@ec4d4e828b70b2b91a85d5f1263b90237e647201 # v1.0.3
 ```
+
+`uses:` 后的 40 位提交 SHA 是 `v1.0.3` 的发布提交，行尾注释记录对应版本。可复用工作流必须固定到完整提交 SHA，不能写可移动的 `v1` 标签：标签在服务端可以被移动，且会触发 GitHub 代码扫描的 `actions/unpinned-tag` 告警；解析与升级步骤见[主题版本、标签与提交 SHA](#versions)。
 
 提交并推送后，工作流会检出主题、安装固定版本的二进制、转换书稿、检查内链、构建并发布，最后在 Actions 摘要与 `page_url` 输出里给出站点地址。消费方不需要 Rust、Node、Python，也不需要写构建脚本。
 
@@ -66,7 +68,7 @@ jobs:
 ```yaml
 jobs:
   deploy:
-    uses: FreeBSD-Ask/zola-vitepress-theme/.github/workflows/deploy-pages.yml@v1
+    uses: FreeBSD-Ask/zola-vitepress-theme/.github/workflows/deploy-pages.yml@ec4d4e828b70b2b91a85d5f1263b90237e647201 # v1.0.3
     with:
       preset: deploy/preset.json
       site-assets: static
@@ -87,18 +89,31 @@ jobs:
 ### 工作流做了什么
 
 1. 检出书稿（`fetch-depth: 0`，页面“最后更新于”取自完整 Git 历史；浅克隆会让所有页面落到同一时间）。
-2. 解析主题修订：使用 `job.workflow_repository` 与 `job.workflow_sha`，即**调用方固定下来的工作流版本对应的提交**（`@v1` 对应 v1 当前指向的提交），而不是主题 `main` 的最新提交；传 `theme-ref` 可临时换用其他修订。
+2. 解析主题修订：使用 `job.workflow_repository` 与 `job.workflow_sha`，即**调用方固定下来的工作流提交**（`uses:` 中 `@` 后的 40 位 SHA），而不是主题 `main` 的最新提交；传 `theme-ref` 可临时换用其他修订。
 3. 调用 `actions/configure-pages` 读取站点 URL，把自定义域名报告的 `http://` 规范为 `https://` 并去掉末尾斜杠。
 4. 调用复合 Action `build`：安装固定版本 Zola 0.23.6、Pagefind 扩展版与 `gitbook2zola`，转换书稿、检查内链并执行生成站点的 `build.sh`。
 5. 上传 Pages 产物并由 `actions/deploy-pages` 发布。部署步骤关闭了 `deploy-pages` 打包客户端触发的一条 Node.js `DEP0040` 弃用提示（上游未修复）。
 
-### 主题版本与 v1 标签 {#versions}
+### 主题版本、标签与提交 SHA {#versions}
 
-`@v1` 是**移动的主版本标签**：发布流水线（`.github/workflows/release.yml`）每发布一个 `v1.x.y` 版本，都会把 `v1` 强制移动到该版本的提交，同时保留不可变的 `v1.x.y` 标签。因此：
+可复用工作流必须以**完整提交 SHA** 引用：`uses: …@<40 位 SHA> # v1.x.y`。GitHub 代码扫描规则 `actions/unpinned-tag` 只接受完整提交 SHA；标签（包括 `v1` 甚至 `v1.x.y`）在服务端都可以被移动，只有提交 SHA 与实际执行的工作流文件一一对应，这是防止供应链替换的唯一不可变引用。
 
-- 日常使用 `@v1`：自动获得 v1 系列内的修复与新能力，调用方式不变。
-- 需要完全可复现时固定到完整版本（`@v1.0.0`）或提交 SHA；只临时换主题版本时传 `theme-ref`。
-- 可复用工作流以仓库路径加 `@标签` 的形式被引用；发布 `v1` 标签与 GitHub Release 就是它的正式发布形式（GitHub 没有为可复用工作流提供 Marketplace 上架入口，Marketplace 只收录带根 `action.yml` 的 Action）。
+发布流水线（`.github/workflows/release.yml`）维护三类引用：
+
+- `v1.x.y`：标记具体发布的标签，也是解析提交 SHA 的入口；不要直接写进 `uses:`。
+- `v1`：移动的主版本标签，每次发布 `v1.x.y` 都会强制移到该版本提交，只为兼容旧引用保留；写 `@v1` 会让工作流在未经本仓库评审的情况下随标签变化，并触发代码扫描告警。
+- 提交 SHA：调用方唯一应使用的引用，行尾注释记录对应版本（如 `# v1.0.3`）；只临时换主题版本时传 `theme-ref`。
+
+可复用工作流以仓库路径加 `@提交 SHA` 引用；GitHub Release 与版本标签就是它的正式发布形式（GitHub 没有为可复用工作流提供 Marketplace 上架入口，Marketplace 只收录带根 `action.yml` 的 Action）。
+
+解析并核对某个发布标签的提交 SHA（`commits/<ref>` 对轻量标签与附注标签都适用）：
+
+```sh
+gh api repos/FreeBSD-Ask/zola-vitepress-theme/commits/v1.0.3 --jq .sha
+# ec4d4e828b70b2b91a85d5f1263b90237e647201
+```
+
+确认输出与主题仓库 Tags 页面一致，把结果填入 `uses:` 并更新 `# v1.x.y` 注释即可升级；完整步骤见[升级](@/guide/upgrade.md#workflow-pinning)。本文档示例固定为编写时的 `v1.0.3` 提交，新版本发布后同步替换示例中的 SHA 与注释。
 
 发布新版本时，在 Actions 里手动运行 **Release** 工作流并填写版本号（例如 `1.0.1`），或推送一个 `v*` 标签。发布作业会：
 
@@ -154,10 +169,12 @@ permissions:
   statuses: read
 jobs:
   deploy:
-    uses: FreeBSD-Ask/zola-vitepress-theme/.github/workflows/deploy-multidoc.yml@v1
+    uses: FreeBSD-Ask/zola-vitepress-theme/.github/workflows/deploy-multidoc.yml@ec4d4e828b70b2b91a85d5f1263b90237e647201 # v1.0.3
     with:
       base-url: https://doc.bsdcn.org
 ```
+
+`uses:` 同样固定到发布提交 SHA，行尾注释记录版本（写法与[主题版本、标签与提交 SHA](#versions) 相同）。固定的 SHA 约束可复用工作流文件本身；多书站点的主题代码来自仓库内的 `themes/zola-vitepress-theme` 子模块，仍由 sync 阶段按 `.gitmodules` 的 `branch = main` 跟随上游 `main`，所以日常主题更新不需要修改这个 SHA。
 
 | 输入 | 默认值 | 说明 |
 | ---- | ------ | ---- |
@@ -226,3 +243,5 @@ git add .gitmodules && git commit -m "子模块跟踪 main"
 **`install-gitbook2zola.sh` 下载失败**：当前平台没有对应发布资产或版本号与 `.gitbook2zola-version` 不一致。脚本会校验 SHA-256 并在失败时退出非零；复合 Action 在有 Rust 工具链时回退到源码编译，否则报错并提示需要 Rust。
 
 **子模块更新后工作流仍用旧内容**：确认 `.gitmodules` 写了 `branch = main`，并检查 sync 作业日志里是否有“configured branch unavailable”告警。手动触发工作流（`workflow_dispatch`）可以立即重跑同步。
+
+**代码扫描报 `actions/unpinned-tag`**：调用方把可复用工作流写成了 `@v1` 或 `@v1.x.y`。改为 40 位提交 SHA 并在行尾注释版本，见[主题版本、标签与提交 SHA](#versions)。

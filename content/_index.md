@@ -48,7 +48,7 @@ link = "@/guide/gitbook.md"
 
 [[extra.features]]
 title = "开箱部署"
-details = "可复用工作流 deploy-pages.yml@v1 与多书聚合工作流；固定版本二进制、SHA-256 校验与发布流水线。"
+details = "固定到提交 SHA 的可复用工作流 deploy-pages.yml 与多书聚合工作流；固定版本二进制、SHA-256 校验与发布流水线。"
 icon = { svg = "<svg viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.8\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M12 15c-1.5-1.5-2-4-2-6 0-3 2-6 2-6s2 3 2 6c0 2-.5 4.5-2 6z\"></path><path d=\"M9.5 13.5 7 16l1 3 2.5-1.5M14.5 13.5 17 16l-1 3-2.5-1.5\"></path></svg>" }
 link = "@/guide/deployment.md"
 

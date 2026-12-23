@@ -26,7 +26,7 @@ permissions:
   id-token: write
 jobs:
   deploy:
-    uses: FreeBSD-Ask/zola-vitepress-theme/.github/workflows/deploy-pages.yml@v1
+    uses: FreeBSD-Ask/zola-vitepress-theme/.github/workflows/deploy-pages.yml@ec4d4e828b70b2b91a85d5f1263b90237e647201 # v1.0.3
 ```
 
 ### 2. 推送
@@ -44,7 +44,7 @@ git add .github/workflows/deploy.yml && git commit -m "Deploy docs" && git push
 ```yaml
 jobs:
   deploy:
-    uses: FreeBSD-Ask/zola-vitepress-theme/.github/workflows/deploy-pages.yml@v1
+    uses: FreeBSD-Ask/zola-vitepress-theme/.github/workflows/deploy-pages.yml@ec4d4e828b70b2b91a85d5f1263b90237e647201 # v1.0.3
     with:
       preset: deploy/preset.json   # 站点标题、导航、社交链接、编辑链接
       site-assets: static          # 站点图标等，整目录复制到 static/
@@ -58,7 +58,9 @@ jobs:
   "edit_link_pattern": "https://github.com/FreeBSD-Ask/Handbook/edit/main/:path" }
 ```
 
-工作流会用调用时固定的工作流版本（`@v1` 对应的提交）检出主题；需要临时指定其他主题版本时传 `theme-ref`（分支、标签或提交 SHA）。`source` 与 `summary` 用于 `SUMMARY.md` 不在仓库根目录的书稿。
+`uses:` 后的 40 位提交 SHA 是 `v1.0.3` 的发布提交，行尾注释记录对应版本。不要写可移动的 `v1` 标签：标签在服务端可以被移动，外部工作流会在未经本仓库评审的情况下改变，还会触发 GitHub 代码扫描的 `actions/unpinned-tag` 告警；升级时按[部署文档](content/guide/deployment.md#versions)解析目标版本的提交 SHA 并替换。
+
+工作流会用调用时固定的工作流提交检出主题；需要临时指定其他主题版本时传 `theme-ref`（分支、标签或提交 SHA）。`source` 与 `summary` 用于 `SUMMARY.md` 不在仓库根目录的书稿。
 
 ## 不用 GitHub Pages
 
@@ -96,12 +98,12 @@ sh ../site/build.sh
 ```yaml
 jobs:
   deploy:
-    uses: FreeBSD-Ask/zola-vitepress-theme/.github/workflows/deploy-multidoc.yml@v1
+    uses: FreeBSD-Ask/zola-vitepress-theme/.github/workflows/deploy-multidoc.yml@ec4d4e828b70b2b91a85d5f1263b90237e647201 # v1.0.3
     with:
       base-url: https://doc.bsdcn.org   # deploy: false 只构建不推送
 ```
 
-聚合仓库的每个内容子模块与主题子模块都要在 `.gitmodules` 里写 `branch = main`（新增用 `git submodule add -b main …`，已有用 `git submodule set-branch -b main <path>`）：同步作业只读这个字段，缺失时回退 `origin/HEAD` 并告警。输入与输出见[部署文档](content/guide/deployment.md#multidoc)与[工作流参考](content/reference/workflows.md)。
+聚合仓库的每个内容子模块与主题子模块都要在 `.gitmodules` 里写 `branch = main`（新增用 `git submodule add -b main …`，已有用 `git submodule set-branch -b main <path>`）：同步作业只读这个字段，缺失时回退 `origin/HEAD` 并告警。固定的提交 SHA 约束可复用工作流文件本身，主题代码仍由 `themes/zola-vitepress-theme` 子模块按 `branch = main` 同步。输入与输出见[部署文档](content/guide/deployment.md#multidoc)与[工作流参考](content/reference/workflows.md)。
 
 ## 作为主题安装
 
@@ -143,9 +145,9 @@ data_attr_position = "pre"
 | `tools/crates/xtask` | 资源生成、`guard`、`coverage-gate`、演示站构建 |
 | `tools/crates/zola-sep-{qa,audit,e2e}` | fixture 验收、产物审计、浏览器验收门 |
 | `scripts/` | 统一构建与安装脚本（`build-site.sh` 是生成站 `build.sh` 的唯一来源，`ci-build.sh` 是两个复合 Action 的共同实现） |
-| `.github/workflows/deploy-pages.yml` | 单书 Pages 可复用工作流（`@v1` 为移动主版本标签） |
-| `.github/workflows/deploy-multidoc.yml` | 多书聚合可复用工作流 |
-| `.github/workflows/release.yml` | 多平台 `gitbook2zola` 发布与 `v1` 标签维护 |
+| `.github/workflows/deploy-pages.yml` | 单书 Pages 可复用工作流（引用时固定到发布提交 SHA） |
+| `.github/workflows/deploy-multidoc.yml` | 多书聚合可复用工作流（引用时固定到发布提交 SHA） |
+| `.github/workflows/release.yml` | 多平台 `gitbook2zola` 发布与 `v1` 标签维护（标签用于解析发布提交，不作为调用引用） |
 | `.github/actions/build/`、`.github/actions/build-multidoc/` | 单书与多书复合 Action |
 | `content/`、`zola.toml`、`toc.json` | 主题能力演示与部署文档站（Pages 直接构建仓库自身） |
 | `docs/performance/` | 运行时性能报告与 SVG 火焰图 |

@@ -228,8 +228,9 @@ jobs:
             TAG="$GITHUB_REF_NAME"
           fi
           VERSION="${TAG#v}"
-          # Consumers pin `@v1` (README and the reusable workflows). Keep the
-          # moving major tag on the newest release commit.
+          # Consumers pin a release commit SHA (README and the reusable
+          # workflows) with the tag in a trailing comment. Keep the moving
+          # major tag on the newest release commit for backward compatibility.
           MAJOR="v${VERSION%%.*}"
           git tag -f "$MAJOR" "$TAG^{commit}"
           git push -f "$remote" "$MAJOR"

@@ -1,6 +1,6 @@
 +++
 title = "升级"
-description = "主题版本策略、v1 移动标签、theme-ref 固定修订，以及子模块与生成资源的升级步骤。"
+description = "主题版本策略、发布标签与提交 SHA 固定、theme-ref 临时修订，以及子模块与生成资源的升级步骤。"
 date = 2026-12-22
 weight = 5
 [extra]
@@ -12,27 +12,52 @@ edit_path = "guide/upgrade.md"
 
 ## 版本与标签
 
-| 标签 | 性质 | 用途 |
+| 引用 | 性质 | 用途 |
 | ---- | ---- | ---- |
-| `v1` | 移动的主版本标签 | 指向最新的 `v1.x.y` 发布提交；`deploy-pages.yml@v1` 等引用默认用它 |
-| `v1.x.y` | 不可变 | 固定到某个具体发布；需要完全可复现的构建时使用 |
-| 提交 SHA | 不可变 | 最严格的可复现引用；GitHub Actions 建议的最终形式 |
+| 提交 SHA | 不可变 | 调用方唯一应写入 `uses:` 的引用；完整 40 位，与执行的工作流文件一一对应，GitHub 代码扫描 `actions/unpinned-tag` 只接受这种形式 |
+| `v1.x.y` | 发布标签 | 标记具体发布；用于解析并核对提交 SHA，不直接写进 `uses:` |
+| `v1` | 移动的主版本标签 | 每次发布 `v1.x.y` 时强制移到新版本提交，仅为兼容旧引用保留；可移动，会触发代码扫描告警 |
 
 发布由 `.github/workflows/release.yml` 完成：手动运行并填写版本号，或推送 `v*` 标签。流水线会构建各平台的 `gitbook2zola` 预编译包、生成 `SHA256SUMS` 与构建来源证明、创建 GitHub Release，并把主版本标签移到新版本提交。变更内容记录在 [CHANGELOG.md](https://github.com/FreeBSD-Ask/zola-vitepress-theme/blob/main/CHANGELOG.md)。
 
-## 工作流方式（`@v1`）
+## 工作流方式：固定到提交 SHA {#workflow-pinning}
 
-使用 `deploy-pages.yml@v1` 或 `deploy-multidoc.yml@v1` 的仓库不需要做任何事：下一次运行时 `@v1` 自动指向新版本。需要临时验证某个分支、标签或提交时，给调用加上 `theme-ref`：
+调用方工作流用完整提交 SHA 引用可复用工作流，行尾注释记录对应版本：
 
 ```yaml
 jobs:
   deploy:
-    uses: FreeBSD-Ask/zola-vitepress-theme/.github/workflows/deploy-pages.yml@v1
+    uses: FreeBSD-Ask/zola-vitepress-theme/.github/workflows/deploy-pages.yml@ec4d4e828b70b2b91a85d5f1263b90237e647201 # v1.0.3
+```
+
+不要写 `@v1` 或 `@v1.x.y`：标签可以被移动，工作流会在未经调用方评审的情况下改变；GitHub 代码扫描的 `actions/unpinned-tag` 规则只接受完整提交 SHA，写标签会产生告警。需要临时验证某个分支、标签或提交时，给调用加上 `theme-ref`：
+
+```yaml
+jobs:
+  deploy:
+    uses: FreeBSD-Ask/zola-vitepress-theme/.github/workflows/deploy-pages.yml@ec4d4e828b70b2b91a85d5f1263b90237e647201 # v1.0.3
     with:
       theme-ref: main
 ```
 
-`theme-ref` 只影响主题检出，不改变工作流文件本身；要更换工作流版本，改 `@v1` 后的引用。
+`theme-ref` 只影响 `deploy-pages.yml` 的主题检出，不改变工作流文件本身；`deploy-multidoc.yml` 的主题代码来自仓库的 `themes/zola-vitepress-theme` 子模块，由 sync 阶段按 `branch = main` 更新。要更换工作流版本，按下面的步骤替换 `@` 后的提交 SHA 与行尾注释。
+
+升级步骤：
+
+1. 阅读 [CHANGELOG.md](https://github.com/FreeBSD-Ask/zola-vitepress-theme/blob/main/CHANGELOG.md) 与 GitHub Release，选定目标版本 `vX.Y.Z`。
+
+2. 解析并核对发布标签的提交 SHA（`commits/<ref>` 对轻量标签与附注标签都适用）：
+
+   ```sh
+   gh api repos/FreeBSD-Ask/zola-vitepress-theme/commits/v1.0.3 --jq .sha
+   # ec4d4e828b70b2b91a85d5f1263b90237e647201
+   ```
+
+   把 `v1.0.3` 换成目标版本，确认输出与仓库 Tags 页面一致；也可以用 `git ls-remote https://github.com/FreeBSD-Ask/zola-vitepress-theme.git refs/tags/<版本>` 复核。
+
+3. 修改调用方工作流 `uses:` 的 40 位 SHA 与行尾 `# vX.Y.Z` 注释，提交并推送。
+
+4. 手动运行一次调用方工作流（`workflow_dispatch`）确认构建与发布通过；推送后代码扫描会重新分析。
 
 ## 子模块方式
 
@@ -48,8 +73,8 @@ git commit -m "升级主题子模块"
 
 ```sh
 git -C themes/zola-vitepress-theme fetch --tags
-git -C themes/zola-vitepress-theme checkout v1.0.0
-git add themes/zola-vitepress-theme && git commit -m "固定主题 v1.0.0"
+git -C themes/zola-vitepress-theme checkout v1.0.3
+git add themes/zola-vitepress-theme && git commit -m "固定主题 v1.0.3"
 ```
 
 升级后建议在本地完整跑一遍：

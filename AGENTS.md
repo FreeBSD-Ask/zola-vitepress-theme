@@ -160,7 +160,7 @@ Zola 的模板引擎就是 Tera，本仓库的 `.html` 模板全部由 Tera 2.4.
 - **URL**：外部链接统一 `target="_blank" rel="noopener noreferrer"`；可点击的配置 URL 要限制为 `http(s):`、`mailto:`、根相对或协议相对路径，不要放行 `javascript:`/`data:`/`vbscript:`。转换器已有 `SAFE_EXTERNAL_RE`/`UNSAFE_SCHEME_RE`，新增入口沿用。
 - **路径**：转换器所有读写路径都要经过 `resolveInside()` 或等价的目录包含校验；`--force` 的输出目录保护不能删。构建脚本下载的 npm 包必须固定版本；若改动下载逻辑，优先校验 registry 提供的 `dist.integrity`。
 - **脚本完整性**：`main.css`、`fonts.css`、`theme.js`、`search.js`、medium-zoom 通过 `get_hash()` 输出 SRI，并用 `cachebust=true`；`extra.integrity = false` 只用于 CDN/代理会改写资源的部署。新增 `<script>`/`<link rel="stylesheet">` 时保持同样处理；不要引入运行时第三方 CDN。
-- **CI 权限**：`ci.yml` 只需 `contents: read`；`pages.yml` 需要 `pages: write` 与 `id-token: write`。Actions 一律固定到 commit SHA，checkout 设 `persist-credentials: false`。不要在 PR 工作流中暴露 secrets。
+- **CI 权限**：`ci.yml` 只需 `contents: read`；`pages.yml` 需要 `pages: write` 与 `id-token: write`。Actions 与可复用工作流一律固定到完整 commit SHA（行尾注释版本号），不引用可移动标签；checkout 设 `persist-credentials: false`。不要在 PR 工作流中暴露 secrets。
 
 ## 修改流程
 

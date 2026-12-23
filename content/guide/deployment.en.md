@@ -1,6 +1,6 @@
 +++
 title = "Deployment"
-description = "Deploy the theme site or GitBook books to GitHub Pages, Vercel and Netlify: deploy-pages.yml@v1, composite actions, the multi-book workflow and the release pipeline."
+description = "Deploy the theme site or GitBook books to GitHub Pages, Vercel and Netlify: the commit-pinned deploy-pages.yml reusable workflow, composite actions, the multi-book workflow and the release pipeline."
 date = 2026-12-22
 weight = 3
 [extra]
@@ -15,8 +15,8 @@ The theme offers three deployment entry points; pick one by repository shape:
 | Scenario | Entry point | Target |
 | ---- | ---- | ---- |
 | A plain Zola site (you own `content/` and `zola.toml`) | Build yourself and upload `public/`; see this repository's [Pages workflow](#theme-pages) | Any static host |
-| A GitBook book repository (root `SUMMARY.md`) | Reusable workflow `deploy-pages.yml@v1` or composite action `build` | GitHub Pages; Vercel, Netlify, scripts |
-| A multi-book repository (`docs.json` + `sources/` + `site.toml`) | Reusable workflow `deploy-multidoc.yml@v1` or composite action `build-multidoc` | Vercel (deploy branch) or build only |
+| A GitBook book repository (root `SUMMARY.md`) | Reusable workflow `deploy-pages.yml` (pinned to a commit SHA) or composite action `build` | GitHub Pages; Vercel, Netlify, scripts |
+| A multi-book repository (`docs.json` + `sources/` + `site.toml`) | Reusable workflow `deploy-multidoc.yml` (pinned to a commit SHA) or composite action `build-multidoc` | Vercel (deploy branch) or build only |
 
 All three share the same implementation in `scripts/ci-build.sh`: install pinned Zola, the extended Pagefind binary and `gitbook2zola` (SHA-256 verified), convert, run `zola check --skip-external-links`, then run the generated `build.sh` (Zola build, `feed.rss` alias and Pagefind index).
 
@@ -38,8 +38,10 @@ permissions:
   id-token: write
 jobs:
   deploy:
-    uses: FreeBSD-Ask/zola-vitepress-theme/.github/workflows/deploy-pages.yml@v1
+    uses: FreeBSD-Ask/zola-vitepress-theme/.github/workflows/deploy-pages.yml@ec4d4e828b70b2b91a85d5f1263b90237e647201 # v1.0.3
 ```
+
+`uses:` ends in the 40-character commit SHA of the `v1.0.3` release; the trailing comment records the version. A reusable workflow must be pinned to a full commit SHA rather than the moving `v1` tag: tags can be moved server-side, and an unpinned tag triggers GitHub code scanning's `actions/unpinned-tag` alert. See [Theme versions, tags and commit SHAs](#versions) for resolving and upgrading.
 
 The caller job must grant `pages: write` and `id-token: write` (needed by the deploy job) and `contents: read` for checkout. The called workflow itself only requests `contents: read` and `pages: read`; its deploy job requests `pages: write` and `id-token: write`.
 
@@ -60,18 +62,31 @@ Output: `page_url`, the deployed site URL.
 ### What the workflow does
 
 1. Checks out the book with `fetch-depth: 0` (page dates come from full git history; a shallow clone collapses every date to one timestamp).
-2. Resolves the theme revision from `job.workflow_repository` and `job.workflow_sha` — the commit of the workflow version the caller pinned (`@v1` resolves to whatever commit `v1` points at), not the tip of the theme's `main`. `theme-ref` overrides it.
+2. Resolves the theme revision from `job.workflow_repository` and `job.workflow_sha` — the workflow commit the caller pinned (the 40-character SHA after `@` in `uses:`), not the tip of the theme's `main`. `theme-ref` overrides it.
 3. Runs `actions/configure-pages`, normalises the reported URL to `https://` and strips the trailing slash.
 4. Runs the `build` composite action: installs pinned Zola 0.23.6, the extended Pagefind 1.6.0 and `gitbook2zola`, converts the book, checks internal links and executes the generated `build.sh`.
 5. Uploads the Pages artifact and deploys it with `actions/deploy-pages`. The deploy step disables a Node.js `DEP0040` deprecation notice emitted by the bundled client (unfixed upstream).
 
-### Versions and the v1 tag {#versions}
+### Theme versions, tags and commit SHAs {#versions}
 
-`@v1` is a **moving major tag**: every `v1.x.y` release (`.github/workflows/release.yml`) force-moves `v1` to that release commit while keeping the immutable `v1.x.y` tag. So:
+A reusable workflow must be referenced by **full commit SHA**: `uses: …@<40-char SHA> # v1.x.y`. GitHub code scanning rule `actions/unpinned-tag` only accepts full commit SHAs; tags (including `v1`, and even `v1.x.y`) can be moved server-side, while a commit SHA maps one-to-one to the exact workflow file that runs and is the only immutable reference against supply-chain substitution.
 
-- Use `@v1` day to day: fixes and features within v1 arrive automatically with no change to the caller.
-- Pin to `@v1.0.0` or a commit SHA when you need an exact reproduction; pass `theme-ref` to test another theme revision temporarily.
-- A reusable workflow is referenced by repository path plus `@ref`; publishing the `v1` tag and the GitHub Release is its formal release mechanism (GitHub has no Marketplace listing for reusable workflows — Marketplace only accepts Actions with a root `action.yml`).
+The release pipeline (`.github/workflows/release.yml`) maintains three kinds of references:
+
+- `v1.x.y`: tags marking a concrete release and the entry point for resolving its commit SHA; do not put them directly in `uses:`.
+- `v1`: the moving major tag, force-moved to every new `v1.x.y` release commit and kept only for backward compatibility; referencing `@v1` lets the workflow change without review in this repository and triggers the code scanning alert.
+- Commit SHAs: the only reference callers should use, with the version in a trailing comment (for example `# v1.0.3`); pass `theme-ref` to switch the theme revision only for a test.
+
+Reusable workflows are referenced by repository path plus `@commit SHA`; the GitHub Release and version tags are their formal release mechanism (GitHub has no Marketplace listing for reusable workflows — Marketplace only accepts Actions with a root `action.yml`).
+
+Resolve and verify the commit SHA of a release tag (`commits/<ref>` resolves both lightweight and annotated tags):
+
+```sh
+gh api repos/FreeBSD-Ask/zola-vitepress-theme/commits/v1.0.3 --jq .sha
+# ec4d4e828b70b2b91a85d5f1263b90237e647201
+```
+
+When the output matches the theme repository's Tags page, put it into `uses:` and update the `# v1.x.y` comment; full steps are in [Upgrading](@/guide/upgrade.md#workflow-pinning). The examples in this page are pinned to the `v1.0.3` commit at the time of writing; refresh the SHA and comment when a new release is cut.
 
 To publish, run the **Release** workflow manually with a version (for example `1.0.1`) or push a `v*` tag. The release job:
 
@@ -125,10 +140,12 @@ permissions:
   statuses: read
 jobs:
   deploy:
-    uses: FreeBSD-Ask/zola-vitepress-theme/.github/workflows/deploy-multidoc.yml@v1
+    uses: FreeBSD-Ask/zola-vitepress-theme/.github/workflows/deploy-multidoc.yml@ec4d4e828b70b2b91a85d5f1263b90237e647201 # v1.0.3
     with:
       base-url: https://doc.bsdcn.org
 ```
+
+`uses:` is pinned to the release commit SHA with the version in a trailing comment (same rule as [Theme versions, tags and commit SHAs](#versions)). The pinned SHA constrains the reusable workflow file itself; the theme code for a multi-book site comes from the `themes/zola-vitepress-theme` submodule, which the sync stage still follows `main` for via `.gitmodules` `branch = main`, so routine theme updates do not require changing this SHA.
 
 | Input | Default | Description |
 | ---- | ---- | ---- |
@@ -185,3 +202,5 @@ The sync stage only reads `submodule.<name>.branch`; without it the workflow fal
 **`install-gitbook2zola.sh` cannot download**: there is no release asset for the platform or `.gitbook2zola-version` points at an unpublished version. The script verifies SHA-256 and exits non-zero; the composite action falls back to a source build when Rust is available, otherwise it fails with a clear message.
 
 **Submodule updates are not picked up**: check that `.gitmodules` has `branch = main` and look for “configured branch unavailable” warnings in the sync job log. Triggering the workflow manually (`workflow_dispatch`) re-runs the sync immediately.
+
+**Code scanning reports `actions/unpinned-tag`**: the caller references the reusable workflow as `@v1` or `@v1.x.y`. Replace it with the 40-character commit SHA and a trailing version comment; see [Theme versions, tags and commit SHAs](#versions).

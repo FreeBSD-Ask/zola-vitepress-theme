@@ -14,7 +14,7 @@ GitBook 用 `SUMMARY.md` 描述目录，正文是平铺的 Markdown 文件；Zol
 
 > **提示**
 >
-> 如果只是想把书稿发布到 GitHub Pages，不必在本地安装转换器：直接使用[可复用工作流 deploy-pages.yml@v1](@/guide/deployment.md#deploy-pages)，它在流水线里完成同样的转换、检查与构建。
+> 如果只是想把书稿发布到 GitHub Pages，不必在本地安装转换器：直接使用[可复用工作流 deploy-pages.yml](@/guide/deployment.md#deploy-pages)（调用时固定到发布提交 SHA），它在流水线里完成同样的转换、检查与构建。
 
 ## 运行转换器
 

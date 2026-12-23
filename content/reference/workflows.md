@@ -38,7 +38,7 @@ edit_path = "reference/workflows.md"
 
 输出：`page_url`（部署后的站点地址）。
 
-主题修订默认取 `job.workflow_sha`（即被调用的工作流文件所在提交），因此 `@v1` 调用总是使用 v1 标签指向的版本，而不是主题 `main` 的最新提交。构建使用复合 Action `build`，输出目录为 `.zola-site`，产物上传到 Pages。
+主题修订默认取 `job.workflow_sha`（即被调用的工作流文件所在提交），因此调用方用 `uses: …@<40 位提交 SHA>` 固定后，总是使用该提交对应版本，而不是主题 `main` 的最新提交。构建使用复合 Action `build`，输出目录为 `.zola-site`，产物上传到 Pages。
 
 ### deploy-multidoc.yml
 
@@ -66,6 +66,8 @@ edit_path = "reference/workflows.md"
 1. **sync**（仅 `refs/heads/main`）：检出 `main` 与递归子模块，逐个读取 `.gitmodules` 的 `branch` 并检出 `origin/<branch>`；分支不存在时回退 `origin/HEAD` 并告警。指针变化时以“同步子模块指针”提交并推送回 `main`（最多重试三次，失败时 rebase 后重试）。输出 `revision` 与 `changed`。
 2. **build**（`needs: sync`，sync 成功或被跳过时执行）：检出 sync 后的提交，记录 `main`、主题与各子模块的修订；调用 `build-multidoc` 构建；上传 `generated-site`（`demo/**`，排除 `public/` 与 `.build/`）与 `source-revisions` 构件。
 3. **publish**（`needs: build`，`inputs.deploy` 为真且分支为 `main` 时执行）：把生成的站点源码、`vercel.json` 与只含主题 gitlink 的 `.gitmodules` 提交到部署分支并强制推送。站点内容未变化且上一次 Vercel 提交状态不是 `failure`/`error` 时跳过。
+
+调用方应把 `uses:` 固定到完整提交 SHA；该 SHA 约束工作流文件本身，主题代码来自聚合仓库的 `themes/zola-vitepress-theme` 子模块（sync 阶段按 `branch = main` 更新）。
 
 ## 复合 Action
 

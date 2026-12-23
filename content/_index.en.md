@@ -48,7 +48,7 @@ link = "@/guide/gitbook.md"
 
 [[extra.features]]
 title = "Turnkey deployment"
-details = "Reusable workflows deploy-pages.yml@v1 and deploy-multidoc.yml, pinned binaries, SHA-256 checks and a release pipeline."
+details = "Commit-pinned reusable workflows deploy-pages.yml and deploy-multidoc.yml, pinned binaries, SHA-256 checks and a release pipeline."
 icon = { svg = "<svg viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.8\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M12 15c-1.5-1.5-2-4-2-6 0-3 2-6 2-6s2 3 2 6c0 2-.5 4.5-2 6z\"></path><path d=\"M9.5 13.5 7 16l1 3 2.5-1.5M14.5 13.5 17 16l-1 3-2.5-1.5\"></path></svg>" }
 link = "@/guide/deployment.md"
 

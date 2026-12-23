@@ -16,7 +16,8 @@ name: Sync GitBook submodules and deploy the aggregate site
 #   permissions: { contents: write, statuses: read }
 #   jobs:
 #     deploy:
-#       uses: FreeBSD-Ask/zola-vitepress-theme/.github/workflows/deploy-multidoc.yml@v1
+#       # Pin a release commit SHA (not the movable v1 tag); see content/guide/deployment.md#versions.
+#       uses: FreeBSD-Ask/zola-vitepress-theme/.github/workflows/deploy-multidoc.yml@<40-char-commit-sha> # v1.x.y
 #       with:
 #         base-url: https://doc.bsdcn.org
 

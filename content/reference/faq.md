@@ -76,9 +76,9 @@ Zola 递归合并主题 `[extra]` 时不做联合类型。`site_title`、`logo`�
 
 ## 部署与子模块
 
-### 可复用工作流报 “workflow not found” 或无法解析 `@v1`
+### 可复用工作流报 “workflow not found” 或引用无法解析
 
-确认引用路径是 `FreeBSD-Ask/zola-vitepress-theme/.github/workflows/deploy-pages.yml@v1`，仓库是公开的，且 `v1` 标签存在（见仓库的 Tags / Releases）。需要固定版本时改用 `@v1.0.0`。
+确认引用路径是 `FreeBSD-Ask/zola-vitepress-theme/.github/workflows/deploy-pages.yml@<40 位提交 SHA>`，仓库公开且该提交属于主题仓库；可用 `gh api repos/FreeBSD-Ask/zola-vitepress-theme/commits/<标签> --jq .sha` 解析并核对。不要退回 `@v1`：移动标签不仅会触发代码扫描的 `actions/unpinned-tag` 告警，还会让工作流随标签移动而改变。解析与升级步骤见[工作流方式：固定到提交 SHA](@/guide/upgrade.md#workflow-pinning)。
 
 ### Pages 部署失败
 

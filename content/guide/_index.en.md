@@ -15,7 +15,7 @@ This section is for people using the theme: from installation to production.
 | ---- | ---- |
 | [Getting started](@/guide/getting-started.md) | Requirements, submodule install (pinned to `main`), minimal `zola.toml`, preview and production build |
 | [Configuration](@/guide/configuration.md) | Every `[extra]` option: branding, layout, navigation, footer, languages, feature switches and security notes |
-| [Deployment](@/guide/deployment.md) | Reusable workflow `deploy-pages.yml@v1`, composite actions, the multi-book workflow and the release pipeline |
+| [Deployment](@/guide/deployment.md) | Commit-pinned reusable workflow `deploy-pages.yml`, composite actions, the multi-book workflow and the release pipeline |
 | [Migrating from GitBook](@/guide/gitbook.md) | `SUMMARY.md` parsing, link and asset rewriting, multilingual books and multi-book aggregation |
 | [Upgrading](@/guide/upgrade.md) | Version and tag policy, `theme-ref`, submodule upgrades and a checklist |
 
