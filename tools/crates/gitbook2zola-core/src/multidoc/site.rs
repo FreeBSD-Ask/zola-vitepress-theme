@@ -873,19 +873,10 @@ fn validate_zola_table(label: &str, table: &toml::Table) -> Result<toml::Table, 
                     }
                 }
             }
-            "slugify" => {
-                validate_zola_string_table(label, "zola.slugify", value, &["paths", "taxonomies", "anchors"])?;
-            }
-            "link_checker" => {
-                validate_zola_string_table(
-                    label,
-                    "zola.link_checker",
-                    value,
-                    &["internal_level", "external_level"],
-                )?;
-            }
+            "slugify" => validate_zola_slugify(label, value)?,
+            "link_checker" => validate_zola_link_checker(label, value)?,
             "markdown" => validate_zola_markdown(label, value)?,
-            "search" => validate_zola_scalar_table(label, "zola.search", value)?,
+            "search" => validate_zola_search(label, value)?,
             "base_url" | "title" | "description" | "default_language" | "theme" | "extra" => {
                 return Err(invalid(
                     label,
@@ -903,28 +894,50 @@ fn validate_zola_table(label: &str, table: &toml::Table) -> Result<toml::Table, 
     Ok(table.clone())
 }
 
-fn validate_zola_string_table(
+/// Zola 0.23.6 `SlugifyStrategy` 的取值（`#[serde(rename_all = "lowercase")]`）。
+const ZOLA_SLUGIFY_STRATEGIES: &[&str] = &["on", "safe", "off"];
+/// Zola 0.23.6 `LinkCheckerLevel` 的取值。
+const ZOLA_LINK_CHECKER_LEVELS: &[&str] = &["error", "warn"];
+/// Zola 0.23.6 `InsertAnchor` 的取值。
+const ZOLA_INSERT_ANCHORS: &[&str] = &["left", "right", "heading", "none"];
+/// Zola 0.23.6 `IndexFormat`（`snake_case`）的取值。
+const ZOLA_SEARCH_INDEX_FORMATS: &[&str] = &[
+    "elasticlunr_json",
+    "elasticlunr_javascript",
+    "fuse_json",
+    "fuse_javascript",
+];
+/// Zola 0.23.6 锁定的 giallo 0.5.2 `DataAttrPosition` 取值。
+const ZOLA_DATA_ATTR_POSITIONS: &[&str] = &["pre", "code", "both", "none"];
+/// Zola 0.23.6 `HighlightStyle` 的取值。
+const ZOLA_HIGHLIGHT_STYLES: &[&str] = &["inline", "class"];
+
+fn validate_zola_enum(
     label: &str,
     name: &str,
     value: &TomlValue,
     allowed: &[&str],
 ) -> Result<(), SiteError> {
-    let Some(table) = value.as_table() else {
-        return Err(invalid(label, format!("{name} 必须是表")));
+    match value.as_str() {
+        Some(text) if allowed.contains(&text) => Ok(()),
+        _ => Err(invalid(
+            label,
+            format!("{name} 的取值必须是 {allowed:?} 之一"),
+        )),
+    }
+}
+
+fn validate_zola_string_array(label: &str, name: &str, value: &TomlValue) -> Result<(), SiteError> {
+    let Some(items) = value.as_array() else {
+        return Err(invalid(label, format!("{name} 必须是字符串数组")));
     };
-    for (key, item) in table {
-        if !allowed.contains(&key.as_str()) {
-            return Err(invalid(
-                label,
-                format!("{name}.{key} 不是支持的键（可用：{allowed:?}）"),
-            ));
-        }
+    for item in items {
         match item.as_str() {
-            Some(text) if !has_control(text, false) => {}
+            Some(text) if !text.is_empty() && !has_control(text, false) => {}
             _ => {
                 return Err(invalid(
                     label,
-                    format!("{name}.{key} 必须是无控制字符的字符串"),
+                    format!("{name} 的每一项都必须是非空且无控制字符的字符串"),
                 ))
             }
         }
@@ -932,25 +945,102 @@ fn validate_zola_string_table(
     Ok(())
 }
 
-fn validate_zola_scalar_table(label: &str, name: &str, value: &TomlValue) -> Result<(), SiteError> {
+fn validate_zola_slugify(label: &str, value: &TomlValue) -> Result<(), SiteError> {
     let Some(table) = value.as_table() else {
-        return Err(invalid(label, format!("{name} 必须是表")));
+        return Err(invalid(label, "zola.slugify 必须是表"));
     };
     for (key, item) in table {
-        let ok = match item {
-            TomlValue::Boolean(_) | TomlValue::Integer(_) | TomlValue::Float(_) => true,
-            TomlValue::String(text) => !has_control(text, false),
-            TomlValue::Array(items) => items
-                .iter()
-                .all(|it| it.is_str() && !has_control(it.as_str().unwrap_or(""), false)),
-            TomlValue::Table(_) => false,
-            TomlValue::Datetime(_) => false,
-        };
-        if !ok {
-            return Err(invalid(
-                label,
-                format!("{name}.{key} 必须是标量或字符串数组"),
-            ));
+        match key.as_str() {
+            "paths" | "taxonomies" | "anchors" => {
+                validate_zola_enum(
+                    label,
+                    &format!("zola.slugify.{key}"),
+                    item,
+                    ZOLA_SLUGIFY_STRATEGIES,
+                )?;
+            }
+            "paths_keep_dates" => {
+                if item.as_bool().is_none() {
+                    return Err(invalid(label, "zola.slugify.paths_keep_dates 必须是布尔值"));
+                }
+            }
+            other => {
+                return Err(invalid(
+                    label,
+                    format!("不支持的 [zola.slugify] 键：{other}"),
+                ))
+            }
+        }
+    }
+    Ok(())
+}
+
+fn validate_zola_link_checker(label: &str, value: &TomlValue) -> Result<(), SiteError> {
+    let Some(table) = value.as_table() else {
+        return Err(invalid(label, "zola.link_checker 必须是表"));
+    };
+    for (key, item) in table {
+        match key.as_str() {
+            "internal_level" | "external_level" => {
+                validate_zola_enum(
+                    label,
+                    &format!("zola.link_checker.{key}"),
+                    item,
+                    ZOLA_LINK_CHECKER_LEVELS,
+                )?;
+            }
+            "skip_prefixes" | "skip_anchor_prefixes" | "ignored_files" => {
+                validate_zola_string_array(label, &format!("zola.link_checker.{key}"), item)?;
+            }
+            other => {
+                return Err(invalid(
+                    label,
+                    format!("不支持的 [zola.link_checker] 键：{other}"),
+                ))
+            }
+        }
+    }
+    Ok(())
+}
+
+fn validate_zola_search(label: &str, value: &TomlValue) -> Result<(), SiteError> {
+    let Some(table) = value.as_table() else {
+        return Err(invalid(label, "zola.search 必须是表"));
+    };
+    for (key, item) in table {
+        match key.as_str() {
+            "include_title"
+            | "include_content"
+            | "include_description"
+            | "include_date"
+            | "include_path" => {
+                if item.as_bool().is_none() {
+                    return Err(invalid(label, format!("zola.search.{key} 必须是布尔值")));
+                }
+            }
+            "truncate_content_length" => match item.as_integer() {
+                Some(length) if length >= 0 => {}
+                _ => {
+                    return Err(invalid(
+                        label,
+                        "zola.search.truncate_content_length 必须是非负整数",
+                    ))
+                }
+            },
+            "index_format" => {
+                validate_zola_enum(
+                    label,
+                    "zola.search.index_format",
+                    item,
+                    ZOLA_SEARCH_INDEX_FORMATS,
+                )?;
+            }
+            other => {
+                return Err(invalid(
+                    label,
+                    format!("不支持的 [zola.search] 键：{other}"),
+                ))
+            }
         }
     }
     Ok(())
@@ -960,22 +1050,20 @@ fn validate_zola_markdown(label: &str, value: &TomlValue) -> Result<(), SiteErro
     let Some(table) = value.as_table() else {
         return Err(invalid(label, "zola.markdown 必须是表"));
     };
+    // 精确对齐 Zola 0.23.6 `Markdown`（`#[serde(deny_unknown_fields)]`）：
+    // 不认识或类型不符的键都会让 Zola 读取配置时直接报错退出。
     const BOOLS: &[&str] = &[
+        "render_emoji",
+        "external_links_target_blank",
+        "external_links_no_follow",
+        "external_links_no_referrer",
+        "external_links_external",
         "smart_punctuation",
+        "definition_list",
         "bottom_footnotes",
         "lazy_async_image",
         "github_alerts",
-        "external_links_target_blank",
-        "external_links_no_referrer",
-        "external_links_external",
-        "definition_lists",
-        "superscript",
-        "subscript",
-        "strikethrough",
-        "task_lists",
-        "footnotes",
     ];
-    const STRINGS: &[&str] = &["insert_anchor_links", "emoji"];
     for (key, item) in table {
         match key.as_str() {
             k if BOOLS.contains(&k) => {
@@ -983,18 +1071,24 @@ fn validate_zola_markdown(label: &str, value: &TomlValue) -> Result<(), SiteErro
                     return Err(invalid(label, format!("zola.markdown.{k} 必须是布尔值")));
                 }
             }
-            k if STRINGS.contains(&k) => match item.as_str() {
+            "external_links_class" => match item.as_str() {
                 Some(text) if !has_control(text, false) => {}
                 _ => {
                     return Err(invalid(
                         label,
-                        format!("zola.markdown.{k} 必须是无控制字符的字符串"),
+                        "zola.markdown.external_links_class 必须是无控制字符的字符串",
                     ))
                 }
             },
-            "highlighting" => {
-                validate_zola_scalar_table(label, "zola.markdown.highlighting", item)?;
+            "insert_anchor_links" => {
+                validate_zola_enum(
+                    label,
+                    "zola.markdown.insert_anchor_links",
+                    item,
+                    ZOLA_INSERT_ANCHORS,
+                )?;
             }
+            "highlighting" => validate_zola_highlighting(label, item)?,
             other => {
                 return Err(invalid(
                     label,
@@ -1002,6 +1096,89 @@ fn validate_zola_markdown(label: &str, value: &TomlValue) -> Result<(), SiteErro
                 ))
             }
         }
+    }
+    Ok(())
+}
+
+fn validate_zola_highlighting(label: &str, value: &TomlValue) -> Result<(), SiteError> {
+    let Some(table) = value.as_table() else {
+        return Err(invalid(label, "zola.markdown.highlighting 必须是表"));
+    };
+    // 同样对齐 Zola 0.23.6 `Highlighting`（`deny_unknown_fields`）。
+    let mut has_theme = false;
+    let mut has_dual_theme = false;
+    for (key, item) in table {
+        match key.as_str() {
+            "theme" => {
+                match item.as_str() {
+                    Some(text) if !text.is_empty() && !has_control(text, false) => {}
+                    _ => {
+                        return Err(invalid(
+                            label,
+                            "zola.markdown.highlighting.theme 必须是非空且无控制字符的字符串",
+                        ))
+                    }
+                }
+                has_theme = true;
+            }
+            "light_theme" | "dark_theme" => {
+                match item.as_str() {
+                    Some(text) if !text.is_empty() && !has_control(text, false) => {}
+                    _ => {
+                        return Err(invalid(
+                            label,
+                            format!(
+                                "zola.markdown.highlighting.{key} 必须是非空且无控制字符的字符串"
+                            ),
+                        ))
+                    }
+                }
+                has_dual_theme = true;
+            }
+            "error_on_missing_language" | "add_color_scheme" => {
+                if item.as_bool().is_none() {
+                    return Err(invalid(
+                        label,
+                        format!("zola.markdown.highlighting.{key} 必须是布尔值"),
+                    ));
+                }
+            }
+            "style" => {
+                validate_zola_enum(
+                    label,
+                    "zola.markdown.highlighting.style",
+                    item,
+                    ZOLA_HIGHLIGHT_STYLES,
+                )?;
+            }
+            "data_attr_position" => {
+                validate_zola_enum(
+                    label,
+                    "zola.markdown.highlighting.data_attr_position",
+                    item,
+                    ZOLA_DATA_ATTR_POSITIONS,
+                )?;
+            }
+            "extra_grammars" | "extra_themes" => {
+                validate_zola_string_array(
+                    label,
+                    &format!("zola.markdown.highlighting.{key}"),
+                    item,
+                )?;
+            }
+            other => {
+                return Err(invalid(
+                    label,
+                    format!("不支持的 [zola.markdown.highlighting] 键：{other}"),
+                ))
+            }
+        }
+    }
+    if has_theme && has_dual_theme {
+        return Err(invalid(
+            label,
+            "zola.markdown.highlighting.theme 与 light_theme/dark_theme 互斥（Zola 初始化时会直接报错）",
+        ));
     }
     Ok(())
 }
@@ -1311,6 +1488,103 @@ light_theme = "github-light-high-contrast"
             assert!(
                 parse_site_config(text, "site.toml").is_err(),
                 "expected rejection for {text:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn zola_config_whitelist_matches_zola_023_fields() {
+        // Positive: every documented field, matching LibreBSD's site.json.
+        let text = r##"
+[zola]
+minify_html = true
+generate_sitemap = true
+skip_content_templating = ["**/*.md"]
+[zola.slugify]
+paths = "safe"
+taxonomies = "on"
+anchors = "on"
+paths_keep_dates = false
+[zola.markdown]
+insert_anchor_links = "right"
+render_emoji = false
+external_links_class = "external"
+external_links_target_blank = true
+external_links_no_follow = false
+external_links_no_referrer = true
+external_links_external = false
+smart_punctuation = true
+definition_list = true
+bottom_footnotes = true
+lazy_async_image = false
+github_alerts = true
+[zola.markdown.highlighting]
+light_theme = "github-light-high-contrast"
+dark_theme = "github-dark-high-contrast"
+error_on_missing_language = false
+data_attr_position = "pre"
+style = "inline"
+add_color_scheme = true
+extra_grammars = ["grammars/x.sublime-syntax"]
+extra_themes = ["themes/x.tmTheme"]
+[zola.link_checker]
+internal_level = "error"
+external_level = "warn"
+skip_prefixes = ["https://example.com"]
+skip_anchor_prefixes = ["https://example.com"]
+ignored_files = ["**/*.md"]
+[zola.search]
+include_title = true
+include_content = true
+truncate_content_length = 100
+include_description = true
+include_date = true
+include_path = true
+index_format = "fuse_json"
+"##;
+        parse_site_config(text, "site.toml").expect("full zola config accepted");
+
+        // A single highlight theme is valid on its own.
+        parse_site_config(
+            "[zola.markdown.highlighting]\ntheme = \"github-dark\"\n",
+            "site.toml",
+        )
+        .expect("single highlight theme accepted");
+
+        for bad in [
+            // Fields that do not exist in Zola 0.23.6 `Markdown`.
+            "[zola.markdown]\ndefinition_lists = true\n",
+            "[zola.markdown]\nemoji = true\n",
+            "[zola.markdown]\nstrikethrough = true\n",
+            "[zola.markdown]\nfootnotes = true\n",
+            "[zola.markdown]\nrender_emoji = \"yes\"\n",
+            "[zola.markdown]\nexternal_links_class = 3\n",
+            "[zola.markdown]\ninsert_anchor_links = \"top\"\n",
+            // Highlighting: unknown key, wrong type, bad enum, mutual exclusion.
+            "[zola.markdown.highlighting]\nunknown = true\n",
+            "[zola.markdown.highlighting]\nstyle = \"fancy\"\n",
+            "[zola.markdown.highlighting]\ndata_attr_position = \"line\"\n",
+            "[zola.markdown.highlighting]\nadd_color_scheme = \"true\"\n",
+            "[zola.markdown.highlighting]\ntheme = \"github-dark\"\nlight_theme = \"github-light\"\n",
+            "[zola.markdown.highlighting]\ntheme = \"github-dark\"\ndark_theme = \"github-dark\"\n",
+            "[zola.markdown.highlighting]\ntheme = \"\"\n",
+            "[zola.markdown.highlighting]\nextra_grammars = \"x\"\n",
+            // Slugify / link_checker / search enum and type checks.
+            "[zola.slugify]\npaths = \"strict\"\n",
+            "[zola.slugify]\npaths_keep_dates = \"no\"\n",
+            "[zola.slugify]\nunknown = \"on\"\n",
+            "[zola.link_checker]\ninternal_level = \"warning\"\n",
+            "[zola.link_checker]\nexternal_level = \"off\"\n",
+            "[zola.link_checker]\nskip_prefixes = [1]\n",
+            "[zola.link_checker]\nunknown = []\n",
+            "[zola.search]\ninclude_title = \"yes\"\n",
+            "[zola.search]\ntruncate_content_length = -1\n",
+            "[zola.search]\nindex_format = \"json\"\n",
+            "[zola.search]\nunknown = true\n",
+        ] {
+            assert!(
+                parse_site_config(bad, "site.toml").is_err(),
+                "expected rejection for {bad:?}"
             );
         }
     }

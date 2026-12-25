@@ -450,18 +450,24 @@ pub fn zola_toml(
         .as_ref()
         .and_then(toml::Value::as_table)
         .unwrap_or(&empty);
+    // `theme` 与 `light_theme`/`dark_theme` 在 Zola 中互斥：用户显式指定单主题
+    // 时不能再补默认的双主题键，否则生成出的 `zola.toml` 会让 Zola 初始化失败。
+    let single_theme = highlighting.contains_key("theme");
+    let mut highlighting_defaults: Vec<(&str, &str)> = vec![("style", "\"inline\"")];
+    if !single_theme {
+        highlighting_defaults.push(("light_theme", "\"github-light-high-contrast\""));
+        highlighting_defaults.push(("dark_theme", "\"github-dark-high-contrast\""));
+    }
+    highlighting_defaults.extend([
+        ("error_on_missing_language", "false"),
+        ("add_color_scheme", "false"),
+        ("data_attr_position", "\"pre\""),
+    ]);
     emit_table(
         &mut out,
         "markdown.highlighting",
         highlighting,
-        &[
-            ("style", "\"inline\""),
-            ("light_theme", "\"github-light-high-contrast\""),
-            ("dark_theme", "\"github-dark-high-contrast\""),
-            ("error_on_missing_language", "false"),
-            ("add_color_scheme", "false"),
-            ("data_attr_position", "\"pre\""),
-        ],
+        &highlighting_defaults,
     );
 
     let link_checker = zola_table(site, "link_checker").unwrap_or(&empty);
@@ -826,6 +832,28 @@ mod tests {
         assert!(toml.contains(
             "[link_checker]\ninternal_level = \"error\"\nexternal_level = \"warning\"\n"
         ));
+    }
+
+    #[test]
+    fn zola_toml_keeps_single_highlight_theme_exclusive() {
+        let docs = vec![doc("a", "甲")];
+        let mut highlighting = toml::Table::new();
+        highlighting.insert(
+            "theme".to_string(),
+            toml::Value::String("github-dark".to_string()),
+        );
+        let mut markdown = toml::Table::new();
+        markdown.insert("highlighting".to_string(), toml::Value::Table(highlighting));
+        let mut zola = toml::Table::new();
+        zola.insert("markdown".to_string(), toml::Value::Table(markdown));
+        let site = SiteConfig {
+            zola,
+            ..SiteConfig::default()
+        };
+        let toml = zola_toml("https://example.com", &site, &docs, &[], "my-theme");
+        assert!(toml.contains("theme = \"github-dark\"\n"));
+        assert!(!toml.contains("light_theme"));
+        assert!(!toml.contains("dark_theme"));
     }
 
     #[test]
