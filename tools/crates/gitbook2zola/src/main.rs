@@ -155,7 +155,7 @@ struct BuildArgs {
     /// 多书模式：转换器预设；只用于无 README 书稿的兜底标题。
     #[arg(long)]
     preset: Option<PathBuf>,
-    /// 多书模式：不生成首屏内嵌字体（Rust 侧暂无字体子集化，等同始终跳过）。
+    /// 多书模式：标记跳过内联关键字体（内联字体本就不生成；按页预加载子集与 critical_text 始终写出）。
     #[arg(long)]
     no_critical_fonts: bool,
     /// 多书模式：并行书目数；当前顺序执行以保证确定性。
@@ -747,7 +747,6 @@ fn run_build(args: BuildArgs) -> Result<i32> {
                 OutputSetup::Ready(path) => path,
                 OutputSetup::Exit(code) => return Ok(code),
             };
-            let _ = args.no_git;
 
             let theme_name = gitbook2zola_core::multidoc::site::theme_name(&theme_root)?;
             let language = args
@@ -869,7 +868,6 @@ fn run_build(args: BuildArgs) -> Result<i32> {
         OutputSetup::Ready(path) => path,
         OutputSetup::Exit(code) => return Ok(code),
     };
-    let _ = args.no_git;
     let theme_name = gitbook2zola_core::multidoc::site::theme_name(&theme_root)?;
     let options = build_options(
         &args,
@@ -1034,7 +1032,9 @@ fn run_multidoc(args: BuildArgs) -> Result<i32> {
                 println!("case-insensitive links: {}", report.case_fixes);
             }
             if report.critical_fonts_skipped {
-                println!("critical fonts: skipped (字体子集化未移植，保留 critical_text)");
+                println!(
+                    "critical fonts: inline subsetting skipped by --no-critical-fonts (按页预加载子集与 critical_text 已写出)"
+                );
             }
             println!("wrote: {}", args.output.display());
 
@@ -1120,6 +1120,7 @@ fn build_options<'a>(
         html_mode: args.html.into(),
         force: args.force,
         include_license_files: false,
+        git_dates: !args.no_git,
         font_subsets: {
             let subsets = load_font_subsets(&theme_root);
             if subsets.is_empty() {

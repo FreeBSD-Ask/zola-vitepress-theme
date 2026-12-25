@@ -126,6 +126,8 @@ pub struct BuildOptions<'a> {
     /// The v1 contract excludes them, but the reference converter publishes
     /// every `.md` file, and the multi-book pipeline must match its output.
     pub include_license_files: bool,
+    /// Write `date`/`updated` from git commit time; `--no-git` disables it.
+    pub git_dates: bool,
     /// Vendored font subsets. `None` skips the per-page font fields; the
     /// multi-book pipeline writes them itself after the merge.
     pub font_subsets: Option<Vec<crate::font_preload::FontSubset>>,
@@ -427,6 +429,12 @@ pub fn materialize(
         .map(|task| task.title.clone())
         .collect();
 
+    // One batched `git log` per build (empty map when --no-git or no git repo).
+    let git_dates = if options.git_dates {
+        crate::multidoc::book::git_dates_map(options.source_root)
+    } else {
+        std::collections::BTreeMap::new()
+    };
     let mut pages = 0usize;
     let mut section_indexes = 0usize;
     let mut heading_map: BTreeMap<(String, String), BTreeSet<String>> = BTreeMap::new();
@@ -486,7 +494,8 @@ pub fn materialize(
         let fonts = options.font_subsets.as_deref().map(|subsets| {
             crate::multidoc::book::page_fonts(&task.title, &numbered, subsets, &[], &sidebar_titles)
         });
-        let front_matter = task_front_matter(task, dir_meta, fonts.as_ref());
+        let date = git_dates.get(&task.source_rel).map(String::as_str);
+        let front_matter = task_front_matter(task, dir_meta, fonts.as_ref(), date);
         write_generated(&target, &front_matter, numbered.trim_start())?;
     }
 
@@ -538,8 +547,7 @@ pub fn materialize(
                 .map(|meta| meta.title.clone())
                 .unwrap_or_else(|| dir.rsplit('/').next().unwrap_or(&dir).to_string());
             let weight = dir_meta.get(&dir).map_or(999, |meta| meta.weight);
-            let nav_key = format!("{dir}/_index");
-            let front_matter = synthetic_section_front_matter(&title, &nav_key, weight);
+            let front_matter = synthetic_section_front_matter(&title, &key, weight);
             write_generated(&target, &front_matter, "")?;
             generated_sections += 1;
         }
@@ -847,6 +855,7 @@ fn task_front_matter(
     task: &PageTask,
     dir_meta: &BTreeMap<String, DirMeta>,
     fonts: Option<&crate::multidoc::book::PageFonts>,
+    date: Option<&str>,
 ) -> String {
     if task.is_index {
         let dir = parent_dir(&task.key);
@@ -868,6 +877,7 @@ fn task_front_matter(
             task.prev.as_ref(),
             task.next.as_ref(),
             fonts,
+            date,
         )
     } else {
         page_front_matter(
@@ -878,10 +888,12 @@ fn task_front_matter(
             task.prev.as_ref(),
             task.next.as_ref(),
             fonts,
+            date,
         )
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn page_front_matter(
     title: &str,
     key: &str,
@@ -890,15 +902,23 @@ fn page_front_matter(
     prev: Option<&(String, String)>,
     next: Option<&(String, String)>,
     fonts: Option<&crate::multidoc::book::PageFonts>,
+    date: Option<&str>,
 ) -> String {
     let mut out = String::new();
     out.push_str("+++\n");
     push_key_value(&mut out, "title", title);
     out.push_str("template = \"page.html\"\n");
     out.push_str(&format!("weight = {weight}\n"));
+    if let Some(date) = date {
+        // `%cI` is strict RFC 3339 and valid as an unquoted TOML datetime.
+        out.push_str(&format!("date = {date}\n"));
+    }
     out.push_str("[extra]\n");
     push_key_value(&mut out, "nav_key", key);
     push_key_value(&mut out, "edit_path", source_rel);
+    if let Some(date) = date {
+        push_key_value(&mut out, "updated", date);
+    }
     push_prev_next(&mut out, prev, next);
     push_font_fields(&mut out, fonts);
     out.push_str("+++\n");
@@ -915,6 +935,7 @@ fn section_front_matter(
     prev: Option<&(String, String)>,
     next: Option<&(String, String)>,
     fonts: Option<&crate::multidoc::book::PageFonts>,
+    date: Option<&str>,
 ) -> String {
     let mut out = String::new();
     out.push_str("+++\n");
@@ -925,8 +946,9 @@ fn section_front_matter(
         out.push_str("template = \"section.html\"\n");
     }
     out.push_str("sort_by = \"weight\"\n");
-    // The book root is the site's own index: it carries no weight and no
-    // sidebar key, because the README entry must not be marked active on "/".
+    // Root section omits `nav_key`; the theme falls back to `doc.relative_path`
+    // (`_index.md`) which matches the root toc item's v1 key. Sections in Zola
+    // do not accept top-level `date`/`updated`, so only `extra.updated` is set.
     if !dir.is_empty() {
         out.push_str(&format!("weight = {weight}\n"));
     }
@@ -936,6 +958,9 @@ fn section_front_matter(
     }
     if let Some(source_rel) = source_rel {
         push_key_value(&mut out, "edit_path", source_rel);
+    }
+    if let Some(date) = date {
+        push_key_value(&mut out, "updated", date);
     }
     push_prev_next(&mut out, prev, next);
     push_font_fields(&mut out, fonts);
@@ -990,9 +1015,8 @@ fn root_section_front_matter(title: &str) -> String {
     out.push_str("template = \"index.html\"\n");
     out.push_str("sort_by = \"weight\"\n");
     out.push_str("[extra]\n");
-    // The root page is the site's own index; the reference implementation
-    // keys it without the file suffix.
-    push_key_value(&mut out, "nav_key", "_index");
+    // TOC v1 keys carry `.md` and match `doc.relative_path` (`_index.md`).
+    push_key_value(&mut out, "nav_key", "_index.md");
     out.push_str("+++\n");
     out
 }
@@ -1081,12 +1105,20 @@ fn write_toc(parsed: &ParsedSummary, options: &BuildOptions<'_>) -> Result<(), B
     Ok(())
 }
 
-/// Write the site-level sidebar data: the groups and nothing else.
+/// Write the site-level sidebar data as a validated TOC v1 document without
+/// `book`/`title`/`home` (single-book sites omit those per contract).
 fn write_site_toc(groups: &[TocGroup], path: &Path) -> Result<(), BuildError> {
-    let document = serde_json::json!({ "groups": groups });
-    let mut json = serde_json::to_string_pretty(&document)
+    let document = TocDocument::new(groups.to_vec());
+    write_validated_toc(&document, path)
+}
+
+fn write_validated_toc(document: &TocDocument, path: &Path) -> Result<(), BuildError> {
+    document
+        .validate()
         .map_err(|error| BuildError::InvalidToc(error.to_string()))?;
-    json.push('\n');
+    let json = document
+        .to_json_pretty()
+        .map_err(|error| BuildError::InvalidToc(error.to_string()))?;
     fs::write(path, json.as_bytes()).map_err(|source| BuildError::Write {
         path: path.display().to_string(),
         source,
@@ -1102,20 +1134,10 @@ fn write_toc_document(
     let mut document = TocDocument::new(groups.to_vec());
     document.book = options.book.map(str::to_string);
     document.title = Some(title.to_string());
-    document
-        .validate()
-        .map_err(|error| BuildError::InvalidToc(error.to_string()))?;
-    let json = document
-        .to_json_pretty()
-        .map_err(|error| BuildError::InvalidToc(error.to_string()))?;
-    let path = options.output_dir.join(filename);
-    fs::write(&path, json.as_bytes()).map_err(|source| BuildError::Write {
-        path: path.display().to_string(),
-        source,
-    })
+    write_validated_toc(&document, &options.output_dir.join(filename))
 }
 
-fn prefix_toc(groups: &mut [TocGroup], book: &str) {
+pub(crate) fn prefix_toc(groups: &mut [TocGroup], book: &str) {
     for group in groups {
         if let Some(link) = &mut group.link {
             if let Some(rest) = link.strip_prefix("@/") {
@@ -2609,6 +2631,7 @@ mod tests {
             html_mode: HtmlMode::Strict,
             force: true,
             include_license_files: false,
+            git_dates: false,
             font_subsets: None,
         };
 
@@ -2794,5 +2817,118 @@ mod tests {
             relative_page_url("guide/page.md", Some("zh"), None, "@/guide/page.md"),
             "./"
         );
+    }
+
+    fn git_commit_all(dir: &Path, message: &str) {
+        for args in [
+            vec![
+                "-c",
+                "user.name=T",
+                "-c",
+                "user.email=t@example.com",
+                "add",
+                ".",
+            ],
+            vec![
+                "-c",
+                "user.name=T",
+                "-c",
+                "user.email=t@example.com",
+                "commit",
+                "-q",
+                "-m",
+                message,
+            ],
+        ] {
+            let out = std::process::Command::new("git")
+                .arg("-C")
+                .arg(dir)
+                .args(&args)
+                .env("GIT_AUTHOR_DATE", "2026-05-06T07:08:09+08:00")
+                .env("GIT_COMMITTER_DATE", "2026-05-06T07:08:09+08:00")
+                .output()
+                .expect("git");
+            assert!(out.status.success(), "git {args:?}");
+        }
+    }
+
+    #[test]
+    fn single_book_git_dates_follow_no_git_and_section_rules() {
+        let book = tempfile::tempdir().expect("book");
+        let summary = "# Book\n\n* [首页](README.md)\n* [章节](ch/_index.md)\n* [A](ch/a.md)\n";
+        fs::write(book.path().join("SUMMARY.md"), summary).expect("summary");
+        fs::write(book.path().join("README.md"), "# Book\n").expect("readme");
+        fs::create_dir_all(book.path().join("ch")).expect("mkdir ch");
+        fs::write(book.path().join("ch/_index.md"), "# 章节\n").expect("ch index");
+        fs::write(book.path().join("ch/a.md"), "# A\n").expect("ch a");
+        std::process::Command::new("git")
+            .args(["init", "-q"])
+            .arg(book.path())
+            .output()
+            .expect("git init");
+        git_commit_all(book.path(), "init");
+
+        let build_once = |git_dates: bool| -> tempfile::TempDir {
+            let out = tempfile::tempdir().expect("out");
+            let parsed = crate::parse_summary(summary, book.path());
+            let options = BuildOptions {
+                source_root: book.path(),
+                output_dir: out.path(),
+                base_url: "https://example.com",
+                title: "Book",
+                site_title: "Book".to_string(),
+                preset: None,
+                book: None,
+                language: Some("zh-CN"),
+                theme_name: "zola-vitepress-theme",
+                multilingual: None,
+                site_assets: None,
+                asset_mode: AssetMode::Referenced,
+                html_mode: HtmlMode::Strict,
+                force: true,
+                include_license_files: false,
+                git_dates,
+                font_subsets: None,
+            };
+            materialize(&parsed, &options).expect("materialize");
+            out
+        };
+
+        let with_dates = build_once(true);
+        let page_fm = fs::read_to_string(with_dates.path().join("content/ch/a.md")).expect("page");
+        let page_inner = page_fm.split("+++\n").nth(1).expect("front matter");
+        let page_table: toml::Value = toml::from_str(page_inner).expect("page toml");
+        assert!(page_table
+            .get("date")
+            .and_then(toml::Value::as_datetime)
+            .is_some());
+        assert_eq!(
+            page_table
+                .get("extra")
+                .and_then(|e| e.get("updated"))
+                .and_then(toml::Value::as_str),
+            Some("2026-05-06T07:08:09+08:00")
+        );
+
+        let sec_fm =
+            fs::read_to_string(with_dates.path().join("content/ch/_index.md")).expect("section");
+        let sec_inner = sec_fm.split("+++\n").nth(1).expect("section front matter");
+        let sec_table: toml::Value = toml::from_str(sec_inner).expect("section toml");
+        assert!(
+            sec_table.get("date").is_none() && sec_table.get("updated").is_none(),
+            "sections must not get top-level date/updated (Zola rejects them)"
+        );
+        assert_eq!(
+            sec_table
+                .get("extra")
+                .and_then(|e| e.get("updated"))
+                .and_then(toml::Value::as_str),
+            Some("2026-05-06T07:08:09+08:00")
+        );
+
+        let without_dates = build_once(false);
+        let page_no =
+            fs::read_to_string(without_dates.path().join("content/ch/a.md")).expect("page no");
+        assert!(!page_no.contains("\ndate =") && !page_no.contains("\nupdated ="));
     }
 }

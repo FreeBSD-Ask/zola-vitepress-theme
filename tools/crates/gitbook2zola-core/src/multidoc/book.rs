@@ -22,9 +22,11 @@ use regex::Regex;
 use thiserror::Error;
 
 use crate::font_preload::FontSubset;
-use crate::json::{escape_json_string, Json};
+use crate::json::escape_json_string;
 use crate::parse::{self, strip_inline_markdown, RawNode};
-use crate::resolve::content_path_for_source;
+use crate::resolve::{content_path_for_source, is_safe_page_key};
+use crate::Diagnostic;
+use zola_toc::{TocDocument, TocGroup as SchemaTocGroup, TocItem, TOC_VERSION};
 
 use super::docs::DocSpec;
 
@@ -73,7 +75,8 @@ pub struct PageRecord {
     pub source_rel: String,
     /// Content path under `content/` (`README.md` → `_index.md`).
     pub content_rel: String,
-    /// Sidebar key: `source_rel` without the `.md` suffix.
+    /// Logical v1 sidebar key: identical to `content_rel` and `doc.relative_path`
+    /// (`_index.md` for a README, `guide/a.md` otherwise, always with `.md`).
     pub key: String,
     pub title: String,
     /// `true` for pages listed in SUMMARY.md; those get a weight and a pager.
@@ -118,33 +121,25 @@ impl TocNode {
         }
         keys
     }
+}
 
-    fn to_json(&self) -> Json {
-        let mut entries: Vec<(&str, Json)> = vec![
-            ("title", Json::string(&self.title)),
-            (
-                "children",
-                Json::Array(self.children.iter().map(TocNode::to_json).collect()),
-            ),
-            (
-                "keys",
-                Json::Array(self.keys().into_iter().map(Json::String).collect()),
-            ),
-        ];
-        if let Some(path) = &self.path {
-            entries.push(("path", Json::string(path)));
-        } else if let Some(href) = &self.href {
-            entries.push(("href", Json::string(href)));
+impl From<&TocNode> for TocItem {
+    fn from(node: &TocNode) -> Self {
+        let keys = node.keys();
+        Self {
+            title: node.title.clone(),
+            titles: None,
+            path: node.path.clone(),
+            href: node.href.clone(),
+            key: node.key.clone(),
+            keys: if keys.is_empty() { None } else { Some(keys) },
+            collapsed: None,
+            children: if node.children.is_empty() {
+                None
+            } else {
+                Some(node.children.iter().map(TocItem::from).collect())
+            },
         }
-        if let Some(key) = &self.key {
-            entries.push(("key", Json::string(key)));
-        }
-        Json::Object(
-            entries
-                .into_iter()
-                .map(|(key, value)| (key.to_string(), value))
-                .collect(),
-        )
     }
 }
 
@@ -165,23 +160,20 @@ impl TocGroup {
         }
         keys
     }
+}
 
-    fn to_json(&self) -> Json {
-        let mut entries = vec![
-            ("title", Json::string(&self.title)),
-            (
-                "items",
-                Json::Array(self.items.iter().map(TocNode::to_json).collect()),
-            ),
-            (
-                "keys",
-                Json::Array(self.keys().into_iter().map(Json::String).collect()),
-            ),
-        ];
-        if self.root {
-            entries.push(("root", Json::Bool(true)));
+impl From<&TocGroup> for SchemaTocGroup {
+    fn from(group: &TocGroup) -> Self {
+        let keys = group.keys();
+        Self {
+            title: group.title.clone(),
+            titles: None,
+            collapsed: None,
+            keys: if keys.is_empty() { None } else { Some(keys) },
+            root: if group.root { Some(true) } else { None },
+            link: None,
+            items: group.items.iter().map(TocItem::from).collect(),
         }
-        Json::object(entries)
     }
 }
 
@@ -217,12 +209,15 @@ impl BookModel {
         self.listed.iter().chain(self.unlisted.iter())
     }
 
-    /// Sidebar document for this book, before the slug prefix is applied.
-    pub fn toc_json(&self) -> Json {
-        Json::object(vec![(
-            "groups",
-            Json::Array(self.groups.iter().map(TocGroup::to_json).collect()),
-        )])
+    /// Sidebar v1 document for this book, before the slug prefix is applied.
+    pub fn toc_document(&self) -> TocDocument {
+        TocDocument {
+            version: TOC_VERSION,
+            book: None,
+            title: None,
+            home: None,
+            groups: self.groups.iter().map(SchemaTocGroup::from).collect(),
+        }
     }
 }
 
@@ -246,7 +241,11 @@ pub fn scan_book(
     let all_md = walk_markdown(source_root)?;
     let all_set: BTreeSet<String> = all_md.iter().cloned().collect();
 
-    let (raw, _diagnostics) = parse::parse(&summary_text, "SUMMARY.md");
+    let diag_path = format!("{title}/SUMMARY.md");
+    let (raw, parse_diagnostics) = parse::parse(&summary_text, &diag_path);
+    for diagnostic in &parse_diagnostics {
+        eprintln!("{}", diagnostic.to_text_line());
+    }
     let mut dir_titles: BTreeMap<String, DirMeta> = BTreeMap::new();
     let mut listed: Vec<PageRecord> = Vec::new();
     let mut listed_sources: BTreeSet<String> = BTreeSet::new();
@@ -258,11 +257,9 @@ pub fn scan_book(
         if raw_group.title.is_empty() && raw_group.items.is_empty() {
             continue;
         }
-        if first_level.is_none() {
-            first_level = Some(raw_group.level);
-        }
         let items = build_nodes(
             &raw_group.items,
+            &diag_path,
             source_root,
             &all_set,
             &raw_group.title,
@@ -272,6 +269,18 @@ pub fn scan_book(
             &mut listed_sources,
             &mut ordered,
         )?;
+        if items.is_empty() {
+            warn_line(
+                &diag_path,
+                raw_group.line.max(1),
+                "GB008",
+                format!("分组「{}」没有有效条目，已丢弃", raw_group.title),
+            );
+            continue;
+        }
+        if first_level.is_none() {
+            first_level = Some(raw_group.level);
+        }
         groups.push(TocGroup {
             title: raw_group.title.clone(),
             items,
@@ -292,8 +301,8 @@ pub fn scan_book(
         let title = first_heading(source_root, source_rel);
         unlisted.push(PageRecord {
             source_rel: source_rel.clone(),
+            key: content_rel.clone(),
             content_rel,
-            key: strip_md_suffix(source_rel),
             title,
             listed: false,
             weight: 0,
@@ -359,6 +368,7 @@ pub fn scan_book(
 #[allow(clippy::too_many_arguments)]
 fn build_nodes(
     nodes: &[RawNode],
+    diagnostic_path: &str,
     source_root: &Path,
     all_set: &BTreeSet<String>,
     group_title: &str,
@@ -370,6 +380,7 @@ fn build_nodes(
 ) -> Result<Vec<TocNode>, BookError> {
     let mut out = Vec::with_capacity(nodes.len());
     for node in nodes {
+        let line = node.line;
         let mut toc_node = TocNode {
             title: node.title.clone(),
             key: None,
@@ -377,25 +388,34 @@ fn build_nodes(
             href: None,
             children: Vec::new(),
         };
-        if let Some(target) = &node.target {
-            let target = target.trim();
+        if let Some(raw_target) = &node.target {
+            let target = raw_target.trim();
             if is_external(target) {
-                if is_safe_external(target) {
-                    toc_node.href = Some(target.to_string());
+                if is_valid_v1_href(target) {
+                    toc_node.href = Some(normalize_href_scheme(target));
+                } else {
+                    warn_line(
+                        diagnostic_path,
+                        line,
+                        "GB002",
+                        format!("外链地址不在 v1 允许范围（限 http/https/mailto/tel，禁止 // 与空白字符），已从侧栏链接中移除：{target}"),
+                    );
                 }
             } else {
                 let clean = decode_target(strip_fragment(target));
                 if clean.to_lowercase().ends_with(".md") {
                     let source_rel = normalize_relative(&clean);
-                    if all_set.contains(&source_rel) {
-                        let content_rel = content_path_for_source(&source_rel);
-                        let key = strip_md_suffix(&source_rel);
-                        let title = if toc_node.title.is_empty() {
+                    let content_rel = content_path_for_source(&source_rel);
+                    if all_set.contains(&source_rel) && is_safe_page_key(&content_rel) {
+                        let fallback = if toc_node.title.is_empty() {
                             first_heading(source_root, &source_rel)
                         } else {
                             toc_node.title.clone()
                         };
-                        toc_node.key = Some(key.clone());
+                        let stem = source_stem(&source_rel);
+                        let title = non_empty_or(&fallback, &non_empty_or(&stem, "未命名"));
+                        toc_node.title = title.clone();
+                        toc_node.key = Some(content_rel.clone());
                         toc_node.path = Some(format!("@/{content_rel}"));
                         // The reference implementation creates one record per
                         // SUMMARY entry, so a file listed twice occupies two
@@ -406,7 +426,7 @@ fn build_nodes(
                         let mut record = PageRecord {
                             source_rel: source_rel.clone(),
                             content_rel: content_rel.clone(),
-                            key,
+                            key: content_rel.clone(),
                             title: title.clone(),
                             listed: true,
                             weight: 0,
@@ -431,13 +451,18 @@ fn build_nodes(
                                 },
                             );
                         }
+                    } else {
+                        warn_line(
+                            diagnostic_path,
+                            line,
+                            "GB005",
+                            format!("SUMMARY 引用的 Markdown 文件不存在或路径不安全，已从侧栏链接中跳过：{target}"),
+                        );
                     }
+                } else if target.starts_with('/') && is_valid_v1_href(target) {
+                    toc_node.href = Some(normalize_href_scheme(target));
                 }
             }
-        }
-        if toc_node.title.is_empty() && toc_node.path.is_none() {
-            // A title-only node with no children and no target is useless in the
-            // sidebar; the reference keeps it, so keep it too.
         }
         // The reference implementation walks a group depth-first and visits an
         // item *before* its children, so a parent page takes the slot that
@@ -445,6 +470,7 @@ fn build_nodes(
         // would shift every weight and pager link after a nested list.
         toc_node.children = build_nodes(
             &node.children,
+            diagnostic_path,
             source_root,
             all_set,
             group_title,
@@ -454,6 +480,52 @@ fn build_nodes(
             listed_sources,
             ordered,
         )?;
+        if toc_node.path.is_none() && toc_node.href.is_none() {
+            if toc_node.children.is_empty() {
+                warn_line(
+                    diagnostic_path,
+                    line,
+                    "GB008",
+                    format!(
+                        "无链接条目「{}」没有有效子项，已丢弃（TOC v1 不生成空条目）",
+                        node.title
+                    ),
+                );
+                continue;
+            }
+            if toc_node.title.is_empty() {
+                warn_line(
+                    diagnostic_path,
+                    line,
+                    "GB008",
+                    "分组条目标题为空，已用「未命名」代替".to_string(),
+                );
+                toc_node.title = "未命名".to_string();
+            }
+        } else if toc_node.title.is_empty() {
+            warn_line(
+                diagnostic_path,
+                line,
+                "GB008",
+                "条目标题为空，已用「未命名」代替".to_string(),
+            );
+            toc_node.title = "未命名".to_string();
+        }
+        // TOC v1 forbids `children` on `href` items, and the sidebar `href`
+        // branch renders no child list. Lift the children into sibling slots
+        // right after the external link so they stay reachable.
+        if toc_node.href.is_some() && !toc_node.children.is_empty() {
+            warn_line(
+                diagnostic_path,
+                line,
+                "GB008",
+                "外链条目不能带子项（TOC v1），其子项已提升到同级".to_string(),
+            );
+            let lifted = std::mem::take(&mut toc_node.children);
+            out.push(toc_node);
+            out.extend(lifted);
+            continue;
+        }
         out.push(toc_node);
     }
     Ok(out)
@@ -580,11 +652,62 @@ fn is_summary_name(source_rel: &str) -> bool {
     source_rel.rsplit('/').next().unwrap_or(source_rel) == "SUMMARY.md"
 }
 
-fn strip_md_suffix(value: &str) -> String {
-    match value.to_lowercase().ends_with(".md") {
-        true => value[..value.len() - 3].to_string(),
-        false => value.to_string(),
+fn source_stem(value: &str) -> String {
+    let file = value.rsplit('/').next().unwrap_or(value);
+    match file.to_lowercase().ends_with(".md") {
+        true => file[..file.len() - 3].to_string(),
+        false => file.to_string(),
     }
+}
+
+fn non_empty_or(primary: &str, fallback: &str) -> String {
+    if primary.trim().is_empty() {
+        fallback.to_string()
+    } else {
+        primary.to_string()
+    }
+}
+
+fn warn_line(path: &str, line: usize, code: &str, message: String) {
+    eprintln!(
+        "{}",
+        Diagnostic::warning(code, path, Some(line), message).to_text_line()
+    );
+}
+
+/// Lowercase an external URL's scheme so `href` satisfies the case-sensitive
+/// scheme group in `toc.schema.json` (`HTTPS://` → `https://`, path untouched).
+fn normalize_href_scheme(value: &str) -> String {
+    if value.starts_with('/') {
+        return value.to_string();
+    }
+    if let Some((scheme, rest)) = value.split_once(':') {
+        format!("{}:{}", scheme.to_ascii_lowercase(), rest)
+    } else {
+        value.to_string()
+    }
+}
+
+/// Mirror `zola-toc` `validate_href` (TOC v1 `href` schema) before emitting an
+/// external/root-relative `href`: http/https/mailto/tel or a single `/` root
+/// path, never `//` and never any whitespace or control character.
+fn is_valid_v1_href(value: &str) -> bool {
+    if value.is_empty() || value.chars().any(|c| c.is_whitespace() || c.is_control()) {
+        return false;
+    }
+    if value.starts_with("//") {
+        return false;
+    }
+    if value.starts_with('/') {
+        return true;
+    }
+    let Some((scheme, _)) = value.split_once(':') else {
+        return false;
+    };
+    matches!(
+        scheme.to_ascii_lowercase().as_str(),
+        "http" | "https" | "mailto" | "tel"
+    )
 }
 
 fn strip_fragment(target: &str) -> &str {
@@ -629,14 +752,6 @@ fn is_external(target: &str) -> bool {
         }
         None => false,
     }
-}
-
-fn is_safe_external(target: &str) -> bool {
-    let lower = target.to_lowercase();
-    lower.starts_with("http:")
-        || lower.starts_with("https:")
-        || lower.starts_with("mailto:")
-        || lower.starts_with("//")
 }
 
 /// Directory part of a content path (`"a/b.md"` → `"a"`).
@@ -795,6 +910,56 @@ pub fn git_date(source_root: &Path, source_rel: &str) -> Option<String> {
     }
 }
 
+/// Commit dates for every tracked file under `source_root` in one `git log`
+/// invocation instead of spawning one `git` process per Markdown page.
+///
+/// Reverse-chronological `git log` output is scanned top-down; the first
+/// occurrence of each path is its latest commit date. `--relative` makes paths
+/// relative to `source_root` and `core.quotepath=false` keeps non-ASCII file
+/// names as UTF-8 instead of octal escapes. Returns an empty map when git
+/// history is unavailable (matching `git_date` returning `None`).
+pub fn git_dates_map(source_root: &Path) -> BTreeMap<String, String> {
+    let mut map = BTreeMap::new();
+    let Ok(output) = Command::new("git")
+        .arg("-C")
+        .arg(source_root)
+        .args([
+            "-c",
+            "core.quotepath=false",
+            "log",
+            "--format=COMMIT%x09%cI",
+            "--name-only",
+            "--no-renames",
+            "--relative",
+            "--",
+            ".",
+        ])
+        .output()
+    else {
+        return map;
+    };
+    if !output.status.success() {
+        return map;
+    }
+    let text = String::from_utf8_lossy(&output.stdout);
+    let mut current_date: Option<&str> = None;
+    for raw_line in text.lines() {
+        let line = raw_line.strip_suffix('\r').unwrap_or(raw_line);
+        if let Some(date) = line.strip_prefix("COMMIT\t") {
+            current_date = Some(date);
+            continue;
+        }
+        if line.is_empty() {
+            continue;
+        }
+        if let Some(date) = current_date {
+            map.entry(line.to_string())
+                .or_insert_with(|| date.to_string());
+        }
+    }
+    map
+}
+
 /// Compute the first-screen font data of one page.
 pub fn page_fonts(
     title: &str,
@@ -804,10 +969,18 @@ pub fn page_fonts(
     sidebar: &[String],
 ) -> PageFonts {
     static HEADING: OnceLock<Regex> = OnceLock::new();
+    static HEADING_ID: OnceLock<Regex> = OnceLock::new();
     let heading = HEADING.get_or_init(|| Regex::new(r"(?m)^#{1,6}\s+(.+)$").expect("heading"));
+    // Converter writes `{#id}` at end of headings; it is markup, not visible text,
+    // so exclude it from font-subset glyph selection and `critical_text`.
+    let heading_id =
+        HEADING_ID.get_or_init(|| Regex::new(r"\s*\{#[^}]*\}\s*$").expect("heading id suffix"));
     let headings: Vec<String> = heading
         .captures_iter(body)
-        .map(|captures| captures.get(1).map_or("", |m| m.as_str()).to_string())
+        .map(|captures| {
+            let raw = captures.get(1).map_or("", |m| m.as_str());
+            heading_id.replace(raw, "").trim().to_string()
+        })
         .collect();
     let text = crate::font_preload::first_screen_text(title, body, &headings, sidebar, &[], 600);
     let mut preload = crate::font_preload::page_preload_subsets(
@@ -874,7 +1047,7 @@ mod tests {
         ]);
         let model = scan_book(dir.path(), "书", "站点").expect("model");
         assert_eq!(model.listed.len(), 2);
-        assert_eq!(model.listed[0].key, "README");
+        assert_eq!(model.listed[0].key, "_index.md");
         assert_eq!(model.listed[0].content_rel, "_index.md");
         assert_eq!(model.listed[0].weight, 1);
         assert_eq!(model.listed[1].content_rel, "chapter/one.md");
@@ -904,8 +1077,8 @@ mod tests {
         let chapter = &model.groups[0].items[1];
         assert_eq!(chapter.title, "第一部分");
         assert_eq!(chapter.children.len(), 1);
-        assert_eq!(chapter.children[0].key.as_deref(), Some("one"));
-        assert_eq!(chapter.keys(), vec!["one".to_string()]);
+        assert_eq!(chapter.children[0].key.as_deref(), Some("one.md"));
+        assert_eq!(chapter.keys(), vec!["one.md".to_string()]);
     }
 
     #[test]
@@ -933,7 +1106,7 @@ mod tests {
         ]);
         let model = scan_book(dir.path(), "书", "站点").expect("model");
         assert_eq!(model.unlisted.len(), 1);
-        assert_eq!(model.unlisted[0].key, "extra");
+        assert_eq!(model.unlisted[0].key, "extra.md");
         assert_eq!(model.unlisted[0].title, "附加");
         assert_eq!(model.unlisted[0].weight, 0);
     }
@@ -946,8 +1119,16 @@ mod tests {
         ]);
         let model = scan_book(dir.path(), "书", "站点").expect("model");
         assert_eq!(model.listed.len(), 1);
-        assert_eq!(model.groups[0].items[1].path, None);
-        assert_eq!(model.groups[0].items[1].title, "缺失");
+        assert_eq!(
+            model.groups[0].items.len(),
+            1,
+            "missing target item is dropped, not kept as title-only"
+        );
+        assert_eq!(
+            model.groups[0].items[0].path.as_deref(),
+            Some("@/_index.md")
+        );
+        model.toc_document().validate().expect("valid v1 toc");
     }
 
     #[test]
@@ -956,15 +1137,16 @@ mod tests {
             ("README.md", "# 书\n"),
             (
                 "SUMMARY.md",
-                "* [首页](README.md)\n* [站外](https://example.com)\n* [危险](javascript:alert(1))\n",
+                "* [首页](README.md)\n* [站外](https://example.com)\n* [电话](tel:10086)\n* [危险](javascript:alert(1))\n* [协议相对](//cdn.example.com)\n",
             ),
         ]);
         let model = scan_book(dir.path(), "书", "站点").expect("model");
-        assert_eq!(
-            model.groups[0].items[1].href.as_deref(),
-            Some("https://example.com")
-        );
-        assert_eq!(model.groups[0].items[2].href, None);
+        let items = &model.groups[0].items;
+        assert_eq!(items.len(), 3, "unsafe and // links drop out of items");
+        assert_eq!(items[1].href.as_deref(), Some("https://example.com"));
+        assert_eq!(items[2].href.as_deref(), Some("tel:10086"));
+        assert!(items[1].children.is_empty() && items[1].key.is_none());
+        model.toc_document().validate().expect("valid v1 toc");
     }
 
     #[test]
@@ -1096,5 +1278,139 @@ mod tests {
         let fonts = page_fonts("标题", "# 标题\n\n正文", &subsets, &[7, 5], &[]);
         assert_eq!(fonts.preload, vec![5, 7]);
         assert_eq!(fonts.critical_text, "标题\n标题 正文\n标题");
+    }
+
+    #[test]
+    fn toc_document_is_strict_v1_and_omits_empty_arrays() {
+        let dir = book(&[
+            ("README.md", "# 书\n"),
+            ("ch/a.md", "# A\n"),
+            ("ch/b.md", "# B\n"),
+            (
+                "SUMMARY.md",
+                "# 目录\n\n* [首页](README.md)\n* [A](ch/a.md)\n  * [B](ch/b.md)\n* [官网](https://example.com)\n  * [子页](ch/b.md)\n* 孤立标题\n* [](README.md)\n* [外链不安全](javascript:alert(1))\n* [协议相对](//cdn.example.com)\n",
+            ),
+        ]);
+        let model = scan_book(dir.path(), "书", "站点").expect("model");
+        let mut doc = model.toc_document();
+        doc.book = Some("book".to_string());
+        doc.title = Some("书".to_string());
+        doc.home = Some("@/book/_index.md".to_string());
+        doc.validate()
+            .expect("book toc must satisfy zola-toc v1 rules");
+
+        let items = &doc.groups[0].items;
+        assert!(items[0].key.as_deref() == Some("_index.md"));
+        assert_eq!(items[0].path.as_deref(), Some("@/_index.md"));
+        assert!(items[0].children.is_none(), "leaf omits children");
+        assert_eq!(
+            items[2].title, "官网",
+            "protocol-relative href item lost link and had no children, or unsafe items dropped"
+        );
+        let _ = &items[2];
+
+        let json = doc.to_json_pretty().expect("serialize");
+        assert!(json.starts_with("{\n  \"version\": 1,"));
+        assert!(!json.contains("\"children\": []"));
+        assert!(!json.contains("javascript:"));
+        assert!(!json.contains("//cdn.example.com"));
+        assert!(
+            !json.contains("孤立标题"),
+            "childless title-only item dropped"
+        );
+    }
+
+    #[test]
+    fn unsafe_or_missing_md_targets_are_dropped_but_groups_with_children_survive() {
+        let dir = book(&[(
+            "SUMMARY.md",
+            "* [坏路径](../outside.md)\n* 只有坏子项\n  * [缺文件](nope.md)\n",
+        )]);
+        let model = scan_book(dir.path(), "书", "站点").expect("model");
+        let doc = model.toc_document();
+        assert!(
+            doc.groups.is_empty(),
+            "all-empty group is dropped, not an invalid empty group"
+        );
+    }
+
+    #[test]
+    fn is_valid_v1_href_rules() {
+        assert!(is_valid_v1_href("https://example.com/a"));
+        assert!(is_valid_v1_href("mailto:a@b.c"));
+        assert!(is_valid_v1_href("tel:10086"));
+        assert!(is_valid_v1_href("/root/path"));
+        for bad in [
+            "//cdn.example.com/x",
+            "javascript:alert(1)",
+            "ftp://x.example/a",
+            "https://x.example/a b",
+            "https://x.example/a\tb",
+            "",
+        ] {
+            assert!(!is_valid_v1_href(bad), "must reject {bad:?}");
+        }
+        assert_eq!(
+            normalize_href_scheme("HTTPS://Example.com/Path"),
+            "https://Example.com/Path"
+        );
+        assert_eq!(normalize_href_scheme("/Root/Path"), "/Root/Path");
+    }
+
+    #[test]
+    fn git_dates_map_matches_per_file_git_log() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let run = |args: &[&str], date: Option<&str>| {
+            let mut cmd = Command::new("git");
+            cmd.arg("-C")
+                .arg(dir.path())
+                .args(["-c", "user.name=T", "-c", "user.email=t@example.com"])
+                .args(args);
+            if let Some(date) = date {
+                cmd.env("GIT_AUTHOR_DATE", date)
+                    .env("GIT_COMMITTER_DATE", date);
+            }
+            let out = cmd.output().expect("git run");
+            assert!(
+                out.status.success(),
+                "git {args:?}: {}",
+                String::from_utf8_lossy(&out.stderr)
+            );
+        };
+        run(&["init", "-q"], None);
+        fs::create_dir_all(dir.path().join("章")).expect("mkdir");
+        fs::write(dir.path().join("a.md"), "v1").expect("w");
+        fs::write(dir.path().join("章/中文 名.md"), "v1").expect("w");
+        run(&["add", "."], None);
+        run(
+            &["commit", "-q", "-m", "first"],
+            Some("2026-01-02T03:04:05+08:00"),
+        );
+        fs::write(dir.path().join("a.md"), "v2").expect("w");
+        run(&["add", "."], None);
+        run(
+            &["commit", "-q", "-m", "second"],
+            Some("2026-03-04T05:06:07+08:00"),
+        );
+
+        let map = git_dates_map(dir.path());
+        assert_eq!(
+            map.get("a.md").map(String::as_str),
+            git_date(dir.path(), "a.md").as_deref(),
+            "batched map must match git log -1 %cI"
+        );
+        assert_eq!(
+            map.get("a.md").map(String::as_str),
+            Some("2026-03-04T05:06:07+08:00")
+        );
+        assert_eq!(
+            map.get("章/中文 名.md").map(String::as_str),
+            Some("2026-01-02T03:04:05+08:00"),
+            "non-ASCII path must not be octal-escaped"
+        );
+        assert_eq!(
+            git_date(dir.path(), "章/中文 名.md").as_deref(),
+            map.get("章/中文 名.md").map(String::as_str)
+        );
     }
 }

@@ -33,15 +33,11 @@ use std::path::{Path, PathBuf};
 use thiserror::Error;
 
 use crate::build::{materialize, AssetMode as BuildAssetMode, BuildError, BuildOptions, HtmlMode};
-use crate::content_fixes::{
-    fix_fenced_code_blocks, fix_summary_links, normalize_anchors, soften_empty_links,
-    strip_zero_width, walk_markdown_files, FixError,
-};
+use crate::content_fixes::{walk_markdown_files, FixError};
 use crate::font_preload::{
     load_font_subsets, page_preload_subsets, rendered_markdown_text, subsets_for_text, FontSubset,
     DEFAULT_PRELOAD,
 };
-use crate::json::Json;
 
 pub use book::{scan_book, BookModel, PageFonts, PageRecord};
 pub use docs::{AssetMode, DocSpec};
@@ -93,8 +89,9 @@ pub struct MultiDocOptions {
     /// rejected. Icon file names are chosen by the site configuration
     /// (`logo`, `favicon`), never guessed by the builder.
     pub site_assets: Option<PathBuf>,
-    /// Skip the (unsupported) inline font subsetting step; `critical_text`
-    /// stays in the front matter either way.
+    /// Request skipping inline font subsetting (inline font subsetting is never
+    /// embedded; per-page preload subsets and `critical_text` are always
+    /// written either way). Recorded in the build report.
     pub no_critical_fonts: bool,
     pub force: bool,
     /// Read `date`/`updated` from git; disabled by `--no-git`.
@@ -357,7 +354,7 @@ pub fn build(options: &MultiDocOptions) -> Result<MultiDocReport, MultiDocError>
         unlisted: 0,
         static_files: 0,
         case_fixes: 0,
-        critical_fonts_skipped: !options.no_critical_fonts,
+        critical_fonts_skipped: options.no_critical_fonts,
         output: output.clone(),
         diagnostics: Vec::new(),
     };
@@ -421,15 +418,15 @@ pub fn build(options: &MultiDocOptions) -> Result<MultiDocReport, MultiDocError>
             html_mode: options.html_mode,
             force: true,
             include_license_files: true,
+            git_dates: options.git_dates,
             // The multi-book pipeline rewrites the front matter after the
             // merge, when the sidebar titles of the whole site are known.
             font_subsets: None,
         };
         materialize(&model_as_summary(&source)?, &book_options)?;
-        // The same book fix-ups the single-book converter applies, before the
-        // book is merged into the site.
-        crate::content_fixes::post_process_content(&work.join("content"))
-            .map_err(|error| MultiDocError::Io(format!("book post-processing failed: {error}")))?;
+        // Content repair runs once, after merging and `@/` link prefixing (see
+        // below); running it per book here too would traverse every Markdown
+        // file twice and re-apply non-idempotent rewrites twice.
 
         let work_content = work.join("content");
         if !work_content.join("_index.md").is_file() && model.root_title.is_empty() {
@@ -462,18 +459,19 @@ pub fn build(options: &MultiDocOptions) -> Result<MultiDocReport, MultiDocError>
             doc.branch.as_deref().unwrap_or("main"),
         )?;
 
-        let mut toc = model.toc_json();
-        rewrite::prefix_toc(&mut toc, &doc.slug, &all_slugs);
-        if let Json::Object(entries) = &mut toc {
-            entries.push(("title".to_string(), Json::string(&doc.title)));
-            entries.push((
-                "home".to_string(),
-                Json::string(format!("@/{}/_index.md", doc.slug)),
-            ));
-        }
+        let mut toc = model.toc_document();
+        crate::build::prefix_toc(&mut toc.groups, &doc.slug);
+        toc.book = Some(doc.slug.clone());
+        toc.title = Some(doc.title.clone());
+        toc.home = Some(format!("@/{}/_index.md", doc.slug));
+        toc.validate()
+            .map_err(|error| MultiDocError::Build(BuildError::InvalidToc(error.to_string())))?;
+        let toc_json = toc
+            .to_json_pretty()
+            .map_err(|error| MultiDocError::Build(BuildError::InvalidToc(error.to_string())))?;
         write_text(
             &output.join(format!("toc.doc.{}.json", doc.slug)),
-            &toc.to_pretty(),
+            &toc_json,
         )?;
     }
 
@@ -486,12 +484,8 @@ pub fn build(options: &MultiDocOptions) -> Result<MultiDocReport, MultiDocError>
         copy_site_assets(&absolute(site_assets)?, &static_dir)?;
     }
 
-    // Content repairs run once on the merged tree, in the reference order.
-    strip_zero_width(&content_dir)?;
-    fix_fenced_code_blocks(&content_dir)?;
-    fix_summary_links(&content_dir)?;
-    normalize_anchors(&content_dir)?;
-    soften_empty_links(&content_dir)?;
+    // Content repairs run once on the merged, prefixed tree, in the reference order.
+    crate::content_fixes::post_process_content(&content_dir)?;
 
     // Site-level files.
     let home = emit::home_markdown(&site, &docs);
@@ -501,7 +495,9 @@ pub fn build(options: &MultiDocOptions) -> Result<MultiDocReport, MultiDocError>
         &content_dir.join("_index.md"),
         &emit::home_page(&site, &home, &home_preload, &home_text),
     )?;
-    write_text(&output.join("toc.json"), &emit::toc_index_json(&docs))?;
+    let toc_index = emit::toc_index_json(&docs)
+        .map_err(|error| MultiDocError::Build(BuildError::InvalidToc(error)))?;
+    write_text(&output.join("toc.json"), &toc_index)?;
     let section_nav = nav::build_section_nav(&docs, &site.nav_docs_title)?;
     write_text(
         &output.join("zola.toml"),
@@ -552,12 +548,16 @@ fn rewrite_book(
         .take(20)
         .map(|page| page.title.clone())
         .collect();
-    let mut dates: std::collections::BTreeMap<String, Option<String>> =
-        std::collections::BTreeMap::new();
+    // One `git log` scan per book (empty map when `--no-git` or no git repo).
+    let dates = if options.git_dates {
+        book::git_dates_map(source)
+    } else {
+        std::collections::BTreeMap::new()
+    };
     let mut expected: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
 
     for page in model.listed.iter() {
-        let date = date_for(&mut dates, source, &page.source_rel, options.git_dates);
+        let date = dates.get(&page.source_rel).cloned();
         // The pager follows the SUMMARY entries, duplicates included: the page
         // is written with its last entry, so its neighbours are the entries
         // around that position.
@@ -587,7 +587,7 @@ fn rewrite_book(
         expected.insert(page.content_rel.clone());
     }
     for page in &model.unlisted {
-        let date = date_for(&mut dates, source, &page.source_rel, options.git_dates);
+        let date = dates.get(&page.source_rel).cloned();
         write_page(
             model,
             page,
@@ -610,7 +610,7 @@ fn rewrite_book(
         create_dir(target.parent().expect("parent"))?;
         let front = FrontMatter {
             title: &meta.title,
-            nav_key: Some(&format!("{dir}/_index")),
+            nav_key: Some(&format!("{dir}/_index.md")),
             edit_path: None,
             date: None,
             weight: Some(meta.weight),
@@ -631,7 +631,7 @@ fn rewrite_book(
         let title = model.root_title.clone();
         let front = FrontMatter {
             title: &title,
-            nav_key: Some("_index"),
+            nav_key: None,
             edit_path: None,
             date: None,
             weight: None,
@@ -697,9 +697,10 @@ fn write_page(
     let fonts = book::page_fonts(&page.title, body, subsets, chrome_subsets, sidebar);
     let is_section = page.content_rel.ends_with("_index.md");
     let is_root = page.content_rel == "_index.md";
-    // The sidebar key follows the *source* path, not the content path: a
-    // directory whose README is `README.md` keeps the key `…/README`, while
-    // the content file is `…/_index.md`.
+    // TOC v1 `nav_key` equals the logical content path with `.md`
+    // (`README.md` → `_index.md`), matching both toc `key` and `doc.relative_path`
+    // once the book slug prefix is applied. The root section omits `nav_key` so
+    // the theme falls back to `doc.relative_path` (`<slug>/_index.md`).
     let nav_key = if is_root {
         None
     } else {
@@ -735,21 +736,6 @@ fn write_page(
     // body starts on the very next line.
     out.push_str(body);
     write_text(&path, &out)
-}
-
-fn date_for(
-    cache: &mut std::collections::BTreeMap<String, Option<String>>,
-    source: &Path,
-    source_rel: &str,
-    enabled: bool,
-) -> Option<String> {
-    if !enabled {
-        return None;
-    }
-    cache
-        .entry(source_rel.to_string())
-        .or_insert_with(|| book::git_date(source, source_rel))
-        .clone()
 }
 
 fn load_font_subsets_from(theme_root: &Path) -> Vec<FontSubset> {
@@ -1316,5 +1302,212 @@ mod tests {
         let result = copy_site_assets(assets.path(), out.path());
         assert!(result.is_err(), "directory link must be rejected");
         assert!(!out.path().join("nested/escape/secret.txt").exists());
+    }
+
+    fn write_book_files(root: &Path, summary: &str, files: &[(&str, &str)]) {
+        fs::create_dir_all(root).expect("mkdir book");
+        fs::write(root.join("SUMMARY.md"), summary).expect("write SUMMARY");
+        for (rel, content) in files {
+            let target = root.join(rel);
+            fs::create_dir_all(target.parent().expect("parent")).expect("mkdir parent");
+            fs::write(target, content).expect("write page");
+        }
+    }
+
+    fn toc_keys(doc: &zola_toc::TocDocument) -> Vec<String> {
+        fn walk(items: &[zola_toc::TocItem], out: &mut Vec<String>) {
+            for item in items {
+                if let Some(key) = &item.key {
+                    out.push(key.clone());
+                }
+                if let Some(children) = &item.children {
+                    walk(children, out);
+                }
+            }
+        }
+        let mut out = Vec::new();
+        for group in &doc.groups {
+            if let Some(keys) = &group.keys {
+                out.extend(keys.iter().cloned());
+            }
+            walk(&group.items, &mut out);
+        }
+        out
+    }
+
+    #[test]
+    fn multidoc_build_emits_valid_v1_tocs_and_matching_nav_keys() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let sources = tmp.path().join("sources");
+        let alpha = sources.join("alpha");
+        let beta = sources.join("beta");
+        write_book_files(
+            &alpha,
+            "# Alpha\n\n* [首页](README.md)\n* [第一章](guide/one.md)\n* [官网](https://example.com)\n* 无子项孤立标题\n",
+            &[
+                ("README.md", "# Alpha 书\n\n欢迎。\n"),
+                ("guide/one.md", "# 第一章\n\n参见 [首页](../README.md)。\n"),
+            ],
+        );
+        write_book_files(
+            &beta,
+            "# Beta\n\n* [Beta 首页](README.md)\n",
+            &[("README.md", "# Beta 书\n")],
+        );
+
+        let theme = tmp.path().join("mock-theme");
+        fs::create_dir_all(&theme).expect("mkdir theme");
+        fs::write(
+            theme.join("theme.toml"),
+            "name = \"zola-vitepress-theme\"\n",
+        )
+        .expect("theme.toml");
+        fs::write(theme.join("pagefind.yml"), "site: public\n").expect("pagefind.yml");
+
+        let config = tmp.path().join("docs.json");
+        fs::write(
+            &config,
+            r#"[{"slug":"alpha","dir":"alpha","title":"Alpha 书","repo":"org/alpha"},{"slug":"beta","dir":"beta","title":"Beta 书","repo":"org/beta"}]"#,
+        )
+        .expect("docs.json");
+        let output = tmp.path().join("site-out");
+        let options = MultiDocOptions {
+            config,
+            sources,
+            output: output.clone(),
+            base_url: "https://example.com".to_string(),
+            theme_path: theme,
+            preset: None,
+            site_config: None,
+            site_assets: None,
+            no_critical_fonts: true,
+            force: true,
+            git_dates: false,
+            auto_clone: false,
+            html_mode: HtmlMode::Strict,
+        };
+
+        let report = build(&options).expect("multidoc build");
+        assert_eq!(report.books, 2);
+
+        let root_toc_text = fs::read_to_string(output.join("toc.json")).expect("root toc");
+        let root_toc =
+            zola_toc::TocDocument::from_json_str(&root_toc_text).expect("parse root toc");
+        root_toc.validate().expect("root toc valid v1");
+        assert_eq!(root_toc.version, 1);
+        assert_eq!(root_toc.groups.len(), 2);
+        assert_eq!(
+            root_toc.groups[0].link.as_deref(),
+            Some("@/alpha/_index.md")
+        );
+
+        let alpha_toc_text =
+            fs::read_to_string(output.join("toc.doc.alpha.json")).expect("alpha toc");
+        let alpha_toc =
+            zola_toc::TocDocument::from_json_str(&alpha_toc_text).expect("parse alpha toc");
+        alpha_toc.validate().expect("alpha toc valid v1");
+        assert_eq!(alpha_toc.book.as_deref(), Some("alpha"));
+        assert_eq!(alpha_toc.title.as_deref(), Some("Alpha 书"));
+        assert_eq!(alpha_toc.home.as_deref(), Some("@/alpha/_index.md"));
+        assert!(!alpha_toc_text.contains("\"children\": []"));
+
+        // Every key in toc is a content-relative path with .md and book prefix.
+        for key in toc_keys(&alpha_toc) {
+            assert!(key.starts_with("alpha/"), "key must carry book slug: {key}");
+            assert!(key.ends_with(".md"), "v1 key carries .md: {key}");
+            assert!(
+                !key.contains("/README.md"),
+                "README maps to _index.md: {key}"
+            );
+        }
+
+        // Root README maps to content/alpha/_index.md: omitting nav_key makes
+        // the theme fall back to doc.relative_path = "alpha/_index.md", which
+        // is now present among toc keys (regression for missing home highlight).
+        let alpha_home =
+            fs::read_to_string(output.join("content/alpha/_index.md")).expect("alpha home");
+        assert!(!alpha_home.contains("nav_key ="));
+        let keys = toc_keys(&alpha_toc);
+        assert!(keys.contains(&"alpha/_index.md".to_string()));
+        assert!(!keys.contains(&"alpha/README".to_string()));
+
+        let one = fs::read_to_string(output.join("content/alpha/guide/one.md")).expect("one.md");
+        assert!(one.contains("nav_key = \"alpha/guide/one.md\""), "{one}");
+        assert!(
+            one.contains("@/alpha/_index.md"),
+            "prefixed link kept: {one}"
+        );
+        assert!(!one.contains("\nupdated ="), "--no-git omits updated");
+        assert!(!one.contains("\ndate ="), "--no-git omits date");
+
+        // Second build over an existing output is byte-for-byte deterministic.
+        build(&options).expect("second build");
+        let alpha_toc_again =
+            fs::read_to_string(output.join("toc.doc.alpha.json")).expect("toc again");
+        assert_eq!(alpha_toc_text, alpha_toc_again);
+        assert_eq!(
+            one,
+            fs::read_to_string(output.join("content/alpha/guide/one.md")).expect("one again"),
+            "content bytes reproducible"
+        );
+    }
+
+    #[test]
+    fn multidoc_build_refuses_nonempty_output_without_force() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let sources = tmp.path().join("sources");
+        write_book_files(
+            &sources.join("alpha"),
+            "* [首页](README.md)\n",
+            &[("README.md", "# A\n")],
+        );
+        let theme = tmp.path().join("mock-theme");
+        fs::create_dir_all(&theme).expect("mkdir theme");
+        fs::write(
+            theme.join("theme.toml"),
+            "name = \"zola-vitepress-theme\"\n",
+        )
+        .expect("theme.toml");
+        fs::write(theme.join("pagefind.yml"), "site: public\n").expect("pagefind.yml");
+        let config = tmp.path().join("docs.json");
+        fs::write(
+            &config,
+            r#"[{"slug":"alpha","dir":"alpha","title":"A","repo":"org/a"}]"#,
+        )
+        .expect("docs.json");
+        let output = tmp.path().join("out");
+        fs::create_dir_all(&output).expect("mkdir out");
+        fs::write(output.join("keep-me.txt"), "important").expect("marker");
+
+        let mut options = MultiDocOptions {
+            config,
+            sources,
+            output: output.clone(),
+            base_url: "https://example.com".to_string(),
+            theme_path: theme,
+            preset: None,
+            site_config: None,
+            site_assets: None,
+            no_critical_fonts: true,
+            force: false,
+            git_dates: false,
+            auto_clone: false,
+            html_mode: HtmlMode::Strict,
+        };
+        assert!(matches!(
+            build(&options),
+            Err(MultiDocError::OutputNotEmpty(_))
+        ));
+        assert!(
+            output.join("keep-me.txt").exists(),
+            "refusal must not delete files"
+        );
+
+        options.force = true;
+        build(&options).expect("build with --force");
+        assert!(
+            output.join("keep-me.txt").exists(),
+            "force only removes generated entries"
+        );
     }
 }

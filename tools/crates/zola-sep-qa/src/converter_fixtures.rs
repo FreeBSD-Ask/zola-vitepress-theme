@@ -182,7 +182,9 @@ fn multi_book(harness: &mut Harness) {
     let alpha_toc = harness.read(site, "out/toc.doc.alpha.json");
     harness.check_with(
         "multi-doc prefixes nav_key like toc keys",
-        alpha_page.contains("nav_key = \"alpha/one\"") && alpha_toc.contains("\"alpha/one\""),
+        alpha_page.contains("nav_key = \"alpha/one.md\"")
+            && alpha_toc.contains("\"key\": \"alpha/one.md\"")
+            && alpha_toc.contains("\"path\": \"@/alpha/one.md\""),
         "",
         "expected nav_key and toc key to share the slug prefix",
     );

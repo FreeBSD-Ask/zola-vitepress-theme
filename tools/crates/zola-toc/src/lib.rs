@@ -27,10 +27,12 @@ pub struct TocDocument {
     /// Book slug for multi-book sites; omitted for single-book files.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub book: Option<String>,
-    /// Human-readable book title used to skip a duplicate home entry.
+    /// Human-readable book title metadata (multi-book builders write it; the
+    /// sidebar renders `groups` entries as-is and does not render a title row).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub title: Option<String>,
-    /// Book home page (`@/…md`) used with `title` to hide duplicate entries.
+    /// Book home page (`@/…md`) metadata; entries in `groups` are still all
+    /// rendered (including the book home entry).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub home: Option<String>,
     /// Sidebar groups in SUMMARY.md order. Must contain at least one group.
@@ -164,10 +166,9 @@ fn validate_href(href: &str) -> Result<(), ValidationError> {
     let Some((scheme, _)) = value.split_once(':') else {
         return Err(ValidationError::InvalidHref(href.to_string()));
     };
-    if matches!(
-        scheme.to_ascii_lowercase().as_str(),
-        "http" | "https" | "mailto" | "tel"
-    ) {
+    // `toc.schema.json` href pattern uses a case-sensitive scheme group, so
+    // only lowercase schemes match the JSON Schema regex.
+    if matches!(scheme, "http" | "https" | "mailto" | "tel") {
         Ok(())
     } else {
         Err(ValidationError::InvalidHref(href.to_string()))
@@ -464,6 +465,25 @@ mod tests {
     #[test]
     fn accepts_valid_document() {
         sample_doc().validate().expect("valid");
+    }
+
+    #[test]
+    fn href_requires_lowercase_scheme_matching_json_schema() {
+        let mut doc = sample_doc();
+        {
+            let item = &mut doc.groups[0].items[0];
+            item.path = None;
+            item.key = None;
+            item.href = Some("HTTPS://example.com/x".to_string());
+        }
+        assert_eq!(
+            doc.validate(),
+            Err(ValidationError::InvalidHref(
+                "HTTPS://example.com/x".to_string()
+            ))
+        );
+        doc.groups[0].items[0].href = Some("https://example.com/x".to_string());
+        assert!(doc.validate().is_ok());
     }
 
     #[test]

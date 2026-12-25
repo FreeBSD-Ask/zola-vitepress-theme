@@ -190,9 +190,7 @@ fn generated_files(root: &Path) -> BTreeMap<String, Vec<u8>> {
 /// groups, like the reference converter writes it. A title would make the
 /// theme render a book-title row that links to the current section.
 fn parse_site_toc(text: &str) -> TocDocument {
-    let value: serde_json::Value = serde_json::from_str(text).expect("parse site toc");
-    let groups = serde_json::from_value(value["groups"].clone()).expect("parse site toc groups");
-    TocDocument::new(groups)
+    TocDocument::from_json_str(text).expect("parse site toc v1 document")
 }
 
 fn toc_page_counts(document: &TocDocument) -> (usize, usize) {
@@ -273,7 +271,7 @@ fn build_materializes_front_matter_nav_keys_and_pager() {
     assert!(deep.contains("render = false\n"));
     assert!(deep.contains("sort_by = \"weight\"\n"));
     assert!(deep.contains("weight = 4\n"));
-    assert!(deep.contains("nav_key = \"guide/deep/_index\"\n"));
+    assert!(deep.contains("nav_key = \"guide/deep/_index.md\"\n"));
 
     let c = read(&fixture.site().join("content/guide/deep/c.md"));
     assert!(c.contains("weight = 6\n"));
@@ -287,7 +285,8 @@ fn build_materializes_front_matter_nav_keys_and_pager() {
     // The site-level sidebar data has no title of its own.
     assert_eq!(document.title.as_deref(), None);
     let toc_value: serde_json::Value = serde_json::from_str(&toc_text).expect("parse site toc");
-    assert_eq!(toc_value.as_object().map(|map| map.len()), Some(1));
+    assert_eq!(toc_value.as_object().map(|map| map.len()), Some(2));
+    assert_eq!(toc_value.get("version").and_then(|v| v.as_u64()), Some(1));
 
     let config = read(&fixture.site().join("zola.toml"));
     assert!(config.contains("base_url = \"https://example.com\"\n"));

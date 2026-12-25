@@ -23,18 +23,18 @@
 
 ## 支持子集
 
-导入器只承诺下表列出的 SUMMARY 语法；表外语法按“明确不做”处理。无法识别的行必须产生诊断，不得静默吞掉整段目录。差异：参考实现 `parseSummary` 对未匹配的行直接 `continue`，当前没有任何“未支持语法”诊断；P1 补诊断码并给出行号。
+导入器只承诺下表列出的 SUMMARY 语法；表外语法按“明确不做”处理。无法识别的行必须产生诊断，不得静默吞掉整段目录。当前 Rust 解析器（单书与多书共用 `parse::parse`）对未匹配行、`###` 及更深标题、未闭合围栏与超深嵌套均输出带行号的 `GB008` 警告，对分隔线输出 `GB009` 警告；多书构建将这些警告打印到 stderr（warning 级别，不因书稿告警中断整站构建），单书 `nav`/`build` 按诊断级别与退出码规则处理。
 
 | 语法 | 含义 | 契约行为 | 参考实现 |
 | ---- | ---- | -------- | -------- |
 | `# Title` | 全书标题 | 开启一个分组；多个分组时把后续分组嵌套进首个带标题的分组，形成参考站的“一层标题 + 多层章节”结构 | 支持 |
 | `## Part` | 分节 | 开启一个分组，嵌套在标题分组内 | 支持 |
-| `###` 及更深 | GitBook 的三级分节 | 契约只把 `#` 与 `##` 定义为分组；`###` 行必须被识别为“未支持语法”并给出诊断 | 差异/P1：当前整行忽略，不产生诊断 |
+| `###` 及更深 | GitBook 的三级分节 | 契约只把 `#` 与 `##` 定义为分组；`###` 行必须被识别为“未支持语法”并给出诊断 | 支持（输出带行号的 `GB008` 警告） |
 | `*` / `-` | 列表项 | 生成条目；两种标记等价 | 支持 |
 | 缩进嵌套 | 子条目 | 缩进更深的条目成为上一层的 `children`；制表符按 2 个空格计 | 支持 |
-| `---`、`***`、`___` | 分隔线 | 容忍出现；v1 不表达分隔线，导入器丢弃并给出一条低级别诊断（P2 再评估 `item.separator` 扩展） | 差异/P1：直接忽略，不生成诊断 |
-| 无链接分组项 | `* 分组名` | 生成无 `path`/`href` 的纯标题条目，必须带子项；没有子项时诊断并丢弃（v1 不生成空分组） | 差异：当前保留为 title-only 条目，不产生诊断；P1 改为丢弃并诊断 |
-| 外链 | `* [文字](https://…)` | 生成 `item.href`；只允许 `http`、`https`、`mailto`、`tel`（v1）；不安全 scheme 告警并丢弃 | 差异：允许 `http`、`https`、`mailto` 与协议相对 `//`，不含 `tel` |
+| `---`、`***`、`___` | 分隔线 | 容忍出现；v1 不表达分隔线，导入器丢弃并给出一条低级别诊断（P2 再评估 `item.separator` 扩展） | 支持（丢弃并输出 `GB009` 警告） |
+| 无链接分组项 | `* 分组名` | 生成无 `path`/`href` 的纯标题条目，必须带子项；没有子项时诊断并丢弃（v1 不生成空分组） | 支持（无有效子项时输出 `GB008` 并丢弃；整组无有效条目时同样告警丢弃） |
+| 外链 | `* [文字](https://…)` | 生成 `item.href`；只允许 `http`、`https`、`mailto`、`tel`（v1）；不安全 scheme 告警并丢弃 | 支持 `http`/`https`/`mailto`/`tel`（归一小写 scheme）；`//` 与其他 scheme 拒绝（单书报 `GB002` 丢弃，多书告警并省略 `href`）；`href` 不带 `children` |
 | 锚点 | `* [文字](page.md#anchor)` | 条目只表达页面，锚点不进入 `toc`；SUMMARY 锚点可用性在构建期检查并报告 | 部分支持/差异：锚点被丢弃且未检查，P1 补 `GB003` |
 | `README.md`、`index.md` | 目录首页 | 映射为 `_index.md`（Zola section） | 支持 |
 | `LANGS.md` | 多语言清单 | 每个语言目录各有一份 SUMMARY，分别生成 `toc.<lang>.json` | 支持 |
@@ -42,9 +42,9 @@
 
 补充约束：
 
-- 条目的链接必须占满整行（`* [文字](链接)`），不能写成 `* [文字](链接) 补充说明`；后者 v1 按“带方括号的纯文本”处理并给出诊断。参考实现当前保留为 title-only 条目，不产生诊断（差异，P1）。
+- 条目的链接必须占满整行（`* [文字](链接)`），不能写成 `* [文字](链接) 补充说明`；后者按“带方括号的纯文本”处理并输出带行号的 `GB008` 警告（若不含子项则按无链接条目规则一并丢弃）。
 - 条目文字中的行内 Markdown 会被剥离，只保留纯文本标题；图片、裸 URL 不作为标题内容。
-- SUMMARY 中引用不存在的文件（或非 `.md` 目标）v1 必须告警并跳过，不得生成死链。参考实现只对缺失文件产生 warning，非 `.md` 目标静默保留为 title-only 条目（差异，P1）。
+- SUMMARY 中引用不存在的文件（或非 `.md` 目标）v1 必须告警并跳过，不得生成死链。单书解析器输出诊断并丢弃对应条目；多书侧栏构建器对不存在或路径不安全的 `.md` 目标输出 `GB005` 警告并省略其 `path`/`key`，非 `.md` 且无子项的目标按无链接叶子项规则告警丢弃。
 
 ## 内容映射
 
@@ -145,7 +145,7 @@ P1 起 `components/sidebar.html` 的站内 `path` 改走 `nav.href` 的 `get_pag
 - **目录索引也参与翻页**：列在 SUMMARY 里的 `README.md`/`index.md`（映射为 section 索引）与普通页一样进入序列，生成 `prev`/`next`；未列入 SUMMARY、仅为维持层级生成的 `_index.md` 不参与。
 - 每页写 `[extra] prev = { title, path }` 与 `[extra] next = { title, path }`，`path` 是 `@/…` 内部路径；主题的页脚模板直接读取这两个字段，锚点与标题不参与。
 - **`nav_key`**：页面写 `[extra] nav_key`，值与 toc 条目的 `key` 逐字符相同，模板据此渲染 `aria-current` 与分组展开。根 section 的 `nav_key` 可以省略，模板回退到 `doc.relative_path`：默认语言为 `_index.md`，译文根页的物理相对路径是 `_index.<lang>.md`，主题会归一化为 `_index.md` 后再匹配；如果写入，默认语言写 `_index.md`，不能写 1.x 的 `_index`。`README.md`/`index.md` 映射出的根 section 与 toc 根条目是同一个 `_index.md`，因此根 README 条目可以在首页正确高亮。
-  差异：参考实现只给自动创建、没有 README 的根 section 写 `nav_key = "_index"`；由根 README 映射出的 `_index.md` 不写该字段。P1 主题已对 `doc.relative_path` 做语言归一化，`_index.<lang>.md` 会按 `_index.md` 匹配；1.x 的 `_index` 值在 v1 中仍必须迁移为 `_index.md`（或省略），否则默认语言根页高亮失效。
+  现状（已满足 v1）：转换器（单书与多书）写出的 `nav_key` 均为带 `.md` 的逻辑路径，与 toc `key` 及 `doc.relative_path` 一致（目录 README 对应 `_index.md` 而非 `README`）。单书自动创建的非根合成 `_index.md` 写 `{dir}/_index.md`，根页省略 `nav_key`（模板回退 `doc.relative_path`）或由 `root_section_front_matter` 写 `_index.md`；多书根页省略 `nav_key`，由模板回退为 `<slug>/_index.md` 并与多书 toc 中的根条目 `key` 逐字符一致。多书构建时侧栏所有条目（含首页 README 项）均渲染并据 `nav_key`/`key` 匹配 `aria-current`。
 - 字段对应关系：
 
 | 主题字段 | 来源 | 消费位置 |
@@ -261,6 +261,8 @@ Rust `gitbook2zola nav`（P2a）已实现 `GB001`–`GB009`、行式/JSON Lines�
 差异：P1 主题已把空 `site_title` 视为未设置，但参考转换器仍把预设标题写进 `[extra] site_title`，导航栏会优先读它，因此 `[languages.<lang>].title` 目前不会显示在导航栏。P2 要求导入器在本地化品牌场景停止写 `[extra] site_title`；在导入器修复前，`brand` 只能在 `<title>`、SEO 与 feed 中本地化，导航栏仍显示默认语言，不能宣称已支持。
 
 1.x 旧数据与 v1 的差异：
+
+> **实现状态更新（2026-12-25）**：当前 Rust 单书与多书构建器直接输出符合 `toc.schema.json` 的 v1 数据——顶层带 `"version": 1`（多书 `toc.doc.<slug>.json` 另带 `book`、`title`、`home`），`key`/`keys`/`[extra] nav_key` 统一为与 `doc.relative_path` 一致的带 `.md` 逻辑路径（`README.md` → `_index.md`），`href` 仅限 `http`/`https`/`mailto`/`tel` 小写 scheme 或允许范围的 `/` 路径，纯链接叶子项省略 `children` 空数组，`href` 不带 `children`，且在落盘前统一通过 `zola_toc::TocDocument::validate()` 校验。下表与下面的迁移步骤保留给仓库中手写维护或 1.x 旧版遗留的 `toc.*.json`。主题模板仍兼容未迁移的 1.x `key`（不含 `.md`）以保证存量站点平滑过渡。
 
 | 项 | 1.x 现状 | v1 契约 |
 | -- | -------- | ------- |

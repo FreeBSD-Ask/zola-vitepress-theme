@@ -138,26 +138,25 @@ pub fn home_page(
     out
 }
 
-/// `toc.json` of the aggregate site: one group per book. The group title
-/// links straight to the book index, so no placeholder item is emitted.
-pub fn toc_index_json(docs: &[DocSpec]) -> String {
-    let mut out = String::new();
-    out.push_str("{\n  \"groups\": [\n");
-    for (index, doc) in docs.iter().enumerate() {
-        out.push_str("    {\n");
-        out.push_str(&format!(
-            "      \"title\": {},\n      \"link\": {}\n",
-            escape_json_string(&doc.title),
-            escape_json_string(&format!("@/{}/_index.md", doc.slug))
-        ));
-        out.push_str("    }");
-        if index + 1 < docs.len() {
-            out.push(',');
-        }
-        out.push('\n');
-    }
-    out.push_str("  ]\n}\n");
-    out
+/// `toc.json` of the aggregate site: a TOC v1 document with one linked group
+/// per book. The group title links straight to the book index, so no
+/// placeholder item is emitted. Validated before serialization.
+pub fn toc_index_json(docs: &[DocSpec]) -> Result<String, String> {
+    let groups = docs
+        .iter()
+        .map(|doc| zola_toc::TocGroup {
+            title: doc.title.clone(),
+            titles: None,
+            collapsed: None,
+            keys: None,
+            root: None,
+            link: Some(format!("@/{}/_index.md", doc.slug)),
+            items: Vec::new(),
+        })
+        .collect();
+    let document = zola_toc::TocDocument::new(groups);
+    document.validate().map_err(|error| error.to_string())?;
+    document.to_json_pretty().map_err(|error| error.to_string())
 }
 
 /// TOML key: bare when it only uses `A-Za-z0-9_-`, quoted otherwise.
@@ -658,10 +657,14 @@ mod tests {
     #[test]
     fn toc_index_has_one_group_per_book() {
         let docs = vec![doc("a", "甲"), doc("b", "乙")];
+        let json = toc_index_json(&docs).expect("valid toc index");
         assert_eq!(
-            toc_index_json(&docs),
-            "{\n  \"groups\": [\n    {\n      \"title\": \"甲\",\n      \"link\": \"@/a/_index.md\"\n    },\n    {\n      \"title\": \"乙\",\n      \"link\": \"@/b/_index.md\"\n    }\n  ]\n}\n"
+            json,
+            "{\n  \"version\": 1,\n  \"groups\": [\n    {\n      \"title\": \"甲\",\n      \"link\": \"@/a/_index.md\"\n    },\n    {\n      \"title\": \"乙\",\n      \"link\": \"@/b/_index.md\"\n    }\n  ]\n}\n"
         );
+        let parsed = zola_toc::TocDocument::from_json_str(&json).expect("parse");
+        parsed.validate().expect("validate v1");
+        assert_eq!(parsed.to_json_pretty().expect("pretty"), json);
     }
 
     #[test]

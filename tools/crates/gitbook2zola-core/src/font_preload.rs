@@ -177,12 +177,13 @@ pub fn rendered_markdown_text(markdown: &str) -> String {
     // between it stays visible.
     let front_matter =
         Regex::new(&format!("(?ms)^---.*?---[{ws}]*")).expect("front matter text regex");
-    let patterns: [(&str, &str); 12] = [
+    let patterns: [(&str, &str); 13] = [
         (r"(?s)```.*?```", " "),
         (r"(?s)~~~.*?~~~", " "),
         (r"`[^`\n]*`", " "),
         (r"(?s)<!--.*?-->", " "),
         (r"<[^>]+>", " "),
+        (r"(?m)[ \t]*\{#[^}]*\}[ \t]*$", " "),
         (r"!\[[^\]]*\]\([^)]*\)", " "),
         (r"\[([^\]]*)\]\([^)]*\)", "$1"),
         (r"\[([^\]]*)\]\[[^\]]*\]", "$1"),
@@ -333,6 +334,26 @@ mod tests {
         assert!(text.contains("标题"));
         assert!(text.contains("链接"));
         assert!(!text.contains("图片"));
+    }
+
+    #[test]
+    fn rendered_text_strips_explicit_heading_id_attributes() {
+        let text = rendered_markdown_text(
+            "# 新的提交者 {#xin-de-ti-jiao-zhe}\n\n正文 {#inline} 保留非行尾花括号\n",
+        );
+        assert!(!text.contains("xin-de-ti-jiao-zhe"), "{text}");
+        let first_line = text.lines().next().unwrap_or("");
+        assert!(
+            !first_line.contains('{') && !first_line.contains('}'),
+            "{text}"
+        );
+        assert!(text.contains("新的提交者"));
+        assert!(text.contains("保留非行尾花括号"));
+        let inline_keep = rendered_markdown_text("前缀 {#note} 后缀\n");
+        assert!(
+            inline_keep.contains("{ note}"),
+            "only trailing heading ids stripped: {inline_keep}"
+        );
     }
 
     #[test]
