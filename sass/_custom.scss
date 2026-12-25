@@ -336,8 +336,11 @@ body {
   text-decoration-color: currentColor;
 }
 
-// 正文段落首行缩进两个字符
-.content p {
+// 正文顶层段落首行缩进两个字符；只匹配顶层段落容器（Pagefind 正文包装层或
+// .vp-doc 本身）的直接 <p> 子项，避免泄漏进列表项 li p、引用块、表格单元格、
+// 卡片或页脚段落造成错位缩进。
+.vp-doc > p,
+.vp-doc [data-pagefind-body] > p {
   text-indent: 2em;
 }
 
@@ -762,9 +765,16 @@ html:not(.dark) .blog-search > .nav-search-btn-wait:hover {
 // 数学公式
 // 不隐藏 mjx-assistive-mml：MathJax 默认已将其对视觉隐藏但留给辅助技术；
 // 隐藏后公式只剩 aria-label 一条可访问路径，脚本竞态时会被读成无名图片。
-mjx-container[jax="SVG"] {
+// MathJax 用 display="true" 区分独立公式与行内公式；对全部 mjx-container
+// 设 block 会把 $…$ 行内公式拆成单独一行并居中。
+mjx-container[jax="SVG"][display="true"] {
   display: block;
   text-align: center;
+}
+
+mjx-container[jax="SVG"]:not([display="true"]) {
+  display: inline-block;
+  text-align: initial;
 }
 
 // 图片缩放（站点布局组件的 <style>）
@@ -960,6 +970,13 @@ html:not(.dark) .vp-doc :not(pre) > code {
   border: 1px solid var(--vp-c-divider);
   border-radius: 0.75rem;
   box-shadow: none;
+}
+
+// 常驻复制按钮与语言标签需要独立工具条：top 0.5rem（8px）加高 1.75rem（28px）
+// 底边为 36px，代码块 padding-top 留到 2.75rem（44px）后，首行代码连同长命令
+// 的右端都不会伸到按钮或语言标签下方。
+.vp-doc pre.giallo:has(> button.copy) {
+  padding-top: 2.75rem;
 }
 
 .vp-doc pre.giallo > code {

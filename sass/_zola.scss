@@ -117,36 +117,33 @@
 // horizontally. static/js/theme.js publishes the scroll offset in
 // --giallo-scroll-x and the controls translate back by it, which keeps them
 // pinned to the block's right edge the way the reference theme's wrapper does.
+// The theme's text copy button is always visible (see button.copy below), so
+// place the language tag to its left inside the same header strip (top 8px,
+// line box 28px, bottom 36px — see the 44px header padding-top in _custom.scss).
+// At inset-inline-end 5rem (80px) its right edge stays left of the widest
+// Copy/Copied button's left edge, with no overlap over the first code line.
 .vp-doc pre.giallo::after {
   content: attr(data-lang);
   position: absolute;
-  top: 0.125rem;
-  inset-inline-end: 0.5rem;
+  top: 0.5rem;
+  inset-inline-end: 5rem;
   z-index: 2;
+  max-width: 12rem;
+  overflow: hidden;
   font-family: var(--vp-font-family-base);
   font-size: 0.75rem;
   font-weight: 500;
+  line-height: 1.75rem;
+  white-space: nowrap;
+  text-overflow: ellipsis;
   user-select: none;
   transform: translateX(var(--giallo-scroll-x, 0px));
   color: var(--vp-code-lang-color);
-  transition:
-    color 0.4s,
-    opacity 0.4s;
+  transition: color 0.4s;
 }
 
 .vp-doc pre.giallo[data-label]::after {
   content: attr(data-label);
-}
-
-// the tag yields to the copy button while that one is shown
-.vp-doc pre.giallo:hover::after,
-.vp-doc pre.giallo:has(> button.copy:focus)::after {
-  opacity: 0;
-}
-
-// 复制按钮启用时语言标签常驻会在同一角与按钮重叠，直接让位。
-.vp-doc pre.giallo:has(> button.copy)::after {
-  display: none;
 }
 
 // Copy button (added by static/js/theme.js). 参考站是常驻的文字按钮：

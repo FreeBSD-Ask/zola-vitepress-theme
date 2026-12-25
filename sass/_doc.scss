@@ -362,11 +362,6 @@
   }
 }
 
-// 正文段落首行缩进规则不能作用到页脚的更新时间段落。
-.VPDocFooter .VPLastUpdated {
-  text-indent: 0;
-}
-
 .VPDocFooter .prev-next {
   border-top: 1px solid var(--vp-c-divider);
   padding-top: 1.5rem;
