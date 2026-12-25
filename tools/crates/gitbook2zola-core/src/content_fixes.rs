@@ -551,6 +551,14 @@ pub fn soften_empty_links(root: &Path) -> Result<usize, FixError> {
     Ok(count)
 }
 
+/// Explicit legacy-fragment → heading-number aliases that have no numbering to
+/// derive from automatically (`docs/contracts/gitbook.md` §锚点策略 例外登记).
+///
+/// Each entry must document its source page when added:
+/// - `"diao-shi-pxe-wen-ti"` → `"35.10.3"`: FreeBSD 中文书稿 PXE 调试小节旧 GitBook
+///   锚点（见契约 `ANCHOR_ALIASES` 唯一例外项），旧链接不含数字编号无法按规则推导。
+const ANCHOR_ALIASES: &[(&str, &str)] = &[("diao-shi-pxe-wen-ti", "35.10.3")];
+
 /// Remap GitBook's numbered anchors onto the converter's explicit heading ids.
 ///
 /// The book text links to `#id-23.3.16.-kuo-zhan-chi`, while the converter
@@ -612,8 +620,10 @@ pub fn normalize_anchors(root: &Path) -> Result<AnchorReport, FixError> {
                     candidates.push(value.as_str().to_string());
                 }
             }
-            if fragment == "diao-shi-pxe-wen-ti" {
-                candidates.push("35.10.3".to_string());
+            for (alias, target_number) in ANCHOR_ALIASES {
+                if fragment == *alias {
+                    candidates.push((*target_number).to_string());
+                }
             }
             candidates.push(key.trim_start_matches('_').to_lowercase());
 
@@ -796,6 +806,18 @@ mod tests {
         assert_eq!(report.fixed, 1);
         let text = fs::read_to_string(dir.path().join("a.md")).expect("read");
         assert!(text.contains("](#diao-shi-pxe-wen-ti)"));
+    }
+
+    #[test]
+    fn explicit_alias_table_maps_registered_legacy_fragment() {
+        let dir = fixture(&[(
+            "a.md",
+            "## PXE 调试 {#35.10.3}\n\n[直达](#diao-shi-pxe-wen-ti)\n",
+        )]);
+        let report = normalize_anchors(dir.path()).expect("anchors");
+        assert_eq!(report.fixed, 1, "{report:?}");
+        let text = fs::read_to_string(dir.path().join("a.md")).expect("read");
+        assert!(text.contains("](#35.10.3)"), "{text}");
     }
 
     #[test]

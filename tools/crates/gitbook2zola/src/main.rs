@@ -12,6 +12,7 @@
 
 use std::fs;
 use std::path::{Component, Path, PathBuf};
+use std::process::ExitCode;
 
 use anyhow::{Context, Result};
 use clap::{Args, Parser, Subcommand, ValueEnum};
@@ -20,6 +21,7 @@ use gitbook2zola_core::build::{
     MultilingualBuild,
 };
 use gitbook2zola_core::langs::{parse_langs, LangSpec};
+use gitbook2zola_core::markdown;
 use gitbook2zola_core::multidoc;
 use gitbook2zola_core::{
     parse_summary_with_options, Diagnostic, ParseOptions, ParsedSummary, Severity,
@@ -219,7 +221,10 @@ fn checked_base_url(raw: &str) -> Result<&str, String> {
     Ok(trimmed)
 }
 
-fn main() {
+// Return `ExitCode` instead of `std::process::exit`: `process::exit` skips
+// C/Rust atexit handlers, which prevented LLVM profile runtime from writing
+// `.profraw` data for child processes invoked by integration tests.
+fn main() -> ExitCode {
     let cli = Cli::parse();
     let code = match run(cli) {
         Ok(code) => code,
@@ -228,7 +233,7 @@ fn main() {
             1
         }
     };
-    std::process::exit(code);
+    ExitCode::from(u8::try_from(code).unwrap_or(1))
 }
 
 fn run(cli: Cli) -> Result<i32> {
@@ -270,7 +275,7 @@ fn run_nav(args: NavArgs) -> Result<i32> {
 
     // The book checkout is read-only: both the SUMMARY input and the TOC
     // output must stay outside it (the output must never become a build input
-    // on the next run). `canonicalize_lenient` resolves the deepest existing
+    // on the next run). `multidoc::absolute` resolves the deepest existing
     // ancestor, so a not-yet-created output file and symlinked/junctioned
     // parents are compared by their real location.
     let source_abs = fs::canonicalize(&source)
@@ -283,7 +288,7 @@ fn run_nav(args: NavArgs) -> Result<i32> {
             summary_path.display()
         ));
     }
-    let output_abs = canonicalize_lenient(&output_path)
+    let output_abs = multidoc::absolute(&output_path)
         .with_context(|| format!("无法解析输出路径: {}", output_path.display()))?;
     if output_abs
         .components()
@@ -397,7 +402,7 @@ fn run_nav(args: NavArgs) -> Result<i32> {
             }
             // Re-check after creating parents: a symlink/junction could have
             // been swapped in between the first check and the write.
-            let final_output = canonicalize_lenient(&output_abs)
+            let final_output = multidoc::absolute(&output_abs)
                 .with_context(|| format!("无法解析输出路径: {}", output_abs.display()))?;
             if final_output.starts_with(&source_abs) || source_abs.starts_with(&final_output) {
                 return unsafe_usage(format!(
@@ -572,7 +577,12 @@ fn run_build(args: BuildArgs) -> Result<i32> {
                     "SUMMARY 未产生任何有效分组",
                 ));
             }
-            let title = summary_heading(&summary_text).unwrap_or_else(|| spec.label.clone());
+            let summary_title = markdown::first_heading(&summary_text);
+            let title = if summary_title.is_empty() {
+                spec.label.clone()
+            } else {
+                summary_title
+            };
             if !parsed.groups.is_empty() {
                 let mut document = TocDocument::new(parsed.groups.clone());
                 document.book = args.book.clone();
@@ -611,7 +621,7 @@ fn run_build(args: BuildArgs) -> Result<i32> {
 
     // Same read-only boundary as `nav`: the book directory must not become a
     // parent or child of the generated site.
-    let output_abs = canonicalize_lenient(&args.output)
+    let output_abs = multidoc::absolute(&args.output)
         .with_context(|| format!("无法解析输出路径: {}", args.output.display()))?;
     if output_abs
         .components()
@@ -1142,7 +1152,7 @@ fn create_output_dir(output_abs: &Path, source_abs: &Path, display: &Path) -> Re
         .with_context(|| format!("创建输出目录失败: {}", output_abs.display()))?;
     // Re-check after creating the output directory: a symlink/junction could
     // have been swapped in between the first check and the write.
-    let final_output = canonicalize_lenient(output_abs)
+    let final_output = multidoc::absolute(output_abs)
         .with_context(|| format!("无法解析输出路径: {}", output_abs.display()))?;
     if final_output.starts_with(source_abs) || source_abs.starts_with(&final_output) {
         eprintln!(
@@ -1180,9 +1190,9 @@ fn check_theme_output(output: &Path, theme_root: &Path) -> Result<OutputSetup> {
     if !theme_root.is_dir() {
         return Ok(OutputSetup::Ready(output.to_path_buf()));
     }
-    let theme_root = canonicalize_lenient(theme_root)
+    let theme_root = multidoc::absolute(theme_root)
         .with_context(|| format!("无法解析主题目录: {}", theme_root.display()))?;
-    let output = canonicalize_lenient(output)
+    let output = multidoc::absolute(output)
         .with_context(|| format!("无法解析输出路径: {}", output.display()))?;
     if output == theme_root || theme_root.starts_with(&output) {
         eprintln!(
@@ -1269,20 +1279,6 @@ fn print_build_report(report: &BuildReport, output: &Path) {
     println!("wrote: {}", output.display());
 }
 
-fn summary_heading(summary: &str) -> Option<String> {
-    let summary = summary.strip_prefix('\u{feff}').unwrap_or(summary);
-    for line in summary.lines() {
-        let line = line.strip_suffix('\r').unwrap_or(line);
-        if let Some(title) = line.strip_prefix("# ") {
-            let title = gitbook2zola_core::parse::strip_inline_markdown(title.trim());
-            if !title.is_empty() {
-                return Some(title);
-            }
-        }
-    }
-    None
-}
-
 fn report_langs_read_error(source: &Path, error: std::io::Error) -> Result<i32> {
     let diagnostic = Diagnostic::error(
         "GB005",
@@ -1305,8 +1301,11 @@ fn site_title(explicit: Option<&str>, source: &Path, parsed: &ParsedSummary) -> 
         return title.to_string();
     }
     if let Some(index) = parsed.indexes.iter().find(|entry| entry.key == "_index.md") {
-        if let Some(title) = first_h1(&source.join(&index.source_rel)) {
-            return title;
+        if let Ok(raw) = fs::read_to_string(source.join(&index.source_rel)) {
+            let heading = markdown::first_heading(&raw);
+            if !heading.is_empty() {
+                return heading;
+            }
         }
     }
     parsed
@@ -1315,19 +1314,6 @@ fn site_title(explicit: Option<&str>, source: &Path, parsed: &ParsedSummary) -> 
         .find(|group| !group.title.is_empty())
         .map(|group| group.title.clone())
         .unwrap_or_else(|| "GitBook".to_string())
-}
-
-fn first_h1(path: &Path) -> Option<String> {
-    let text = fs::read_to_string(path).ok()?;
-    for line in text.lines() {
-        if let Some(title) = line.trim_end().strip_prefix("# ") {
-            let title = title.trim();
-            if !title.is_empty() {
-                return Some(title.to_string());
-            }
-        }
-    }
-    None
 }
 
 fn print_diagnostics(diagnostics: &[Diagnostic], format: OutputFormat) {
@@ -1386,40 +1372,6 @@ fn usage(message: impl std::fmt::Display) -> Result<i32> {
 fn unsafe_usage(message: impl std::fmt::Display) -> Result<i32> {
     eprintln!("不安全输入: {message}");
     Ok(3)
-}
-
-/// Canonicalize the deepest existing ancestor and re-append the missing tail.
-///
-/// `fs::canonicalize` fails for a not-yet-created output file, and on Windows
-/// it returns a verbatim (`\\?\`) path, so comparing it with
-/// `std::path::absolute` would silently accept an output inside the book.
-fn canonicalize_lenient(path: &Path) -> Result<PathBuf> {
-    let mut current = if path.is_absolute() {
-        path.to_path_buf()
-    } else {
-        std::env::current_dir()?.join(path)
-    };
-    let mut suffix: Vec<std::ffi::OsString> = Vec::new();
-    loop {
-        if let Ok(mut base) = fs::canonicalize(&current) {
-            for part in suffix.iter().rev() {
-                base.push(part);
-            }
-            return Ok(base);
-        }
-        let Some(name) = current.file_name().map(|name| name.to_os_string()) else {
-            break;
-        };
-        suffix.push(name);
-        if !current.pop() {
-            break;
-        }
-    }
-    Ok(if path.is_absolute() {
-        path.to_path_buf()
-    } else {
-        std::env::current_dir()?.join(path)
-    })
 }
 
 /// Pick a default language from the site title. Kana and Hangul win over Han
@@ -1485,7 +1437,7 @@ fn summary_label(path: &Path, source: &Path) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::detect_language;
+    use super::*;
 
     #[test]
     fn detects_language_from_the_site_title() {
@@ -1496,5 +1448,39 @@ mod tests {
         assert_eq!(detect_language("FreeBSD ガイド"), "ja");
         assert_eq!(detect_language("한국어 안내"), "ko");
         assert_eq!(detect_language("12345"), "en");
+    }
+
+    #[test]
+    fn site_title_prioritizes_explicit_then_skips_fenced_fake_h1_then_group() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        std::fs::write(
+            dir.path().join("README.md"),
+            "```sh\n# Fake Heading In Fence\n```\n\n# **真实书标题**\n",
+        )
+        .expect("readme");
+        let summary = "# 分组标题\n\n* [首页](README.md)\n";
+        let parsed = gitbook2zola_core::parse_summary(summary, dir.path());
+
+        assert_eq!(
+            site_title(Some("  显式名称  "), dir.path(), &parsed),
+            "显式名称"
+        );
+        assert_eq!(site_title(None, dir.path(), &parsed), "真实书标题");
+        assert_eq!(site_title(Some("   "), dir.path(), &parsed), "真实书标题");
+
+        let empty_dir = tempfile::tempdir().expect("empty dir");
+        let group_summary = "# 分组标题\n\n* [官网](https://example.com)\n";
+        let parsed_no_index = gitbook2zola_core::parse_summary(group_summary, empty_dir.path());
+        assert_eq!(
+            site_title(None, empty_dir.path(), &parsed_no_index),
+            "分组标题",
+            "missing README on disk falls back to first non-empty surviving group title"
+        );
+        let empty_summary = gitbook2zola_core::parse_summary("", empty_dir.path());
+        assert_eq!(
+            site_title(None, empty_dir.path(), &empty_summary),
+            "GitBook",
+            "no title sources falls back to neutral default"
+        );
     }
 }

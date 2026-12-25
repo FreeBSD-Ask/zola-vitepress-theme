@@ -1291,16 +1291,18 @@ fn escape_html_attr(value: &str) -> String {
     out
 }
 
-fn decode_html_entities(value: &str) -> Option<String> {
+fn decode_html_entities(value: &str) -> String {
     if !value.contains('&') {
-        return Some(value.to_string());
+        return value.to_string();
     }
     let bytes = value.as_bytes();
     let mut out = String::with_capacity(value.len());
     let mut i = 0usize;
     while i < bytes.len() {
         if bytes[i] != b'&' {
-            let ch = value[i..].chars().next()?;
+            let Some(ch) = value[i..].chars().next() else {
+                break;
+            };
             out.push(ch);
             i += ch.len_utf8();
             continue;
@@ -1356,11 +1358,23 @@ fn decode_html_entities(value: &str) -> Option<String> {
                 _ => None,
             }
         };
-        let ch = decoded?;
-        out.push(ch);
-        i += rel + 1;
+        match decoded {
+            Some(ch) => {
+                out.push(ch);
+                i += rel + 1;
+            }
+            None => {
+                // Unknown or invalid entity (`Tom & Jerry;`, `&bogus;`):
+                // keep the literal `&` rather than dropping the whole
+                // attribute. Callers re-escape it once via `escape_html_attr`,
+                // so browsers decode back to the exact literal text and never
+                // see a hidden scheme.
+                out.push('&');
+                i += 1;
+            }
+        }
     }
-    Some(out)
+    out
 }
 
 fn ascii_attr_name_char(b: u8) -> bool {
@@ -1546,9 +1560,7 @@ fn sanitize_tag_at(fragment: &str, start: usize) -> (TagOutcome, usize) {
         }
         if let Some(raw) = raw_value {
             if attribute_allowed(&name, &attr_lower) {
-                let Some(decoded) = decode_html_entities(raw) else {
-                    continue;
-                };
+                let decoded = decode_html_entities(raw);
                 if matches!(attr_lower.as_str(), "href" | "src") && !is_safe_url_target(&decoded) {
                     continue;
                 }
@@ -2093,5 +2105,23 @@ mod tests {
         let cleaned = sanitize_raw_html(source);
         assert!(cleaned.contains("href=\"../guide/a.md\""), "{cleaned}");
         assert!(cleaned.contains("href=\"ftp://host/x\""), "{cleaned}");
+    }
+
+    #[test]
+    fn sanitize_raw_html_keeps_unknown_entities_without_losing_attributes() {
+        let cleaned = sanitize_raw_html(
+            "<span title=\"Tom & Jerry;\">x</span> <a href=\"https://x.example/?a=1&b=2\">y</a>\n",
+        );
+        assert!(cleaned.contains("title=\"Tom &amp; Jerry;\""), "{cleaned}");
+        assert!(
+            cleaned.contains("href=\"https://x.example/?a=1&amp;b=2\""),
+            "{cleaned}"
+        );
+
+        // Known entity `&colon;` hiding a javascript: scheme must still be
+        // decoded before the scheme allowlist and rejected.
+        let unsafe_href = sanitize_raw_html("<a href=\"javascript&colon;alert(1)\">x</a>\n");
+        assert!(!unsafe_href.contains("href"), "{unsafe_href}");
+        assert!(unsafe_href.contains("<a>x</a>"), "{unsafe_href}");
     }
 }
