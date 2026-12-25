@@ -238,7 +238,11 @@ pub fn rewrite_headings(markdown: &str) -> String {
                 h1_prefix.clear();
                 skip_numbering = true;
             }
-            out.push(format!("{hashes} {text} {{#{slug}}}"));
+            if slug.is_empty() {
+                out.push(format!("{hashes} {text}"));
+            } else {
+                out.push(format!("{hashes} {text} {{#{slug}}}"));
+            }
             continue;
         }
 
@@ -255,7 +259,11 @@ pub fn rewrite_headings(markdown: &str) -> String {
         } else {
             text
         };
-        out.push(format!("{hashes} {numbered} {{#{slug}}}"));
+        if slug.is_empty() {
+            out.push(format!("{hashes} {numbered}"));
+        } else {
+            out.push(format!("{hashes} {numbered} {{#{slug}}}"));
+        }
     }
 
     out.join("\n")
@@ -406,103 +414,402 @@ fn rewrite_line(
         return line.to_string();
     }
 
-    let (mut result, inline_code) = protect_inline_code(line);
+    // A reference definition block occupies its own line. Keep its target
+    // verbatim when the rewriter declines it, and run the inline scanner on
+    // any trailing text so mixed legacy lines behave as before.
+    if let Some(captures) = reference_definition_regex().captures(line) {
+        let whole = captures.get(0).map_or("", |m| m.as_str());
+        let prefix = captures.get(1).map_or("", |m| m.as_str());
+        let target = captures.get(2).map_or("", |m| m.as_str());
+        let rest = captures.get(3).map_or("", |m| m.as_str());
+        return match rewriter.rewrite(target, false, line_number) {
+            Rewrite::Replace(rewritten) => {
+                format!(
+                    "{prefix}{rewritten}{}",
+                    rewrite_inline_segment(rest, line_number, rewriter, true)
+                )
+            }
+            Rewrite::Keep | Rewrite::Degrade => whole.to_string(),
+        };
+    }
 
-    result = inline_link_regex()
-        .replace_all(&result, |captures: &Captures<'_>| {
-            rewrite_link(captures, rewriter, line_number)
-        })
-        .into_owned();
+    rewrite_inline_segment(line, line_number, rewriter, true)
+}
 
-    // "Badge" links: the link text itself contains a bracket pair, so the first
-    // pass only matched the inner link. Rewrite the outer target here.
-    result = badge_link_regex()
-        .replace_all(&result, |captures: &Captures<'_>| {
-            rewrite_link(captures, rewriter, line_number)
-        })
-        .into_owned();
+/// Left-to-right deterministic inline scanner for Markdown links, images and
+/// raw HTML `src=`/`href=` attributes.
+///
+/// Unlike the old two-pass regex pipeline (`protect_inline_code` placeholders +
+/// `inline_link_regex` + `badge_link_regex`), this never re-reads text it has
+/// already emitted and never matches an outer `[` with an inner image's `]`.
+/// Escaped ASCII punctuation and backtick code spans (with matched run length,
+/// so `` ``a`b`` `` works) pass through verbatim without NUL placeholders.
+///
+/// `links_allowed` is `false` when processing the label of an outer link: inner
+/// images inside the label are still rewritten (`![alt](img)`), while nested
+/// link syntax is left literal (CommonMark forbids nested links).
+fn rewrite_inline_segment(
+    line: &str,
+    line_number: usize,
+    rewriter: &mut dyn TargetRewriter,
+    links_allowed: bool,
+) -> String {
+    let bytes = line.as_bytes();
+    let mut out = String::with_capacity(line.len());
+    let mut i = 0usize;
+    while i < bytes.len() {
+        let b = bytes[i];
+        if b == b'\\' && i + 1 < bytes.len() && bytes[i + 1].is_ascii_punctuation() {
+            out.push_str(&line[i..i + 2]);
+            i += 2;
+            continue;
+        }
+        if b == b'`' {
+            let run = bytes[i..].iter().take_while(|&&c| c == b'`').count();
+            if let Some(end) = find_matching_backtick_run(bytes, i + run, run) {
+                out.push_str(&line[i..end]);
+                i = end;
+            } else {
+                out.push_str(&line[i..i + run]);
+                i += run;
+            }
+            continue;
+        }
+        if b == b'<' && bytes.get(i + 1).is_some_and(u8::is_ascii_alphabetic) {
+            let end = find_tag_end(bytes, i);
+            if end > i && bytes.get(end - 1) == Some(&b'>') {
+                out.push_str(&rewrite_html_tag(&line[i..end], line_number, rewriter));
+                i = end;
+                continue;
+            }
+        }
+        if b == b'!' && bytes.get(i + 1) == Some(&b'[') {
+            if let Some(link) = parse_inline_link(line, i) {
+                match rewriter.rewrite(link.target, true, line_number) {
+                    Rewrite::Replace(target) => {
+                        out.push_str("![");
+                        out.push_str(link.text);
+                        out.push_str("](");
+                        push_target(&mut out, &target, link.angle);
+                        out.push_str(link.title);
+                        out.push(')');
+                    }
+                    Rewrite::Keep => out.push_str(&line[link.start..link.end]),
+                    // Images degrade to their alt text.
+                    Rewrite::Degrade => out.push_str(link.text),
+                }
+                i = link.end;
+                continue;
+            }
+        }
+        if links_allowed && b == b'[' {
+            if let Some(link) = parse_inline_link(line, i) {
+                match rewriter.rewrite(link.target, false, line_number) {
+                    Rewrite::Replace(target) => {
+                        out.push('[');
+                        push_link_label(&mut out, link.text, line_number, rewriter);
+                        out.push_str("](");
+                        push_target(&mut out, &target, link.angle);
+                        out.push_str(link.title);
+                        out.push(')');
+                    }
+                    Rewrite::Keep => {
+                        if link.text.contains("![") {
+                            out.push('[');
+                            push_link_label(&mut out, link.text, line_number, rewriter);
+                            out.push_str("](");
+                            push_target(&mut out, link.target, link.angle);
+                            out.push_str(link.title);
+                            out.push(')');
+                        } else {
+                            out.push_str(&line[link.start..link.end]);
+                        }
+                    }
+                    // Dropping an outer link must never corrupt inner images
+                    // (old code turned `[![alt](img)](dead.md)` into
+                    // `![alt](dead.md)`): keep the label content and images.
+                    Rewrite::Degrade => {
+                        push_link_label(&mut out, link.text, line_number, rewriter);
+                    }
+                }
+                i = link.end;
+                continue;
+            }
+        }
+        let ch = line[i..].chars().next().unwrap_or('\u{fffd}');
+        out.push(ch);
+        i += ch.len_utf8();
+    }
+    out
+}
 
-    result = reference_definition_regex()
-        .replace_all(&result, |captures: &Captures<'_>| {
-            let whole = captures.get(0).map_or("", |m| m.as_str());
-            let prefix = captures.get(1).map_or("", |m| m.as_str());
-            let target = captures.get(2).map_or("", |m| m.as_str());
-            let rest = captures.get(3).map_or("", |m| m.as_str());
-            // A reference definition is never degraded: the target stays.
-            match rewriter.rewrite(target, false, line_number) {
-                Rewrite::Replace(rewritten) => format!("{prefix}{rewritten}{rest}"),
+fn push_link_label(
+    out: &mut String,
+    text: &str,
+    line_number: usize,
+    rewriter: &mut dyn TargetRewriter,
+) {
+    if text.contains("![") {
+        out.push_str(&rewrite_inline_segment(text, line_number, rewriter, false));
+    } else {
+        out.push_str(text);
+    }
+}
+
+fn push_target(out: &mut String, target: &str, angle: bool) {
+    if angle {
+        out.push('<');
+        out.push_str(target);
+        out.push('>');
+    } else {
+        out.push_str(target);
+    }
+}
+
+fn rewrite_html_tag(tag: &str, line_number: usize, rewriter: &mut dyn TargetRewriter) -> String {
+    html_attribute_regex()
+        .replace_all(tag, |attributes: &Captures<'_>| {
+            let whole = attributes.get(0).map_or("", |m| m.as_str());
+            let attribute = attributes.get(1).map_or("", |m| m.as_str());
+            let double = attributes.get(2);
+            let single = attributes.get(3);
+            let bare = attributes.get(4);
+            let target = double.or(single).or(bare).map_or("", |m| m.as_str()).trim();
+            if target.is_empty()
+                || target.starts_with("http://")
+                || target.starts_with("https://")
+                || target.starts_with("//")
+                || target.starts_with('#')
+                || target.starts_with("mailto:")
+                || target.starts_with("@/")
+            {
+                return whole.to_string();
+            }
+            let quote = if double.is_some() {
+                "\""
+            } else if single.is_some() {
+                "'"
+            } else {
+                "\""
+            };
+            let is_image = attribute.eq_ignore_ascii_case("src");
+            let outcome = if attribute.eq_ignore_ascii_case("href") {
+                rewriter.rewrite_html_href(target, line_number)
+            } else {
+                rewriter.rewrite(target, is_image, line_number)
+            };
+            match outcome {
+                Rewrite::Replace(rewritten) => format!("{attribute}={quote}{rewritten}{quote}"),
                 Rewrite::Keep | Rewrite::Degrade => whole.to_string(),
             }
         })
-        .into_owned();
-
-    // Only real HTML tags are scanned, so a body sentence like `src = value` or
-    // an URL parameter such as `&src=typd` is never mistaken for an attribute.
-    result = tag_regex()
-        .replace_all(&result, |captures: &Captures<'_>| {
-            let tag = captures.get(0).map_or("", |m| m.as_str());
-            html_attribute_regex()
-                .replace_all(tag, |attributes: &Captures<'_>| {
-                    let whole = attributes.get(0).map_or("", |m| m.as_str());
-                    let attribute = attributes.get(1).map_or("", |m| m.as_str());
-                    let double = attributes.get(2);
-                    let single = attributes.get(3);
-                    let bare = attributes.get(4);
-                    let target = double.or(single).or(bare).map_or("", |m| m.as_str()).trim();
-                    if target.is_empty()
-                        || target.starts_with("http")
-                        || target.starts_with("//")
-                        || target.starts_with('#')
-                        || target.starts_with("mailto:")
-                        || target.starts_with("@/")
-                    {
-                        return whole.to_string();
-                    }
-                    let quote = if double.is_some() {
-                        "\""
-                    } else if single.is_some() {
-                        "'"
-                    } else {
-                        "\""
-                    };
-                    let is_image = attribute.eq_ignore_ascii_case("src");
-                    let outcome = if attribute.eq_ignore_ascii_case("href") {
-                        rewriter.rewrite_html_href(target, line_number)
-                    } else {
-                        rewriter.rewrite(target, is_image, line_number)
-                    };
-                    match outcome {
-                        Rewrite::Replace(rewritten) => {
-                            format!("{attribute}={quote}{rewritten}{quote}")
-                        }
-                        Rewrite::Keep | Rewrite::Degrade => whole.to_string(),
-                    }
-                })
-                .into_owned()
-        })
-        .into_owned();
-
-    restore_inline_code(&result, &inline_code)
+        .into_owned()
 }
 
-/// Apply the reference link transformation to one matched link or image.
-fn rewrite_link(
-    captures: &Captures<'_>,
-    rewriter: &mut dyn TargetRewriter,
-    line_number: usize,
-) -> String {
-    let whole = captures.get(0).map_or("", |m| m.as_str());
-    let bang = captures.get(1).map_or("", |m| m.as_str());
-    let alt = captures.get(2).map_or("", |m| m.as_str());
-    let target = captures.get(3).map_or("", |m| m.as_str());
-    let title = captures.get(4).map_or("", |m| m.as_str());
-    let is_image = bang.starts_with('!');
-    match rewriter.rewrite(target, is_image, line_number) {
-        Rewrite::Replace(rewritten) => format!("{bang}[{alt}]({rewritten}{title})"),
-        Rewrite::Keep => whole.to_string(),
-        // `null` in the reference implementation: keep the text, drop the link.
-        Rewrite::Degrade => alt.to_string(),
+struct ParsedInlineLink<'a> {
+    text: &'a str,
+    target: &'a str,
+    angle: bool,
+    title: &'a str,
+    start: usize,
+    end: usize,
+}
+
+/// Byte index just past a closing backtick run of exactly `run` backticks.
+fn find_matching_backtick_run(bytes: &[u8], mut pos: usize, run: usize) -> Option<usize> {
+    while pos < bytes.len() {
+        if bytes[pos] != b'`' {
+            pos += 1;
+            continue;
+        }
+        let found = bytes[pos..].iter().take_while(|&&c| c == b'`').count();
+        if found == run {
+            return Some(pos + found);
+        }
+        pos += found;
     }
+    None
+}
+
+/// Parse one inline link `[label](dest "title")` or image `![alt](dest)` at
+/// byte offset `start` (on a char boundary, pointing at `!` or `[`).
+///
+/// Handles balanced nested brackets (`[![alt](img)](page.md)`), escaped
+/// delimiters, code spans inside labels, angle-bracket destinations `<a b.md>`,
+/// balanced parentheses inside bare destinations (`Foo_(bar)`), and both
+/// double- and single-quoted titles. Returns `None` for reference links or
+/// malformed constructs so the caller leaves the literal source untouched.
+fn parse_inline_link(line: &str, start: usize) -> Option<ParsedInlineLink<'_>> {
+    let bytes = line.as_bytes();
+    let is_image = bytes.get(start) == Some(&b'!');
+    let bracket_open = if is_image { start + 1 } else { start };
+    if bytes.get(bracket_open) != Some(&b'[') {
+        return None;
+    }
+    let label_start = bracket_open + 1;
+    let mut pos = label_start;
+    let mut depth = 1usize;
+    let label_end;
+    loop {
+        if pos >= bytes.len() {
+            return None;
+        }
+        match bytes[pos] {
+            b'\\' if pos + 1 < bytes.len() && bytes[pos + 1].is_ascii_punctuation() => {
+                pos += 2;
+            }
+            b'`' => {
+                let run = bytes[pos..].iter().take_while(|&&c| c == b'`').count();
+                if let Some(end) = find_matching_backtick_run(bytes, pos + run, run) {
+                    pos = end;
+                } else {
+                    pos += run;
+                }
+            }
+            b'[' => {
+                depth += 1;
+                if depth > 64 {
+                    return None;
+                }
+                pos += 1;
+            }
+            b']' => {
+                depth -= 1;
+                if depth == 0 {
+                    label_end = pos;
+                    pos += 1;
+                    break;
+                }
+                pos += 1;
+            }
+            _ => pos += 1,
+        }
+    }
+
+    if bytes.get(pos) != Some(&b'(') {
+        return None;
+    }
+    pos += 1;
+    while pos < bytes.len() && (bytes[pos] == b' ' || bytes[pos] == b'\t') {
+        pos += 1;
+    }
+
+    let (target, angle, after_dest);
+    if bytes.get(pos) == Some(&b'<') {
+        let inner_start = pos + 1;
+        let mut p = inner_start;
+        loop {
+            if p >= bytes.len() {
+                return None;
+            }
+            if bytes[p] == b'\\' && p + 1 < bytes.len() && bytes[p + 1].is_ascii_punctuation() {
+                p += 2;
+                continue;
+            }
+            if bytes[p] == b'<' {
+                return None;
+            }
+            if bytes[p] == b'>' {
+                target = &line[inner_start..p];
+                after_dest = p + 1;
+                break;
+            }
+            p += 1;
+        }
+        angle = true;
+    } else {
+        let dest_start = pos;
+        let mut paren_depth = 0usize;
+        loop {
+            if pos >= bytes.len() {
+                return None;
+            }
+            match bytes[pos] {
+                b'\\' if pos + 1 < bytes.len() && bytes[pos + 1].is_ascii_punctuation() => {
+                    pos += 2;
+                }
+                b'(' => {
+                    paren_depth += 1;
+                    if paren_depth > 32 {
+                        return None;
+                    }
+                    pos += 1;
+                }
+                b')' => {
+                    if paren_depth == 0 {
+                        return Some(ParsedInlineLink {
+                            text: &line[label_start..label_end],
+                            target: &line[dest_start..pos],
+                            angle: false,
+                            title: "",
+                            start,
+                            end: pos + 1,
+                        });
+                    }
+                    paren_depth -= 1;
+                    pos += 1;
+                }
+                b' ' | b'\t' => {
+                    target = &line[dest_start..pos];
+                    after_dest = pos;
+                    angle = false;
+                    break;
+                }
+                _ => pos += 1,
+            }
+        }
+    }
+
+    pos = after_dest;
+    while pos < bytes.len() && (bytes[pos] == b' ' || bytes[pos] == b'\t') {
+        pos += 1;
+    }
+    if pos < bytes.len() && bytes[pos] == b')' {
+        return Some(ParsedInlineLink {
+            text: &line[label_start..label_end],
+            target,
+            angle,
+            title: "",
+            start,
+            end: pos + 1,
+        });
+    }
+    // Optional quoted title: `"…"` or `'…'`, followed only by whitespace and `)`.
+    if pos < bytes.len() && (bytes[pos] == b'"' || bytes[pos] == b'\'') {
+        let quote = bytes[pos];
+        let mut q = pos + 1;
+        let title_end;
+        loop {
+            if q >= bytes.len() {
+                return None;
+            }
+            if bytes[q] == b'\\' && q + 1 < bytes.len() && bytes[q + 1].is_ascii_punctuation() {
+                q += 2;
+                continue;
+            }
+            if bytes[q] == quote {
+                title_end = q + 1;
+                break;
+            }
+            q += 1;
+        }
+        let mut close = title_end;
+        while close < bytes.len() && (bytes[close] == b' ' || bytes[close] == b'\t') {
+            close += 1;
+        }
+        if bytes.get(close) != Some(&b')') {
+            return None;
+        }
+        return Some(ParsedInlineLink {
+            text: &line[label_start..label_end],
+            target,
+            angle,
+            title: &line[after_dest..title_end],
+            start,
+            end: close + 1,
+        });
+    }
+    None
 }
 
 /// `true` for a line that starts an indented code block (`    code`).
@@ -719,64 +1026,6 @@ fn starts_block(rest: &str) -> bool {
     }
 }
 
-/// Replace inline code spans with NUL-delimited placeholders.
-fn protect_inline_code(line: &str) -> (String, Vec<String>) {
-    let bytes = line.as_bytes();
-    let mut out = String::with_capacity(line.len());
-    let mut spans: Vec<String> = Vec::new();
-    let mut index = 0usize;
-    while index < bytes.len() {
-        if bytes[index] == b'`' {
-            let mut end = index + 1;
-            while end < bytes.len() && bytes[end] != b'`' {
-                end += 1;
-            }
-            if end < bytes.len() {
-                spans.push(line[index..=end].to_string());
-                out.push('\u{0}');
-                out.push_str("CODE");
-                out.push_str(&(spans.len() - 1).to_string());
-                out.push('\u{0}');
-                index = end + 1;
-                continue;
-            }
-        }
-        let character = line[index..].chars().next().unwrap_or('\u{fffd}');
-        out.push(character);
-        index += character.len_utf8();
-    }
-    (out, spans)
-}
-
-/// Restore placeholders created by [`protect_inline_code`].
-fn restore_inline_code(line: &str, spans: &[String]) -> String {
-    let mut out = String::with_capacity(line.len());
-    let mut rest = line;
-    while let Some(position) = rest.find('\u{0}') {
-        out.push_str(&rest[..position]);
-        let after = &rest[position + 1..];
-        let restored = after
-            .strip_prefix("CODE")
-            .and_then(|tail| tail.split_once('\u{0}'))
-            .and_then(|(digits, remaining)| {
-                let span = spans.get(digits.parse::<usize>().ok()?)?;
-                Some((span, remaining))
-            });
-        match restored {
-            Some((span, remaining)) => {
-                out.push_str(span);
-                rest = remaining;
-            }
-            None => {
-                out.push('\u{0}');
-                rest = after;
-            }
-        }
-    }
-    out.push_str(rest);
-    out
-}
-
 fn heading_regex() -> &'static Regex {
     static RE: OnceLock<Regex> = OnceLock::new();
     RE.get_or_init(|| Regex::new(r"^(#{1,6})\s+(.*)$").expect("heading regex is valid"))
@@ -807,29 +1056,6 @@ fn math_block_regex() -> &'static Regex {
 fn fence_regex() -> &'static Regex {
     static RE: OnceLock<Regex> = OnceLock::new();
     RE.get_or_init(|| Regex::new(r"^\s*(```+|~~~+)(.*)$").expect("fence regex is valid"))
-}
-
-fn inline_link_regex() -> &'static Regex {
-    static RE: OnceLock<Regex> = OnceLock::new();
-    RE.get_or_init(|| {
-        Regex::new(r#"(!?)\[([^\]]*)\]\(([^)\s]*)(\s+"[^"]*")?\)"#)
-            .expect("inline link regex is valid")
-    })
-}
-
-/// Links whose text contains a nested bracket pair, e.g. `[![alt](img)](url)`.
-fn badge_link_regex() -> &'static Regex {
-    static RE: OnceLock<Regex> = OnceLock::new();
-    RE.get_or_init(|| {
-        Regex::new(r#"(!?)\[((?:[^\[\]]*\[[^\[\]]*\][^\[\]]*)+)\]\(([^)\s]*)(\s+"[^"]*")?\)"#)
-            .expect("badge link regex is valid")
-    })
-}
-
-/// A whole HTML tag, so attributes are only rewritten inside real tags.
-fn tag_regex() -> &'static Regex {
-    static RE: OnceLock<Regex> = OnceLock::new();
-    RE.get_or_init(|| Regex::new(r"<[^<>]+>").expect("tag regex is valid"))
 }
 
 fn reference_definition_regex() -> &'static Regex {
@@ -1373,10 +1599,14 @@ fn find_tag_end(bytes: &[u8], start: usize) -> usize {
                 if b == b'>' {
                     return i + 1;
                 }
-                if (b == b'"' || b == b'\'') && after_eq {
+                if b == b'=' {
+                    after_eq = true;
+                } else if after_eq && (b == b'"' || b == b'\'') {
                     quote = Some(b);
+                    after_eq = false;
+                } else if b != b' ' && b != b'\t' {
+                    after_eq = false;
                 }
-                after_eq = b == b'=';
             }
         }
         i += 1;
@@ -1517,13 +1747,84 @@ mod tests {
                 }
             }
         }
-        // The first pass already matches `[![alt](img.png)` (its text stops at
-        // the first `]`), so the outer link is degraded there and the badge pass
-        // never sees it. The reference implementation behaves the same way.
+        // Dropping the broken outer link must preserve the badge image itself
+        // (old regex pass matched `[![alt](img.png)` as a link and produced the
+        // corrupted `![alt](dead.md)`).
         assert_eq!(
             rewrite_markdown("[![alt](img.png)](dead.md)\n", &mut Degrade),
-            "![alt](dead.md)\n"
+            "![alt](img.png)\n"
         );
+        assert_eq!(
+            rewrite_markdown("[see **bold**](dead.md)\n", &mut Degrade),
+            "see **bold**\n"
+        );
+    }
+
+    #[test]
+    fn nested_brackets_double_backticks_urls_and_titles_are_parsed_correctly() {
+        let out = mark_targets("[a [b] c](page.md)\n");
+        assert_eq!(out, "[a [b] c](Xpage.md)\n");
+
+        // Wikipedia-style URL containing parentheses and single-quoted title.
+        assert_eq!(
+            mark_targets("[w](https://en.wikipedia.org/wiki/Foo_(bar) 'title (x)')"),
+            "[w](Xhttps://en.wikipedia.org/wiki/Foo_(bar) 'title (x)')"
+        );
+        // Angle-bracket destination containing spaces keeps its angle wrapper.
+        assert_eq!(
+            mark_targets("[a](<my file.md> \"t\")"),
+            "[a](<Xmy file.md> \"t\")"
+        );
+        // Double-backtick code span containing single backtick and link syntax.
+        let code = "``[x](y.md) ` tick`` and [real](r.md)";
+        assert_eq!(mark_targets(code), "``[x](y.md) ` tick`` and [real](Xr.md)");
+        // Escaped link syntax and escaped closing bracket in label.
+        assert_eq!(
+            mark_targets("\\[not](a.md) [a\\]b](ok.md)"),
+            "\\[not](a.md) [a\\]b](Xok.md)"
+        );
+        // Literal placeholder-looking bytes in source are never substituted.
+        let adversarial = "literal \u{0}CODE0\u{0} [ok](a.md)";
+        assert_eq!(
+            mark_targets(adversarial),
+            "literal \u{0}CODE0\u{0} [ok](Xa.md)"
+        );
+        // Link-wrapped badge with Replace rewrites both outer link and inner image.
+        assert_eq!(
+            mark_targets("[![alt](img.png)](a.md)"),
+            "[![alt](Ximg.png)](Xa.md)"
+        );
+    }
+
+    #[test]
+    fn html_tags_with_gt_in_quotes_and_http_named_files_are_handled() {
+        struct Prefix;
+        impl TargetRewriter for Prefix {
+            fn rewrite(&mut self, target: &str, is_image: bool, _line: usize) -> Rewrite {
+                Rewrite::Replace(format!("{}{target}", if is_image { "I:" } else { "L:" }))
+            }
+            fn rewrite_html_href(&mut self, raw_target: &str, line: usize) -> Rewrite {
+                self.rewrite(raw_target, false, line)
+            }
+        }
+        let source = "<a title=\"a>b\" href=\"page.md\">x</a> <img src = \"http-commands.png\"> <img src=\"https://cdn.example/x.png\">";
+        assert_eq!(
+            rewrite_markdown(source, &mut Prefix),
+            "<a title=\"a>b\" href=\"L:page.md\">x</a> <img src=\"I:http-commands.png\"> <img src=\"https://cdn.example/x.png\">"
+        );
+        // Inline code containing an HTML tag is never rewritten.
+        let code_only = "`<a href=\"page.md\">` <a href=\"page.md\">ok</a>";
+        assert_eq!(
+            rewrite_markdown(code_only, &mut Prefix),
+            "`<a href=\"page.md\">` <a href=\"L:page.md\">ok</a>"
+        );
+    }
+
+    #[test]
+    fn empty_heading_slug_omits_braces() {
+        let out = rewrite_headings("# ![](only.png)\n\n## Real\n");
+        assert!(!out.contains("{#}"), "{out}");
+        assert!(out.contains("{#real}"), "{out}");
     }
 
     #[test]

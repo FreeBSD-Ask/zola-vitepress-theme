@@ -7,6 +7,7 @@
 
 use std::sync::OnceLock;
 
+use pulldown_cmark::{Event, Options, Parser};
 use regex::Regex;
 
 use crate::diagnostic::Diagnostic;
@@ -293,45 +294,29 @@ fn link_regex() -> &'static Regex {
     RE.get_or_init(|| Regex::new(r"^\[(.*?)\]\((.*?)\)\s*$").expect("link regex is valid"))
 }
 
-fn image_regex() -> &'static Regex {
-    static RE: OnceLock<Regex> = OnceLock::new();
-    RE.get_or_init(|| Regex::new(r"!\[([^\]]*)\]\([^)]*\)").expect("image regex is valid"))
-}
-
-fn inline_link_regex() -> &'static Regex {
-    static RE: OnceLock<Regex> = OnceLock::new();
-    RE.get_or_init(|| Regex::new(r"\[([^\]]*)\]\([^)]*\)").expect("inline link regex is valid"))
-}
-
-fn emphasis_regex() -> &'static Regex {
-    static RE: OnceLock<Regex> = OnceLock::new();
-    // Only `*`, `~` and backticks: underscores usually belong to identifiers
-    // (`mpo_init`), so the reference implementation keeps them.
-    RE.get_or_init(|| Regex::new(r"[*~`]").expect("emphasis regex is valid"))
-}
-
-fn html_regex() -> &'static Regex {
-    static RE: OnceLock<Regex> = OnceLock::new();
-    RE.get_or_init(|| Regex::new(r"<[^>]+>").expect("html regex is valid"))
-}
-
-fn unescape_regex() -> &'static Regex {
-    static RE: OnceLock<Regex> = OnceLock::new();
-    RE.get_or_init(|| Regex::new(r"\\([\\`*_{}\[\]()#+\-.!])").expect("unescape regex is valid"))
-}
-
 /// Strip inline Markdown from a title, keeping only plain text.
 ///
-/// This mirrors the reference converter: images become their alt text, links
-/// become their text, emphasis markers and HTML tags disappear, GitBook's
-/// `\_`-style escapes are undone, and the result is trimmed.
+/// Uses `pulldown-cmark`'s CommonMark event stream instead of regexes so HTML
+/// tags are stripped (`Event::InlineHtml`/`Html`) while autolinks like
+/// `<jbo@freebsd.org>` and `<https://freebsd.org>` survive as their text
+/// (`Event::Text`). Previously `<[^>]+>` deleted email autolinks wholesale,
+/// turning `Joel Bodenmann (<jbo@freebsd.org>)` into `Joel Bodenmann ()`.
+/// Emphasis/strong/strikethrough markers disappear, code spans keep their
+/// literal text (including `*`/`` ` `` content), links keep their text, images
+/// keep their alt text, backslash escapes and HTML entities are decoded by the
+/// parser, and HTML tags without inner events vanish.
 pub fn strip_inline_markdown(text: &str) -> String {
-    let text = image_regex().replace_all(text, "$1");
-    let text = inline_link_regex().replace_all(&text, "$1");
-    let text = emphasis_regex().replace_all(&text, "");
-    let text = html_regex().replace_all(&text, "");
-    let text = unescape_regex().replace_all(&text, "$1");
-    text.trim().to_string()
+    let mut options = Options::empty();
+    options.insert(Options::ENABLE_STRIKETHROUGH);
+    let mut out = String::with_capacity(text.len());
+    for event in Parser::new_ext(text, options) {
+        match event {
+            Event::Text(value) | Event::Code(value) => out.push_str(&value),
+            Event::SoftBreak | Event::HardBreak => out.push(' '),
+            _ => {}
+        }
+    }
+    out.trim().to_string()
 }
 
 #[cfg(test)]
@@ -440,6 +425,29 @@ mod tests {
         assert_eq!(strip_inline_markdown("![Alt](x.png)"), "Alt");
         assert_eq!(strip_inline_markdown("<b>Hi</b>"), "Hi");
         assert_eq!(strip_inline_markdown("`code`"), "code");
+    }
+
+    #[test]
+    fn strip_inline_markdown_keeps_email_autolinks_and_code_literals() {
+        assert_eq!(
+            strip_inline_markdown("新的 Ports 提交者：Joel Bodenmann (<jbo@freebsd.org>)"),
+            "新的 Ports 提交者：Joel Bodenmann (jbo@freebsd.org)"
+        );
+        assert_eq!(
+            strip_inline_markdown("见 <https://freebsd.org> 文档"),
+            "见 https://freebsd.org 文档"
+        );
+        assert_eq!(strip_inline_markdown("`a*b` and *em*"), "a*b and em");
+        assert_eq!(
+            strip_inline_markdown("\\*literal\\* and ~~del~~"),
+            "*literal* and del"
+        );
+        assert_eq!(strip_inline_markdown("a_b_c"), "a_b_c");
+        assert_eq!(strip_inline_markdown("Tom &amp; Jerry"), "Tom & Jerry");
+        assert_eq!(
+            strip_inline_markdown("<span title=\"x\">文字</span><img src=\"y\">"),
+            "文字"
+        );
     }
 
     #[test]
