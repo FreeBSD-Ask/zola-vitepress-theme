@@ -27,9 +27,12 @@ pub struct TocDocument {
     /// Book slug for multi-book sites; omitted for single-book files.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub book: Option<String>,
-    /// Human-readable title used by diagnostics only.
+    /// Human-readable book title used to skip a duplicate home entry.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub title: Option<String>,
+    /// Book home page (`@/…md`) used with `title` to hide duplicate entries.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub home: Option<String>,
     /// Sidebar groups in SUMMARY.md order. Must contain at least one group.
     pub groups: Vec<TocGroup>,
 }
@@ -41,6 +44,7 @@ impl TocDocument {
             version: TOC_VERSION,
             book: None,
             title: None,
+            home: None,
             groups,
         }
     }
@@ -81,6 +85,9 @@ impl TocDocument {
                 return Err(ValidationError::InvalidBook(book.clone()));
             }
         }
+        if let Some(home) = &self.home {
+            validate_group_link(home)?;
+        }
         for group in &self.groups {
             if group.items.is_empty() && group.link.is_none() {
                 return Err(ValidationError::EmptyGroupItems {
@@ -107,7 +114,10 @@ impl TocDocument {
 fn validate_titles(titles: Option<&LocalizedTitles>) -> Result<(), ValidationError> {
     if let Some(titles) = titles {
         for (lang, title) in titles {
-            if lang.is_empty() || title.is_empty() {
+            if !is_identifier(lang) {
+                return Err(ValidationError::InvalidLang(lang.clone()));
+            }
+            if title.is_empty() {
                 return Err(ValidationError::EmptyLocalizedTitle);
             }
         }
@@ -129,6 +139,7 @@ fn validate_key(key: &str) -> Result<(), ValidationError> {
         || key.contains('\\')
         || key.contains('#')
         || key.contains('?')
+        || key.chars().any(char::is_whitespace)
         || !key.ends_with(".md")
         || key
             .split('/')
@@ -200,14 +211,15 @@ fn validate_item(item: &TocItem) -> Result<(), ValidationError> {
     if !has_path && !has_href && !has_children {
         return Err(ValidationError::EmptyItem);
     }
-    if let Some(path) = &item.path {
-        let key = item
-            .key
-            .as_deref()
-            .ok_or_else(|| ValidationError::InvalidPath(path.clone()))?;
+    if let Some(key) = &item.key {
         validate_key(key)?;
-        if path != &format!("@/{key}") {
-            return Err(ValidationError::InvalidPath(path.clone()));
+    }
+    if let Some(path) = &item.path {
+        validate_group_link(path)?;
+        if let Some(key) = &item.key {
+            if path != &format!("@/{key}") {
+                return Err(ValidationError::InvalidPath(path.clone()));
+            }
         }
     }
     if let Some(href) = &item.href {
@@ -306,6 +318,8 @@ pub enum ValidationError {
     InvalidHref(String),
     #[error("本地化标题不能为空")]
     EmptyLocalizedTitle,
+    #[error("非法的本地化语言码：{0}")]
+    InvalidLang(String),
     #[error("分组「{title}」没有条目或 link，v1 不允许空分组")]
     EmptyGroupItems { title: String },
     #[error("条目标题不能为空")]
@@ -498,6 +512,87 @@ mod tests {
                 version: 2,
                 expected: 1
             })
+        );
+    }
+
+    #[test]
+    fn home_is_serialized_and_validated_when_present() {
+        let mut doc = sample_doc();
+        doc.home = Some("@/guide/_index.md".to_string());
+        doc.validate().expect("valid home");
+        let json = doc.to_json_pretty().expect("serialize");
+        assert!(json.contains("\"home\": \"@/guide/_index.md\""));
+        assert_eq!(TocDocument::from_json_str(&json).expect("parse"), doc);
+
+        doc.home = Some("@/guide/../secret.md".to_string());
+        assert_eq!(
+            doc.validate(),
+            Err(ValidationError::InvalidPath(
+                "@/guide/../secret.md".to_string()
+            ))
+        );
+        doc.home = Some("@/guide/a b.md".to_string());
+        assert_eq!(
+            doc.validate(),
+            Err(ValidationError::InvalidPath("@/guide/a b.md".to_string()))
+        );
+    }
+
+    #[test]
+    fn item_paths_reject_whitespace_and_double_slashes() {
+        for bad in ["@/guide/a b.md", "@/guide//b.md", "@/guide/a#x.md"] {
+            let mut doc = sample_doc();
+            let item = &mut doc.groups[0].items[0];
+            item.path = Some(bad.to_string());
+            item.key = None;
+            assert_eq!(
+                doc.validate(),
+                Err(ValidationError::InvalidPath(bad.to_string())),
+                "bad path: {bad}"
+            );
+        }
+    }
+
+    #[test]
+    fn item_without_key_but_with_path_is_schema_valid() {
+        let mut doc = sample_doc();
+        doc.groups[0].items[0].key = None;
+        doc.validate().expect("path-only item is allowed by schema");
+    }
+
+    #[test]
+    fn keys_on_external_items_and_titles_langs_are_validated() {
+        let mut doc = sample_doc();
+        let item = &mut doc.groups[0].items[0];
+        item.path = None;
+        item.key = Some("bad key.md".to_string());
+        item.href = Some("https://example.com".to_string());
+        assert_eq!(
+            doc.validate(),
+            Err(ValidationError::InvalidKey("bad key.md".to_string()))
+        );
+
+        let mut doc = sample_doc();
+        let mut titles = LocalizedTitles::new();
+        titles.insert("bad lang".to_string(), "标题".to_string());
+        doc.groups[0].titles = Some(titles);
+        assert_eq!(
+            doc.validate(),
+            Err(ValidationError::InvalidLang("bad lang".to_string()))
+        );
+    }
+
+    #[test]
+    fn repository_root_toc_is_strict_v1() {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../toc.json");
+        let text = std::fs::read_to_string(&path).expect("read repository root toc.json");
+        let doc = TocDocument::from_json_str(&text).expect("parse root toc.json");
+        doc.validate()
+            .expect("root toc.json must pass v1 validation");
+        let round_trip = doc.to_json_pretty().expect("serialize root toc.json");
+        assert_eq!(
+            text, round_trip,
+            "root toc.json must use canonical two-space JSON serialization"
         );
     }
 }

@@ -6,7 +6,6 @@
       "titles": {
         "en": "Guide"
       },
-      "link": "@/guide/_index.md",
       "keys": [
         "guide/_index.md",
         "guide/getting-started.md",
@@ -15,6 +14,7 @@
         "guide/gitbook.md",
         "guide/upgrade.md"
       ],
+      "link": "@/guide/_index.md",
       "items": [
         {
           "title": "快速开始",
@@ -25,8 +25,7 @@
           "key": "guide/getting-started.md",
           "keys": [
             "guide/getting-started.md"
-          ],
-          "children": []
+          ]
         },
         {
           "title": "站点配置",
@@ -37,8 +36,7 @@
           "key": "guide/configuration.md",
           "keys": [
             "guide/configuration.md"
-          ],
-          "children": []
+          ]
         },
         {
           "title": "部署",
@@ -49,8 +47,7 @@
           "key": "guide/deployment.md",
           "keys": [
             "guide/deployment.md"
-          ],
-          "children": []
+          ]
         },
         {
           "title": "从 GitBook 迁移",
@@ -61,8 +58,7 @@
           "key": "guide/gitbook.md",
           "keys": [
             "guide/gitbook.md"
-          ],
-          "children": []
+          ]
         },
         {
           "title": "升级",
@@ -73,8 +69,7 @@
           "key": "guide/upgrade.md",
           "keys": [
             "guide/upgrade.md"
-          ],
-          "children": []
+          ]
         }
       ]
     },
@@ -83,7 +78,6 @@
       "titles": {
         "en": "Showcase"
       },
-      "link": "@/showcase/_index.md",
       "keys": [
         "showcase/_index.md",
         "showcase/layout.md",
@@ -93,6 +87,7 @@
         "showcase/accessibility.md",
         "showcase/performance.md"
       ],
+      "link": "@/showcase/_index.md",
       "items": [
         {
           "title": "版式与导航",
@@ -103,8 +98,7 @@
           "key": "showcase/layout.md",
           "keys": [
             "showcase/layout.md"
-          ],
-          "children": []
+          ]
         },
         {
           "title": "内容与组件",
@@ -115,8 +109,7 @@
           "key": "showcase/content.md",
           "keys": [
             "showcase/content.md"
-          ],
-          "children": []
+          ]
         },
         {
           "title": "搜索",
@@ -127,8 +120,7 @@
           "key": "showcase/search.md",
           "keys": [
             "showcase/search.md"
-          ],
-          "children": []
+          ]
         },
         {
           "title": "多语言",
@@ -139,8 +131,7 @@
           "key": "showcase/i18n.md",
           "keys": [
             "showcase/i18n.md"
-          ],
-          "children": []
+          ]
         },
         {
           "title": "外观与无障碍",
@@ -151,8 +142,7 @@
           "key": "showcase/accessibility.md",
           "keys": [
             "showcase/accessibility.md"
-          ],
-          "children": []
+          ]
         },
         {
           "title": "性能",
@@ -163,8 +153,7 @@
           "key": "showcase/performance.md",
           "keys": [
             "showcase/performance.md"
-          ],
-          "children": []
+          ]
         }
       ]
     },
@@ -173,7 +162,6 @@
       "titles": {
         "en": "Reference"
       },
-      "link": "@/reference/_index.md",
       "keys": [
         "reference/_index.md",
         "reference/front-matter.md",
@@ -182,6 +170,7 @@
         "reference/workflows.md",
         "reference/faq.md"
       ],
+      "link": "@/reference/_index.md",
       "items": [
         {
           "title": "Front matter",
@@ -189,8 +178,7 @@
           "key": "reference/front-matter.md",
           "keys": [
             "reference/front-matter.md"
-          ],
-          "children": []
+          ]
         },
         {
           "title": "组件",
@@ -201,8 +189,7 @@
           "key": "reference/components.md",
           "keys": [
             "reference/components.md"
-          ],
-          "children": []
+          ]
         },
         {
           "title": "侧栏与 toc.json",
@@ -213,8 +200,7 @@
           "key": "reference/toc.md",
           "keys": [
             "reference/toc.md"
-          ],
-          "children": []
+          ]
         },
         {
           "title": "工作流与 Action",
@@ -225,8 +211,7 @@
           "key": "reference/workflows.md",
           "keys": [
             "reference/workflows.md"
-          ],
-          "children": []
+          ]
         },
         {
           "title": "常见问题",
@@ -237,8 +222,7 @@
           "key": "reference/faq.md",
           "keys": [
             "reference/faq.md"
-          ],
-          "children": []
+          ]
         }
       ]
     },
@@ -248,7 +232,6 @@
         "en": "Project"
       },
       "collapsed": true,
-      "keys": [],
       "items": [
         {
           "title": "GitHub 仓库",
