@@ -31,7 +31,9 @@
   var pagefindLoading = null;
   var results = [];
   var active = -1;
-  var query = '';
+  // Monotonic request generation: ignores stale async results even when the
+  // user types back to an earlier string ("ab" -> "abc" -> "ab").
+  var searchSeq = 0;
   var timer = null;
   var composing = false;
   var detail = false;
@@ -414,7 +416,7 @@
   }
 
   function search(text) {
-    query = text;
+    var seq = ++searchSeq;
     if (!text.trim()) {
       setEmpty(emptyText);
       return;
@@ -424,14 +426,14 @@
     // Show progress immediately: the first query has to fetch the wasm index
     // and one fragment per result, which took several seconds on a cold cache.
     setEmpty(loadingText);
+    // Debounce is owned solely by scheduleSearch(). Calling Pagefind's
+    // debouncedSearch on top of it added a second 300ms sleep and returned null
+    // on preemption, which our next stage mistook for an empty result set.
     loadPagefind().then(function (module) {
-      var call = typeof module.debouncedSearch === 'function'
-        ? module.debouncedSearch(optimizeQuery(text), {}, 300)
-        : module.search(optimizeQuery(text));
-      return Promise.resolve(call);
+      return module.search(optimizeQuery(text));
     }).then(function (response) {
-      if (text !== query) return null;
-      if (!response || !response.results || !response.results.length) return [];
+      if (seq !== searchSeq || !response) return null;
+      if (!response.results || !response.results.length) return [];
       var limit = cjk ? CJK_CANDIDATE_LIMIT : RESULT_PAGE_LIMIT;
       return Promise.allSettled(response.results.slice(0, limit).map(function (item, index) {
         return item.data().then(function (data) {
@@ -441,7 +443,7 @@
         });
       }));
     }).then(function (settled) {
-      if (text !== query || settled === null) return;
+      if (seq !== searchSeq || settled === null) return;
       if (cjk) {
         results = settled.reduce(function (all, outcome) {
           if (outcome.status === 'fulfilled' && outcome.value && outcome.value.data) all.push(outcome.value);
@@ -460,7 +462,7 @@
       active = results.length ? 0 : -1;
       render();
     }).catch(function () {
-      if (text !== query) return;
+      if (seq !== searchSeq) return;
       setEmpty(indexMissingText);
     });
   }
@@ -519,6 +521,8 @@
 
   function close() {
     if (modal.hidden) return;
+    clearTimeout(timer);
+    searchSeq++;
     modal.hidden = true;
     if (layout) layout.inert = false;
     unlockScroll();
@@ -640,6 +644,8 @@
   });
 
   clearBtn.addEventListener('click', function () {
+    clearTimeout(timer);
+    searchSeq++;
     input.value = '';
     clearBtn.disabled = true;
     input.focus();

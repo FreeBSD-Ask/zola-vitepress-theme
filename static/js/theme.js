@@ -478,8 +478,16 @@
     setOutline(false);
   }
 
+  // Layered dismissal: while the search dialog is open, Escape closes only the
+  // topmost layer (handled by search.js). Screen, sidebar, outline and flyouts
+  // stay as they are underneath and close on the next Escape.
+  function searchDialogOpen() {
+    var modal = document.getElementById('VPSearchModal');
+    return !!(modal && !modal.hidden);
+  }
+
   document.addEventListener('keydown', function (event) {
-    if (event.key !== 'Escape') return;
+    if (event.key !== 'Escape' || searchDialogOpen()) return;
     if (screenOpen) {
       setScreen(false);
       if (navToggle) navToggle.focus();
@@ -632,7 +640,7 @@
       if (button.getAttribute('aria-expanded') === 'true' && !flyout.contains(event.target)) close();
     });
     document.addEventListener('keydown', function (event) {
-      if (event.key !== 'Escape' || button.getAttribute('aria-expanded') !== 'true') return;
+      if (event.key !== 'Escape' || searchDialogOpen() || button.getAttribute('aria-expanded') !== 'true') return;
       var restoreFocus = flyout.contains(document.activeElement);
       close();
       if (restoreFocus) button.focus();
