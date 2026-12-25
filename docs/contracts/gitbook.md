@@ -66,6 +66,8 @@
 | 旧锚点 | 重映射到显式标题 ID | 见“锚点策略” |
 | 许可文件（`LICENSE`、`COPYING.*`） | 站点元数据 | v1 视为站点元数据（写入 `site.schema.json` 的 `license` 与页脚），不作为内容页导入 |
 
+- **含点文件名 slug（URL 稳定性）**：`slugify.paths = "safe"` 保留文件名中的点号，但末段形如 `…jbofreebsd.org` 或 `…13.2` 的 URL 在开启 `trailingSlash` 的托管平台（如 Vercel）会被当作带扩展名的文件而 308 去掉尾斜杠，浏览器随之把页面级相对图片路径解析到错误层级导致图片 404。因此转换器对文件名 stem 含 `.` 的非 section 页面显式写出顶层 `slug`（把 `.` 换成 `-`，保留中文），并对同目录/同语言命名空间内的 slug 冲突追加 `-2`、`-3` 后缀（先为天然无点 slug 占位，避免与已有 `foo-org.md` 撞车）；非点号文件名与 `_index.md` 不写 `slug`，URL 完全不变。历史遗留外部地址的重定向由部署方的服务器端重定向（如 `vercel.json` `redirects`）负责，不依赖 Zola 基于 meta refresh 的 `aliases` 目录页去对抗宿主去斜杠规则。
+
 差异：参考实现会把书稿根目录下除 `SUMMARY.md` 外的所有 `.md` 都当作普通页面导入，`LICENSE.md` 也会出现在站点里；v1 要求显式排除许可文件，并在诊断中说明“未导入”。
 
 ## 侧栏文件选择顺序

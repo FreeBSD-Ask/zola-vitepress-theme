@@ -778,6 +778,9 @@ pub struct PageFonts {
 /// Options for front-matter rendering.
 pub struct FrontMatter<'a> {
     pub title: &'a str,
+    /// Optional explicit top-level slug (written only for dot-free replacement
+    /// on dotted non-section page filenames; omitted on sections).
+    pub slug: Option<&'a str>,
     pub nav_key: Option<&'a str>,
     pub edit_path: Option<&'a str>,
     pub date: Option<&'a str>,
@@ -834,6 +837,9 @@ pub fn front_matter(front: &FrontMatter<'_>) -> String {
         out.push_str("template = \"page.html\"\n");
         if let Some(weight) = front.weight {
             out.push_str(&format!("weight = {weight}\n"));
+        }
+        if let Some(slug) = front.slug {
+            out.push_str(&format!("slug = {}\n", escape_json_string(slug)));
         }
         if let Some(date) = front.date {
             // The reference implementation writes the raw RFC 3339 timestamp,
@@ -1201,6 +1207,7 @@ mod tests {
         };
         let text = front_matter(&FrontMatter {
             title: "编辑日志",
+            slug: None,
             nav_key: Some("bian-ji-ri-zhi"),
             edit_path: Some("bian-ji-ri-zhi.md"),
             date: Some("2026-12-11T19:48:56+08:00"),
@@ -1223,6 +1230,7 @@ mod tests {
     fn renders_section_front_matter_without_nav_key_for_the_root() {
         let text = front_matter(&FrontMatter {
             title: "书",
+            slug: None,
             nav_key: None,
             edit_path: Some("README.md"),
             date: None,
@@ -1245,6 +1253,7 @@ mod tests {
     fn renders_synthetic_section_front_matter() {
         let text = front_matter(&FrontMatter {
             title: "第一部分",
+            slug: None,
             nav_key: Some("part/_index"),
             edit_path: None,
             date: None,
@@ -1261,6 +1270,32 @@ mod tests {
             text,
             "+++\ntitle = \"第一部分\"\ntemplate = \"section.html\"\nrender = false\nsort_by = \"weight\"\nweight = 1\n[extra]\nno_page = true\nnav_key = \"part/_index\"\n+++\n"
         );
+    }
+
+    #[test]
+    fn front_matter_slug_is_top_level_before_extra() {
+        let text = front_matter(&FrontMatter {
+            title: "带点页",
+            slug: Some("foo-org"),
+            nav_key: Some("foo-org.md"),
+            edit_path: Some("foo.org.md"),
+            date: None,
+            weight: Some(1),
+            section: false,
+            root: false,
+            synthetic: false,
+            sort_by_weight: false,
+            prev: None,
+            next: None,
+            fonts: None,
+        });
+        let inner = text.split("+++\n").nth(1).expect("front matter");
+        let table: toml::Value = toml::from_str(inner).expect("parse toml");
+        assert_eq!(
+            table.get("slug").and_then(toml::Value::as_str),
+            Some("foo-org")
+        );
+        assert!(table.get("extra").and_then(|e| e.get("slug")).is_none());
     }
 
     #[test]

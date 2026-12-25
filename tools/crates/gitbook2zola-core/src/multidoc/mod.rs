@@ -555,6 +555,23 @@ fn rewrite_book(
         std::collections::BTreeMap::new()
     };
     let mut expected: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
+    let page_list: Vec<&PageRecord> = model.pages().collect();
+    let slug_assignments = crate::build::assign_dotted_slugs(
+        &page_list
+            .iter()
+            .map(|page| {
+                (
+                    book::parent_dir(&page.content_rel),
+                    page.content_rel.clone(),
+                )
+            })
+            .collect::<Vec<_>>(),
+    );
+    let slugs: std::collections::BTreeMap<String, String> = page_list
+        .iter()
+        .zip(slug_assignments)
+        .filter_map(|(page, slug)| slug.map(|slug| (page.content_rel.clone(), slug)))
+        .collect();
 
     for page in model.listed.iter() {
         let date = dates.get(&page.source_rel).cloned();
@@ -580,6 +597,7 @@ fn rewrite_book(
             chrome_subsets,
             &sidebar,
             date.as_deref(),
+            slugs.get(&page.content_rel).map(String::as_str),
             prev.as_ref().map(|(title, path)| (*title, path.as_str())),
             next.as_ref().map(|(title, path)| (*title, path.as_str())),
             true,
@@ -596,6 +614,7 @@ fn rewrite_book(
             chrome_subsets,
             &sidebar,
             date.as_deref(),
+            slugs.get(&page.content_rel).map(String::as_str),
             None,
             None,
             false,
@@ -610,6 +629,7 @@ fn rewrite_book(
         create_dir(target.parent().expect("parent"))?;
         let front = FrontMatter {
             title: &meta.title,
+            slug: None,
             nav_key: Some(&format!("{dir}/_index.md")),
             edit_path: None,
             date: None,
@@ -631,6 +651,7 @@ fn rewrite_book(
         let title = model.root_title.clone();
         let front = FrontMatter {
             title: &title,
+            slug: None,
             nav_key: None,
             edit_path: None,
             date: None,
@@ -683,6 +704,7 @@ fn write_page(
     chrome_subsets: &[u32],
     sidebar: &[String],
     date: Option<&str>,
+    slug: Option<&str>,
     prev: Option<(&str, &str)>,
     next: Option<(&str, &str)>,
     listed: bool,
@@ -718,6 +740,7 @@ fn write_page(
     };
     let front = FrontMatter {
         title: &page.title,
+        slug,
         nav_key,
         edit_path: Some(&page.source_rel),
         date,

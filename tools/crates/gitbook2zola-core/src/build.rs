@@ -439,7 +439,17 @@ pub fn materialize(
     let mut section_indexes = 0usize;
     let mut heading_map: BTreeMap<(String, String), BTreeSet<String>> = BTreeMap::new();
     let mut anchor_links: Vec<AnchorLink> = Vec::new();
-    for task in &tasks {
+    let slug_inputs: Vec<(String, String)> = tasks
+        .iter()
+        .map(|task| {
+            (
+                format!("{}/{}", task.lang_key(), parent_dir(&task.physical_key)),
+                task.key.clone(),
+            )
+        })
+        .collect();
+    let assigned_slugs = assign_dotted_slugs(&slug_inputs);
+    for (task_index, task) in tasks.iter().enumerate() {
         if task.listed {
             if task.is_index {
                 section_indexes += 1;
@@ -495,7 +505,13 @@ pub fn materialize(
             crate::multidoc::book::page_fonts(&task.title, &numbered, subsets, &[], &sidebar_titles)
         });
         let date = git_dates.get(&task.source_rel).map(String::as_str);
-        let front_matter = task_front_matter(task, dir_meta, fonts.as_ref(), date);
+        let front_matter = task_front_matter(
+            task,
+            dir_meta,
+            fonts.as_ref(),
+            date,
+            assigned_slugs[task_index].as_deref(),
+        );
         write_generated(&target, &front_matter, numbered.trim_start())?;
     }
 
@@ -856,6 +872,7 @@ fn task_front_matter(
     dir_meta: &BTreeMap<String, DirMeta>,
     fonts: Option<&crate::multidoc::book::PageFonts>,
     date: Option<&str>,
+    slug: Option<&str>,
 ) -> String {
     if task.is_index {
         let dir = parent_dir(&task.key);
@@ -889,6 +906,7 @@ fn task_front_matter(
             task.next.as_ref(),
             fonts,
             date,
+            slug,
         )
     }
 }
@@ -903,12 +921,16 @@ fn page_front_matter(
     next: Option<&(String, String)>,
     fonts: Option<&crate::multidoc::book::PageFonts>,
     date: Option<&str>,
+    slug: Option<&str>,
 ) -> String {
     let mut out = String::new();
     out.push_str("+++\n");
     push_key_value(&mut out, "title", title);
     out.push_str("template = \"page.html\"\n");
     out.push_str(&format!("weight = {weight}\n"));
+    if let Some(slug) = slug {
+        push_key_value(&mut out, "slug", slug);
+    }
     if let Some(date) = date {
         // `%cI` is strict RFC 3339 and valid as an unquoted TOML datetime.
         out.push_str(&format!("date = {date}\n"));
@@ -1019,6 +1041,75 @@ fn root_section_front_matter(title: &str) -> String {
     push_key_value(&mut out, "nav_key", "_index.md");
     out.push_str("+++\n");
     out
+}
+
+fn natural_file_stem(content_rel: &str) -> Option<String> {
+    let file = content_rel.rsplit('/').next().unwrap_or(content_rel);
+    if file.eq_ignore_ascii_case("_index.md") || file.eq_ignore_ascii_case("index.md") {
+        return None;
+    }
+    let stem = if file.to_lowercase().ends_with(".md") {
+        &file[..file.len() - 3]
+    } else {
+        file
+    };
+    if stem.is_empty() {
+        None
+    } else {
+        Some(stem.to_string())
+    }
+}
+
+fn dotted_slug_base(content_rel: &str) -> Option<String> {
+    if content_rel.ends_with("_index.md") {
+        return None;
+    }
+    let stem = natural_file_stem(content_rel)?;
+    if !stem.contains('.') {
+        return None;
+    }
+    let slug = stem.replace('.', "-");
+    if slug.trim_matches('-').is_empty() {
+        None
+    } else {
+        Some(slug)
+    }
+}
+
+/// Explicit slugs for non-section pages whose filename stem contains `.`
+/// (`foo.org.md` → `foo-org`, `13.2.md` → `13-2`). Zola's `slugify.paths =
+/// "safe"` keeps dots, and static hosts with trailing-slash redirects treat a
+/// dot suffix in the last URL segment as a file extension and 308-strip the
+/// trailing slash, breaking page-relative image URLs.
+///
+/// Natural dot-free slugs are reserved first so a dotted file never steals an
+/// existing `foo-org` slug from `foo-org.md`; conflicts get `-2`, `-3` suffixes
+/// in deterministic input order. Returns `Vec<Option<String>>` parallel to
+/// `entries`, each entry being `(namespace_dir, stem_source_rel)`. Sections
+/// (`_index.md`) and dot-free stems stay `None` so output is unchanged for them.
+pub(crate) fn assign_dotted_slugs(entries: &[(String, String)]) -> Vec<Option<String>> {
+    let mut used: std::collections::BTreeSet<(String, String)> = std::collections::BTreeSet::new();
+    for (ns_dir, source) in entries {
+        if let Some(stem) = natural_file_stem(source) {
+            if !stem.contains('.') {
+                used.insert((ns_dir.clone(), stem));
+            }
+        }
+    }
+    entries
+        .iter()
+        .map(|(ns_dir, source)| {
+            let base = dotted_slug_base(source)?;
+            let mut candidate = base.clone();
+            let mut suffix = 1usize;
+            while used.contains(&(ns_dir.clone(), candidate.clone())) {
+                suffix += 1;
+                candidate = format!("{base}-{suffix}");
+            }
+            used.insert((ns_dir.clone(), candidate.clone()));
+            Some(candidate)
+        })
+        .collect()
 }
 
 fn push_key_value(out: &mut String, key: &str, value: &str) {
@@ -2930,5 +3021,63 @@ mod tests {
         let page_no =
             fs::read_to_string(without_dates.path().join("content/ch/a.md")).expect("page no");
         assert!(!page_no.contains("\ndate =") && !page_no.contains("\nupdated ="));
+    }
+
+    #[test]
+    fn assign_dotted_slugs_cleans_dots_and_resolves_collisions() {
+        let entries = vec![
+            ("".to_string(), "a/foo.org.md".to_string()),
+            ("".to_string(), "a/foo-org.md".to_string()),
+            ("".to_string(), "13.2.md".to_string()),
+            ("".to_string(), "a/bar.html.md".to_string()),
+            ("".to_string(), "a/bar-html.md".to_string()),
+            ("".to_string(), "a/_index.md".to_string()),
+            ("en/a".to_string(), "a/plain.md".to_string()),
+        ];
+        let out = assign_dotted_slugs(&entries);
+        assert_eq!(
+            out,
+            vec![
+                Some("foo-org-2".to_string()),
+                None,
+                Some("13-2".to_string()),
+                Some("bar-html-2".to_string()),
+                None,
+                None,
+                None,
+            ]
+        );
+
+        // Different namespaces (e.g. languages) do not share slug claims.
+        let ns = vec![
+            ("en".to_string(), "foo.org.md".to_string()),
+            ("zh".to_string(), "foo.org.md".to_string()),
+        ];
+        assert_eq!(
+            assign_dotted_slugs(&ns),
+            vec![Some("foo-org".to_string()), Some("foo-org".to_string())]
+        );
+    }
+
+    #[test]
+    fn dotted_slug_written_as_top_level_and_section_untouched() {
+        let page = page_front_matter(
+            "T",
+            "foo.org.md",
+            "foo.org.md",
+            1,
+            None,
+            None,
+            None,
+            None,
+            Some("foo-org"),
+        );
+        let table: toml::Value =
+            toml::from_str(page.split("+++\n").nth(1).expect("fm")).expect("toml");
+        assert_eq!(
+            table.get("slug").and_then(toml::Value::as_str),
+            Some("foo-org")
+        );
+        assert!(table.get("extra").and_then(|e| e.get("slug")).is_none());
     }
 }
