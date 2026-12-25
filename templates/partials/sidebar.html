@@ -36,28 +36,10 @@
   {% endif %}
   <nav class="nav" id="VPSidebarNav" aria-labelledby="sidebar-aria-label" tabindex="-1">
     <span class="visually-hidden" id="sidebar-aria-label">{{<t key="sidebar_nav_label" />}}</span>
-    {# `toc.groups` 往往把本书标题再列一遍（如根组首项“FreeBSD 从入门到跑路”
-       → `@/book/_index.md`）。侧栏不再单独渲染书名行：书名已由顶部第二行
-       分类条与正文面包屑给出，单独一行会把目录整体压下去。这里只解析本书
-       首页地址，交给目录组件跳过重复项；两侧都经 nav.href 归一后比较。 #}
-    {% if has_toc %}
-    {% set sidebar_doc_title = toc.title | default(value="") %}
-    {% set sidebar_doc_home = toc.home | default(value="") %}
-    {% if not sidebar_doc_home and nav_key_bare %}
-    {% set sidebar_doc_home = "@/" ~ (nav_key_bare | split(pat="/") | first) ~ "/_index.md" %}
-    {% endif %}
-    {% set sidebar_doc_href = "" %}
-    {% set sidebar_doc_key = "" %}
-    {% if sidebar_doc_title %}
-    {% set sidebar_doc_href %}{{<nav.href link={sidebar_doc_home} />}}{% endset %}
-    {% set sidebar_doc_href = sidebar_doc_href | trim %}
-    {# 比较用的键另存一份：`get_url` 给出的地址没有末尾斜杠（`home` 写成
-       `/book` 时得到 `…/book`），而 `_index.md` 解析出的 permalink 有
-       （`…/book/`），两者其实是同一页。 #}
-    {% set sidebar_doc_key = sidebar_doc_href | trim_end(pat="/") %}
-    {% endif %}
-    {% endif %}
-    {% if has_toc %}{% for group in toc.groups %}{{<sidebar.group group={group} nav_key={nav_key} nav_key_bare={nav_key_bare} doc_home={sidebar_doc_key} doc_title={sidebar_doc_title} />}}{% endfor %}{% else %}{{<sidebar.auto_root root={root_section} nav_key={nav_key} nav_key_bare={nav_key_bare} />}}{% endif %}
+    {# 侧栏不单独渲染书名行（书名由顶部分类条与面包屑给出），也不隐藏 toc 中的
+       首页条目：SUMMARY 里列出的首页条目照常渲染，使书首页自身也能在侧栏中
+       显示并带上 `is-active` / `aria-current="page"`。 #}
+    {% if has_toc %}{% for group in toc.groups %}{{<sidebar.group group={group} nav_key={nav_key} nav_key_bare={nav_key_bare} />}}{% endfor %}{% else %}{{<sidebar.auto_root root={root_section} nav_key={nav_key} nav_key_bare={nav_key_bare} />}}{% endif %}
   </nav>
 </aside>
 {% endif %}

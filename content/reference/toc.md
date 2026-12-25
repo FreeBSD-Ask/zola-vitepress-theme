@@ -44,8 +44,7 @@ edit_path = "reference/toc.md"
           "titles": { "en": "Installation" },
           "path": "@/handbook/install.md",
           "key": "handbook/install.md",
-          "keys": ["handbook/install.md"],
-          "children": []
+          "keys": ["handbook/install.md"]
         }
       ]
     }
@@ -59,8 +58,8 @@ edit_path = "reference/toc.md"
 | ---- | ---- | ---- |
 | `version` | 是 | 固定为整数 `1`；缺少该字段的文件按 1.x 旧形状处理 |
 | `book` | 否 | 多书站点的书 slug，与 `toc.doc.<slug>.json` 的文件名一致，也是 `content/<slug>/` 的顶层目录名 |
-| `title` | 否 | 当前文档标题；多书站点渲染为侧栏顶部的书名行（`.VPSidebarDocTitle`），单书站点省略 |
-| `home` | 否 | 书名行链接的内容路径（`@/…_index.md`） |
+| `title` | 否 | 当前文档标题；多书站点写入 docs.json 的 `title`（侧栏不单独渲染书名行，书名由顶部分类条与面包屑给出），单书站点省略 |
+| `home` | 否 | 当前文档首页的内容路径（`@/…_index.md`），作为文档首页元数据；侧栏仍原样渲染全部条目（含首页条目），不按它隐藏首页项 |
 | `groups` | 是 | 侧栏分组数组，顺序即显示顺序 |
 
 ### 分组字段

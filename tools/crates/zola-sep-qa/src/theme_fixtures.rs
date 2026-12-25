@@ -718,7 +718,7 @@ template = "index.html"
                     {
                         "title": "Example Book",
                         "path": "@/book/_index.md",
-                        "key": "book/README",
+                        "key": "book/_index.md",
                         "collapsed": true,
                         "children": [{ "title": "Child Page", "path": "@/book/child.md", "key": "book/child" }]
                     },
@@ -842,35 +842,40 @@ template = "index.html"
 
     let book_nav = sidebar_nav(&harness.page(site, "book/intro/index.html"));
     harness.check_with(
-        "根组首项等于书名时不重复渲染",
-        count(&book_nav, "href=\"http://example.com/book\"") == 0
-            && count(&book_nav, "href=\"http://example.com/book/\"") == 0
+        "书名行不渲染时首页条目也照常出现在侧栏",
+        count(&book_nav, "href=\"http://example.com/book/\"") == 1
             && !book_nav.contains("VPSidebarDocTitle"),
         "",
-        "书名行已撤下，首项也被隐藏，侧栏不应再指向本书首页",
+        "侧栏没有书名行，更不能把首页条目本身删掉",
     );
     harness.check(
-        "被隐藏的重复项保留子项，且不再折叠",
+        "首页条目带 children 时子项正常渲染",
         book_nav.contains("href=\"http://example.com/book/child/\"")
-            && book_nav.contains("VPSidebarItem level-2 collapsible is-link")
-            && !book_nav.contains("VPSidebarItem level-2 collapsible is-link collapsed"),
+            && book_nav.contains("VPSidebarItem level-2 collapsible is-link"),
         "",
     );
     harness.check(
-        "同名但指向另一页的条目不被隐藏",
-        count(&book_nav, "<bdi>Example Book</bdi>") == 1
-            && book_nav.contains("href=\"http://example.com/book/same-name/\""),
+        "同名条目分别保留各自链接",
+        count(&book_nav, "<bdi>Example Book</bdi>") == 2
+            && book_nav.contains("href=\"http://example.com/book/same-name/\"")
+            && count(&book_nav, "href=\"http://example.com/book/\"") == 1,
+        "",
+    );
+    let book_home_nav = sidebar_nav(&harness.page(site, "book/index.html"));
+    harness.check(
+        "书首页在侧栏里对首页条目输出 aria-current 与 is-active",
+        book_home_nav.contains(
+            "<a class=\"VPLink link\" href=\"http://example.com/book/\" aria-current=\"page\">",
+        ) && book_home_nav.contains("VPSidebarItem level-1 collapsible is-link is-active"),
         "",
     );
     let gamma_nav = sidebar_nav(&harness.page(site, "gamma/nested/index.html"));
-    harness.check_with(
-        "标题不是书名、但链接到本书首页的条目按路径隐藏",
-        !gamma_nav.contains("<bdi>Cover Page</bdi>")
-            && !gamma_nav.contains("<bdi>Back to Home</bdi>")
-            && count(&gamma_nav, "href=\"http://example.com/gamma/\"") == 0
-            && count(&gamma_nav, "href=\"http://example.com/gamma\"") == 0,
+    harness.check(
+        "链接到本书首页的不同条目全部按 SUMMARY 保留渲染",
+        gamma_nav.contains("<bdi>Cover Page</bdi>")
+            && gamma_nav.contains("<bdi>Back to Home</bdi>")
+            && count(&gamma_nav, "href=\"http://example.com/gamma/\"") == 2,
         "",
-        "书名行已撤下；这些条目只差末尾斜杠，应视为同一页，深层链回首页的条目同样隐藏",
     );
     harness.check(
         "与书名同名、但不是首项的条目保留",
@@ -880,12 +885,13 @@ template = "index.html"
     );
     let delta_nav = sidebar_nav(&harness.page(site, "delta/intro/index.html"));
     harness.check_with(
-        "路径对不上时仅根组首项可按标题认定为重复",
-        !delta_nav.contains("href=\"http://example.com/delta/intro/\"")
-            && delta_nav.contains("href=\"http://example.com/delta/more/\"")
-            && count(&delta_nav, "<bdi>Delta Notes</bdi>") == 1,
+        "同名条目中当前页对应的首项高亮而不是被隐藏",
+        delta_nav.contains(
+            "<a class=\"VPLink link\" href=\"http://example.com/delta/intro/\" aria-current=\"page\">",
+        ) && delta_nav.contains("href=\"http://example.com/delta/more/\"")
+            && count(&delta_nav, "<bdi>Delta Notes</bdi>") == 2,
         "",
-        "首项按标题隐藏，第二个同名条目保留",
+        "两个同名条目都应渲染，当前页条目带 aria-current",
     );
     let other = harness.page(site, "other/page/index.html");
     let other_nav = sidebar_nav(&other);
