@@ -3,8 +3,25 @@
    SUMMARY.md order, the same flat order the reference site's pager uses. #}
 {% set edit_path = doc.extra.edit_path | default(value=doc.relative_path) %}
 {% set updated = doc.extra.updated | default(value="") %}
+{# Sections serialize no `updated` field, and Zola serializes `Option` as null;
+   test `is defined` before falling back to native top-level `doc.updated`. #}
+{% if not updated and doc.updated is defined and doc.updated %}{% set updated = doc.updated %}{% endif %}
 {% set prev = doc.extra.prev | default(value=false) %}
 {% set next = doc.extra.next | default(value=false) %}
+{# Resolve prev/next through nav.href instead of get_url: get_url on `@/…md`
+   fails the whole build when a page has no translation in `lang` (or was
+   removed), and mangles external URLs. nav.href falls back to the default
+   language and returns empty when nothing resolves. #}
+{% set prev_href = "" %}
+{% if prev is map and prev.path is defined and prev.path is string and prev.title is defined and prev.title is string %}
+{% set prev_href %}{{<nav.href link={prev.path} />}}{% endset %}
+{% set prev_href = prev_href | trim %}
+{% endif %}
+{% set next_href = "" %}
+{% if next is map and next.path is defined and next.path is string and next.title is defined and next.title is string %}
+{% set next_href %}{{<nav.href link={next.path} />}}{% endset %}
+{% set next_href = next_href | trim %}
+{% endif %}
 {% set last_updated_date_style = config.extra.last_updated_date_style | default(value="full") %}
 {% set last_updated_time_style = config.extra.last_updated_time_style | default(value="full") %}
 {% set last_updated_locale = config.extra.last_updated_locale | default(value="") %}
@@ -20,7 +37,7 @@
 {% set edit_probe = edit_href | regex_replace(pattern="[\\s\\x00-\\x1f]+", rep="") %}
 {% if not (edit_probe is matching(pat=`(?i)^https?://`)) %}{% set edit_href = "" %}{% endif %}
 {% endif %}
-{% if edit_href or updated or prev or next %}
+{% if edit_href or updated or prev_href or next_href %}
 <footer class="VPDocFooter">
   {% if edit_href or updated %}
   <div class="edit-info">
@@ -36,14 +53,14 @@
     {% endif %}
   </div>
   {% endif %}
-  {% if prev or next %}
+  {% if prev_href or next_href %}
   <nav class="prev-next" aria-labelledby="doc-footer-aria-label">
     <span class="visually-hidden" id="doc-footer-aria-label">{{<t key="pager_label" />}}</span>
     <div class="pager">
-      {% if prev %}<a class="VPLink link pager-link prev" href="{{ get_url(path=prev.path, trailing_slash=true, lang=lang) }}"><span class="desc">{{<t key="prev_text" />}}</span><span class="title"><bdi>{{ prev.title }}</bdi></span></a>{% endif %}
+      {% if prev_href %}<a class="VPLink link pager-link prev" href="{{ prev_href }}"><span class="desc">{{<t key="prev_text" />}}</span><span class="title"><bdi>{{ prev.title }}</bdi></span></a>{% endif %}
     </div>
     <div class="pager">
-      {% if next %}<a class="VPLink link pager-link next" href="{{ get_url(path=next.path, trailing_slash=true, lang=lang) }}"><span class="desc">{{<t key="next_text" />}}</span><span class="title"><bdi>{{ next.title }}</bdi></span></a>{% endif %}
+      {% if next_href %}<a class="VPLink link pager-link next" href="{{ next_href }}"><span class="desc">{{<t key="next_text" />}}</span><span class="title"><bdi>{{ next.title }}</bdi></span></a>{% endif %}
     </div>
   </nav>
   {% endif %}

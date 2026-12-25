@@ -5,7 +5,11 @@
 {% component image(src: string, alt: string = "", caption: string = "", class: string = "", lazy: bool = true, zoom: bool = true, @page = {}) %}
 {%- set image_url = src -%}
 {%- set image_meta = false -%}
-{%- if src is starting_with(pat="http") or src is starting_with(pat="//") -%}
+{# Only real http(s) URLs, protocol-relative URLs and image data URIs are
+   external; a relative filename such as `http-commands.png` is a local image.
+   Do not pass `cachebust=true` here: cachebust makes get_url fail the entire
+   build when the file is absent instead of rendering an ordinary <img>. #}
+{%- if src is matching(pat="(?i)^https?://") or src is starting_with(pat="//") or src is starting_with(pat="data:image/") -%}
 {%- else -%}
 {%- set image_dir = "" -%}
 {%- if page and page.relative_path -%}
@@ -17,10 +21,10 @@
 {%- set relative_path = image_dir ~ src -%}
 {%- set image_meta = get_image_metadata(path=relative_path, allow_missing=true) -%}
 {%- if image_meta -%}
-{%- set image_url = get_url(path=relative_path, cachebust=true) -%}
+{%- set image_url = get_url(path=relative_path) -%}
 {%- else -%}
 {%- set image_meta = get_image_metadata(path=src, allow_missing=true) -%}
-{%- set image_url = get_url(path=src, cachebust=true) -%}
+{%- set image_url = get_url(path=src) -%}
 {%- endif -%}
 {%- endif -%}
 {%- if caption -%}<figure{% if class %} class="{{ class }}"{% endif %}>{%- endif -%}

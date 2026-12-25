@@ -36,7 +36,12 @@
 {%- endif -%}
 {%- else -%}{{ get_url(path=link) }}
 {%- endif -%}
-{%- else -%}{{ get_url(path=link) }}
+{%- else -%}
+{# Local root-relative or relative paths: keep the current language prefix and
+   an explicit trailing slash (get_url drops trailing slashes by default and
+   only applies `lang` to non-`@/` paths when passed explicitly). #}
+{%- set keep_slash = link is ending_with(pat="/") -%}
+{{ get_url(path=link, lang=current_lang, trailing_slash=keep_slash) }}
 {%- endif -%}
 {%- endcomponent %}
 
@@ -89,7 +94,9 @@
       {%- set base_path = config.base_url | regex_replace(pattern="^https?://[^/]+", rep="") | regex_replace(pattern="/+$", rep="") -%}
       {%- set target_full = (href_path | regex_replace(pattern="/+$", rep="")) ~ "/" -%}
       {%- set target_rel = href_path -%}
-      {%- if base_path and target_rel is starting_with(pat=base_path) -%}{%- set target_rel = target_rel | replace(from=base_path, to="") -%}{%- endif -%}
+      {# Strip only the leading base_path (a global replace also deletes later
+         occurrences of the same substring inside the URL path). #}
+      {%- if base_path and target_rel is starting_with(pat=base_path) -%}{%- set base_len = base_path | length -%}{%- set target_rel = target_rel[base_len:] -%}{%- endif -%}
       {%- set target_rel = (target_rel | regex_replace(pattern="/+$", rep="")) ~ "/" -%}
       {%- set self_path = (current_path | regex_replace(pattern="/+$", rep="")) ~ "/" -%}
       {%- if self_path == target_full or self_path == target_rel -%}1{%- endif -%}

@@ -139,6 +139,7 @@
 {% set doc_translations = doc.translations %}
 {% set page_name = "_" ~ doc.relative_path | replace(from=".md", to="") | replace(from=".", to="_") | replace(from="/", to="_") %}
 {% set doc_updated = doc.extra.updated | default(value="") %}
+{% if not doc_updated and doc.updated is defined and doc.updated %}{% set doc_updated = doc.updated %}{% endif %}
 {% include "partials/nav.html" %}
 {% include "partials/local-nav.html" %}
 {% include "partials/sidebar.html" %}

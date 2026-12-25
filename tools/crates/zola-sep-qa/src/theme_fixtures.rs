@@ -28,6 +28,7 @@ pub fn run(harness: &mut Harness) {
     doc_title(harness);
     chapter_toc(harness);
     multilingual(harness);
+    seo_footer_nav_regressions(harness);
 }
 
 /// Font subset table checks; they need no site.
@@ -1197,6 +1198,196 @@ pagefind = false
     harness.check(
         "auto sidebar marks the active page",
         guide.contains("aria-current=\"page\""),
+        "",
+    );
+}
+
+/// SEO/hreflang, native `date`/`updated`, safe pager links, local nav URLs and
+/// the `image` component against Zola 0.23's serialization rules.
+fn seo_footer_nav_regressions(harness: &mut Harness) {
+    let site = "seo-reg";
+    harness.write(
+        site,
+        "zola.toml",
+        r#"base_url = "http://localhost:8080/sub/"
+default_language = "en"
+compile_sass = false
+theme = "zola-vitepress-theme"
+generate_feeds = false
+
+[languages.en]
+title = "EN Site"
+
+[languages.fr]
+title = "FR Site"
+
+[extra]
+pagefind = false
+logo_link = "/"
+og_image = "missing-og-card.png"
+nav = [
+  { text = "Local trailing", link = "/guide/" },
+  { text = "Repeated base", link = "/sub/repeat/" }
+]
+"#,
+    );
+    harness.write(
+        site,
+        "content/_index.md",
+        "+++\ntitle = \"Home\"\ntemplate = \"index.html\"\n+++\n# Home\n",
+    );
+    harness.write(
+        site,
+        "content/_index.fr.md",
+        "+++\ntitle = \"Accueil\"\ntemplate = \"index.html\"\n+++\n# Accueil\n",
+    );
+    harness.write(
+        site,
+        "content/guide/_index.md",
+        "+++\ntitle = \"Guide\"\ntemplate = \"section.html\"\nsort_by = \"weight\"\n[extra]\nupdated = \"2026-12-18T08:00:00+08:00\"\n+++\n# Guide\n",
+    );
+    harness.write(
+        site,
+        "content/guide/_index.fr.md",
+        "+++\ntitle = \"Guide FR\"\ntemplate = \"section.html\"\nsort_by = \"weight\"\n+++\n# Guide FR\n",
+    );
+    harness.write(
+        site,
+        "content/pair.md",
+        "+++\ndate = 2026-01-02T03:04:05+08:00\ntitle = \"Pair EN\"\ntemplate = \"page.html\"\nupdated = 2026-12-20T10:20:30+08:00\n+++\n# Pair EN\n",
+    );
+    harness.write(
+        site,
+        "content/pair.fr.md",
+        "+++\ntitle = \"Pair FR\"\ntemplate = \"page.html\"\n+++\n# Pair FR\n",
+    );
+    harness.write(
+        site,
+        "content/p1.md",
+        "+++\ntitle = \"P1\"\ntemplate = \"page.html\"\n+++\n# P1\n",
+    );
+    harness.write(
+        site,
+        "content/p2.md",
+        "+++\ntitle = \"P2\"\ntemplate = \"page.html\"\n[extra]\nprev = { title = \"Ghost\", path = \"@/ghost-does-not-exist.md\" }\nnext = { title = \"P1\", path = \"@/p1.md\" }\n+++\n# P2\n",
+    );
+    harness.write(
+        site,
+        "content/p2.fr.md",
+        "+++\ntitle = \"P2 FR\"\ntemplate = \"page.html\"\n[extra]\nprev = { title = \"P1\", path = \"@/p1.md\" }\n+++\n# P2 FR\n",
+    );
+    harness.write(
+        site,
+        "content/sub/repeat/_index.md",
+        "+++\ntitle = \"Repeat\"\ntemplate = \"section.html\"\nsort_by = \"weight\"\n+++\n# Repeat\n",
+    );
+    harness.write(
+        site,
+        "content/img-test.md",
+        "+++\ntitle = \"Img\"\ntemplate = \"page.html\"\n+++\n{{<image src=\"http-commands.png\" alt=\"http asset\" />}}\n{{<image src=\"https://cdn.example.com/ok.png\" alt=\"external\" />}}\n",
+    );
+    harness.link_theme(site);
+    harness.build(site);
+
+    let en = harness.page(site, "pair/index.html");
+    let fr = harness.page(site, "fr/pair/index.html");
+    harness.check(
+        "SEO hreflang emits self, translations and a single x-default on default page",
+        en.contains("hreflang=\"en\" href=\"http://localhost:8080/sub/pair/\"")
+            && en.contains("hreflang=\"fr\" href=\"http://localhost:8080/sub/fr/pair/\"")
+            && count(&en, "hreflang=\"x-default\"") == 1
+            && en.contains("hreflang=\"x-default\" href=\"http://localhost:8080/sub/pair/\""),
+        "",
+    );
+    harness.check(
+        "SEO hreflang emits self and x-default to default language on non-default page",
+        fr.contains("hreflang=\"fr\" href=\"http://localhost:8080/sub/fr/pair/\"")
+            && fr.contains("hreflang=\"en\" href=\"http://localhost:8080/sub/pair/\"")
+            && count(&fr, "hreflang=\"x-default\"") == 1
+            && fr.contains("hreflang=\"x-default\" href=\"http://localhost:8080/sub/pair/\""),
+        "",
+    );
+    harness.check(
+        "native page.date and page.updated drive OpenGraph, footer time and Pagefind date",
+        en.contains("content=\"2026-01-02T03:04:05")
+            && en.contains("property=\"article:modified_time\" content=\"2026-12-20T10:20:30")
+            && en.contains("datetime=\"2026-12-20T10:20:30")
+            && en.contains("data-pagefind-meta=\"date:"),
+        "",
+    );
+    harness.check(
+        "page without translations emits no hreflang alternate cluster",
+        !harness
+            .page(site, "p1/index.html")
+            .contains("rel=\"alternate\" hreflang="),
+        "",
+    );
+    harness.check(
+        "section pages build with native updated and missing translations on pager targets",
+        harness
+            .page(site, "guide/index.html")
+            .contains("datetime=\"2026-12-18T08:00:00")
+            && harness
+                .page(site, "fr/guide/index.html")
+                .contains("Guide FR"),
+        "",
+    );
+
+    let p2 = harness.page(site, "p2/index.html");
+    let p2_fr = harness.page(site, "fr/p2/index.html");
+    harness.check(
+        "missing prev target is hidden instead of failing or emitting empty href",
+        !p2.contains("pager-link prev") && p2.contains("pager-link next"),
+        "",
+    );
+    harness.check(
+        "prev/next page missing in current language falls back to default language",
+        p2_fr.contains("pager-link prev")
+            && p2_fr.contains("href=\"http://localhost:8080/sub/p1/\""),
+        "",
+    );
+
+    let home_en = harness.page(site, "index.html");
+    let home_fr = harness.page(site, "fr/index.html");
+    let repeat = harness.page(site, "sub/repeat/index.html");
+    harness.check(
+        "local root-relative nav link keeps trailing slash and language prefix",
+        home_en.contains("href=\"http://localhost:8080/sub/guide/\"")
+            && home_fr.contains("href=\"http://localhost:8080/sub/fr/guide/\""),
+        "",
+    );
+    harness.check(
+        "nav.active strips only the leading base_url prefix under nested repeated paths",
+        repeat.contains("href=\"http://localhost:8080/sub/sub/repeat/\" aria-current=\"page\""),
+        &repeat
+            .lines()
+            .filter(|line| line.contains("sub/repeat"))
+            .take(3)
+            .collect::<Vec<_>>()
+            .join(" | "),
+    );
+
+    let og_image_meta = en
+        .split("<meta")
+        .find(|part| part.contains("property=\"og:image\""))
+        .map(|part| part.split('>').next().unwrap_or("").to_string())
+        .unwrap_or_default();
+    harness.check(
+        "missing local og_image builds without cachebust failure and omits query",
+        og_image_meta.contains("content=\"http://localhost:8080/sub/missing-og-card.png\""),
+        &og_image_meta,
+    );
+
+    let img = harness.page(site, "img-test/index.html");
+    harness.check(
+        "image component treats http-prefixed relative filename as local and keeps https external",
+        img.contains("src=\"http://localhost:8080/sub/http-commands.png\"")
+            && img.contains("src=\"https://cdn.example.com/ok.png\""),
+        "",
+    );
+    harness.check(
+        "dead check-mac-os inline script is not emitted",
+        !home_en.contains("id=\"check-mac-os\""),
         "",
     );
 }

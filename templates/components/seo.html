@@ -38,7 +38,7 @@
 {%- if seo_image is starting_with(pat="//") or seo_image is matching(pat=`(?i)^https?://`) -%}
 {%- set seo_image_url = seo_image -%}
 {%- else -%}
-{%- set seo_image_url = get_url(path=seo_image, cachebust=true) -%}
+{%- set seo_image_url = get_url(path=seo_image) -%}
 {%- endif %}
 <meta property="og:image" content="{{ seo_image_url }}">
 <meta name="twitter:card" content="summary_large_image">
@@ -47,23 +47,47 @@
 <meta name="twitter:card" content="summary">
 {%- endif %}
 {%- if page and page.date %}
-<meta property="article:published_time" content="{{ page.date | date(format='%Y-%m-%d') }}">
+<meta property="article:published_time" content="{{ page.date }}">
 {%- endif %}
-{%- if page and page.extra is defined and page.extra.updated is defined and page.extra.updated %}
-<meta property="article:modified_time" content="{{ page.extra.updated }}">
+{%- if page -%}
+{# Zola native front matter `updated` (`page.updated`) is a top-level field and
+   serializes as null when absent; sites or authors writing `extra.updated` keep
+   precedence. Sections do not expose `page` here. #}
+{%- set seo_updated = page.extra.updated | default(value="") -%}
+{%- if not seo_updated and page.updated is defined and page.updated -%}{%- set seo_updated = page.updated -%}{%- endif -%}
+{%- if seo_updated %}
+<meta property="article:modified_time" content="{{ seo_updated }}">
+{%- endif -%}
 {%- endif %}
 {%- set seo_translations = false -%}
 {%- if page and page.translations is defined -%}{%- set seo_translations = page.translations -%}{%- elif section and section.translations is defined -%}{%- set seo_translations = section.translations -%}{%- endif -%}
 {%- if seo_translations -%}
+{# Zola's `translations` always contains the page itself, even when there is no
+   translated counterpart. Only emit an hreflang cluster when at least one
+   real translation in another language exists (AGENTS.md: hreflang is only for
+   real translations). When it does, emit self + all translations + one x-default. #}
+{%- set_global seo_has_other_lang = false -%}
+{%- for t in seo_translations -%}
+{%- if (t.lang | default(value=config.default_language)) != lang -%}{%- set_global seo_has_other_lang = true -%}{%- endif -%}
+{%- endfor -%}
+{%- if seo_has_other_lang -%}
 {%- for t in seo_translations -%}
 {%- set t_lang = t.lang | default(value=config.default_language) -%}
-{%- if t_lang != lang %}
 <link rel="alternate" hreflang="{{ t_lang }}" href="{{ t.permalink }}">
-{%- if t_lang == config.default_language %}
-<link rel="alternate" hreflang="x-default" href="{{ t.permalink }}">
-{%- endif -%}
+{%- endfor -%}
+{%- set_global seo_x_default = "" -%}
+{%- for t in seo_translations -%}
+{%- if (t.lang | default(value=config.default_language)) == config.default_language -%}
+{%- set_global seo_x_default = t.permalink -%}
 {%- endif -%}
 {%- endfor -%}
+{%- if not seo_x_default -%}
+{%- if page and page.permalink is defined -%}{%- set seo_x_default = page.permalink -%}{%- elif section and section.permalink is defined -%}{%- set seo_x_default = section.permalink -%}{%- endif -%}
+{%- endif -%}
+{%- if seo_x_default %}
+<link rel="alternate" hreflang="x-default" href="{{ seo_x_default }}">
+{%- endif %}
+{%- endif %}
 {%- endif %}
 {%- endif -%}
 {% endcomponent %}
