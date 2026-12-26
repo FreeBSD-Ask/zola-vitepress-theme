@@ -43,10 +43,26 @@ jobs:
       - uses: taiki-e/install-action@22bcfa50df7492e061fabef284e558f934ac863e # v2.91.9
         with:
           tool: cargo-llvm-cov@0.9.4
+      - uses: taiki-e/install-action@22bcfa50df7492e061fabef284e558f934ac863e # v2.91.9
+        with:
+          tool: zola@${{ env.ZOLA_VERSION }}
       - name: Coverage
         run: |
-          cargo llvm-cov --workspace --locked --lcov --output-path lcov.info
+          # 单元/集成测试与 zola-sep-qa 二进制共用一份覆盖数据：先跑测试并保留
+          # profraw（--no-report），QA 的 fixture 断言再在 debug 插桩构建下运行
+          # （与测试同一 profile；--no-clean 保留测试的 profraw），它调用的转换器
+          # 与审计器用普通 release 构建并由 GITBOOK2ZOLA 指定；最后 report
+          # 合并两次运行的数据生成 lcov。
+          cargo llvm-cov --workspace --locked --no-report
+          cargo build --release --locked -p gitbook2zola -p zola-sep-audit
+          GITBOOK2ZOLA="$PWD/target/release/gitbook2zola" cargo llvm-cov run --locked --no-clean -p zola-sep-qa --lcov --output-path qa.info
+          cargo llvm-cov report --lcov --output-path lcov.info
           cargo run --release -p xtask -- coverage-gate --lcov lcov.info
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: coverage-lcov
+          path: lcov.info
+          retention-days: 7
       - uses: taiki-e/install-action@22bcfa50df7492e061fabef284e558f934ac863e # v2.91.9
         with:
           tool: cargo-deny@0.22.3
@@ -91,7 +107,8 @@ jobs:
         run: cargo run -p xtask -- guard --check
       - name: Test theme fixtures
         run: |
-          cargo build --release -p gitbook2zola
+          # 审计 fixture 断言需要 zola-sep-audit 二进制；缺它时 QA 会跳过那两条断言。
+          cargo build --release -p gitbook2zola -p zola-sep-audit
           cargo run --release -p zola-sep-qa
       - name: Build the demo site
         run: cargo run --release -p xtask -- build

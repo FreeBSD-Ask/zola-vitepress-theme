@@ -1,5 +1,9 @@
 # 更新日志
 
+## 未发布
+
+- 覆盖率结构改造：`zola-sep-qa` 与 `xtask` 改为“库 + 薄入口”（`src/lib.rs` 承载 `Harness`、fixture 入口、CLI 解析与分发，`main.rs` 只调用库），并新增 11 个单测（harness 读写与断言、`sidebar_nav`/`count`、仓库根与 zola 查找、CLI 定义、dispatch 错误路径与 crypto provider 幂等）。`zola-sep-qa` 的转换器查找支持 `GITBOOK2ZOLA` 环境变量（只作用于 `gitbook2zola`，不影响审计二进制的定位）；CI 的 fixture 与覆盖率作业现在同时构建 `gitbook2zola` 与 `zola-sep-audit`（修复此前审计 fixture 两条断言被静默跳过的问题），覆盖率作业安装 Zola 后以 debug 插桩的 `cargo llvm-cov run -p zola-sep-qa` 让 QA 二进制运行 fixture 断言，再以 `cargo llvm-cov report` 合并测试与 QA 两次运行的数据生成 `lcov.info`（并上传 `coverage-lcov` 产物 7 天，供按 Linux 实测更新基线）；本地 Windows 实测 workspace 覆盖率由 66.55% 升至 72.79%。
+
 ## 1.1.0 — 2026-12-26
 
 - 多语言 feed 修复（新版 `zola-sep-audit` 在演示站产物上发现）：Zola 0.23.6 只把顶层 `generate_feeds`/`feed_filenames` 合进默认语言，不继承给 `[languages.*]`；演示站英文页面由 `nav.href` 本地化出的 `/en/feed.rss` 因此 404。演示站 `[languages.en]` 显式写出 `generate_feeds = true` 与 `feed_filenames = ["feed.xml"]`；`scripts/build-site.sh` 与 `xtask build` 改为递归把输出树中每一份 `feed.xml`（根、各语言、分区）复制为同目录 `feed.rss`；转换器在启用 feed 时给每个 `[languages.<code>]` 写出这两项，兑现“每种语言生成自己的 feed.xml”契约；`docs/contracts/gitbook.md`、`docs/contracts/no-node.md` 与配置/多语言/工作流文档同步更新；补 xtask 递归别名测试与转换器多语言 preset 测试。

@@ -106,7 +106,7 @@ edit_path = "reference/workflows.md"
 
 | 工作流 | 触发 | 内容 |
 | ---- | ---- | ---- |
-| `ci.yml` | push `main`、PR、手动 | `rust` 作业：fmt、clippy、test、rumdl、覆盖率门、cargo-deny；`site` 作业：生成资源 `--check`、文案键集、`guard`、fixture 验收、构建、产物审计（普通与 `--strict`）、浏览器验收、内链检查 |
+| `ci.yml` | push `main`、PR、手动 | `rust` 作业：fmt、clippy、test、rumdl、覆盖率（单元/集成测试与插桩运行的 `zola-sep-qa` 合并进同一份 lcov，含安装 Zola）、cargo-deny；`site` 作业：生成资源 `--check`、文案键集、`guard`、fixture 验收、构建、产物审计（普通与 `--strict`）、浏览器验收、内链检查 |
 | `pages.yml` | push `main`、手动 | 构建本仓库的演示与文档站并部署到 GitHub Pages；见[主题仓库自己的 Pages 站点](@/guide/deployment.md#theme-pages) |
 | `release.yml` | 推送 `v*` 标签、手动（`version` 输入） | 构建各平台 `gitbook2zola`、`SHA256SUMS`、SLSA 来源证明、GitHub Release 与移动主版本标签 `v1` |
 | `workflow-lint.yml` | 改动 `.github/**`、`scripts/**` 或 `tools/check-scripts.sh` | 用 `bash -n` / `sh -n` 检查全部脚本语法，并用固定版本的 `shellcheck`（0.12.0）与 `actionlint`（1.7.12，自动对 `run:` 脚本跑 shellcheck）做静态检查；`.github/actionlint.yaml` 只忽略 actionlint 1.7.12 尚未收录的 `job.workflow_sha`/`job.workflow_repository` 官方上下文 |

@@ -8,7 +8,19 @@ use crate::{count, Harness};
 use serde_json::json;
 
 /// Locate a built binary of this workspace (`tools/target/<profile>/<name>`).
+///
+/// `GITBOOK2ZOLA` overrides the search: CI's coverage job builds the converter
+/// into the normal target directory while the QA binary runs under
+/// cargo-llvm-cov's separate target directory.
 fn binary(root: &std::path::Path, name: &str) -> Option<std::path::PathBuf> {
+    if name == "gitbook2zola" {
+        if let Some(explicit) = std::env::var_os("GITBOOK2ZOLA") {
+            let path = std::path::PathBuf::from(explicit);
+            if path.exists() {
+                return Some(path);
+            }
+        }
+    }
     let exe = if cfg!(windows) {
         format!("{name}.exe")
     } else {

@@ -1,0 +1,368 @@
+#![forbid(unsafe_code)]
+
+//! Theme fixture acceptance: build small sites with Zola and assert on the
+//! generated HTML.
+//!
+//! This is the Rust port of `bin/test-theme.ts`. The assertions are the same
+//! ones the Bun version made, so the behaviour guarded by the test suite does
+//! not change when the toolchain moves off Node and Bun.
+//!
+//! Every fixture lives in `.cache/theme-tests/` (git-ignored) and is rebuilt
+//! from scratch on each run. The Zola binary comes from `ZOLA`, the `PATH`, or
+//! `../tools/zola.exe` next to the repository.
+//!
+//! The harness and the two fixture suites live in this library so unit tests
+//! can cover them; `main.rs` is only the command-line entry point.
+
+pub mod converter_fixtures;
+pub mod theme_fixtures;
+
+use std::path::{Path, PathBuf};
+use std::process::{Command, ExitCode};
+
+/// A finished process run.
+pub struct Outcome {
+    pub code: i32,
+    pub stdout: String,
+    pub stderr: String,
+}
+
+/// Shared state of one acceptance run.
+pub struct Harness {
+    /// Repository root (the theme checkout).
+    pub root: PathBuf,
+    /// Scratch directory for the generated fixtures.
+    pub work: PathBuf,
+    /// Zola binary used to build the fixtures.
+    pub zola: PathBuf,
+    /// Name of the assertions that failed.
+    pub failures: Vec<String>,
+    /// Number of assertions that passed.
+    pub passed: usize,
+}
+
+impl Harness {
+    /// Write a file below the fixture directory of `site`.
+    pub fn write(&self, site: &str, rel: &str, text: &str) {
+        let file = self.work.join(site).join(rel);
+        if let Some(parent) = file.parent() {
+            std::fs::create_dir_all(parent).expect("create fixture directory");
+        }
+        std::fs::write(&file, text).expect("write fixture file");
+    }
+
+    /// Read a file below the fixture directory of `site`.
+    pub fn read(&self, site: &str, rel: &str) -> String {
+        std::fs::read_to_string(self.work.join(site).join(rel)).unwrap_or_default()
+    }
+
+    /// `true` when the file exists below the fixture directory of `site`.
+    pub fn exists(&self, site: &str, rel: &str) -> bool {
+        self.work.join(site).join(rel).exists()
+    }
+
+    /// Link the theme into the fixture so Zola picks it up.
+    pub fn link_theme(&self, site: &str) {
+        let dir = self.work.join(site).join("themes");
+        std::fs::create_dir_all(&dir).expect("create themes directory");
+        let link = dir.join("zola-vitepress-theme");
+        if link.exists() {
+            return;
+        }
+        #[cfg(windows)]
+        {
+            // A junction needs no elevated privileges; a symlink would.
+            let status = Command::new("cmd")
+                .args(["/C", "mklink", "/J"])
+                .arg(&link)
+                .arg(&self.root)
+                .status()
+                .expect("run mklink");
+            assert!(status.success(), "mklink /J failed for {}", link.display());
+        }
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink(&self.root, &link).expect("link theme");
+        }
+    }
+
+    /// Run a command inside `cwd`.
+    pub fn run(&self, program: &str, args: &[&str], cwd: &Path) -> Outcome {
+        let output = Command::new(program)
+            .args(args)
+            .current_dir(cwd)
+            .output()
+            .unwrap_or_else(|error| panic!("run {program}: {error}"));
+        Outcome {
+            code: output.status.code().unwrap_or(-1),
+            stdout: String::from_utf8_lossy(&output.stdout).into_owned(),
+            stderr: String::from_utf8_lossy(&output.stderr).into_owned(),
+        }
+    }
+
+    /// Build the fixture site with Zola.
+    pub fn build(&mut self, site: &str) {
+        let dir = self.work.join(site);
+        let outcome = self.run(
+            self.zola.to_string_lossy().as_ref(),
+            &["build", "--force"],
+            &dir,
+        );
+        self.check(
+            &format!("build {site}"),
+            outcome.code == 0,
+            outcome.stderr.trim(),
+        );
+    }
+
+    /// Build a fixture site without recording the build as an assertion.
+    pub fn build_quiet(&self, site: &str) -> Outcome {
+        let dir = self.work.join(site);
+        self.run(
+            self.zola.to_string_lossy().as_ref(),
+            &["build", "--force"],
+            &dir,
+        )
+    }
+
+    /// Read a generated page; an empty string when it does not exist.
+    pub fn page(&self, site: &str, rel: &str) -> String {
+        let file = self.work.join(site).join("public").join(rel);
+        std::fs::read_to_string(file).unwrap_or_default()
+    }
+
+    /// Record one assertion.
+    pub fn check(&mut self, name: &str, ok: bool, detail: &str) {
+        if ok {
+            self.passed += 1;
+            println!("ok   {name}");
+        } else {
+            let message = if detail.is_empty() {
+                name.to_string()
+            } else {
+                format!("{name}: {detail}")
+            };
+            println!("FAIL {message}");
+            self.failures.push(message);
+        }
+    }
+
+    /// Record one assertion that carries a detail message on failure.
+    pub fn check_with(&mut self, name: &str, ok: bool, detail: &str, hint: &str) {
+        let detail = if ok || hint.is_empty() {
+            detail.to_string()
+        } else {
+            format!("{detail}（{hint}）")
+        };
+        self.check(name, ok, &detail);
+    }
+}
+
+/// Only the `<nav>` part of the sidebar: the pager, the navigation bar and the
+/// footer live outside it and would disturb the link counts.
+pub fn sidebar_nav(html: &str) -> String {
+    let start = match html.find("id=\"VPSidebarNav\"") {
+        Some(start) => start,
+        None => return String::new(),
+    };
+    let end = html[start..].find("</nav>").map(|offset| start + offset);
+    match end {
+        Some(end) => html[start..end].to_string(),
+        None => html[start..].to_string(),
+    }
+}
+
+/// Number of non-overlapping occurrences of `needle` in `text`.
+pub fn count(text: &str, needle: &str) -> usize {
+    if needle.is_empty() {
+        return 0;
+    }
+    text.matches(needle).count()
+}
+
+/// Locate the Zola binary: `ZOLA`, the `PATH`, then `../tools/zola.exe`.
+pub fn find_zola(root: &Path) -> PathBuf {
+    find_zola_with(root, std::env::var("ZOLA").ok())
+}
+
+/// [`find_zola`] with the environment value injected (testable without
+/// mutating process-wide state).
+pub fn find_zola_with(root: &Path, explicit: Option<String>) -> PathBuf {
+    if let Some(explicit) = explicit {
+        return PathBuf::from(explicit);
+    }
+    let sibling = root
+        .parent()
+        .map(|parent| parent.join("tools").join("zola.exe"));
+    if let Some(candidate) = sibling {
+        if candidate.exists() {
+            return candidate;
+        }
+    }
+    PathBuf::from("zola")
+}
+
+/// Repository root: the directory that holds `theme.toml` and `tools/`.
+pub fn find_root(explicit: Option<PathBuf>) -> PathBuf {
+    if let Some(root) = explicit {
+        return root;
+    }
+    discover_root(&std::env::current_dir().expect("current directory"))
+}
+
+/// Walk up from `start` to the nearest directory holding `theme.toml` and a
+/// `tools/` directory; returns `start` itself when none is found.
+pub fn discover_root(start: &Path) -> PathBuf {
+    let mut current = start.to_path_buf();
+    loop {
+        if current.join("theme.toml").is_file() && current.join("tools").is_dir() {
+            return current;
+        }
+        if !current.pop() {
+            break;
+        }
+    }
+    start.to_path_buf()
+}
+
+/// Command-line arguments of the QA binary.
+#[derive(Debug, clap::Parser)]
+pub struct Arguments {
+    /// 仓库根目录；默认自当前目录向上查找含 theme.toml 的目录。
+    #[arg(long)]
+    pub root: Option<PathBuf>,
+}
+
+/// Run the full fixture acceptance suite and return the process exit code.
+pub fn run(arguments: Arguments) -> anyhow::Result<ExitCode> {
+    let root = find_root(arguments.root);
+    let work = root.join(".cache").join("theme-tests");
+    if work.exists() {
+        std::fs::remove_dir_all(&work)?;
+    }
+    std::fs::create_dir_all(&work)?;
+
+    let mut harness = Harness {
+        zola: find_zola(&root),
+        root,
+        work,
+        failures: Vec::new(),
+        passed: 0,
+    };
+
+    theme_fixtures::run(&mut harness);
+    converter_fixtures::run(&mut harness);
+
+    if harness.failures.is_empty() {
+        println!("\nAll theme tests passed ({} assertions)", harness.passed);
+        return Ok(ExitCode::SUCCESS);
+    }
+    println!(
+        "\n{} of {} assertions failed:",
+        harness.failures.len(),
+        harness.passed + harness.failures.len()
+    );
+    for failure in &harness.failures {
+        println!("  - {failure}");
+    }
+    Ok(ExitCode::from(1))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn count_counts_non_overlapping_matches() {
+        assert_eq!(count("aaaa", "aa"), 2);
+        assert_eq!(count("abc", ""), 0);
+        assert_eq!(count("", "x"), 0);
+        assert_eq!(count("one two one", "one"), 2);
+    }
+
+    #[test]
+    fn sidebar_nav_extracts_only_the_nav_element() {
+        let html = "<div>before</div><nav id=\"VPSidebarNav\"><ul><li>a</li></ul></nav><footer>after</footer>";
+        assert_eq!(sidebar_nav(html), "id=\"VPSidebarNav\"><ul><li>a</li></ul>");
+        assert_eq!(sidebar_nav("<p>no nav</p>"), "");
+        assert_eq!(
+            sidebar_nav("<nav id=\"VPSidebarNav\">unclosed"),
+            "id=\"VPSidebarNav\">unclosed"
+        );
+    }
+
+    #[test]
+    fn harness_records_checks_and_reads_files() {
+        let temp = tempfile::tempdir().expect("tempdir");
+        let mut harness = Harness {
+            root: temp.path().to_path_buf(),
+            work: temp.path().join("work"),
+            zola: PathBuf::from("zola"),
+            failures: Vec::new(),
+            passed: 0,
+        };
+        std::fs::create_dir_all(&harness.work).expect("mkdir");
+        harness.write("site", "content/page.md", "# Hi\n");
+        assert_eq!(harness.read("site", "content/page.md"), "# Hi\n");
+        assert!(harness.exists("site", "content/page.md"));
+        assert!(!harness.exists("site", "missing.md"));
+        assert_eq!(harness.read("site", "missing.md"), "");
+        assert_eq!(harness.page("site", "index.html"), "");
+        harness.check("passes", true, "");
+        harness.check("fails", false, "detail");
+        assert_eq!(harness.passed, 1);
+        assert_eq!(harness.failures, vec!["fails: detail".to_string()]);
+        // check_with only appends the hint on failure.
+        harness.check_with("ok", true, "d", "hint");
+        harness.check_with("bad", false, "d", "hint");
+        assert_eq!(harness.passed, 2);
+        assert_eq!(
+            harness.failures.last().map(String::as_str),
+            Some("bad: d（hint）")
+        );
+    }
+
+    #[test]
+    fn discover_root_walks_up_to_theme_and_tools() {
+        let temp = tempfile::tempdir().expect("tempdir");
+        std::fs::write(temp.path().join("theme.toml"), "name = \"x\"\n").expect("theme");
+        std::fs::create_dir_all(temp.path().join("tools")).expect("tools");
+        let nested = temp.path().join("a").join("b");
+        std::fs::create_dir_all(&nested).expect("nested");
+        assert_eq!(discover_root(&nested), temp.path().to_path_buf());
+        // Without both markers it returns the starting directory.
+        let other = tempfile::tempdir().expect("other");
+        assert_eq!(discover_root(other.path()), other.path().to_path_buf());
+        // `find_root(Some(...))` passes an explicit root through unchanged.
+        assert_eq!(
+            find_root(Some(other.path().to_path_buf())),
+            other.path().to_path_buf()
+        );
+    }
+
+    #[test]
+    fn find_zola_prefers_explicit_then_sibling_then_path() {
+        let temp = tempfile::tempdir().expect("tempdir");
+        let repo = temp.path().join("repo");
+        std::fs::create_dir_all(&repo).expect("repo");
+        assert_eq!(
+            find_zola_with(&repo, Some("CUSTOM".to_string())),
+            PathBuf::from("CUSTOM")
+        );
+        let sibling_tools = temp.path().join("tools");
+        std::fs::create_dir_all(&sibling_tools).expect("tools");
+        let sibling = sibling_tools.join("zola.exe");
+        std::fs::write(&sibling, b"stub").expect("write");
+        assert_eq!(find_zola_with(&repo, None), sibling);
+        let other_parent = temp.path().join("other");
+        let bare = other_parent.join("bare");
+        std::fs::create_dir_all(&bare).expect("bare");
+        assert_eq!(find_zola_with(&bare, None), PathBuf::from("zola"));
+    }
+
+    #[test]
+    fn cli_definition_is_valid() {
+        use clap::CommandFactory;
+        Arguments::command().debug_assert();
+    }
+}
