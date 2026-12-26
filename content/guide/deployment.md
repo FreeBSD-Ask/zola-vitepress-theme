@@ -38,10 +38,10 @@ permissions:
   id-token: write
 jobs:
   deploy:
-    uses: FreeBSD-Ask/zola-vitepress-theme/.github/workflows/deploy-pages.yml@ec4d4e828b70b2b91a85d5f1263b90237e647201 # v1.0.3
+    uses: FreeBSD-Ask/zola-vitepress-theme/.github/workflows/deploy-pages.yml@e69edac9a354dded45f4cabcaef534b3f9ca9063 # v1.1.0
 ```
 
-`uses:` 后的 40 位提交 SHA 是 `v1.0.3` 的发布提交，行尾注释记录对应版本。可复用工作流必须固定到完整提交 SHA，不能写可移动的 `v1` 标签：标签在服务端可以被移动，且会触发 GitHub 代码扫描的 `actions/unpinned-tag` 告警；解析与升级步骤见[主题版本、标签与提交 SHA](#versions)。
+`uses:` 后的 40 位提交 SHA 是 `v1.1.0` 的发布提交，行尾注释记录对应版本。可复用工作流必须固定到完整提交 SHA，不能写可移动的 `v1` 标签：标签在服务端可以被移动，且会触发 GitHub 代码扫描的 `actions/unpinned-tag` 告警；解析与升级步骤见[主题版本、标签与提交 SHA](#versions)。
 
 提交并推送后，工作流会检出主题、安装固定版本的二进制、转换书稿、检查内链、构建并发布，最后在 Actions 摘要与 `page_url` 输出里给出站点地址。消费方不需要 Rust、Node、Python，也不需要写构建脚本。
 
@@ -68,7 +68,7 @@ jobs:
 ```yaml
 jobs:
   deploy:
-    uses: FreeBSD-Ask/zola-vitepress-theme/.github/workflows/deploy-pages.yml@ec4d4e828b70b2b91a85d5f1263b90237e647201 # v1.0.3
+    uses: FreeBSD-Ask/zola-vitepress-theme/.github/workflows/deploy-pages.yml@e69edac9a354dded45f4cabcaef534b3f9ca9063 # v1.1.0
     with:
       preset: deploy/preset.json
       site-assets: static
@@ -102,18 +102,18 @@ jobs:
 
 - `v1.x.y`：标记具体发布的标签，也是解析提交 SHA 的入口；不要直接写进 `uses:`。
 - `v1`：移动的主版本标签，每次发布 `v1.x.y` 都会强制移到该版本提交，只为兼容旧引用保留；写 `@v1` 会让工作流在未经本仓库评审的情况下随标签变化，并触发代码扫描告警。
-- 提交 SHA：调用方唯一应使用的引用，行尾注释记录对应版本（如 `# v1.0.3`）；只临时换主题版本时传 `theme-ref`。
+- 提交 SHA：调用方唯一应使用的引用，行尾注释记录对应版本（如 `# v1.1.0`）；只临时换主题版本时传 `theme-ref`。
 
 可复用工作流以仓库路径加 `@提交 SHA` 引用；GitHub Release 与版本标签就是它的正式发布形式（GitHub 没有为可复用工作流提供 Marketplace 上架入口，Marketplace 只收录带根 `action.yml` 的 Action）。
 
 解析并核对某个发布标签的提交 SHA（`commits/<ref>` 对轻量标签与附注标签都适用）：
 
 ```sh
-gh api repos/FreeBSD-Ask/zola-vitepress-theme/commits/v1.0.3 --jq .sha
-# ec4d4e828b70b2b91a85d5f1263b90237e647201
+gh api repos/FreeBSD-Ask/zola-vitepress-theme/commits/v1.1.0 --jq .sha
+# e69edac9a354dded45f4cabcaef534b3f9ca9063
 ```
 
-确认输出与主题仓库 Tags 页面一致，把结果填入 `uses:` 并更新 `# v1.x.y` 注释即可升级；完整步骤见[升级](@/guide/upgrade.md#workflow-pinning)。本文档示例固定为编写时的 `v1.0.3` 提交，新版本发布后同步替换示例中的 SHA 与注释。
+确认输出与主题仓库 Tags 页面一致，把结果填入 `uses:` 并更新 `# v1.x.y` 注释即可升级；完整步骤见[升级](@/guide/upgrade.md#workflow-pinning)。本文档示例固定为编写时的 `v1.1.0` 提交，新版本发布后同步替换示例中的 SHA 与注释。
 
 发布新版本时，在 Actions 里手动运行 **Release** 工作流并填写版本号（例如 `1.0.1`），或推送一个 `v*` 标签。发布作业会：
 
@@ -169,7 +169,7 @@ permissions:
   statuses: read
 jobs:
   deploy:
-    uses: FreeBSD-Ask/zola-vitepress-theme/.github/workflows/deploy-multidoc.yml@ec4d4e828b70b2b91a85d5f1263b90237e647201 # v1.0.3
+    uses: FreeBSD-Ask/zola-vitepress-theme/.github/workflows/deploy-multidoc.yml@e69edac9a354dded45f4cabcaef534b3f9ca9063 # v1.1.0
     with:
       base-url: https://doc.bsdcn.org
 ```

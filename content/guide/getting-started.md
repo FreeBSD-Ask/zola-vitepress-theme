@@ -47,7 +47,7 @@ git submodule add -b main https://github.com/FreeBSD-Ask/zola-vitepress-theme.gi
 git submodule set-branch -b main themes/zola-vitepress-theme
 ```
 
-需要锁定某个发布版本时，可以在子模块里检出标签对应的提交（例如 `git -C themes/zola-vitepress-theme checkout v1.0.3`）并提交指针；工作流方式部署则把可复用工作流的引用固定到发布提交 SHA，需要临时更换主题修订时再用 `theme-ref` 输入，详见[部署](@/guide/deployment.md#versions)。
+需要锁定某个发布版本时，可以在子模块里检出标签对应的提交（例如 `git -C themes/zola-vitepress-theme checkout v1.1.0`）并提交指针；工作流方式部署则把可复用工作流的引用固定到发布提交 SHA，需要临时更换主题修订时再用 `theme-ref` 输入，详见[部署](@/guide/deployment.md#versions)。
 
 ## 2. 在 `zola.toml` 中启用主题
 

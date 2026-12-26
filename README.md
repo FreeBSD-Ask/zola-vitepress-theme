@@ -26,7 +26,7 @@ permissions:
   id-token: write
 jobs:
   deploy:
-    uses: FreeBSD-Ask/zola-vitepress-theme/.github/workflows/deploy-pages.yml@ec4d4e828b70b2b91a85d5f1263b90237e647201 # v1.0.3
+    uses: FreeBSD-Ask/zola-vitepress-theme/.github/workflows/deploy-pages.yml@e69edac9a354dded45f4cabcaef534b3f9ca9063 # v1.1.0
 ```
 
 ### 2. 推送
@@ -44,7 +44,7 @@ git add .github/workflows/deploy.yml && git commit -m "Deploy docs" && git push
 ```yaml
 jobs:
   deploy:
-    uses: FreeBSD-Ask/zola-vitepress-theme/.github/workflows/deploy-pages.yml@ec4d4e828b70b2b91a85d5f1263b90237e647201 # v1.0.3
+    uses: FreeBSD-Ask/zola-vitepress-theme/.github/workflows/deploy-pages.yml@e69edac9a354dded45f4cabcaef534b3f9ca9063 # v1.1.0
     with:
       preset: deploy/preset.json   # 站点标题、导航、社交链接、编辑链接
       site-assets: static          # 站点图标等，整目录复制到 static/
@@ -58,7 +58,7 @@ jobs:
   "edit_link_pattern": "https://github.com/FreeBSD-Ask/Handbook/edit/main/:path" }
 ```
 
-`uses:` 后的 40 位提交 SHA 是 `v1.0.3` 的发布提交，行尾注释记录对应版本。不要写可移动的 `v1` 标签：标签在服务端可以被移动，外部工作流会在未经本仓库评审的情况下改变，还会触发 GitHub 代码扫描的 `actions/unpinned-tag` 告警；升级时按[部署文档](content/guide/deployment.md#versions)解析目标版本的提交 SHA 并替换。
+`uses:` 后的 40 位提交 SHA 是 `v1.1.0` 的发布提交，行尾注释记录对应版本。不要写可移动的 `v1` 标签：标签在服务端可以被移动，外部工作流会在未经本仓库评审的情况下改变，还会触发 GitHub 代码扫描的 `actions/unpinned-tag` 告警；升级时按[部署文档](content/guide/deployment.md#versions)解析目标版本的提交 SHA 并替换。
 
 工作流会用调用时固定的工作流提交检出主题；需要临时指定其他主题版本时传 `theme-ref`（分支、标签或提交 SHA）。`source` 与 `summary` 用于 `SUMMARY.md` 不在仓库根目录的书稿。
 
@@ -98,7 +98,7 @@ sh ../site/build.sh
 ```yaml
 jobs:
   deploy:
-    uses: FreeBSD-Ask/zola-vitepress-theme/.github/workflows/deploy-multidoc.yml@ec4d4e828b70b2b91a85d5f1263b90237e647201 # v1.0.3
+    uses: FreeBSD-Ask/zola-vitepress-theme/.github/workflows/deploy-multidoc.yml@e69edac9a354dded45f4cabcaef534b3f9ca9063 # v1.1.0
     with:
       base-url: https://doc.bsdcn.org   # deploy: false 只构建不推送
 ```

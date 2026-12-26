@@ -47,7 +47,7 @@ For an existing submodule without a branch:
 git submodule set-branch -b main themes/zola-vitepress-theme
 ```
 
-Commit the change to `.gitmodules`. To pin a release instead, check out the tag commit inside the submodule (for example `git -C themes/zola-vitepress-theme checkout v1.0.3`) and commit the pointer. Workflow-based deployments pin the reusable workflow reference to the release commit SHA; pass `theme-ref` only to switch the theme revision temporarily. See [Deployment](@/guide/deployment.md#versions).
+Commit the change to `.gitmodules`. To pin a release instead, check out the tag commit inside the submodule (for example `git -C themes/zola-vitepress-theme checkout v1.1.0`) and commit the pointer. Workflow-based deployments pin the reusable workflow reference to the release commit SHA; pass `theme-ref` only to switch the theme revision temporarily. See [Deployment](@/guide/deployment.md#versions).
 
 ## 2. Enable the theme in `zola.toml`
 

@@ -38,10 +38,10 @@ permissions:
   id-token: write
 jobs:
   deploy:
-    uses: FreeBSD-Ask/zola-vitepress-theme/.github/workflows/deploy-pages.yml@ec4d4e828b70b2b91a85d5f1263b90237e647201 # v1.0.3
+    uses: FreeBSD-Ask/zola-vitepress-theme/.github/workflows/deploy-pages.yml@e69edac9a354dded45f4cabcaef534b3f9ca9063 # v1.1.0
 ```
 
-`uses:` ends in the 40-character commit SHA of the `v1.0.3` release; the trailing comment records the version. A reusable workflow must be pinned to a full commit SHA rather than the moving `v1` tag: tags can be moved server-side, and an unpinned tag triggers GitHub code scanning's `actions/unpinned-tag` alert. See [Theme versions, tags and commit SHAs](#versions) for resolving and upgrading.
+`uses:` ends in the 40-character commit SHA of the `v1.1.0` release; the trailing comment records the version. A reusable workflow must be pinned to a full commit SHA rather than the moving `v1` tag: tags can be moved server-side, and an unpinned tag triggers GitHub code scanning's `actions/unpinned-tag` alert. See [Theme versions, tags and commit SHAs](#versions) for resolving and upgrading.
 
 The caller job must grant `pages: write` and `id-token: write` (needed by the deploy job) and `contents: read` for checkout. The called workflow itself only requests `contents: read` and `pages: read`; its deploy job requests `pages: write` and `id-token: write`.
 
@@ -75,18 +75,18 @@ The release pipeline (`.github/workflows/release.yml`) maintains three kinds of 
 
 - `v1.x.y`: tags marking a concrete release and the entry point for resolving its commit SHA; do not put them directly in `uses:`.
 - `v1`: the moving major tag, force-moved to every new `v1.x.y` release commit and kept only for backward compatibility; referencing `@v1` lets the workflow change without review in this repository and triggers the code scanning alert.
-- Commit SHAs: the only reference callers should use, with the version in a trailing comment (for example `# v1.0.3`); pass `theme-ref` to switch the theme revision only for a test.
+- Commit SHAs: the only reference callers should use, with the version in a trailing comment (for example `# v1.1.0`); pass `theme-ref` to switch the theme revision only for a test.
 
 Reusable workflows are referenced by repository path plus `@commit SHA`; the GitHub Release and version tags are their formal release mechanism (GitHub has no Marketplace listing for reusable workflows — Marketplace only accepts Actions with a root `action.yml`).
 
 Resolve and verify the commit SHA of a release tag (`commits/<ref>` resolves both lightweight and annotated tags):
 
 ```sh
-gh api repos/FreeBSD-Ask/zola-vitepress-theme/commits/v1.0.3 --jq .sha
-# ec4d4e828b70b2b91a85d5f1263b90237e647201
+gh api repos/FreeBSD-Ask/zola-vitepress-theme/commits/v1.1.0 --jq .sha
+# e69edac9a354dded45f4cabcaef534b3f9ca9063
 ```
 
-When the output matches the theme repository's Tags page, put it into `uses:` and update the `# v1.x.y` comment; full steps are in [Upgrading](@/guide/upgrade.md#workflow-pinning). The examples in this page are pinned to the `v1.0.3` commit at the time of writing; refresh the SHA and comment when a new release is cut.
+When the output matches the theme repository's Tags page, put it into `uses:` and update the `# v1.x.y` comment; full steps are in [Upgrading](@/guide/upgrade.md#workflow-pinning). The examples in this page are pinned to the `v1.1.0` commit at the time of writing; refresh the SHA and comment when a new release is cut.
 
 To publish, run the **Release** workflow manually with a version (for example `1.0.1`) or push a `v*` tag. The release job:
 
@@ -140,7 +140,7 @@ permissions:
   statuses: read
 jobs:
   deploy:
-    uses: FreeBSD-Ask/zola-vitepress-theme/.github/workflows/deploy-multidoc.yml@ec4d4e828b70b2b91a85d5f1263b90237e647201 # v1.0.3
+    uses: FreeBSD-Ask/zola-vitepress-theme/.github/workflows/deploy-multidoc.yml@e69edac9a354dded45f4cabcaef534b3f9ca9063 # v1.1.0
     with:
       base-url: https://doc.bsdcn.org
 ```
