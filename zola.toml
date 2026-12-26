@@ -305,6 +305,11 @@ logo_alt = "Zola 文档主题"
 [languages.en]
 title = "Zola Docs Theme"
 description = "A Zola documentation theme with a VitePress-style layout, native multilingual sites, GitBook import and turnkey deployment workflows"
+# Zola 的顶层 generate_feeds / feed_filenames 只作用于默认语言，不会继承给
+# [languages.*]；非默认语言要各自写 feed 设置才会生成 <lang>/feed.xml。演示站
+# 英文页的 RSS 社交链接指向 /en/feed.rss，缺了这两行就是死链。
+generate_feeds = true
+feed_filenames = ["feed.xml"]
 
 [languages.en.translations]
 language_name = "English"

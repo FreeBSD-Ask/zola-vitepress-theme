@@ -1206,6 +1206,11 @@ pagefind = false
         guide.contains("aria-current=\"page\""),
         "",
     );
+    harness.check(
+        "auto sidebar group labels are paragraphs, not document headings",
+        !sidebar_nav(&guide).contains("<h") && sidebar_nav(&guide).contains("<p class=\"text\">"),
+        "",
+    );
 }
 
 /// SEO/hreflang, native `date`/`updated`, safe pager links, local nav URLs and
@@ -1291,6 +1296,11 @@ nav = [
         site,
         "content/img-test.md",
         "+++\ntitle = \"Img\"\ntemplate = \"page.html\"\n+++\n{{<image src=\"http-commands.png\" alt=\"http asset\" />}}\n{{<image src=\"https://cdn.example.com/ok.png\" alt=\"external\" />}}\n",
+    );
+    harness.write(
+        site,
+        "content/ld-xss.md",
+        "+++\ntitle = \"</script><script>alert(1)</script>\"\ntemplate = \"page.html\"\n+++\n# X\n",
     );
     harness.link_theme(site);
     harness.build(site);
@@ -1394,6 +1404,37 @@ nav = [
     harness.check(
         "dead check-mac-os inline script is not emitted",
         !home_en.contains("id=\"check-mac-os\""),
+        "",
+    );
+    harness.check(
+        "theme-color meta is emitted and defaults to light background",
+        home_en.contains("<meta name=\"theme-color\" content=\"#ffffff\" data-theme-color>")
+            && en.contains("<meta name=\"theme-color\" content=\"#ffffff\" data-theme-color>"),
+        "",
+    );
+    let guide = harness.page(site, "guide/index.html");
+    harness.check(
+        "JSON-LD uses WebSite on home, Article on pages and WebPage on sections",
+        home_en.contains("\"@type\":\"WebSite\"")
+            && en.contains("\"@type\":\"Article\"")
+            && en.contains("\"headline\":\"Pair EN\"")
+            && en.contains("\"datePublished\":\"2026-01-02T03:04:05")
+            && en.contains("\"dateModified\":\"2026-12-20T10:20:30")
+            && guide.contains("\"@type\":\"WebPage\"")
+            && guide.contains("\"name\":\"Guide\""),
+        "",
+    );
+    harness.check(
+        "breadcrumb JSON-LD lists visible ancestors and the current page",
+        en.contains("\"@type\":\"BreadcrumbList\"")
+            && en.contains("\"position\":1")
+            && en.contains("\"name\":\"Pair EN\",\"item\":\"http://localhost:8080/sub/pair/\""),
+        "",
+    );
+    let ld_xss = harness.page(site, "ld-xss/index.html");
+    harness.check(
+        "JSON-LD escapes < so a page title cannot close the script element",
+        ld_xss.contains("\\u003c/script>") && !ld_xss.contains("<script>alert(1)"),
         "",
     );
 }

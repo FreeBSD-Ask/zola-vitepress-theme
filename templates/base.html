@@ -15,6 +15,9 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
   <meta name="color-scheme" content="light dark">
+  {# Browser UI color (mobile address bar / PWA title bar). The inline script
+     below and theme.js keep it in sync with the stored appearance. #}
+  <meta name="theme-color" content="#ffffff" data-theme-color>
   <meta name="mobile-web-app-capable" content="yes">
   {% set apple_title = config.extra.apple_mobile_web_app_title | default(value="") %}
   <meta name="apple-mobile-web-app-title" content="{% if apple_title %}{{ apple_title }}{% else %}{{ config.title }}{% endif %}">
@@ -115,6 +118,8 @@
       // Giallo 的内联代码颜色用 light-dark()，它在 CSS 加载前就按根元素的
       // color-scheme 求值；只切换 .dark 类会晚一帧，代码块首屏配色与页面反相。
       document.documentElement.style.colorScheme = dark ? 'dark' : 'light';
+      var themeColor = document.querySelector('meta[data-theme-color]');
+      if (themeColor) themeColor.setAttribute('content', dark ? '#000000' : '#ffffff');
     })();
   </script>
   {% block head %}{% endblock %}

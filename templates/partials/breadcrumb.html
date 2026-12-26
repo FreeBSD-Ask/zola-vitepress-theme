@@ -16,7 +16,7 @@
 {% set_global breadcrumb_root = false -%}
 {% for raw_path in doc.ancestors -%}
 {% set section_path = raw_path | replace(from="." ~ lang ~ ".md", to=".md") -%}
-{% set ancestor = get_section(path=section_path, lang=lang, allow_missing=true, metadata_only=true) -%}
+{% set ancestor = get_section(path=section_path, lang=lang, allow_missing=true) -%}
 {% if ancestor and ancestor.title -%}
 {% if section_path == "_index.md" -%}
 {% set_global breadcrumb_root = ancestor -%}
@@ -49,4 +49,23 @@
     {% endfor %}
   </ol>
 </nav>
+{# Structured data matching the visible trail. Unlinked chapter labels
+   (`no_page`) are skipped: they have no URL a crawler could follow. The
+   current document is the last item even though the visible trail stops at the
+   ancestors. #}
+{%- set_global ld_steps = [] -%}
+{%- for ancestor in breadcrumb_ancestors -%}
+{%- if not (ancestor.extra is defined and ancestor.extra.no_page is defined and ancestor.extra.no_page) -%}
+{%- set ld_pos = (ld_steps | length) + 1 -%}
+{%- set_global ld_steps = [...ld_steps, {"@type": "ListItem", "position": ld_pos, "name": ancestor.title, "item": ancestor.permalink}] -%}
+{%- endif -%}
+{%- endfor -%}
+{%- if doc.title and doc.permalink is defined -%}
+{%- set ld_pos = (ld_steps | length) + 1 -%}
+{%- set_global ld_steps = [...ld_steps, {"@type": "ListItem", "position": ld_pos, "name": doc.title, "item": doc.permalink}] -%}
+{%- endif -%}
+{%- if ld_steps | length > 0 -%}
+{%- set ld_breadcrumb = {"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": ld_steps} -%}
+<script type="application/ld+json">{{ ld_breadcrumb | json_encode | replace(from="<", to="\\u003c") | safe }}</script>
+{%- endif -%}
 {%- endif -%}

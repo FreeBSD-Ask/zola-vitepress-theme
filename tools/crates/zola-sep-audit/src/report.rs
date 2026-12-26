@@ -42,6 +42,10 @@ pub mod rule {
     pub const ASSET_IMG_ALT: &str = "asset/img-missing-alt";
     /// 开启 SRI 时本地脚本/样式缺少 integrity。
     pub const ASSET_MISSING_SRI: &str = "asset/missing-integrity";
+    /// `integrity` 声明与本地文件的真实摘要不一致。
+    pub const ASSET_INTEGRITY_MISMATCH: &str = "asset/integrity-mismatch";
+    /// `integrity` 里的摘要写法浏览器不识别（算法不是 sha256/384/512，或大小写不符）。
+    pub const ASSET_INTEGRITY_UNSUPPORTED: &str = "asset/unsupported-integrity";
     /// 带 #hash 的资源的锚点目标不存在。
     pub const ASSET_ANCHOR_TARGET: &str = "asset/anchor-target-missing";
     /// 带 #hash 的资源的锚点不存在。
@@ -58,6 +62,8 @@ pub mod rule {
     pub const CSS_MISSING_FILE: &str = "css/missing-file";
     /// `zola.toml` 的 base_url 无法解析。
     pub const CONFIG_BASE_URL: &str = "config/invalid-base-url";
+    /// `zola.toml` 不是合法 TOML。
+    pub const CONFIG_INVALID_TOML: &str = "config/invalid-toml";
     /// 站点目录里没有 HTML。
     pub const SITE_NO_HTML: &str = "site/no-html";
 

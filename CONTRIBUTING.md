@@ -13,7 +13,7 @@
 | 工具 | 版本 | 用途 | 备注 |
 | ---- | ---- | ---- | ---- |
 | Zola | 0.23.6 或更高 | 构建站点、`zola check`、`zola serve` | 下限由 `theme.toml` 的 `min_version` 固定 |
-| Rust | 见 `tools/rust-toolchain.toml`（当前 1.100.1） | `tools/` workspace 的转换器与工具 | `rustup` 会按该文件自动选择 |
+| Rust | 见 `tools/rust-toolchain.toml`（当前 1.101.0） | `tools/` workspace 的转换器与工具 | `rustup` 会按该文件自动选择 |
 | Pagefind | 1.6.0 `pagefind_extended` | 搜索索引 | 中文必须用扩展版，标准版不切分无空格文本 |
 
 `zola` 与 `pagefind_extended` 都是独立二进制，解压后放进 `PATH` 即可。Windows 上本机 `zola.exe` 常放在工作区根目录 `../tools/`，Git Bash 用法：

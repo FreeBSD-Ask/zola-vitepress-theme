@@ -4,8 +4,8 @@
 # The release asset is verified against its publish digest (sha256) before use.
 set -euo pipefail
 
-script_dir="$(CDPATH= cd -- "$(dirname "$0")" && pwd)"
-repo_root="$(CDPATH= cd -- "$script_dir/.." && pwd)"
+script_dir="$(CDPATH='' cd -- "$(dirname "$0")" && pwd)"
+repo_root="$(CDPATH='' cd -- "$script_dir/.." && pwd)"
 
 version="0.23.6"
 archive="tar.gz"
@@ -50,7 +50,7 @@ case "$install_dir" in
   *) install_dir="$PWD/$install_dir" ;;
 esac
 mkdir -p "$install_dir"
-install_dir="$(CDPATH= cd -- "$install_dir" && pwd)"
+install_dir="$(CDPATH='' cd -- "$install_dir" && pwd)"
 
 url="https://github.com/getzola/zola/releases/download/v${version}/zola-v${version}-${target}.${archive}"
 binary="$install_dir/zola"
@@ -62,8 +62,17 @@ add_to_path() {
   fi
 }
 
+# Capture the version before matching: with `set -o pipefail`, `cmd | grep -q`
+# is subject to a race where grep exits early and flips the pipeline status.
+check_version() {
+  case "$("$binary" --version 2>&1 || true)" in
+    *"zola $version"*) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
 # Reuse an already-correct binary, but still check its version.
-if [ -x "$binary" ] && "$binary" --version 2>&1 | grep -qF "zola $version"; then
+if [ -x "$binary" ] && check_version; then
   add_to_path
   exit 0
 fi
@@ -105,7 +114,7 @@ if [ -z "$found" ]; then
 fi
 install -m 0755 "$found" "$binary" 2>/dev/null || cp "$found" "$binary"
 
-if ! "$binary" --version 2>&1 | grep -qF "zola $version"; then
+if ! check_version; then
   echo "zola ${version} install failed" >&2
   exit 1
 fi

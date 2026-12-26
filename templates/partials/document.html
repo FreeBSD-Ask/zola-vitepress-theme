@@ -84,7 +84,7 @@
 {% if not outline_parent and setting_page and setting_page.ancestors is defined and setting_page.ancestors | length > 0 %}
 {% set ancestor_path = setting_page.ancestors | last %}
 {% set ancestor_path = ancestor_path | replace(from="." ~ lang ~ ".md", to=".md") %}
-{% set outline_parent = get_section(path=ancestor_path, metadata_only=true, lang=lang, allow_missing=true) %}
+{% set outline_parent = get_section(path=ancestor_path, lang=lang, allow_missing=true) %}
 {% endif %}
 {% if setting_page and setting_page.extra is defined and setting_page.extra.outline_level is defined %}
 {% set outline_level = setting_page.extra.outline_level %}

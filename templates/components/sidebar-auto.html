@@ -43,14 +43,17 @@
 {%- set active_marker %}{{<sidebar.auto_has section_path={section_path} nav_key={nav_key} nav_key_bare={nav_key_bare} />}}{% endset -%}
 {%- set has_active = active_marker | trim != "" -%}
 {%- endif -%}
-{%- set heading_tag = "h" ~ ([depth + 2, 6] | sort | first) -%}
+{# 分组标题用 <p>，与 components/sidebar.html 的 group 及 auto_group 一致：
+   侧栏分组是可折叠导航标签，不是文档小节标题；用 h2–h6 会在每页打断标题
+   层级并把导航项塞进文档大纲。 #}
+{%- set has_children = section.pages or section.subsections -%}
 <div class="VPSidebarItem level-{{ depth }} collapsible{% if has_active %} has-active{% endif %}">
   <div class="item">
     <div class="indicator"></div>
-    <{{ heading_tag }} class="text"><bdi>{{ section.title | default(value=section.relative_path) }}</bdi></{{ heading_tag }}>
-    {% if section.pages or section.subsections %}<button type="button" class="caret" aria-label="{{<t key="toggle_section_label" />}}" aria-expanded="true"><span class="vpi-chevron-right caret-icon"></span></button>{% endif %}
+    <p class="text"><bdi>{{ section.title | default(value=section.relative_path) }}</bdi></p>
+    {% if has_children %}<button type="button" class="caret" aria-label="{{<t key="toggle_section_label" />}}" aria-expanded="true"><span class="vpi-chevron-right caret-icon"></span></button>{% endif %}
   </div>
-  {% if section.pages or section.subsections %}<ul class="items"><li>{{<sidebar.auto_items section={section} depth={depth + 1} nav_key={nav_key} nav_key_bare={nav_key_bare} />}}</li></ul>{% endif %}
+  {% if has_children %}<ul class="items"><li>{{<sidebar.auto_items section={section} depth={depth + 1} nav_key={nav_key} nav_key_bare={nav_key_bare} />}}</li></ul>{% endif %}
 </div>
 {%- endif -%}
 {% endcomponent %}

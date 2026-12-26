@@ -34,11 +34,11 @@ edit_path = "guide/configuration.md"
 | `og_image` | 字符串 | 空 | 社交预览图（`static/` 路径或绝对 URL）；页面可用 `[extra] og_image` 覆盖 |
 | `og_locale` | 字符串 | 空 | Open Graph locale，如 `zh_CN`；空则由语言代码把 `-` 换成 `_` |
 | `custom_css` | 字符串 | 空 | 相对于 `static/` 的站点样式表，在 `main.css` 之后加载；启用 `integrity` 时同样输出 SRI |
-| `feed_url` | 字符串 | 空 | 默认语言 RSS 自动发现地址（如 `/feed.rss` 别名）；其他语言使用 Zola 生成的 feed |
+| `feed_url` | 字符串 | 空 | 默认语言 RSS 自动发现地址（如 `/feed.rss` 别名）；其他语言使用 Zola 生成的 feed（非默认语言须在 `[languages.<code>]` 显式写 `generate_feeds = true` 与 `feed_filenames = ["feed.xml"]`，Zola 不会继承顶层设置） |
 | `apple_mobile_web_app_title` | 字符串 | 空 | iOS 主屏幕标题；空则回退站点标题 |
 | `apple_mobile_web_app_status_bar_style` | 字符串 | `default` | iOS 状态栏样式：`default`、`black` 或 `black-translucent` |
 
-`<head>` 中的 `description`、canonical、Open Graph、Twitter Card 与 `hreflang` 由 `templates/components/seo.html` 输出；`hreflang` 只对真实译文输出，回退到其他语言首页不算译文。站点可以覆写这个组件而不必复制整个 `base.html`。
+`<head>` 中的 `description`、canonical、Open Graph、Twitter Card 与 `hreflang` 由 `templates/components/seo.html` 输出；`hreflang` 只对真实译文输出，回退到其他语言首页不算译文。同一组件还输出 JSON-LD 结构化数据（首页 `WebSite`、页面 `Article`、其他分节 `WebPage`），面包屑页面另由 `partials/breadcrumb.html` 输出 `BreadcrumbList`；`base.html` 输出 `<meta name="theme-color">`（明暗背景 `#ffffff`/`#000000`），并随外观切换由内联脚本与 `theme.js` 同步。站点可以覆写这些组件而不必复制整个 `base.html`。
 
 ## 布局
 

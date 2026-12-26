@@ -43,7 +43,7 @@
 # 编译 Rust 工具链
 cargo build --release --manifest-path tools/Cargo.toml
 
-# 完整构建：zola build → 复制 feed.rss 别名 → Pagefind 索引
+# 完整构建：zola build → 复制每份 feed.xml 为 feed.rss → Pagefind 索引
 PATH="/d/zola-vitepress-theme/tools:$PATH" cargo run --release --manifest-path tools/Cargo.toml -p xtask -- build
 
 # 开发服务器
@@ -80,7 +80,7 @@ cargo run -p gitbook2zola -- build \
   [--book <slug>] [--title <title>] [--force] [--no-git]
 ```
 
-`nav` 只解析 SUMMARY 并写 TOC v1，不物化 content/static；输出不得位于 `--source` 内，`--check` 用于逐字节比对。`build` 在 `nav` 的解析、诊断、退出码与路径保护之上物化站点：`content/` 页面与 section index、TOML front matter（`nav_key`、`edit_path`、按 SUMMARY 行号交错的 `prev`/`next`）、根 `toc.json`、`zola.toml`、`pagefind.yml` 与 `build.sh`（依次执行 `zola build`、把 `feed.xml` 复制成 `feed.rss`、调用 Pagefind 建索引）。URL 兼容规则沿用参考转换器：标题自动编号并写显式 `{#id}`、相对 `.md` 链接改写为 `@/…`、`.gitbook/assets` 与 `public/` 及被引用附件复制到 `static/`（`--assets referenced` 是默认值，只复制正文引用；`all` 为全量）、未列入 SUMMARY 的 Markdown 也生成页面（不进入 toc）。原始 HTML 默认按白名单清洗（`--html strict`；`allow` 原样放行）；书稿根有 `LANGS.md` 时生成多语言站点；`--book <slug>` 给内容路径、静态资源目录与导航键加 `<slug>/` 前缀；`--no-git` 关闭来自 Git 提交时间的 `date`/`updated`。非空输出目录必须 `--force`，且只清理本命令生成的条目（`content/`、`static/`、`toc.json`、`zola.toml`、`build.sh`、`pagefind.yml`），不删 `themes/`。
+`nav` 只解析 SUMMARY 并写 TOC v1，不物化 content/static；输出不得位于 `--source` 内，`--check` 用于逐字节比对。`build` 在 `nav` 的解析、诊断、退出码与路径保护之上物化站点：`content/` 页面与 section index、TOML front matter（`nav_key`、`edit_path`、按 SUMMARY 行号交错的 `prev`/`next`）、根 `toc.json`、`zola.toml`、`pagefind.yml` 与 `build.sh`（依次执行 `zola build`、把输出树里每一份 `feed.xml` 复制成同目录的 `feed.rss`、调用 Pagefind 建索引）。URL 兼容规则沿用参考转换器：标题自动编号并写显式 `{#id}`、相对 `.md` 链接改写为 `@/…`、`.gitbook/assets` 与 `public/` 及被引用附件复制到 `static/`（`--assets referenced` 是默认值，只复制正文引用；`all` 为全量）、未列入 SUMMARY 的 Markdown 也生成页面（不进入 toc）。原始 HTML 默认按白名单清洗（`--html strict`；`allow` 原样放行）；书稿根有 `LANGS.md` 时生成多语言站点；`--book <slug>` 给内容路径、静态资源目录与导航键加 `<slug>/` 前缀；`--no-git` 关闭来自 Git 提交时间的 `date`/`updated`。非空输出目录必须 `--force`，且只清理本命令生成的条目（`content/`、`static/`、`toc.json`、`zola.toml`、`build.sh`、`pagefind.yml`），不删 `themes/`。
 
 转换器的最小用法：
 
@@ -146,7 +146,7 @@ Zola 的模板引擎就是 Tera，本仓库的 `.html` 模板全部由 Tera 2.4.
 - `last_updated_date_style`/`last_updated_time_style` 使用 `Intl.DateTimeFormat` 的 `dateStyle`/`timeStyle`（`none` 表示省略），`last_updated_locale` 为空时用浏览器语言；服务端只输出兜底时间。
 - 代码高亮约定：`[markdown.highlighting] style = "inline"`、`add_color_scheme = false`、`data_attr_position = "pre"`。代码块直接作用于 Zola 的 `pre.giallo`，语言标签读 `data-label`（转换器写入原始别名）并回退 `data-lang`，复制按钮由 `static/js/theme.js` 追加。不要改回需要包装 DOM 的方案。
 - 主题 Sass 由 Zola **无条件编译**（只要 `themes/<name>/sass` 存在）；站点的 `compile_sass` 只控制站点自己的 `sass/`。README 让使用者写 `false` 是正确的，不要“修正”成 `true`。
-- `feed_filenames` 同时是模板名，但 Zola 模板加载器只接受 `html/xml/md/txt/json/ics` 扩展名，无法直接输出 `feed.rss`；本仓库演示站由 `cargo xtask build`、转换器生成的 `build.sh` 负责把 `public/feed.xml` 复制成 `public/feed.rss`，不要删除这一步。
+- `feed_filenames` 同时是模板名，但 Zola 模板加载器只接受 `html/xml/md/txt/json/ics` 扩展名，无法直接输出 `feed.rss`；本仓库演示站由 `cargo xtask build`、转换器生成的 `build.sh` 负责递归把输出树里每一份 `feed.xml`（默认语言在根、其他语言在 `<lang>/`）复制成同目录的 `feed.rss`，不要删除这一步。Zola 不把顶层的 `generate_feeds`/`feed_filenames` 继承给 `[languages.*]`，多语言站点必须在每个 `[languages.<code>]` 显式写出这两项（演示站与转换器都已这样写）。
 - Pagefind 默认关闭。没有索引时渲染搜索框会产生“点不动的搜索”，演示站、转换器与 Pages 构建才显式开启。本仓库用 `scripts/install-pagefind.sh` 安装独立 `pagefind_extended` 二进制（中文、日文、泰文必须用扩展版），`cargo xtask build` 调用 PATH 上的 `pagefind`；转换器生成的站点由 `build.sh` 优先调用独立 `pagefind_extended` 二进制，只有标准版时退回 `pagefind` 并告警。`pagefind.yml` 的排除选择器不要删。`static/js/search.js` 对 CJK 查询额外取 25 个候选，按精确短语、标题/小节命中与页面长度重排；Pagefind 原生的词级 AND 排序不能直接用于 3000 页以上的中文文档站。
 - 字体、图标、vendor CSS 都是生成物：只改 `tools/crates/xtask` 或 `sass/_custom.scss` 等适配层，然后重新生成；不要手改 `sass/vendor/*.scss`、`static/css/fonts.css`、`static/fonts/*`、`static/js/mathjax/*`。
 - MathJax 必须本地化：`static/js/mathjax/` 随主题分发，`loader.paths.fonts` 指向本地副本；不要引入 CDN。数学检测会先剔除 `<pre>`/`<code>`，避免 shell 提示符 `$` 误触发，这个逻辑不要简化。

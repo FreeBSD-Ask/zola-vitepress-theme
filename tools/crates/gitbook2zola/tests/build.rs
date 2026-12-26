@@ -1195,6 +1195,37 @@ fn multilingual_build_writes_translations_and_per_language_tocs() {
 }
 
 #[test]
+fn multilingual_preset_build_generates_a_feed_for_every_language() {
+    // Zola 不把顶层 generate_feeds / feed_filenames 继承给 [languages.*]；
+    // 少了每语言这两行，非默认语言（/en/feed.xml、/en/feed.rss）就不存在。
+    let fixture = multilingual_book();
+    let preset = fixture.book().join("preset.json");
+    fs::write(
+        &preset,
+        r#"{"title":"Multilingual","description":"Two languages","site_title":"Site","nav":[{"text":"Home","link":"@/_index.md"}]}"#,
+    )
+    .expect("write preset");
+    let preset_arg = preset.to_string_lossy().to_string();
+    let result =
+        run_build_without_title(fixture.book(), fixture.site(), &["--preset", &preset_arg]);
+    assert_eq!(
+        result.status.code(),
+        Some(0),
+        "stderr: {}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+
+    let config = read(&fixture.site().join("zola.toml"));
+    assert!(config.contains("generate_feeds = true\nfeed_filenames = [\"feed.xml\"]\n"));
+    assert!(
+        config.contains("[languages.zh]\ngenerate_feeds = true\nfeed_filenames = [\"feed.xml\"]\n")
+    );
+    assert!(config.contains(
+        "[languages.en]\ntitle = \"English Manual\"\ngenerate_feeds = true\nfeed_filenames = [\"feed.xml\"]\n"
+    ));
+}
+
+#[test]
 fn multilingual_build_uses_default_summary_title_without_override() {
     let fixture = multilingual_book();
     let result = run_build_without_title(fixture.book(), fixture.site(), &[]);

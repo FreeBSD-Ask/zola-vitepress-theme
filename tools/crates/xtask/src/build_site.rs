@@ -3,9 +3,10 @@
 //! 对应 `build.ts`。`zola` 与 `pagefind` 都按 `PATH` 查找，找不到时给出明确的安装
 //! 提示；子进程的退出码原样透传。
 //!
-//! 顺序（与原脚本一致）：`zola build` → 若 `public/feed.xml` 存在则复制为
-//! `public/feed.rss`（Zola 只加载 `.xml` 扩展名的 feed 模板，站点却沿用历史的
-//! `/feed.rss` 地址）→ 若 `pagefind.yml` 存在则执行 `pagefind --site public`。
+//! 顺序（与原脚本一致）：`zola build` → 把 `public/` 下每一份 `feed.xml`
+//! 复制为同名的 `feed.rss`（Zola 只加载 `.xml` 扩展名的 feed 模板，站点却沿用
+//! 历史的 `/feed.rss` 地址；其他语言在 `public/<lang>/feed.xml`，同样需要别名）
+//! → 若 `pagefind.yml` 存在则执行 `pagefind --site public`。
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -64,17 +65,7 @@ pub fn run_with(
         return Ok(code);
     }
 
-    let feed_xml = repo.join("public/feed.xml");
-    if feed_xml.is_file() {
-        let feed_rss = repo.join("public/feed.rss");
-        fs::copy(&feed_xml, &feed_rss).with_context(|| {
-            format!(
-                "无法把 {} 复制为 {}",
-                feed_xml.display(),
-                feed_rss.display()
-            )
-        })?;
-    }
+    copy_feed_aliases(&repo.join("public"))?;
 
     if repo.join("pagefind.yml").is_file() {
         let pagefind = resolve("pagefind").ok_or_else(|| anyhow::anyhow!(PAGEFIND_HINT))?;
@@ -85,6 +76,38 @@ pub fn run_with(
     }
 
     Ok(0)
+}
+
+/// 把 `public/` 下每一份 `feed.xml` 复制为同目录的 `feed.rss`。
+///
+/// 默认语言的 feed 在站点根，其他语言在 `<lang>/feed.xml`；Zola 只生成
+/// `.xml` 扩展名的 feed 模板，而历史地址 `/feed.rss` 与各语言的社交链接都
+/// 指向 `.rss` 别名。逐层递归，section feed 也一并覆盖。
+fn copy_feed_aliases(public: &Path) -> Result<()> {
+    let entries = match fs::read_dir(public) {
+        Ok(entries) => entries,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(error) => {
+            return Err(
+                anyhow::Error::new(error).context(format!("无法读取站点目录 {}", public.display()))
+            );
+        }
+    };
+    for entry in entries {
+        let entry = entry.with_context(|| format!("无法读取 {}", public.display()))?;
+        let path = entry.path();
+        let file_type = entry
+            .file_type()
+            .with_context(|| format!("无法读取文件类型 {}", path.display()))?;
+        if file_type.is_dir() {
+            copy_feed_aliases(&path)?;
+        } else if file_type.is_file() && entry.file_name() == "feed.xml" {
+            let alias = path.with_extension("rss");
+            fs::copy(&path, &alias)
+                .with_context(|| format!("无法把 {} 复制为 {}", path.display(), alias.display()))?;
+        }
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -171,6 +194,46 @@ mod tests {
         assert_eq!(code, 0);
         let copied = fs::read(repo.join("public/feed.rss")).expect("应已复制");
         assert_eq!(copied, b"<rss>demo</rss>");
+    }
+
+    #[test]
+    fn feed_aliases_cover_every_language_and_section_directory() {
+        let temp = tempfile::tempdir().expect("tempdir");
+        let repo = Repo::at(temp.path());
+        for name in [
+            "public/feed.xml",
+            "public/en/feed.xml",
+            "public/guide/feed.xml",
+        ] {
+            let path = repo.join(name);
+            fs::create_dir_all(path.parent().expect("parent")).expect("mkdir");
+            fs::write(&path, format!("<rss>{name}</rss>")).expect("write");
+        }
+        // 不是 feed.xml 的文件不产生别名。
+        fs::write(repo.join("public/en/index.html"), b"<html/>").expect("write");
+
+        let code =
+            run_with(&repo, None, |_| Some(PathBuf::from("zola")), noop_execute).expect("无错误");
+        assert_eq!(code, 0);
+        for name in [
+            "public/feed.rss",
+            "public/en/feed.rss",
+            "public/guide/feed.rss",
+        ] {
+            let copied = fs::read(repo.join(name)).expect("应已复制");
+            let xml = name.replace(".rss", ".xml");
+            assert_eq!(copied, format!("<rss>{xml}</rss>").as_bytes(), "{name}");
+        }
+        assert!(!repo.join("public/en/index.rss").exists());
+    }
+
+    #[test]
+    fn feed_aliases_are_a_noop_without_a_site_directory() {
+        let temp = tempfile::tempdir().expect("tempdir");
+        let repo = Repo::at(temp.path());
+        let code =
+            run_with(&repo, None, |_| Some(PathBuf::from("zola")), noop_execute).expect("无错误");
+        assert_eq!(code, 0);
     }
 
     #[test]

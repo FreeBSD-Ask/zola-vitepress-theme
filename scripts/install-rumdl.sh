@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# 安装 rumdl（Rust 实现的 markdownlint 兼容检查器）到仓库根的 .local/bin。
+# 安装 rumdl（Rust 实现的 markdownlint 兼容检查器）到 INSTALL_DIR（默认
+# <repo>/.local/bin）。
 #
 # 为什么不用 npm 的 markdownlint-cli2：本仓库已冻结“无 Node 工具链”契约
 # （docs/contracts/no-node.md），CI 不得以 node_modules 为前提。rumdl 直接读取
@@ -9,7 +10,8 @@
 # 校验失败说明下载被篡改或损坏，必须中止而不是继续。
 set -euo pipefail
 
-cd "$(dirname "$0")/.."
+script_dir="$(CDPATH='' cd -- "$(dirname "$0")" && pwd)"
+repo_root="$(CDPATH='' cd -- "$script_dir/.." && pwd)"
 
 version="0.4.2"
 
@@ -33,8 +35,13 @@ case "$(uname -s)" in
     ;;
 esac
 
-install_dir="$PWD/.local/bin"
+install_dir="${INSTALL_DIR:-$repo_root/.local/bin}"
+case "$install_dir" in
+  /* | [A-Za-z]:[/\\]*) ;;
+  *) install_dir="$PWD/$install_dir" ;;
+esac
 mkdir -p "$install_dir"
+install_dir="$(CDPATH='' cd -- "$install_dir" && pwd)"
 
 # 命令存在且版本一致时直接返回，避免每次 CI 都重新下载。
 if command -v rumdl >/dev/null 2>&1; then
@@ -48,6 +55,7 @@ tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 
 curl -fsSL \
+  --proto '=https' --proto-redir '=https' \
   --connect-timeout 15 \
   --max-time 180 \
   --retry 3 \
@@ -72,8 +80,8 @@ if [ "$installed" != "$version" ]; then
   exit 1
 fi
 
-if [ -n "${GITHUB_PATH:-}" ]; then
-  echo "$install_dir" >> "$GITHUB_PATH"
+if [ -n "${GITHUB_PATH:-}" ] && [ -f "$GITHUB_PATH" ]; then
+  grep -qxF "$install_dir" "$GITHUB_PATH" 2>/dev/null || echo "$install_dir" >> "$GITHUB_PATH"
 fi
 
 echo "rumdl ${version} installed to ${install_dir}"

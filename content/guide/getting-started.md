@@ -88,7 +88,7 @@ zola build
 pagefind_extended --site public
 ```
 
-仓库的 `scripts/build-site.sh` 把这两步、`feed.xml` 到 `feed.rss` 的别名复制以及 Pagefind 调用合在一起，站点目录作为第一个参数传入：
+仓库的 `scripts/build-site.sh` 把这两步、每一份 `feed.xml` 到 `feed.rss` 的别名复制（含各语言子目录）以及 Pagefind 调用合在一起，站点目录作为第一个参数传入：
 
 ```sh
 sh themes/zola-vitepress-theme/scripts/build-site.sh .

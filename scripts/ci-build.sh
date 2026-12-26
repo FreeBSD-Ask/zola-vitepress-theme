@@ -10,7 +10,7 @@ set -euo pipefail
 
 mode="${BUILD_MODE:-book}"
 theme="${THEME_PATH:-$(cd "$(dirname "$0")/.." && pwd)}"
-theme="$(CDPATH= cd -- "$theme" && pwd)"
+theme="$(CDPATH='' cd -- "$theme" && pwd)"
 case "$theme" in
   *"'"*) echo "theme path must not contain a single quote" >&2; exit 1 ;;
 esac
@@ -84,6 +84,6 @@ sh "$output/build.sh"
 
 public="$output/public"
 if [ -n "${GITHUB_OUTPUT:-}" ]; then
-  echo "site=$(CDPATH= cd -- "$public" && pwd)" >> "$GITHUB_OUTPUT"
-  echo "output=$(CDPATH= cd -- "$output" && pwd)" >> "$GITHUB_OUTPUT"
+  echo "site=$(CDPATH='' cd -- "$public" && pwd)" >> "$GITHUB_OUTPUT"
+  echo "output=$(CDPATH='' cd -- "$output" && pwd)" >> "$GITHUB_OUTPUT"
 fi

@@ -109,7 +109,7 @@ edit_path = "reference/workflows.md"
 | `ci.yml` | push `main`、PR、手动 | `rust` 作业：fmt、clippy、test、rumdl、覆盖率门、cargo-deny；`site` 作业：生成资源 `--check`、文案键集、`guard`、fixture 验收、构建、产物审计（普通与 `--strict`）、浏览器验收、内链检查 |
 | `pages.yml` | push `main`、手动 | 构建本仓库的演示与文档站并部署到 GitHub Pages；见[主题仓库自己的 Pages 站点](@/guide/deployment.md#theme-pages) |
 | `release.yml` | 推送 `v*` 标签、手动（`version` 输入） | 构建各平台 `gitbook2zola`、`SHA256SUMS`、SLSA 来源证明、GitHub Release 与移动主版本标签 `v1` |
-| `workflow-lint.yml` | 改动 `.github/**` 或 `scripts/**` | 用 `bash -n` / `sh -n` 检查全部脚本语法 |
+| `workflow-lint.yml` | 改动 `.github/**`、`scripts/**` 或 `tools/check-scripts.sh` | 用 `bash -n` / `sh -n` 检查全部脚本语法，并用固定版本的 `shellcheck`（0.12.0）与 `actionlint`（1.7.12，自动对 `run:` 脚本跑 shellcheck）做静态检查；`.github/actionlint.yaml` 只忽略 actionlint 1.7.12 尚未收录的 `job.workflow_sha`/`job.workflow_repository` 官方上下文 |
 | `deploy-pages.yml` | `workflow_call` | 单书 GitHub Pages 部署 |
 | `deploy-multidoc.yml` | `workflow_call` | 多书同步、构建与部署分支发布 |
 
@@ -122,7 +122,7 @@ edit_path = "reference/workflows.md"
 | `install-zola.sh` | `INSTALL_DIR` | 下载固定版本 0.23.6 并校验平台 SHA-256；写入 `GITHUB_PATH`（若存在） |
 | `install-pagefind.sh` | `INSTALL_DIR` | 下载 `pagefind_extended` 1.6.0 并校验 SHA-256，安装为 `pagefind_extended`（同时提供 `pagefind` 别名） |
 | `install-gitbook2zola.sh` | `INSTALL_DIR`、`GITBOOK2ZOLA_VERSION` | 按 `.gitbook2zola-version`（或指定版本、或最新 Release）下载预编译包，校验 `SHA256SUMS` 并验证 `--version`；平台无资产时退出非零 |
-| `build-site.sh` | — | `sh build-site.sh [站点目录 [zola 参数…]]`：`zola build` → `feed.xml` 复制为 `feed.rss` → `pagefind_extended`（回退 `pagefind` 并告警） |
+| `build-site.sh` | — | `sh build-site.sh [站点目录 [zola 参数…]]`：`zola build` → 输出树中每份 `feed.xml` 复制为 `feed.rss`（含各语言与分区）→ `pagefind_extended`（回退 `pagefind` 并告警） |
 | `ci-build.sh` | `THEME_PATH`、`BUILD_MODE`、`SOURCE`、`SUMMARY`、`OUTPUT`、`BASE_URL`、`PRESET`、`SITE_ASSETS`、`LANGUAGE`、`CONFIG`、`SOURCES`、`SITE_CONFIG` | 两个复合 Action 的共同实现；写出 `GITHUB_OUTPUT` 的 `site` 与 `output` |
 | `install-rumdl.sh` | `INSTALL_DIR` | 安装固定版本的 Markdown 检查器 `rumdl` |
 

@@ -1,6 +1,6 @@
 //! HTML 审计规则。
 //!
-//! ## 为什么用 `regex` 而不是 DOM 解析器
+//! ## 为什么用扫描器而不是 DOM 解析器
 //!
 //! `html5ever` / `scraper` 都是纯 safe Rust，与 `unsafe_code = "forbid"` 兼容，
 //! 但它们会**改变可观察结果**，与本任务的"等价优先"冲突：
@@ -9,33 +9,37 @@
 //! * `<pre><code>` 里作为示例出现的 `<h1>`、`<img>` 在 DOM 里是文本，TS 版当标签；
 //! * 实体解码（`&quot;`）、畸形标签修复、大小写归一都会让属性值变样。
 //!
-//! 因此这里逐条复刻 TS 的正则与属性提取逻辑（用已在 workspace 依赖里的 `regex`），
-//! 保证失败项集合一致；解析代价也是单次线性扫描，不需要为 3000+ 页构建 DOM。
+//! 因此这里用手写扫描（不引入 DOM 构建），但**不再逐条复刻 TS 的缺陷**。
+//! TS 版只认双引号 `id`、标签正则会属性值里的 `>` 截断、同源绝对 URL 一律跳过、
+//! `integrity` 只看有没有，这些都会让真实产物上的漏检静默通过。现在的做法：
+//!
+//! * [`element_tags`] 是标题计数、`id` 收集与链接/资源检查共用的唯一扫描器：
+//!   引号感知（属性值里的 `>` 不结束标签），并按浏览器语义跳过注释与
+//!   `script`/`style`/`textarea`/`title` 的内容——那些位置上出现的标记不是元素；
+//! * 属性值认双引号、单引号与无引号三种形态（Zola 在 `minify_html = true`
+//!   时输出无引号属性，如 `id=VPSidebarNav`）；
+//! * 同源绝对 URL（线上侧栏与翻页链接就是 `https://doc.bsdcn.org/…` 这种形态）
+//!   剥成站内引用，照常参与目标文件、锚点与 SRI 检查；
+//! * `integrity` 按算法实算摘要比对，空值与全部无效算法视同缺少 SRI。
 
 use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::sync::LazyLock;
 
+use base64::engine::general_purpose::STANDARD as BASE64;
+use base64::Engine;
 use regex::Regex;
+use sha2::{Digest, Sha256, Sha384, Sha512};
 use url::Url;
 
 use crate::config::Config;
 use crate::lines::LineIndex;
-use crate::refs::{is_unsafe_scheme, split_ref, Resolver, SiteFs};
+use crate::refs::{is_unsafe_scheme, split_ref, Resolver, SiteFs, Splitted};
 use crate::report::{rule, Issue};
 use crate::walk::Page;
 
-/// `/<h([1-6])\b/gi`
-static HEADING_RE: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"(?i)<h([1-6])\b").expect("静态正则必然有效"));
-
-/// `\sid\s*=\s*"([^"]*)"`（TS 里没有 `i` 标志，这里保持一致）。
-static ID_RE: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r#"\sid\s*=\s*"([^"]*)""#).expect("静态正则必然有效"));
-
-/// `/<([a-z][a-z0-9-]*)\b[^>]*>/gi`
-static TAG_RE: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"(?i)<([a-z][a-z0-9-]*)\b[^>]*>").expect("静态正则必然有效"));
+/// 一个元素开始标签：`(在页面里的字节偏移, `<name …>`)`。
+type Tag<'a> = (usize, &'a str);
 
 /// `/^data:image\//i`
 static DATA_IMAGE_RE: LazyLock<Regex> =
@@ -64,6 +68,8 @@ pub enum AttrName {
     Rel,
     /// `integrity`
     Integrity,
+    /// `id`
+    Id,
 }
 
 impl AttrName {
@@ -75,13 +81,14 @@ impl AttrName {
             Self::Alt => "alt",
             Self::Rel => "rel",
             Self::Integrity => "integrity",
+            Self::Id => "id",
         }
     }
 
     fn regex(self) -> &'static Regex {
         static RES: LazyLock<HashMap<&'static str, Regex>> = LazyLock::new(|| {
             let mut map = HashMap::new();
-            for name in ["href", "src", "poster", "alt", "rel", "integrity"] {
+            for name in ["href", "src", "poster", "alt", "rel", "integrity", "id"] {
                 let pattern = format!(r#"(?i)\s{name}\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))"#);
                 map.insert(name, Regex::new(&pattern).expect("静态正则必然有效"));
             }
@@ -95,14 +102,17 @@ impl AttrName {
 ///
 /// 这个区别是必需的：`alt=""` 合法（通过），`<img>` 没有 alt 才报错。
 pub fn attr(tag: &str, name: AttrName) -> Option<String> {
+    attr_span(tag, name).map(|(value, _)| value)
+}
+
+/// 取属性值及其在 `tag` 内的字节偏移（定位行号用）；语义同 [`attr`]。
+fn attr_span(tag: &str, name: AttrName) -> Option<(String, usize)> {
     let caps = AttrName::regex(name).captures(tag)?;
-    let value = caps
+    let matched = caps
         .get(1)
         .or_else(|| caps.get(2))
-        .or_else(|| caps.get(3))
-        .map(|m| m.as_str())
-        .unwrap_or("");
-    Some(value.to_string())
+        .or_else(|| caps.get(3))?;
+    Some((matched.as_str().to_string(), matched.start()))
 }
 
 /// HTML 审计的累积状态。
@@ -123,6 +133,8 @@ pub struct HtmlAudit<'a> {
     pub external_media: Vec<String>,
     /// 已解析过的页面 id 集合，按页面标签缓存。
     ids: HashMap<String, HashSet<String>>,
+    /// 本地文件的 SRI 摘要缓存，键为 `(文件路径, 算法)`，避免逐页重算同一资源。
+    digests: HashMap<(String, String), String>,
     /// 当前页面标签。
     label: String,
     /// 当前页面行号索引。
@@ -144,6 +156,7 @@ impl<'a> HtmlAudit<'a> {
             asset_refs: 0,
             external_media: Vec::new(),
             ids: HashMap::new(),
+            digests: HashMap::new(),
             label: String::new(),
             lines: LineIndex::new(""),
         }
@@ -153,16 +166,18 @@ impl<'a> HtmlAudit<'a> {
     pub fn scan(&mut self, page: &Page, html: &str) {
         self.label = page.label();
         self.lines = LineIndex::new(html);
-        // 一次扫描拿到本页所有 id：既写进跨页缓存，又用于本页重复检测。
-        let ids = collect_ids(html);
+        // 只扫描一次：标题、id 与链接/资源检查共用同一批开始标签。
+        let tags = element_tags(html);
+        // 一次拿到本页所有 id：既写进跨页缓存，又用于本页重复检测。
+        let ids = ids_of(&tags);
         self.ids.insert(
             self.label.clone(),
             ids.iter().map(|(id, _)| id.clone()).collect(),
         );
 
-        self.check_headings(html);
+        self.check_headings(&tags);
         self.check_duplicate_ids(&ids);
-        self.check_tags(page, html);
+        self.check_tags(page, &tags);
     }
 
     fn report(&mut self, rule_id: &'static str, offset: usize, detail: String) {
@@ -172,13 +187,10 @@ impl<'a> HtmlAudit<'a> {
     }
 
     /// 1) 标题：每页恰好 1 个 h1，且层级不跳级。
-    fn check_headings(&mut self, html: &str) {
-        let headings: Vec<(usize, usize)> = HEADING_RE
-            .find_iter(html)
-            .filter_map(|matched| {
-                let level = matched.as_str().chars().last()?.to_digit(10)? as usize;
-                Some((matched.start(), level))
-            })
+    fn check_headings(&mut self, tags: &[Tag<'_>]) {
+        let headings: Vec<(usize, usize)> = tags
+            .iter()
+            .filter_map(|(offset, tag)| Some((*offset, heading_level(tag)?)))
             .collect();
         if headings.is_empty() {
             return;
@@ -217,21 +229,23 @@ impl<'a> HtmlAudit<'a> {
     }
 
     /// 3) 逐个标签检查链接与资源。
-    fn check_tags(&mut self, page: &Page, html: &str) {
-        for matched in TAG_RE.find_iter(html) {
-            let tag = matched.as_str();
-            let Some(name) = tag_name(tag) else {
+    fn check_tags(&mut self, page: &Page, tags: &[Tag<'_>]) {
+        for (offset, tag) in tags {
+            let Some(raw) = raw_name(tag) else {
                 continue;
             };
-            let offset = matched.start();
-            if name == "a" {
-                self.check_anchor(tag, offset, page);
+            if raw.eq_ignore_ascii_case("a") {
+                self.check_anchor(tag, *offset, page);
                 continue;
             }
-            if !ASSET_TAGS.contains(&name.as_str()) {
+            if !ASSET_TAGS
+                .iter()
+                .any(|asset| raw.eq_ignore_ascii_case(asset))
+            {
                 continue;
             }
-            self.check_asset(tag, &name, offset, page);
+            let name = raw.to_ascii_lowercase();
+            self.check_asset(tag, &name, *offset, page);
         }
     }
 
@@ -265,18 +279,19 @@ impl<'a> HtmlAudit<'a> {
             return;
         }
         let parsed = split_ref(&value);
-        if !parsed.scheme.is_empty() || parsed.pathname.is_empty() || value.starts_with("//") {
+        let Some(local) = self.link_reference(&value, &parsed) else {
             return;
-        }
-        let Some(resolved) = self.resolver.resolve(&value, &page.parts) else {
+        };
+        let local_parsed = split_ref(&local);
+        let Some(resolved) = self.resolver.resolve(&local, &page.parts) else {
             self.report(
                 rule::LINK_MISSING_TARGET,
                 offset,
-                format!("链接目标不存在：{}", parsed.pathname),
+                format!("链接目标不存在：{}", local_parsed.pathname),
             );
             return;
         };
-        if parsed.hash.is_empty() {
+        if local_parsed.hash.is_empty() {
             return;
         }
         let is_html = resolved
@@ -286,7 +301,7 @@ impl<'a> HtmlAudit<'a> {
         if !is_html {
             return;
         }
-        let id = crate::refs::decode_uri_component(&parsed.hash);
+        let id = crate::refs::decode_uri_component(&local_parsed.hash);
         if !self.has_id(&resolved, &id) {
             self.report(
                 rule::LINK_CROSS_ANCHOR,
@@ -294,6 +309,43 @@ impl<'a> HtmlAudit<'a> {
                 format!("锚点不存在：{value}"),
             );
         }
+    }
+
+    /// 把链接值还原成可在站点内解析的引用。
+    ///
+    /// 相对与根相对链接原样返回；同源绝对 URL（线上侧栏与翻页链接就是
+    /// `https://doc.bsdcn.org/…` 这种形态）按 `base_url` 的 path 前缀剥成
+    /// 站内引用，同样参与目标文件与锚点检查；站外链接返回 `None`。
+    fn link_reference(&self, value: &str, parsed: &Splitted) -> Option<String> {
+        if parsed.scheme.is_empty() {
+            if parsed.pathname.is_empty() || value.starts_with("//") {
+                return None;
+            }
+            return Some(value.to_string());
+        }
+        if parsed.scheme != "http" && parsed.scheme != "https" {
+            return None;
+        }
+        let url = Url::parse(value).ok()?;
+        let mut reference = self.same_site_reference(&url)?;
+        if let Some(fragment) = url.fragment() {
+            reference.push('#');
+            reference.push_str(fragment);
+        }
+        Some(reference)
+    }
+
+    /// 同源 URL → 站点根相对引用（`/guide/`）；不同源，或越出 `base_url` 的部署
+    /// 子路径时返回 `None`。
+    fn same_site_reference(&self, url: &Url) -> Option<String> {
+        if url.origin() != self.base.origin() {
+            return None;
+        }
+        // 不依赖尾斜杠形态：先去掉再比，`/sub` 不会把 `/submarine/` 算进来，
+        // `base_url` 写成 `https://e.example/sub` 也不会拼出 `//guide/`。
+        let base = self.base.path().trim_end_matches('/');
+        let rest = url.path().strip_prefix(base)?;
+        rest.starts_with('/').then(|| rest.to_string())
     }
 
     /// 资源标签（script/link/img/…）的处理分支。
@@ -308,7 +360,7 @@ impl<'a> HtmlAudit<'a> {
             return;
         }
         self.asset_refs += 1;
-        let value = trim_js(&reference);
+        let mut value = trim_js(&reference);
         if value.is_empty() || value.starts_with('#') {
             return;
         }
@@ -339,7 +391,7 @@ impl<'a> HtmlAudit<'a> {
             return;
         }
 
-        let parsed = split_ref(&value);
+        let mut parsed = split_ref(&value);
         if parsed.scheme == "http" || parsed.scheme == "https" {
             match Url::parse(&value) {
                 Ok(url) => external = Some(url),
@@ -354,21 +406,30 @@ impl<'a> HtmlAudit<'a> {
             }
         }
         if let Some(url) = external {
-            let same_site =
-                url.origin() == self.base.origin() && url.path().starts_with(self.base.path());
-            if same_site || self.is_allowed_external(&url) {
+            if let Some(mut reference) = self.same_site_reference(&url) {
+                // 同源绝对 URL 是站内资源：剥成站内引用后照常检查文件存在性、
+                // 图片 alt、SRI 与锚点，不再因为“看起来像外链”而整体跳过。
+                if let Some(fragment) = url.fragment() {
+                    reference.push('#');
+                    reference.push_str(fragment);
+                }
+                value = reference;
+                parsed = split_ref(&value);
+            } else {
+                if self.is_allowed_external(&url) {
+                    return;
+                }
+                if MEDIA_TAGS.contains(&name) {
+                    self.external_media.push(value);
+                    return;
+                }
+                self.report(
+                    rule::ASSET_EXTERNAL,
+                    offset,
+                    format!("<{name}> 指向站外：{value}"),
+                );
                 return;
             }
-            if MEDIA_TAGS.contains(&name) {
-                self.external_media.push(value);
-                return;
-            }
-            self.report(
-                rule::ASSET_EXTERNAL,
-                offset,
-                format!("<{name}> 指向站外：{value}"),
-            );
-            return;
         }
         if parsed.scheme == "mailto" || parsed.scheme == "tel" {
             return;
@@ -399,30 +460,20 @@ impl<'a> HtmlAudit<'a> {
             );
         }
 
+        let target = self.site.path_of(&resolved);
+
         if self.config.integrity {
             let rel = if name == "link" {
-                attr(tag, AttrName::Rel).unwrap_or_default().to_lowercase()
+                attr(tag, AttrName::Rel).unwrap_or_default()
             } else {
                 String::new()
             };
-            let has_integrity = attr(tag, AttrName::Integrity).is_some();
-            let needs_sri = (name == "script" && !has_integrity)
-                || (name == "link"
-                    && rel.split_whitespace().any(|token| token == "stylesheet")
-                    && !has_integrity);
-            if needs_sri {
-                self.report(
-                    rule::ASSET_MISSING_SRI,
-                    offset,
-                    format!("<{name}> 缺少 integrity：{value}"),
-                );
-            }
+            self.check_integrity(name, &rel, &resolved, tag, offset, &value);
         }
 
         if parsed.hash.is_empty() {
             return;
         }
-        let target = self.site.path_of(&resolved);
         if !target.exists() {
             self.report(
                 rule::ASSET_ANCHOR_TARGET,
@@ -439,6 +490,80 @@ impl<'a> HtmlAudit<'a> {
                 self.report(rule::ASSET_ANCHOR, offset, format!("锚点不存在：{value}"));
             }
         }
+    }
+
+    /// 校验 `integrity`。
+    ///
+    /// * 脚本与样式表（子资源）没有有效的 `integrity` 属性，或属性为空白，等同缺少 SRI；
+    /// * `sha256`/`sha384`/`sha512-…` 摘要与本地文件逐一实算比对。比浏览器更严：
+    ///   浏览器只要列表里任一摘要匹配就放行，这里任一不匹配都报，让写错的那个算法
+    ///   在上线前改对，而不是靠另一个算法碰巧兜住；
+    /// * 其余写法（`md5-…`、`SHA256-…`、无连字符）浏览器会整个忽略，等于白写，单独报出。
+    fn check_integrity(
+        &mut self,
+        name: &str,
+        rel: &str,
+        parts: &[String],
+        tag: &str,
+        offset: usize,
+        reference: &str,
+    ) {
+        // `rel` 的取值不区分大小写。
+        let is_subresource = name == "script"
+            || (name == "link"
+                && rel
+                    .split_whitespace()
+                    .any(|token| token.eq_ignore_ascii_case("stylesheet")));
+        let integrity = attr(tag, AttrName::Integrity).unwrap_or_default();
+        let tokens: Vec<&str> = integrity.split_whitespace().collect();
+        if is_subresource && tokens.is_empty() {
+            self.report(
+                rule::ASSET_MISSING_SRI,
+                offset,
+                format!("<{name}> 缺少 integrity：{reference}"),
+            );
+            return;
+        }
+        for token in tokens {
+            match token.split_once('-') {
+                // SRI 只定义这三个算法，且大小写敏感。
+                Some((algorithm @ ("sha256" | "sha384" | "sha512"), expected)) => {
+                    let Some(actual) = self.digest(parts, algorithm) else {
+                        continue;
+                    };
+                    if actual != expected {
+                        self.report(
+                            rule::ASSET_INTEGRITY_MISMATCH,
+                            offset,
+                            format!("integrity 哈希不匹配：{reference}"),
+                        );
+                    }
+                }
+                _ => self.report(
+                    rule::ASSET_INTEGRITY_UNSUPPORTED,
+                    offset,
+                    format!(
+                        "integrity 无法识别（应为 sha256/sha384/sha512-…）：{reference} 的 `{token}`"
+                    ),
+                ),
+            }
+        }
+    }
+
+    /// 计算本地文件的 SRI 摘要（base64），按 `(文件, 算法)` 缓存避免逐页重算。
+    fn digest(&mut self, parts: &[String], algorithm: &str) -> Option<String> {
+        let key = (parts.join("/"), algorithm.to_string());
+        if let Some(cached) = self.digests.get(&key) {
+            return Some(cached.clone());
+        }
+        let bytes = fs::read(self.site.path_of(parts)).ok()?;
+        let encoded = match algorithm {
+            "sha256" => BASE64.encode(Sha256::digest(&bytes)),
+            "sha384" => BASE64.encode(Sha384::digest(&bytes)),
+            _ => BASE64.encode(Sha512::digest(&bytes)),
+        };
+        self.digests.insert(key, encoded.clone());
+        Some(encoded)
     }
 
     fn is_allowed_external(&self, url: &Url) -> bool {
@@ -474,46 +599,144 @@ impl<'a> HtmlAudit<'a> {
         let text = fs::read(&path)
             .map(|bytes| String::from_utf8_lossy(&bytes).into_owned())
             .unwrap_or_default();
-        self.ids.insert(
-            key,
-            collect_ids(&text).into_iter().map(|(id, _)| id).collect(),
-        );
+        let ids = ids_of(&element_tags(&text))
+            .into_iter()
+            .map(|(id, _)| id)
+            .collect();
+        self.ids.insert(key, ids);
     }
 }
 
-/// 抽取一段 HTML 里所有非空的 `id`。
-fn collect_ids(html: &str) -> Vec<(String, usize)> {
-    let mut ids = Vec::new();
-    // 用 `find_iter` 而不是 `captures_iter`：后者要走 PikeVM 才能取捕获组，
-    // 在 3000+ 页、1 GB 级产物上会慢一个数量级；这里直接从匹配文本里切值。
-    for matched in ID_RE.find_iter(html) {
-        let text = matched.as_str();
-        let id = id_of_match(text);
-        if !id.is_empty() {
-            ids.push((id.to_string(), matched.start()));
+/// 抽取一批开始标签里所有非空的 `id`：`(id, 在页面里的字节偏移)`。
+fn ids_of(tags: &[Tag<'_>]) -> Vec<(String, usize)> {
+    tags.iter()
+        .filter_map(|(offset, tag)| {
+            let (id, at) = attr_span(tag, AttrName::Id)?;
+            (!id.is_empty()).then(|| (id, offset + at))
+        })
+        .collect()
+}
+
+/// 内容不是标记的元素（HTML 的 raw text / RCDATA 元素）。
+const RAW_TEXT_TAGS: [&str; 4] = ["script", "style", "textarea", "title"];
+
+/// 逐个返回元素开始标签：`(字节偏移, `<name …>`)`。
+///
+/// 取代 `<([a-z][a-z0-9-]*)\b[^>]*>`：该正则在属性值出现 `>`（如
+/// `title="a>b"`）时会提前截断标签，导致同标签内靠后的 `href`/`src`/`id` 全被漏检。
+/// 这里按引号感知扫描，属性值里的 `>` 不再结束标签。
+///
+/// 与浏览器一致，下面这些位置上的 `<` 不是元素开始标签：
+///
+/// * 注释 `<!-- … -->`；
+/// * [`RAW_TEXT_TAGS`] 的开始标签之后、对应结束标签之前的内容（那里出现的
+///   `<a href=…>` 是脚本文本，不是链接）。
+///
+/// `</div>`、`<!DOCTYPE>`、`<?xml …?>` 与 `a < b` 之类同样跳过。找不到结束标签的
+/// raw text 元素不吞掉后续内容：页面本身已经损坏，让其余检查照常进行。
+fn element_tags(html: &str) -> Vec<Tag<'_>> {
+    let bytes = html.as_bytes();
+    let mut tags = Vec::new();
+    let mut index = 0usize;
+    while index + 1 < bytes.len() {
+        if bytes[index] != b'<' {
+            index += 1;
+            continue;
+        }
+        // 注释到 `-->` 为止；没有结束符的注释延伸到文件尾。
+        if html[index..].starts_with("<!--") {
+            match html[index + 4..].find("-->") {
+                Some(end) => index += 4 + end + 3,
+                None => break,
+            }
+            continue;
+        }
+        let start = index;
+        if !bytes[index + 1].is_ascii_alphabetic() {
+            index += 1;
+            continue;
+        }
+        let mut cursor = index + 1;
+        while cursor < bytes.len()
+            && (bytes[cursor].is_ascii_alphanumeric() || bytes[cursor] == b'-')
+        {
+            cursor += 1;
+        }
+        let name = &html[start + 1..cursor];
+        let mut quote: Option<u8> = None;
+        while cursor < bytes.len() {
+            let byte = bytes[cursor];
+            match quote {
+                Some(open) => {
+                    if byte == open {
+                        quote = None;
+                    }
+                }
+                None => match byte {
+                    b'"' | b'\'' => quote = Some(byte),
+                    b'>' => break,
+                    _ => {}
+                },
+            }
+            cursor += 1;
+        }
+        if cursor >= bytes.len() {
+            break;
+        }
+        tags.push((start, &html[start..=cursor]));
+        index = cursor + 1;
+        if RAW_TEXT_TAGS
+            .iter()
+            .any(|raw| name.eq_ignore_ascii_case(raw))
+        {
+            if let Some(close) = closing_tag(&html[index..], name) {
+                index += close;
+            }
         }
     }
-    ids
+    tags
 }
 
-/// 从 ` id="value"` 这样的匹配文本里取出 `value`。
-fn id_of_match(matched: &str) -> &str {
-    match matched.find('"') {
-        Some(first) => matched[first + 1..].strip_suffix('"').unwrap_or(""),
-        None => "",
+/// 在 `rest` 里查找 `</name`（大小写不敏感）并返回它的偏移。
+///
+/// `name` 之后必须紧跟 `>`、`/` 或空白，`</titlex>` 不会被当成 `</title>`。
+fn closing_tag(rest: &str, name: &str) -> Option<usize> {
+    let bytes = rest.as_bytes();
+    let mut index = 0usize;
+    while index + 2 + name.len() < bytes.len() {
+        if bytes[index] == b'<' && bytes[index + 1] == b'/' {
+            let candidate = &bytes[index + 2..index + 2 + name.len()];
+            let after = bytes[index + 2 + name.len()];
+            if candidate.eq_ignore_ascii_case(name.as_bytes())
+                && (after == b'>' || after == b'/' || after.is_ascii_whitespace())
+            {
+                return Some(index);
+            }
+        }
+        index += 1;
     }
+    None
 }
 
-/// 从 `<tag …>` 里取出小写的标签名。
-fn tag_name(tag: &str) -> Option<String> {
+/// 从 `<tag …>` 里取出标签名（原样大小写，不含 `<`）。
+fn raw_name(tag: &str) -> Option<&str> {
     let rest = tag.strip_prefix('<')?;
     let end = rest
         .find(|c: char| !(c.is_ascii_alphanumeric() || c == '-'))
         .unwrap_or(rest.len());
-    if end == 0 {
+    (end != 0).then(|| &rest[..end])
+}
+
+/// `h1`..`h6` 的开始标签 → 层级；`h7`、`h1-x` 这类自定义元素不算标题。
+fn heading_level(tag: &str) -> Option<usize> {
+    let name = raw_name(tag)?.as_bytes();
+    if name.len() != 2 || !name[0].eq_ignore_ascii_case(&b'h') {
         return None;
     }
-    Some(rest[..end].to_ascii_lowercase())
+    match name[1] {
+        digit @ b'1'..=b'6' => Some((digit - b'0') as usize),
+        _ => None,
+    }
 }
 
 /// `String.prototype.trim()`：去掉首尾空白（含 `\u{feff}`）与换行。
@@ -534,11 +757,7 @@ mod tests {
     use std::collections::BTreeMap;
 
     fn config() -> Config {
-        Config {
-            base_url: "http://localhost:1111/".to_string(),
-            integrity: true,
-            allow_ga: false,
-        }
+        Config::default()
     }
 
     struct Fixture {
@@ -587,6 +806,88 @@ mod tests {
     }
 
     #[test]
+    fn attr_reads_double_single_and_unquoted_forms() {
+        assert_eq!(attr("<i id=\"a\">", AttrName::Id), Some("a".to_string()));
+        assert_eq!(attr("<i id='a'>", AttrName::Id), Some("a".to_string()));
+        assert_eq!(attr("<i ID = a>", AttrName::Id), Some("a".to_string()));
+        // 与浏览器分词器一致：无引号值里的 `/` 属于值本身，不是自闭合标志。
+        assert_eq!(attr("<i id=a/>", AttrName::Id), Some("a/".to_string()));
+        // 前缀相近的属性名不算。
+        assert_eq!(attr("<i data-id=\"a\">", AttrName::Id), None);
+        assert_eq!(attr("<a xhref=\"a\">", AttrName::Href), None);
+        // 属性值里的 `>` 不截断标签，排在其后的属性照样读得到。
+        assert_eq!(
+            attr("<a title=\"a>b\" href=\"/x/\">", AttrName::Href),
+            Some("/x/".to_string())
+        );
+    }
+
+    #[test]
+    fn heading_level_accepts_only_h1_to_h6() {
+        assert_eq!(heading_level("<h1>"), Some(1));
+        assert_eq!(heading_level("<H6 class=\"x\">"), Some(6));
+        assert_eq!(heading_level("<h7>"), None);
+        // 旧正则 `<h([1-6])\b` 会把 `<h1-x` 当成 h1。
+        assert_eq!(heading_level("<h1-x>"), None);
+        assert_eq!(heading_level("<header>"), None);
+    }
+
+    #[test]
+    fn scanner_returns_only_element_start_tags() {
+        let html = "<!DOCTYPE html><?xml version=\"1.0\"?><html lang=\"zh-CN\">\n\
+                    <!-- <i id=\"c\"> --><body>a < b && c > d</body><br/><x-1/><h1-x></h1-x>";
+        let tags: Vec<&str> = element_tags(html).into_iter().map(|(_, tag)| tag).collect();
+        assert_eq!(
+            tags,
+            vec![
+                "<html lang=\"zh-CN\">",
+                "<body>",
+                "<br/>",
+                "<x-1/>",
+                "<h1-x>",
+            ]
+        );
+    }
+
+    #[test]
+    fn scanner_skips_raw_text_until_the_matching_end_tag() {
+        let html = "<title>a<b</title><SCRIPT type=\"json\">{\"s\":\"</X>\"}</sCrIpT>\
+                    <textarea></textarea></textarea><style>x</style><p>";
+        let tags: Vec<&str> = element_tags(html).into_iter().map(|(_, tag)| tag).collect();
+        assert_eq!(
+            tags,
+            vec![
+                "<title>",
+                "<SCRIPT type=\"json\">",
+                "<textarea>",
+                "<style>",
+                "<p>",
+            ]
+        );
+    }
+
+    #[test]
+    fn scanner_keeps_scanning_after_an_unclosed_raw_text_element() {
+        // 结束标签缺失时页面已经损坏；不吞掉后续内容，让其余检查照常进行。
+        let html = "<script>var a = 1;<p id=\"after\"></p><a href=\"/missing/\">x</a>";
+        let tags: Vec<&str> = element_tags(html).into_iter().map(|(_, tag)| tag).collect();
+        assert_eq!(
+            tags,
+            vec!["<script>", "<p id=\"after\">", "<a href=\"/missing/\">"]
+        );
+    }
+
+    #[test]
+    fn closing_tag_requires_the_exact_name() {
+        assert_eq!(closing_tag("x</TITLE>y", "title"), Some(1));
+        assert_eq!(closing_tag("</title >", "title"), Some(0));
+        assert_eq!(closing_tag("</title/>", "title"), Some(0));
+        assert_eq!(closing_tag("</titlex></title>", "title"), Some(9));
+        assert_eq!(closing_tag("</title", "title"), None);
+        assert_eq!(closing_tag("no end", "title"), None);
+    }
+
+    #[test]
     fn heading_rules_report_count_and_skipped_levels() {
         let fixture = fixture(&[("index.html", "<h3>x</h3><h3>y</h3>")]);
         let (issues, _, _) = scan(&fixture, "index.html");
@@ -603,8 +904,8 @@ mod tests {
     }
 
     #[test]
-    fn heading_regex_also_counts_tags_inside_code_samples() {
-        // 与 TS 一致：示例代码里的 <h1> 也算（这正是选 regex 而非 DOM 的原因）。
+    fn headings_inside_escaped_samples_are_text_but_unescaped_ones_are_elements() {
+        // 转义后的示例代码是文本，不算标题。
         let escaped = fixture(&[(
             "index.html",
             "<h1>real</h1><pre><code>&lt;h1&gt;</code></pre>",
@@ -615,9 +916,75 @@ mod tests {
             "只有一个真实 h1，示例里的已转义"
         );
 
+        // 未转义的 `<pre><h1>` 在浏览器里就是真实的 h1 元素，照样计数。
         let raw_fixture = fixture(&[("index.html", "<h1>real</h1><pre><h1>raw</h1></pre>")]);
         let (issues, _, _) = scan(&raw_fixture, "index.html");
         assert!(issues.iter().any(|issue| issue.rule == rule::HEADING_COUNT));
+    }
+
+    #[test]
+    fn markup_inside_comments_and_raw_text_is_not_an_element() {
+        // 浏览器不会把注释或 script/style/title/textarea 的内容解析成元素，
+        // 其中的标题、链接与资源都不该参与审计；raw text 结束后的标记照常检查。
+        let fixture = fixture(&[
+            (
+                "index.html",
+                "<h1>real</h1>\
+                 <!-- <h1>c</h1><a href=\"/missing/\">c</a><img src=\"/missing.png\"> -->\
+                 <script>var sample = '<h1>s</h1><a href=\"/missing/\">s</a><img src=\"/missing.png\">';</script>\
+                 <style>.x > a[href=\"/missing/\"] {}</style>\
+                 <title><h1>t</h1></title>\
+                 <textarea><a href=\"/missing/\">x</a></textarea>",
+            ),
+            (
+                "after.html",
+                "<h1>real</h1><script>var a = 1;</script><a href=\"/missing/\">after</a>",
+            ),
+        ]);
+        let (issues, refs, _) = scan(&fixture, "index.html");
+        assert!(issues.is_empty(), "{issues:?}");
+        assert_eq!(refs, 0);
+
+        let (issues, _, _) = scan(&fixture, "after.html");
+        assert_eq!(
+            issues.iter().map(|issue| issue.rule).collect::<Vec<_>>(),
+            vec![rule::LINK_MISSING_TARGET]
+        );
+    }
+
+    #[test]
+    fn tags_with_gt_inside_attribute_values_are_not_truncated() {
+        let fixture = fixture(&[(
+            "index.html",
+            "<h2 title=\"a>b\" id=\"dup\"></h2>\
+             <p title=\"x>y\" id=\"dup\"></p>\
+             <a title=\"1>0\" href=\"/missing/\">truncated</a>\
+             <img alt=\"x>y\" src=\"/missing.png\">",
+        )]);
+        let (issues, refs, _) = scan(&fixture, "index.html");
+        assert_eq!(refs, 1);
+        assert_eq!(
+            issues.iter().map(|issue| issue.rule).collect::<Vec<_>>(),
+            vec![
+                rule::HEADING_COUNT,
+                rule::DUPLICATE_ID,
+                rule::LINK_MISSING_TARGET,
+                rule::ASSET_MISSING_FILE,
+            ]
+        );
+    }
+
+    #[test]
+    fn ids_in_every_quote_form_join_duplicate_and_anchor_checks() {
+        let fixture = fixture(&[(
+            "index.html",
+            "<h1 id='top'></h1><p id=top></p><a href=\"#top\">ok</a><a href=\"#TOP\">bad</a>",
+        )]);
+        let (issues, _, _) = scan(&fixture, "index.html");
+        assert_eq!(
+            issues.iter().map(|issue| issue.rule).collect::<Vec<_>>(),
+            vec![rule::DUPLICATE_ID, rule::LINK_SELF_ANCHOR]
+        );
     }
 
     #[test]
@@ -692,16 +1059,188 @@ mod tests {
     }
 
     #[test]
-    fn same_origin_absolute_urls_are_not_resolved_against_disk() {
-        let fixture = fixture(&[(
-            "index.html",
-            "<h1>x</h1><script src=\"http://localhost:1111/js/a.js\" integrity=\"s\"></script>",
-        )]);
+    fn same_origin_absolute_urls_are_checked_against_the_site() {
+        // 线上侧栏与翻页链接是 `https://doc.bsdcn.org/…` 形态：同源绝对 URL 必须回落到
+        // 站内检查。旧实现在这里整体跳过，文件缺失、SRI 失配、锚点失效都发现不了。
+        let fixture = fixture(&[
+            (
+                "index.html",
+                "<h1>x</h1>\
+                 <script src=\"http://localhost:1111/js/missing.js\"></script>\
+                 <script src=\"http://localhost:1111/js/a.js\" integrity=\"sha256-AAAA\"></script>\
+                 <a href=\"http://localhost:1111/guide/#nope\">bad</a>\
+                 <a href=\"http://localhost:1111/guide/#intro\">ok</a>",
+            ),
+            ("js/a.js", "abc"),
+            ("guide/index.html", "<h1 id=\"intro\">x</h1>"),
+        ]);
         let (issues, refs, _) = scan(&fixture, "index.html");
-        // 与 TS 一致：一旦判定成绝对 URL（哪怕同源）就走 external 分支后 continue，
-        // 不会再回落到本地存在性检查。
-        assert!(issues.is_empty(), "{issues:?}");
-        assert_eq!(refs, 1);
+        assert_eq!(refs, 2);
+        assert_eq!(
+            issues.iter().map(|issue| issue.rule).collect::<Vec<_>>(),
+            vec![
+                rule::ASSET_MISSING_FILE,
+                rule::ASSET_INTEGRITY_MISMATCH,
+                rule::LINK_CROSS_ANCHOR,
+            ]
+        );
+    }
+
+    #[test]
+    fn same_site_fallback_respects_the_base_url_sub_path() {
+        // 子路径部署：产物在站点根，base_url 带子路径；站内绝对链接以 `/sub/` 开头。
+        let fixture = fixture(&[
+            (
+                "index.html",
+                "<h1>x</h1>\
+                 <a href=\"http://localhost:1111/sub/guide/#intro\">inside</a>\
+                 <a href=\"http://localhost:1111/other/\">outside-base</a>\
+                 <a href=\"http://localhost:1111/submarine/\">lookalike</a>\
+                 <a href=\"http://other.example/sub/guide/\">other-origin</a>",
+            ),
+            ("guide/index.html", "<h1 id=\"intro\">x</h1>"),
+        ]);
+        let sub = Url::parse("http://localhost:1111/sub/").expect("base");
+        let mut audit = HtmlAudit::new(&fixture.site, &sub, &fixture.config);
+        let page = Page {
+            path: fixture.site.path_of(&["index.html".to_string()]),
+            parts: vec!["index.html".to_string()],
+        };
+        audit.scan(&page, &fs::read_to_string(&page.path).expect("read page"));
+        assert!(audit.issues.is_empty(), "{:?}", audit.issues);
+
+        // base_url 不带尾斜杠也不会拼出 `//guide/`；前缀相近的路径与异源都不算站内。
+        let url = |value: &str| Url::parse(value).expect("url");
+        let flat = Url::parse("http://localhost:1111/sub").expect("base");
+        let audit = HtmlAudit::new(&fixture.site, &flat, &fixture.config);
+        assert_eq!(
+            audit
+                .same_site_reference(&url("http://localhost:1111/sub/guide/"))
+                .as_deref(),
+            Some("/guide/")
+        );
+        assert_eq!(
+            audit
+                .same_site_reference(&url("http://localhost:1111/sub/"))
+                .as_deref(),
+            Some("/")
+        );
+        assert_eq!(
+            audit.same_site_reference(&url("http://localhost:1111/submarine/")),
+            None
+        );
+        assert_eq!(
+            audit.same_site_reference(&url("http://localhost:1111/sub")),
+            None
+        );
+        assert_eq!(
+            audit.same_site_reference(&url("http://other.example/sub/a/")),
+            None
+        );
+    }
+
+    /// `sha256("abc")` 的 base64，取自公开测试向量，不依赖被测代码算出。
+    const SHA256_ABC: &str = "ungWv48Bz+pBQUDeXa4iI7ADYaOWF3qctBD/YfIAFa0=";
+
+    fn rules_of(fixture: &Fixture) -> Vec<&'static str> {
+        let (issues, _, _) = scan(fixture, "index.html");
+        issues.iter().map(|issue| issue.rule).collect()
+    }
+
+    /// 一个带 `integrity` 的脚本，引用内容为 `abc` 的 `/js/a.js`。
+    fn script_with_integrity(integrity: &str) -> Fixture {
+        fixture(&[
+            (
+                "index.html",
+                &format!("<h1>x</h1><script src=\"/js/a.js\" integrity=\"{integrity}\"></script>"),
+            ),
+            ("js/a.js", "abc"),
+        ])
+    }
+
+    #[test]
+    fn integrity_matches_the_real_file_digest() {
+        let sha384 = BASE64.encode(Sha384::digest(b"abc"));
+        let sha512 = BASE64.encode(Sha512::digest(b"abc"));
+        for integrity in [
+            format!("sha256-{SHA256_ABC}"),
+            format!("sha384-{sha384}"),
+            format!("sha512-{sha512}"),
+            // 多算法列表全部正确时通过。
+            format!("sha256-{SHA256_ABC} sha512-{sha512}"),
+        ] {
+            let rules = rules_of(&script_with_integrity(&integrity));
+            assert!(rules.is_empty(), "{integrity}: {rules:?}");
+        }
+    }
+
+    #[test]
+    fn integrity_mismatch_and_unusable_values_are_reported() {
+        // 摘要对不上：浏览器会拒绝加载整个资源，上线前必须发现。
+        assert_eq!(
+            rules_of(&script_with_integrity(&format!("sha256-{SHA256_ABC}x"))),
+            vec![rule::ASSET_INTEGRITY_MISMATCH]
+        );
+        // 多算法里只要有一个写错就报（比浏览器严，见 `check_integrity` 的说明）。
+        assert_eq!(
+            rules_of(&script_with_integrity(&format!(
+                "sha256-{SHA256_ABC} sha384-wrong"
+            ))),
+            vec![rule::ASSET_INTEGRITY_MISMATCH]
+        );
+        // 空值等于没有 SRI。
+        assert_eq!(
+            rules_of(&script_with_integrity("")),
+            vec![rule::ASSET_MISSING_SRI]
+        );
+        assert_eq!(
+            rules_of(&script_with_integrity("   ")),
+            vec![rule::ASSET_MISSING_SRI]
+        );
+        // 浏览器不识别的写法等于白写：算法名不在 SRI 之列、大小写不符、没有连字符。
+        for integrity in [
+            format!("md5-{SHA256_ABC}"),
+            format!("SHA256-{SHA256_ABC}"),
+            "s".to_string(),
+        ] {
+            assert_eq!(
+                rules_of(&script_with_integrity(&integrity)),
+                vec![rule::ASSET_INTEGRITY_UNSUPPORTED],
+                "{integrity}"
+            );
+        }
+    }
+
+    #[test]
+    fn integrity_on_links_depends_on_rel() {
+        let link = |attrs: &str| {
+            fixture(&[
+                ("index.html", &format!("<h1>x</h1><link {attrs}>")),
+                ("fonts/a.woff2", "abc"),
+                ("css/a.css", ""),
+            ])
+        };
+        // 预加载字体不是子资源：不强制 SRI，写了正确的摘要也通过。
+        assert!(rules_of(&link("rel=\"preload\" as=\"font\" href=\"/fonts/a.woff2\"")).is_empty());
+        assert!(rules_of(&link(&format!(
+            "rel=\"preload\" as=\"font\" href=\"/fonts/a.woff2\" integrity=\"sha256-{SHA256_ABC}\""
+        )))
+        .is_empty());
+        // 但写了无法识别的摘要照样指出。
+        assert_eq!(
+            rules_of(&link(
+                "rel=\"preload\" as=\"font\" href=\"/fonts/a.woff2\" integrity=\"md5-abc\""
+            )),
+            vec![rule::ASSET_INTEGRITY_UNSUPPORTED]
+        );
+        // 样式表按子资源对待：缺失即报；`rel` 的大小写与多余空格不影响判定。
+        for rel in ["stylesheet", "STYLESHEET ", " alternate stylesheet"] {
+            assert_eq!(
+                rules_of(&link(&format!("rel=\"{rel}\" href=\"/css/a.css\""))),
+                vec![rule::ASSET_MISSING_SRI],
+                "rel={rel:?}"
+            );
+        }
     }
 
     #[test]

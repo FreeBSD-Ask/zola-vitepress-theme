@@ -1244,7 +1244,16 @@ fn link_theme(output: &Path, theme_root: &Path, theme_name: &str) -> bool {
     }
     #[cfg(windows)]
     {
-        // A junction needs no elevated privileges; a symlink would.
+        // Prefer the safe API: a symlink needs Developer Mode or elevation, a
+        // junction needs neither. Fall back to `mklink /J` only when both
+        // paths are free of characters cmd.exe would re-parse; a path with
+        // `&`, `%` or quotes could inject commands into the `cmd /C` line.
+        if std::os::windows::fs::symlink_dir(theme_root, &dest).is_ok() {
+            return true;
+        }
+        if !cmd_path_is_safe(&dest) || !cmd_path_is_safe(theme_root) {
+            return false;
+        }
         std::process::Command::new("cmd")
             .args(["/C", "mklink", "/J"])
             .arg(&dest)
@@ -1257,6 +1266,23 @@ fn link_theme(output: &Path, theme_root: &Path, theme_name: &str) -> bool {
     {
         std::os::unix::fs::symlink(theme_root, &dest).is_ok()
     }
+}
+
+/// `cmd /C` 会重新解析命令行：含 cmd 元字符的路径不能安全地传给 `mklink`。
+///
+/// 含空格可以（Rust 会给参数加引号），但 `&`、`|`、`<`、`>`、`^`、`%`（环境
+/// 变量展开，引号内也生效）、`!`、`"`、括号与换行在 cmd 里都有特殊含义。
+#[cfg(any(windows, test))]
+fn cmd_path_is_safe(path: &Path) -> bool {
+    let Some(text) = path.to_str() else {
+        return false;
+    };
+    !text.chars().any(|c| {
+        matches!(
+            c,
+            '&' | '|' | '<' | '>' | '^' | '%' | '!' | '"' | '(' | ')' | '\r' | '\n'
+        )
+    })
 }
 
 /// Load the vendored font subset table of the theme.
@@ -1448,6 +1474,27 @@ mod tests {
         assert_eq!(detect_language("FreeBSD ガイド"), "ja");
         assert_eq!(detect_language("한국어 안내"), "ko");
         assert_eq!(detect_language("12345"), "en");
+    }
+
+    #[test]
+    fn cmd_path_safety_rejects_metacharacters() {
+        for safe in ["C:\\Users\\demo\\site", "/tmp/a b/themes/t"] {
+            assert!(cmd_path_is_safe(Path::new(safe)), "{safe}");
+        }
+        for unsafe_path in [
+            "C:\\a&b\\site",
+            "C:\\a|b",
+            "C:\\a<b",
+            "C:\\a>b",
+            "C:\\a^b",
+            "C:\\100%\\site",
+            "C:\\a!b",
+            "C:\\a\"b",
+            "C:\\a(b)",
+            "C:\\a\nb",
+        ] {
+            assert!(!cmd_path_is_safe(Path::new(unsafe_path)), "{unsafe_path:?}");
+        }
     }
 
     #[test]

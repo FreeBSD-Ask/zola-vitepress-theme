@@ -8,12 +8,12 @@
 //!
 //! # 规则映射：`bin/audit-build.ts` → 本 crate
 //!
-//! "等价优先"：失败项集合、退出码、人类可读输出文案与原实现一致，新增的
-//! `--json`／`--strict` 只做**附加**，不改变默认行为。
+//! "等价优先"：人类可读输出文案与原实现一致，新增的 `--json`／`--strict` 只做
+//! **附加**。失败项集合在下文列出的几处比 TS 版更严，其余规则一致。
 //!
 //! | TS 里的位置 | 判定 | Rust 位置 | 规则编号 |
 //! |---|---|---|---|
-//! | `readConfig()` | `base_url` / `integrity` / `analytics_google` 三条正则 + `[extra]` 切片 | [`config::parse`](crate::config::parse) | `config/invalid-base-url` |
+//! | `readConfig()` | 结构化解析 `zola.toml`，读 `base_url`、`extra.integrity`、`extra.analytics_google` | [`config::parse`](crate::config::parse) | `config/invalid-base-url`、`config/invalid-toml` |
 //! | `walk()` | 收集 `.html` / `.css` | [`walk::collect`](crate::walk::collect) | `site/no-html` |
 //! | `existsExact()` / `insideSite()` / `entriesOf()` | 逐段大小写精确、拒绝 `..` 越界 | [`refs::SiteFs::exists_exact`](crate::refs::SiteFs::exists_exact) | `css/path-escape` |
 //! | `resolveLocal()` | 绝对/相对 → `[p, p/index.html, p.html]` 候选 | [`refs::Resolver::resolve`](crate::refs::Resolver::resolve) | `link/missing-target`、`asset/missing-file` |
@@ -21,19 +21,28 @@
 //! | `decodeURIComponent` + try/catch | 解码失败退回原文 | [`refs::decode_uri_component`](crate::refs::decode_uri_component) | — |
 //! | `isUnsafeScheme()` | 先删 `U+0000..U+0020` 再判前缀 | [`refs::is_unsafe_scheme`](crate::refs::is_unsafe_scheme) | `link/unsafe-scheme`、`asset/unsafe-scheme` |
 //! | `/h[1-6]\b/gi` + h1 计数 + 跳级 | 标题 | [`html::HtmlAudit::check_headings`](crate::html::HtmlAudit) | `html/heading-count`、`html/heading-order` |
-//! | `\sid\s*=\s*"..."` | id 重复 | [`html::HtmlAudit::check_duplicate_ids`](crate::html::HtmlAudit) | `html/duplicate-id` |
+//! | `\sid\s*=\s*"..."` | id 重复（三种引号形态都认） | [`html::HtmlAudit::check_duplicate_ids`](crate::html::HtmlAudit) | `html/duplicate-id` |
 //! | `<a>` 分支（锚点/协议/存在性） | 链接 | [`html::HtmlAudit`]（`check_anchor`） | `link/*` |
 //! | 资源标签分支（外联/媒体/alt/SRI/锚点） | 资源 | [`html::HtmlAudit`]（`check_asset`） | `asset/*` |
 //! | `url(...)` / `@import` 两条正则 | CSS 引用 | [`css::scan`](crate::css::scan)、[`css::CssAudit`] | `css/*` |
 //! | 末尾 `errors` 汇总与退出码 | 输出 | [`report::Report`](crate::report::Report) | — |
 //! | ——（新增，默认关闭） | `--strict` 三条规范规则 | [`strict::check`](crate::strict::check) | `html/doctype-first`、`html/no-empty-class`、`html/line-endings` |
 //!
-//! # 与 TS 版的两处差异（都是"更严格地正确"，不是放宽）
+//! # 与 TS 版的差异（都是"更严格地正确"，不是放宽）
 //!
 //! 1. **CSS 扫描器**：TS 用正则，会把 `/* url(a) */` 这类注释内容也算引用、也会在
 //!    `url("a\)b.png")` 的转义括号处截断。这里改成按 CSS 词法扫描（跳过注释、正确处理
 //!    引号与转义），合法 CSS 上结果集与 TS 一致。
-//! 2. **遍历顺序**：TS 依赖 `readdirSync` 的 OS 顺序；这里显式排序，保证问题顺序与
+//! 2. **HTML 扫描器**：TS 的标签正则在属性值出现 `>` 时截断标签、把注释与
+//!    `script`/`style`/`textarea`/`title` 的内容当成标记、只认双引号 `id`。这里用
+//!    同一个引号感知扫描器（[`html::HtmlAudit::scan`]）做标题、id 与链接/资源检查，
+//!    漏检与误报同时消除。
+//! 3. **同源绝对 URL**：TS 一律当外链跳过。这里剥成站内引用，照常检查文件、锚点与 SRI。
+//! 4. **SRI**：TS 只看 `integrity` 属性在不在。这里实算 sha256/384/512 摘要比对，
+//!    空值视同缺失，浏览器不识别的写法单独报出。
+//! 5. **配置读取**：TS 在文本上跑正则。这里结构化解析，`[extra.footer]` 里的同名键
+//!    不再误关全站 SRI，空字符串的 `analytics_google` 不再放行外联，语法错误报为失败项。
+//! 6. **遍历顺序**：TS 依赖 `readdirSync` 的 OS 顺序；这里显式排序，保证问题顺序与
 //!    `--json` 输出在任意平台上可复现（问题**集合**不受影响）。
 //!
 //! # 性能
@@ -114,10 +123,20 @@ fn run(cli: &Cli) -> Result<u8> {
     let mut report = base_report(cli, &site_dir, &config_path);
     let config = config::load(&config_path)?;
     report.base_url = config.base_url.clone();
+    // 配置不是合法 TOML 时按默认开关继续审计（产物问题照常列出），但必须失败。
+    if let Some(error) = &config.error {
+        report.issues.push(Issue::new(
+            rule::CONFIG_INVALID_TOML,
+            cli.config.display().to_string(),
+            None,
+            format!("zola.toml 不是合法 TOML，审计按默认开关继续：{error}"),
+        ));
+    }
 
     let Some(base) = parse_base(&config, &mut report) else {
         emit_json(cli, &report)?;
         eprintln!("zola.toml 的 base_url 无法解析：{}", config.base_url);
+        print_config_errors(&report);
         return Ok(1);
     };
     report.base_path = base.path().to_string();
@@ -134,6 +153,7 @@ fn run(cli: &Cli) -> Result<u8> {
         ));
         emit_json(cli, &report)?;
         eprintln!("没有在 {} 找到 HTML，请先构建站点", site_dir.display());
+        print_config_errors(&report);
         return Ok(1);
     }
 
@@ -181,6 +201,17 @@ fn run(cli: &Cli) -> Result<u8> {
 
 fn strict_check(label: &str, html: &str) -> Vec<Issue> {
     strict::check(label, html)
+}
+
+/// 提前退出时把配置语法错误一并打到 stderr（其余问题要等产物审计才会列出）。
+fn print_config_errors(report: &Report) {
+    for issue in report
+        .issues
+        .iter()
+        .filter(|issue| issue.rule == rule::CONFIG_INVALID_TOML)
+    {
+        eprintln!("  - {}", issue.to_line());
+    }
 }
 
 /// 报告骨架（尚未审计时也保证字段齐全、可序列化）。
@@ -302,6 +333,7 @@ mod tests {
             base_url: "not a url".to_string(),
             integrity: false,
             allow_ga: true,
+            error: None,
         };
         assert!(parse_base(&config, &mut report).is_none());
         assert_eq!(report.issues.len(), 1);
@@ -315,8 +347,7 @@ mod tests {
         let mut report = base_report_for_test();
         let config = Config {
             base_url: "http://localhost:1111".to_string(),
-            integrity: true,
-            allow_ga: false,
+            ..Config::default()
         };
         let url = parse_base(&config, &mut report).expect("可解析");
         assert_eq!(url.path(), "/");

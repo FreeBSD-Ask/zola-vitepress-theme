@@ -1,0 +1,10 @@
+# actionlint 1.7.12 的上下文类型表还没有 GitHub 文档里的
+# `job.workflow_sha` / `job.workflow_repository`（可复用工作流用它检出自身
+# 所在仓库与提交；见 https://docs.github.com/en/actions/reference/contexts-reference
+# 的 job context）。只忽略 deploy-pages.yml 里这两个属性的 “not defined” 告警，
+# 其余规则照常生效。
+paths:
+  .github/workflows/deploy-pages.yml:
+    ignore:
+      - 'property "workflow_repository" is not defined'
+      - 'property "workflow_sha" is not defined'

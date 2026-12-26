@@ -94,6 +94,7 @@ jobs:
           # remote actually has instead.
           set -euo pipefail
           git submodule update --init --recursive
+          # shellcheck disable=SC2016 # this single-quoted script is evaluated by git inside each submodule
           git submodule foreach --recursive '
             set -eu
             branch="$(git config -f "$toplevel/.gitmodules" "submodule.$name.branch" || true)"
@@ -175,11 +176,13 @@ jobs:
           submodules: recursive
       - name: Record source revisions
         shell: bash
+        env:
+          THEME_PATH: ${{ inputs.theme-path }}
         run: |
           set -eu
           {
             echo "main: $(git rev-parse HEAD)"
-            echo "theme: $(git -C "${{ inputs.theme-path }}" rev-parse HEAD)"
+            echo "theme: $(git -C "$THEME_PATH" rev-parse HEAD)"
             git submodule status | awk '{print $2 ": " $1}'
           } > "$RUNNER_TEMP/source-revisions.txt"
           cat "$RUNNER_TEMP/source-revisions.txt"
@@ -263,7 +266,7 @@ jobs:
           publish="$RUNNER_TEMP/publish"
           rm -rf "$publish"
           mkdir -p "$publish"
-          cp -r demo "$publish/demo"
+          cp -R demo "$publish/demo"
           rm -rf "$publish/demo/public" "$publish/demo/.build" "$publish/demo/themes"
           mkdir -p "$publish/demo/themes"
           cp vercel.json "$publish/vercel.json"

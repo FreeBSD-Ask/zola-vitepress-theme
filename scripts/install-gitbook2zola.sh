@@ -15,8 +15,8 @@ set -euo pipefail
 
 repo="FreeBSD-Ask/zola-vitepress-theme"
 
-script_dir="$(CDPATH= cd -- "$(dirname "$0")" && pwd)"
-repo_root="$(CDPATH= cd -- "$script_dir/.." && pwd)"
+script_dir="$(CDPATH='' cd -- "$(dirname "$0")" && pwd)"
+repo_root="$(CDPATH='' cd -- "$script_dir/.." && pwd)"
 
 install_dir="${INSTALL_DIR:-$repo_root/.local/bin}"
 case "$install_dir" in
@@ -24,7 +24,7 @@ case "$install_dir" in
   *) install_dir="$PWD/$install_dir" ;;
 esac
 mkdir -p "$install_dir"
-install_dir="$(CDPATH= cd -- "$install_dir" && pwd)"
+install_dir="$(CDPATH='' cd -- "$install_dir" && pwd)"
 
 arch="$(uname -m)"
 case "$(uname -s)-$arch" in

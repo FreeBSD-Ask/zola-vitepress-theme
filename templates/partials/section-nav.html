@@ -29,16 +29,21 @@
       </li>
       {% endif %}
       {% else %}
+      {# 配置错误（既没 link 也没 items）不该让整站构建在严格未定义上失败：
+         空下拉没有可点内容，直接跳过。 #}
+      {% set section_items = section.items | default(value=[]) %}
+      {% if section_items | length > 0 %}
       <li class="section-item VPFlyout">
         <button type="button" class="button section-toggle{% if section_active %} active{% endif %}" aria-expanded="false" aria-haspopup="menu" aria-controls="section-menu-{{ loop.index }}"><bdi>{{ section.title }}</bdi><span class="vpi-chevron-down text-icon" aria-hidden="true"></span></button>
         <div class="menu" id="section-menu-{{ loop.index }}">
           <div class="VPMenu">
             <ul class="group">
-              {% for item in section.items %}{{<nav.item item={item} place="section" index={loop.index0} current_path={current_path} />}}{% endfor %}
+              {% for item in section_items %}{{<nav.item item={item} place="section" index={loop.index0} current_path={current_path} />}}{% endfor %}
             </ul>
           </div>
         </div>
       </li>
+      {% endif %}
       {% endif %}
       {% endfor %}
     </ul>

@@ -168,7 +168,7 @@ P1 起 `components/sidebar.html` 的站内 `path` 改走 `nav.href` 的 `get_pag
   差异：参考实现用 `this.pages.set(record.sourceRel, record)` 静默覆盖重复条目，`orderedPages` 仍会追加；`LANGS.md` 的默认语言不存在时静默取第一条，非法目录直接 `continue`。v1 要求分别报 `GB004`、用法错误与稳定诊断，P1 修复并补重复条目/坏语言目录测试。
 - **多语言（`LANGS.md`）**：`* [简体中文](zh/)` 这类条目定义语言目录与显示名；语言码必须匹配 `^[A-Za-z0-9][A-Za-z0-9_-]*$` 且不是 `.`/`..`。默认语言取预设的 `default_language`（必须与某个目录一致），未配置时取第一条。默认语言落在无后缀路径，其余语言写成 Zola 译文文件（`page.<lang>.md`、`_index.<lang>.md`）。
 - 每种语言生成自己的侧栏：`toc.<lang>.json` 只含该语言 SUMMARY 里的条目，缺译文的条目不出现，避免链接到未翻译页面；全局 `toc.json` 的 `titles` 保留各语言标题并回退默认语言。
-- 每种语言生成自己的 `feed.xml`；`feed.rss` 别名只服务默认语言。
+- 每种语言生成自己的 `feed.xml`：Zola 不把顶层的 `generate_feeds`/`feed_filenames` 继承给 `[languages.*]`，所以转换器在启用 feed 时给每个 `[languages.<code>]` 显式写出这两项，构建脚本再把全树每一份 `feed.xml` 复制为同目录的 `feed.rss`（默认语言在站点根，其他语言在 `<lang>/`）。
 
 ## 确定性与 `--check`
 

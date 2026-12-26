@@ -34,12 +34,15 @@
 {%- if seo_description %}
 <meta name="twitter:description" content="{{ seo_description }}">
 {%- endif %}
-{%- if seo_image %}
+{%- set seo_image_url = "" -%}
+{%- if seo_image -%}
 {%- if seo_image is starting_with(pat="//") or seo_image is matching(pat=`(?i)^https?://`) -%}
 {%- set seo_image_url = seo_image -%}
 {%- else -%}
 {%- set seo_image_url = get_url(path=seo_image) -%}
-{%- endif %}
+{%- endif -%}
+{%- endif -%}
+{%- if seo_image %}
 <meta property="og:image" content="{{ seo_image_url }}">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:image" content="{{ seo_image_url }}">
@@ -89,5 +92,28 @@
 {%- endif %}
 {%- endif %}
 {%- endif %}
+{# Structured data (schema.org). Pages get an Article, other sections a
+   WebPage, and the home page a WebSite; the BreadcrumbList lives in
+   partials/breadcrumb.html next to the visible breadcrumb. Values stay in map
+   literals so json_encode escapes them; `<` becomes \u003c so a title can
+   never close the script element. #}
+{%- set seo_is_home = false -%}
+{%- if section and section.relative_path is defined and (section.relative_path == "_index.md" or section.relative_path is starting_with(pat="_index.")) -%}{%- set seo_is_home = true -%}{%- endif -%}
+{%- if page -%}
+{%- set ld_entity = {"@context": "https://schema.org", "@type": "Article", "headline": seo_title, "url": seo_url, "mainEntityOfPage": {"@type": "WebPage", "@id": seo_url}, "inLanguage": lang} -%}
+{%- if seo_description -%}{%- set ld_entity = {...ld_entity, "description": seo_description} -%}{%- endif -%}
+{%- if page.date is defined and page.date -%}{%- set ld_entity = {...ld_entity, "datePublished": page.date} -%}{%- endif -%}
+{%- set ld_updated = page.extra.updated | default(value="") -%}
+{%- if not ld_updated and page.updated is defined and page.updated -%}{%- set ld_updated = page.updated -%}{%- endif -%}
+{%- if ld_updated -%}{%- set ld_entity = {...ld_entity, "dateModified": ld_updated} -%}{%- endif -%}
+{%- if seo_image_url -%}{%- set ld_entity = {...ld_entity, "image": seo_image_url} -%}{%- endif -%}
+{%- elif section and not seo_is_home -%}
+{%- set ld_entity = {"@context": "https://schema.org", "@type": "WebPage", "name": seo_title, "url": seo_url, "inLanguage": lang} -%}
+{%- if seo_description -%}{%- set ld_entity = {...ld_entity, "description": seo_description} -%}{%- endif -%}
+{%- else -%}
+{%- set ld_entity = {"@context": "https://schema.org", "@type": "WebSite", "name": config.title, "url": config.base_url, "inLanguage": lang} -%}
+{%- if config.description -%}{%- set ld_entity = {...ld_entity, "description": config.description} -%}{%- endif -%}
+{%- endif -%}
+<script type="application/ld+json">{{ ld_entity | json_encode | replace(from="<", to="\\u003c") | safe }}</script>
 {%- endif -%}
 {% endcomponent %}

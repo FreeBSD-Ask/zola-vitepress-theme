@@ -10,6 +10,7 @@
   'use strict';
 
   var root = document.documentElement;
+  var themeColorMeta = document.querySelector('meta[data-theme-color]');
   var APPEARANCE_KEY = 'zola-theme-appearance';
   var BREAKPOINT_MD = '(min-width: 48rem)';   /* sidebar / nav menu */
   var BREAKPOINT_LG = '(min-width: 60rem)';   /* xl outline aside  */
@@ -210,6 +211,7 @@
     var dark = isDark(value);
     root.classList.toggle('dark', dark);
     root.style.colorScheme = dark ? 'dark' : 'light';
+    if (themeColorMeta) themeColorMeta.setAttribute('content', dark ? '#000000' : '#ffffff');
     renderAppearance();
   }
 

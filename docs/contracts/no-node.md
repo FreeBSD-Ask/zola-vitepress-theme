@@ -32,7 +32,7 @@
 
 **判定标准**：把 `node`、`npm`、`npx`、`bun` 从构建机的 `PATH` 中移除后，下列命令仍能全部成功：
 
-- 生成站点：`zola build`（加上 `feed.rss` 别名与 `pagefind --site public`）；
+- 生成站点：`zola build`（把输出树中每份 `feed.xml` 复制为同名 `feed.rss` 别名，并执行 `pagefind --site public`）；
 - 校验站点：`zola check --skip-external-links`；
 - 测试主题：QA 二进制生成 fixture 站点并断言；
 - 审计产物：审计二进制检查外联、缺失资源、alt、SRI、锚点；

@@ -1366,6 +1366,10 @@ fn write_zola_config(options: &BuildOptions<'_>) -> Result<(), BuildError> {
     config.push_str(&render_extra(&extra)?);
 
     if let Some(multilingual) = options.multilingual {
+        // Zola 只把顶层的 generate_feeds / feed_filenames 合进默认语言，不会
+        // 继承给其他 [languages.*]；每种语言都要显式写出，才会各自生成一份
+        // <lang>/feed.xml，满足“每种语言生成自己的 feed.xml”的契约。
+        let generate_feeds = options.preset.is_some();
         for language in multilingual.languages {
             let code = &language.spec.code;
             config.push_str(&format!("\n[languages.{code}]\n"));
@@ -1373,6 +1377,9 @@ fn write_zola_config(options: &BuildOptions<'_>) -> Result<(), BuildError> {
             // top-level one; the default language uses the site title there.
             if code != multilingual.default {
                 config.push_str(&format!("title = {}\n", toml_string(language.title)));
+            }
+            if generate_feeds {
+                config.push_str("generate_feeds = true\nfeed_filenames = [\"feed.xml\"]\n");
             }
             config.push_str(&format!(
                 "\n[languages.{code}.translations]\nlanguage_name = {}\n",

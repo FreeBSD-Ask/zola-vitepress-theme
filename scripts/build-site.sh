@@ -15,10 +15,15 @@ fi
 zola build "$@"
 
 # Zola only loads feed templates with an .xml extension, while the historical
-# /feed.rss URL must keep working. Publish the same document under both names.
-if [ -f public/feed.xml ]; then
-  cp public/feed.xml public/feed.rss
-fi
+# /feed.rss URL must keep working. Publish the same document under both names
+# for every generated feed: the default language at public/feed.xml, each other
+# language at public/<lang>/feed.xml and section feeds up to three levels deep.
+# Plain globs keep the generated build.sh dependent on the shell and `cp` only.
+for feed in public/feed.xml public/*/feed.xml public/*/*/feed.xml public/*/*/*/feed.xml; do
+  if [ -f "$feed" ]; then
+    cp -- "$feed" "${feed%.xml}.rss"
+  fi
+done
 
 if [ -f pagefind.yml ]; then
   # Chinese, Japanese and Thai need pagefind_extended: the standard build
