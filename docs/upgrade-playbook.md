@@ -41,7 +41,7 @@ tar -xzf zola-v<version>-<target>.tar.gz -C .cache/upstream/zola-<version>
 .cache/upstream/zola-<version>/zola --version
 ```
 
-预演分支上的 `zola.toml` 可临时覆盖 `min_version`，**不要**改 `theme.toml` 的 `min_version`——那是发布配置，只在预演通过后单独提交。
+预演分支上不要改 `theme.toml` 的 `min_version`——那是发布配置，只在预演通过后单独提交。候选版本高于当前下限时无需改动任何 `min_version`；只有确认需要新版本特性时，才在预演通过后上调并单独提交。
 
 ## 4. 预演清单（按顺序执行，任一步失败即中止）
 
@@ -71,7 +71,7 @@ rg -n 'is defined|default\(|get\(' templates/ | wc -l
 ### 4.3 最小站点构建
 
 ```sh
-# 演示站（9 页）是最小回归集
+# 演示站是最小回归集（content/ 共 24 个 Markdown、构建后 25 个 HTML 页）
 .cache/upstream/zola-<version>/zola build
 
 # 内部链接与锚点
@@ -83,7 +83,7 @@ rg -n 'is defined|default\(|get\(' templates/ | wc -l
 ### 4.4 真实书稿构建
 
 ```sh
-# 单书：用 Rust 导入器（迁移期与 TS 版双跑比对）
+# 单书：用 Rust 导入器（1.x 产物基线见 tests/parity/manifest.sha256）
 cd tools
 cargo run -p gitbook2zola -- build \
   --source ../../freebsd-ask-src --summary SUMMARY.md \
@@ -112,9 +112,9 @@ cargo run --release -p zola-sep-qa
 
 - 浏览器控制台消息数必须为 0；
 - 失败请求数必须为 0（404 页自身的 404 响应是预期例外）；
-- 构建期 `zola build` / `pagefind` 的 stderr 不得出现 warning 或 error。
+- 构建期 `zola build` / `pagefind_extended` 的 stderr 不得出现 warning 或 error。
 
-**失败判定**：出现任何站点自身产生的消息 → 中止。浏览器或驱动自身的提示不计入，但必须记录原因。
+**失败判定**：出现任何站点自身产生的消息 → 中止。浏览器或驱动自身的提示不计入，但必须记录原因。这一步可以用 `zola-sep-e2e --site public --interact` 自动执行等效检查。
 
 ### 4.7 Pagefind 索引
 
@@ -156,9 +156,9 @@ cargo test --workspace --locked
 2. 更新 `rust-toolchain.toml`（若涉及 Rust 版本）；
 3. 更新 CI 中固定的 Zola 与 Pagefind 版本（`install-action` 的 `tool:` 参数、部署仓的 `install-zola.sh` 校验和）；
 4. 在 `CHANGELOG.md` 写明升级原因、验证过的命令、已知行为差异；
-5. 更新 `README.md` 的"准备工具"表。
+5. 更新 `CONTRIBUTING.md` 的“开发环境”依赖表与 `README.md` 的“开发”命令段（两份文档都列出 Zola、Rust、Pagefind 的版本）。
 
-**灰度与回滚**：先合并到 `main`，观察部署仓一次完整构建（17 本书）。若生产构建失败，回滚第 1 与第 3 步即可恢复到已验证版本；不要通过放宽断言来"修好"构建。
+**灰度与回滚**：先合并到 `main`，观察聚合站一次完整构建（`FreeBSD-Ask.github.io`，书目以该仓库 `docs.json` 为准）。若生产构建失败，回滚第 1 与第 3 步即可恢复到已验证版本；不要通过放宽断言来"修好"构建。
 
 ## 6. 已知不兼容记录
 
@@ -204,4 +204,4 @@ pagefind_extended --site public
 # 4. 桌面与移动端各看一遍首页、正文页、404，控制台应无消息
 ```
 
-升级后出现构建失败时，先确认 Zola 版本不低于新主题的 `min_version`，再对照 CHANGELOG 的破坏性变更条目；仍无法解决时按 `CONTRIBUTING.md` 第 9 节提交 issue，附上 Zola 版本、主题 commit 与完整构建日志。
+升级后出现构建失败时，先确认 Zola 版本不低于新主题的 `min_version`，再对照 CHANGELOG 的破坏性变更条目；仍无法解决时按 `CONTRIBUTING.md` 第 9 节“提问前”提交 issue，附上 Zola 版本、主题 commit 与完整构建日志。

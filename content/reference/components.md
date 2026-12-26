@@ -57,24 +57,31 @@ Zola 0.23 的模板引擎是 Tera 2.4：宏与 {% raw %}`{% import %}`{% endraw 
 
 ## 主题内部组件
 
-这些组件主要给模板覆写与主题开发使用；调用方式与参数如下：
+这些组件主要给模板覆写与主题开发使用；下表按源码里的实际签名列出（默认值省略不写）：
 
 | 组件 | 签名 | 作用 |
 | ---- | ---- | ---- |
-| `i18n` | `t(key, @config, @lang)` | 界面文案查找：`extra.i18n.<lang>.<key>` → `extra.<key>` → 内置默认表 |
-| `setting` | `setting(key, fallback, @config, @lang, @page, @section)` | 解析页面 → 父 section → 站点 → 回退值的三级覆盖 |
-| `seo` | `seo(@config, @lang, @page, @section, current_url, is_404)` | Open Graph、Twitter Card、`hreflang` 与 404 的 `noindex` |
-| `nav.href` | `nav.href(link, @config, @lang)` | 解析 `@/` 内部链接（按语言回退）、外链与站内路径，拒绝不安全协议 |
+| `i18n`（调用名 `t`） | `t(key: string, @config, @lang)` | 界面文案查找：`extra.i18n.<lang>.<key>` → `extra.<key>` → 内置默认表 |
+| `setting` | `setting(key: string, fallback: string = "", @config, @lang, @page = {}, @section = {})` | 解析页面 → 父 section → 站点 → 回退值的三级覆盖 |
+| `seo` | `seo(@config, @lang, @page = {}, @section = {}, current_url = "", is_404 = false)` | Open Graph、Twitter Card、`hreflang`、JSON-LD 与 404 的 `noindex` |
+| `nav.href` | `nav.href(link: string, @config, @lang)` | 解析 `@/` 内部链接（按语言回退）、外链与站内路径，拒绝不安全协议 |
+| `nav.label` | `nav.label(item, @config, @lang)` | 导航条目的显示文案（`texts.<lang>` 回退 `text`） |
 | `nav.active` | `nav.active(item, current_path, @config, @lang)` | 唯一实现 `activeMatch` 与精确路径回退的判定组件 |
-| `nav.item` | `nav.item(item, place, current_path, index, @config, @lang)` | 渲染一个导航条目；`place` 为 `bar`/`screen`/`menu`/`submenu`/`section`/`screen-sub` |
-| `nav.icon` | `nav.icon(social)` | Simple Icons 名称或校验过的内联 `<svg>` |
-| `nav.social_list` | `nav.social_list(links, extra_class, cluster, @config, @lang)` | 社交链接列表 |
-| `lang.flyout` / `lang.menu` / `lang.screen` | `(translations, @config, @lang)` | 语言切换器的三种形态 |
-| `lang.label` / `lang.item` | `(code, …)` | 语言显示名与单个语言链接 |
-| `appearance.switch` / `appearance.row` / `appearance.option` | `(…, @config, @lang)` | 三态外观切换的顶栏菜单、移动端分段按钮与单个选项 |
-| `sidebar.group` / `sidebar.items` / `sidebar.item` | `(group/items/item, depth, nav_key, …)` | 按 `toc.json` 渲染侧栏 |
-| `sidebar.auto_root` / `auto_group` / `auto_items` / `auto_page` / `auto_section` | `(…, nav_key, …)` | 没有 `toc.json` 时按 section 树生成侧栏 |
-| `toc.items` | `toc.items(items, min, max, strip)` | 按 `outline_level` 过滤并剥离编号的大纲条目 |
+| `nav.item` | `nav.item(item, place, current_path = "", index = 0, @config, @lang)` | 渲染一个导航条目；`place` 为 `bar`/`screen`/`menu`/`submenu`/`section`/`screen-sub` |
+| `nav.children` | `nav.children(items, place, current_path = "", index = 0, @config, @lang)` | 递归渲染子项 |
+| `nav.group_bar` / `group_screen` / `group_menu` | `(item, current_path = "", index = 0, @config, @lang)` | 下拉/手风琴/溢出菜单里的分组包装，三种形态各自独立 |
+| `nav.icon` | `nav.icon(social: map)` | Simple Icons 名称或校验过的内联 `<svg>` |
+| `nav.social_list` | `nav.social_list(links: array, extra_class: string = "", cluster: bool = false, @config, @lang)` | 社交链接列表 |
+| `lang.label` | `lang.label(code: string, @config)` | 语言显示名（`extra.language_names` → 该语言 `language_name` → 代码） |
+| `lang.item` | `lang.item(code: string, translations: array, place: string, @config, @lang)` | 单个语言链接 |
+| `lang.flyout` / `lang.menu` / `lang.screen` | `(translations: array, @config, @lang)` | 语言切换器的三种形态 |
+| `appearance.switch` | `appearance.switch(labelledby: string = "", @config, @lang)` | 顶栏三态外观菜单 |
+| `appearance.row` | `appearance.row(kind: string, id: string, @config, @lang)` | 移动端分段按钮组 |
+| `appearance.option` | `appearance.option(value: string, place: string, @config, @lang)` | 单个外观选项 |
+| `sidebar.group` / `sidebar.items` / `sidebar.item` | `(group/items/item, depth, nav_key, nav_key_bare = "", @config, @lang)` | 按 `toc.json` 渲染侧栏 |
+| `sidebar.auto_root` / `auto_group` / `auto_items` / `auto_page` / `auto_section` | `(…, depth, nav_key, nav_key_bare = "", @config, @lang)` | 没有 `toc.json` 时按 section 树生成侧栏 |
+| `sidebar.auto_has` | `auto_has(section_path: string, nav_key: string, nav_key_bare: string = "", @lang)` | 递归判断 active trail，group 与 section 自身也参与 active |
+| `toc.items` | `toc.items(items: array, min: integer = 2, max: integer = 6, strip: bool = true)` | 按 `outline_level` 过滤并剥离编号的大纲条目 |
 
 组件没有返回值：需要“取值”时用 {% raw %}`{% set value %}{{<component … />}}{% endset %}`{% endraw %} 捕获（`nav.href`、`nav.active`、`setting` 都这样使用）。`templates/anchor-link.html` 由 Zola 以 bare 上下文渲染，只有 `id`/`level`/`lang`，不能在其中调用 `t` 组件；需要本地化锚点提示时由站点覆写该模板。
 

@@ -19,7 +19,7 @@
 | `templates/` | Tera 页面模板；`components/` 为全局组件，`partials/` 为页面级片段 |
 | `sass/` | 主题样式；`sass/vendor/` 是上游无作用域样式表的逐字副本，由脚本同步 |
 | `static/` | 运行时资源：`css/fonts.css`、`fonts/`、`js/theme.js`、`js/search.js`、`js/medium-zoom.min.js`、`js/mathjax/` |
-| `scripts/` | 统一构建与部署脚本：`build-site.sh`（生成站 `build.sh` 的唯一来源）、`install-zola.sh`、`install-pagefind.sh`（`INSTALL_DIR` 可覆盖安装目录）、`install-rumdl.sh` |
+| `scripts/` | 统一构建与部署脚本：`build-site.sh`（生成站 `build.sh` 的唯一来源）、`ci-build.sh`（两个复合 Action 与可复用工作流的共同实现）、`install-zola.sh`、`install-pagefind.sh`、`install-gitbook2zola.sh`（`INSTALL_DIR` 可覆盖安装目录）、`install-rumdl.sh`、`no-node-whitelist.txt`（`guard --check` 的逐文件白名单，只减不增） |
 | `tools/crates/gitbook2zola` | GitBook → Zola 转换器（生成 `toc.json`、页面 front matter、配置与构建脚本；`--config` 为多书聚合） |
 | `tools/crates/gitbook2zola-core` | 转换核心：SUMMARY 解析、多书合并、链接与资源改写、旧书稿修复 |
 | `tools/crates/xtask` | 资源生成与校验（`sync-vendor-css`、`build-fonts`、`build-icons`、`check-ui-strings`）、`guard`、`coverage-gate` 与演示站 `build` |
@@ -31,7 +31,12 @@
 | `presets/` | 站点预设，例如 `presets/freebsd.json` |
 | `schema/` | TOC v1 与站点配置 v1 的 JSON Schema；导入器与主题的数据契约 |
 | `docs/contracts/` | GitBook 导入契约与无 Node/Bun 工具链契约；实现与测试的验收依据 |
+| `docs/upgrade-playbook.md` | 上游（Zola/Tera/Pagefind）发版后的预演流程与不兼容记录 |
+| `docs/performance/` | 运行时性能报告与 SVG 火焰图（`runtime-2026-12-10.md`、`runtime-2026-12-22.md`） |
+| `ci/` | `coverage-baseline.toml`：覆盖率棘轮门的基线，只升不降 |
+| `tests/parity/` | `manifest.sha256`：1.x TS 转换器删除前的产物逐字节基线 |
 | `tools/` | Rust workspace：`zola-toc` 类型、`gitbook2zola-core` 转换核心、`gitbook2zola` CLI、`xtask` 任务入口，以及 QA/审计/浏览器验收二进制 |
+| `.github/actions/build`、`.github/actions/build-multidoc` | 单书与多书复合 Action，共用 `scripts/ci-build.sh` |
 
 `public/`、`demo/`、`.cache/`、`node_modules/` 都是构建产物或缓存，已忽略，不要提交。
 
@@ -57,7 +62,7 @@ cargo run --release --manifest-path tools/Cargo.toml -p xtask -- sync-vendor-css
 cargo run --release --manifest-path tools/Cargo.toml -p xtask -- build-fonts --check
 cargo run --release --manifest-path tools/Cargo.toml -p xtask -- build-icons --check
 cargo run --release --manifest-path tools/Cargo.toml -p xtask -- check-ui-strings
-cargo run --release --manifest-path tools/Cargo.toml -p zola-sep-qa   # fixture 验收（111 条断言）
+cargo run --release --manifest-path tools/Cargo.toml -p zola-sep-qa   # fixture 验收（135 条断言）
 cargo run --release --manifest-path tools/Cargo.toml -p zola-sep-audit -- public --config=zola.toml
 cargo run --release --manifest-path tools/Cargo.toml -p xtask -- guard --check   # 防 Node/Bun/Python 回潮
 ```

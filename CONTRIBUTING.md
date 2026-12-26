@@ -13,7 +13,7 @@
 | 工具 | 版本 | 用途 | 备注 |
 | ---- | ---- | ---- | ---- |
 | Zola | 0.23.6 或更高 | 构建站点、`zola check`、`zola serve` | 下限由 `theme.toml` 的 `min_version` 固定 |
-| Rust | 见 `tools/rust-toolchain.toml`（当前 1.101.0） | `tools/` workspace 的转换器与工具 | `rustup` 会按该文件自动选择 |
+| Rust | 见 `tools/rust-toolchain.toml`（`stable` 通道，当前 1.101.0，含 rustfmt/clippy/llvm-tools） | `tools/` workspace 的转换器与工具 | `rustup` 会按该文件自动选择；Windows 本机用 `x86_64-pc-windows-gnullvm`（LLVM 原生） |
 | Pagefind | 1.6.0 `pagefind_extended` | 搜索索引 | 中文必须用扩展版，标准版不切分无空格文本 |
 
 `zola` 与 `pagefind_extended` 都是独立二进制，解压后放进 `PATH` 即可。Windows 上本机 `zola.exe` 常放在工作区根目录 `../tools/`，Git Bash 用法：
@@ -51,7 +51,7 @@ cargo run --release --manifest-path tools/Cargo.toml -p xtask -- build-icons --c
 # 界面文案键集一致性
 cargo run --release --manifest-path tools/Cargo.toml -p xtask -- check-ui-strings
 
-# 主题 fixture 测试（生成临时站点并断言，111 条）
+# 主题 fixture 测试（生成临时站点并断言，135 条）
 cargo run --release --manifest-path tools/Cargo.toml -p zola-sep-qa
 
 # 产物审计：外联、缺失资源、alt、SRI、锚点、标题层级
@@ -105,7 +105,7 @@ cargo xtask build                     # zola build + feed.rss 别名 + pagefind
 两个独立二进制负责验收与审计：
 
 ```sh
-cargo run --release -p zola-sep-qa                          # fixture 站点 + 111 条断言
+cargo run --release -p zola-sep-qa                          # fixture 站点 + 135 条断言
 cargo run --release -p zola-sep-audit -- public --config=zola.toml   # 产物审计
 ```
 
@@ -165,7 +165,7 @@ cargo run --release -p zola-sep-audit -- public --config=zola.toml   # 产物审
 - **Pagefind**：中文必须用 `pagefind_extended`，`pagefind.yml` 的排除选择器不要删。
 - **品牌中立**：主题源码与注释不出现 VitePress、Vue 字样。例外仅限仓库/主题名、npm 包坐标、`theme.toml [original]`、README/CHANGELOG/content、`docs/contracts/`、`licenses/`、`THIRD-PARTY-NOTICES.md`。提交前用 `rg -i "vitepress|vue"` 复核并说明剩余命中。
 - **生成物不要手改**：`sass/vendor/*.scss`、`static/css/fonts.css`、`static/fonts/*`、`static/js/mathjax/*`、`vpi-simple-icons-*` 都是生成物，改生成脚本后重新生成。
-- **不要为"看起来像 VitePress"引入 hack**：Zola 没有的运行时能力用静态 HTML/CSS/原生 JS 等价实现，无法等价时写进 README 的"与 VitePress 的差异"。
+- **不要为“看起来像 VitePress”引入 hack**：Zola 没有的运行时能力用静态 HTML/CSS/原生 JS 等价实现，无法等价时写进 README 的“与 VitePress 的差异”。
 
 ## 7. 安全边界
 
@@ -197,4 +197,4 @@ cargo run --release -p zola-sep-audit -- public --config=zola.toml   # 产物审
 
 ## 9. 提问前
 
-先读 README 的"与 VitePress 的差异"、`docs/contracts/gitbook.md` 的"差异"段落、`docs/performance/`。这三处已覆盖大多数"为什么和 VitePress 不一样"的疑问。仍然不清楚再开 issue，并在 issue 中写出 Zola 版本、主题 commit、复现命令。
+先读 README 的“与 VitePress 的差异”、`docs/contracts/gitbook.md` 的“实现状态”与“明确不做”、`docs/performance/`。这三处已覆盖大多数“为什么和 VitePress 不一样”的疑问。仍然不清楚再开 issue，并在 issue 中写出 Zola 版本、主题 commit、复现命令。

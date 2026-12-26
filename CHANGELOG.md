@@ -2,8 +2,9 @@
 
 ## 未发布
 
-- 工具链与依赖升级（2026-12-26）：Windows 构建转 LLVM 原生（`x86_64-pc-windows-gnullvm`，llvm-mingw 20261215／clang 23.1.8，不使用 MSVC 与 GNU 工具链）；`rust-toolchain.toml` 固定 stable 并含 llvm-tools；workspace 升级 edition 2024、resolver 3、rust-version 1.101，依赖补丁升级，修正 Rust 1.101 clippy 新 lint（`collapsible_if` 等）与 edition 2024 匹配人体工学；CI 工具链同步 stable。
-- 覆盖率结构改造：`zola-sep-qa` 与 `xtask` 改为“库 + 薄入口”（`src/lib.rs` 承载 `Harness`、fixture 入口、CLI 解析与分发，`main.rs` 只调用库），并新增 11 个单测（harness 读写与断言、`sidebar_nav`/`count`、仓库根与 zola 查找、CLI 定义、dispatch 错误路径与 crypto provider 幂等）。`zola-sep-qa` 的转换器查找支持 `GITBOOK2ZOLA` 环境变量（只作用于 `gitbook2zola`，不影响审计二进制的定位）；CI 的 fixture 与覆盖率作业现在同时构建 `gitbook2zola` 与 `zola-sep-audit`（修复此前审计 fixture 两条断言被静默跳过的问题），覆盖率作业安装 Zola 后以 debug 插桩的 `cargo llvm-cov run -p zola-sep-qa` 让 QA 二进制运行 fixture 断言，再以 `cargo llvm-cov report` 合并测试与 QA 两次运行的数据生成 `lcov.info`（并上传 `coverage-lcov` 产物 7 天，供按 Linux 实测更新基线）；本地 Windows 实测 workspace 覆盖率由 66.55% 升至 72.79%。
+- 文档全面复核与修订（2026-12-26）：按源码逐项核对后重写 `docs/contracts/gitbook.md` 与 `docs/contracts/no-node.md`，删去 TS 时代的“参考实现当前……”过时表述（HTML 清洗、许可证排除、大小写只读审计、`--check`/`parity`、退出码分层、TOC v1 化均已实现）；`README.md` 新增“与 VitePress 的差异”一节（此前 `AGENTS.md`、`CONTRIBUTING.md` 与 `docs/upgrade-playbook.md` 多处引用该节但实际不存在）；`docs/upgrade-playbook.md` 修正相对路径错误、演示站页数（9 → 24 篇 Markdown／25 个 HTML 页）、`README.md` 不存在的“准备工具”表，并把浏览器验收指向 `zola-sep-e2e`；`content/reference/components.md` 按源码实际签名重列组件（原表漏 `nav.label`/`nav.children`/`nav.group_*`/`sidebar.auto_has`，且 `place` 取值不全）；`content/showcase/performance.md` 以实测值校正资源体积（`fonts.css` 约 452 KB、`theme.js` 约 66 KB、`search.js` 约 28 KB、三个 JS 合计约 103 KB、字体 518 个 woff2）；`AGENTS.md`、`CONTRIBUTING.md` 与 `docs/contracts/no-node.md` 的 QA 断言数与审计规则数同步为当前实测值（`zola-sep-qa` 135 条、`zola-sep-audit` 29 个规则码；历史版本条目里的 111/19 是当时的事实，不改写）。品牌中立复核：`rg -i "vitepress|vue"` 的剩余命中只在允许范围（仓库/主题名、`theme.toml [original]`、README/CHANGELOG/content/docs 文档、`THIRD-PARTY-NOTICES.md` 与生成脚本的固定上游 tarball 坐标），`sass/main.scss`、`static/js/theme.js`、`schema/*.json` 只出现主题名本身。
+- 工具链与依赖升级（2026-12-26，提交 `9e3c2e6`）：Windows 构建转 LLVM 原生（`x86_64-pc-windows-gnullvm`，llvm-mingw 20261215／clang 23.1.8，不使用 MSVC 与 GNU 工具链）；`rust-toolchain.toml` 固定 stable 并含 rustfmt/clippy/llvm-tools；workspace 升级 edition 2024、resolver 3、rust-version 1.101，依赖补丁升级，修正 Rust 1.101 clippy 新 lint（`collapsible_if` 等）与 edition 2024 匹配人体工学；CI 工具链同步 stable。**这是当前 HEAD 的状态；`v1.1.0` 发布提交 `e69edac` 仍是部署示例的固定点。**
+- 覆盖率结构改造（提交 `8957a38`）：`zola-sep-qa` 与 `xtask` 改为“库 + 薄入口”（`src/lib.rs` 承载 `Harness`、fixture 入口、CLI 解析与分发，`main.rs` 只调用库），并新增 11 个单测（harness 读写与断言、`sidebar_nav`/`count`、仓库根与 zola 查找、CLI 定义、dispatch 错误路径与 crypto provider 幂等）。`zola-sep-qa` 的转换器查找支持 `GITBOOK2ZOLA` 环境变量（只作用于 `gitbook2zola`，不影响审计二进制的定位）；CI 的 fixture 与覆盖率作业现在同时构建 `gitbook2zola` 与 `zola-sep-audit`（修复此前审计 fixture 两条断言被静默跳过的问题），覆盖率作业安装 Zola 后以 debug 插桩的 `cargo llvm-cov run -p zola-sep-qa` 让 QA 二进制运行 fixture 断言，再以 `cargo llvm-cov report` 合并测试与 QA 两次运行的数据生成 `lcov.info`（并上传 `coverage-lcov` 产物 7 天，供按 Linux 实测更新基线）；本地 Windows 实测 workspace 覆盖率由 66.55% 升至 72.79%。当前 `zola-sep-qa` 实测为 **135 条断言**、`zola-sep-audit` 为 **29 个规则码**（见下一条文档复核说明）。
 
 ## 1.1.0 — 2026-12-26
 
@@ -53,7 +54,7 @@
 - 文档与治理同步到 Rust 工具链现状：README、AGENTS、CONTRIBUTING、站内指南、升级手册、PR 模板里的 `bin/*.ts`、`bun run`、`build.ts` 全部改为现行命令；`docs/contracts/no-node.md` 的迁移表标注为历史记录；删除 `dependabot.yml` 的 npm 生态段；`CODEOWNERS` 改用实际存在的 `@FreeBSD-Ask/team` 并删除已不存在的路径。
 - 依赖与版本：`siphasher` 1.0.4 → 1.0.5；Simple Icons 数据源 1.2.106 → 1.2.107 并重新生成图标样式；`walkdir` 2.5.1 → 3.1.1（上游重写，API 适配后全量测试通过）、`tar` 0.4.47；发布 `v0.1.0`、`v0.2.0` 标签与 GitHub Release。
 - 工具链全面 Rust 化，仓库不再有 Node.js、Bun 或 Python。资源生成（vendor CSS、字体、图标）、界面文案键集校验、主题 fixture 验收、产物审计、GitBook 导入与多书聚合都变成 `tools/` 下的 Rust 二进制；`ci.yml`、`pages.yml` 与部署仓 `sync_deploy.yml` 只安装 Rust 工具链。契约里的 P1–P5 全部落地，`docs/contracts/no-node.md` 补了状态表。
-- 新增 `cargo xtask guard`：白名单逐行相等、工作流禁令、生成脚本纯净度、冻结哈希、脚本清单，以及「Rust 代码里真的去启动 node/npm/bun/python 子进程」的硬规则；自测用三条篡改负例证明门会红（内存快照 + `Drop` 复原，不动别人的未提交改动）。
+- 新增 `cargo xtask guard`：白名单逐行相等、工作流禁令、生成脚本纯净度、冻结哈希、脚本清单，以及“Rust 代码里真的去启动 node/npm/bun/python 子进程”的硬规则；自测用三条篡改负例证明门会红（内存快照 + `Drop` 复原，不动别人的未提交改动）。
 - 新增 `cargo xtask coverage-gate`：以 `ci/coverage-baseline.toml` 为棘轮基线，workspace 行覆盖率只升不降，每个源文件单独设下限。
 - 新增 `zola-sep-qa`：把 fixture 验收从 Bun 脚本移植为 Rust（111 条断言，覆盖导航分组、`outline=false`、折叠侧栏、页脚、首页布局、徽章、SRI、危险协议、多书 TOC、章节侧栏、多语言回退与转换器的路径/scheme 防护）。
 - 新增 `zola-sep-audit`：产物审计的 Rust 实现（19 条规则 + `--strict` 的三条规范规则 + `--json` 报告）。与 1.x 实现逐条等价：3372 页实测页数、样式表数、资源引用数、外链媒体数与 13 条错误全部一致，13.6 秒、峰值内存 18 MB。
@@ -61,7 +62,7 @@
 - 多书构建恢复站点级品牌资源：`--site-assets` 指定的目录（部署仓的 `static/`）里的 `logo.svg`、`favicon.ico` 会覆盖第一本书与主题的同名文件。此前多书模式把该参数静默忽略，只从 `docs.json` 第一本书的 `static/` 取图标，聚合站因此回落到主题的占位 logo。
 - 单书转换器补齐与参考实现的行为差异：书稿后处理（零宽字符、围栏代码块、SUMMARY 链接、锚点规范化）、根索引不带 `nav_key` 与 `weight`、单书 `toc.json` 只写 `groups`、合成 section 的 `no_page` 是布尔值、危险 scheme 在正文里降级为警告、`font_preload` 与 `critical_text`、主题链接与主题源码目录保护。
 - 主题自身的规范修复：`<!DOCTYPE html>` 提到首行（此前每个页面前有 7 个空行），`<html>` 不再输出空 `class` 属性。
-- 无障碍（WCAG 2.1 AA，明暗两套配色）：品牌色 `#ff0072` 压深为 `#dc0062`（最接近参考粉且达标：白底/白字 4.98:1、浅粉底 4.54:1；原色在浅粉底与按钮底色上只有 3.48–3.82:1），代码高亮改用 `github-*-high-contrast`；焦点环覆盖链接、`role="button"` 的搜索按钮与侧栏箭头；`prefers-reduced-motion` 下停掉过渡；搜索按钮与 404 链接满足「Label in Name」；MathJax 公式与任务列表复选框补上可访问名称。axe-core 4.14.1 对演示站 9 页 × 明暗 2 套共 18 个组合测量，四类违规全部归零。
+- 无障碍（WCAG 2.1 AA，明暗两套配色）：品牌色 `#ff0072` 压深为 `#dc0062`（最接近参考粉且达标：白底/白字 4.98:1、浅粉底 4.54:1；原色在浅粉底与按钮底色上只有 3.48–3.82:1），代码高亮改用 `github-*-high-contrast`；焦点环覆盖链接、`role="button"` 的搜索按钮与侧栏箭头；`prefers-reduced-motion` 下停掉过渡；搜索按钮与 404 链接满足“Label in Name”；MathJax 公式与任务列表复选框补上可访问名称。axe-core 4.14.1 对演示站 9 页 × 明暗 2 套共 18 个组合测量，四类违规全部归零。
 - 新增 `scripts/install-pagefind.sh`：按平台下载并校验 sha256 的 `pagefind_extended` 独立二进制，不再依赖 npm 包装器。
 - 多书站点的图书分类条移入内容列：原本横贯整页、把固定侧栏压低一截，书名（分类条首项）与侧栏头的书名上下重复错位。现在分类条从侧栏右缘开始、与侧栏同排，侧栏从顶栏正下方开始，书名作为侧栏头与它管理的目录顶部对齐。窄屏与单书站点不受影响。
 - 修复 60–80rem 的导航重叠：右侧目录尚未出现时，`VPLocalNav`（“此页目录”）仍在文档流里，而顶栏总高度已压回第一行，导致它压在第二行分类条上、两条底边线并排。现在这一段把它的初始位置与吸顶位置都移到分类条下方；≥80rem 与 <60rem 的行为不变。
