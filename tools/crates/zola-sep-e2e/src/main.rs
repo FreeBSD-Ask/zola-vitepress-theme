@@ -22,7 +22,7 @@ use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
 use clap::Parser;
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 
 mod profile;
 
@@ -263,10 +263,10 @@ fn walk(root: &Path, dir: &Path, out: &mut Vec<PageSpec>) -> anyhow::Result<()> 
         let entry = entry?;
         let path = entry.path();
         if path.is_dir() {
-            if let Some(name) = path.file_name().and_then(|n| n.to_str()) {
-                if name == "pagefind" || name == "fonts" || name.starts_with('.') {
-                    continue;
-                }
+            if let Some(name) = path.file_name().and_then(|n| n.to_str())
+                && (name == "pagefind" || name == "fonts" || name.starts_with('.'))
+            {
+                continue;
             }
             walk(root, &path, out)?;
         } else if path.extension().and_then(|e| e.to_str()) == Some("html") {
@@ -528,12 +528,11 @@ impl Chrome {
 fn wait_for_port(user_data: &Path, timeout: Duration) -> u16 {
     let deadline = Instant::now() + timeout;
     while Instant::now() < deadline {
-        if let Ok(text) = std::fs::read_to_string(user_data.join("DevToolsActivePort")) {
-            if let Some(first) = text.lines().next() {
-                if let Ok(port) = first.trim().parse::<u16>() {
-                    return port;
-                }
-            }
+        if let Ok(text) = std::fs::read_to_string(user_data.join("DevToolsActivePort"))
+            && let Some(first) = text.lines().next()
+            && let Ok(port) = first.trim().parse::<u16>()
+        {
+            return port;
         }
         std::thread::sleep(Duration::from_millis(100));
     }
@@ -681,10 +680,9 @@ impl Cdp {
                 } else if let (Some(method), Some(params)) = (
                     value.get("method").and_then(Value::as_str),
                     value.get("params").cloned(),
-                ) {
-                    if event_sender.send((method.to_string(), params)).is_err() {
-                        break;
-                    }
+                ) && event_sender.send((method.to_string(), params)).is_err()
+                {
+                    break;
                 }
             }
         });
@@ -958,10 +956,10 @@ fn audit_page_attempt(
                 break;
             }
         }
-        if let Some((method, _)) = cdp.recv_timeout(Duration::from_millis(150)) {
-            if method == "Page.loadEventFired" {
-                loaded = true;
-            }
+        if let Some((method, _)) = cdp.recv_timeout(Duration::from_millis(150))
+            && method == "Page.loadEventFired"
+        {
+            loaded = true;
         }
     }
     // 静默期：等待网络平静（有事件就重置计时）。
@@ -971,10 +969,10 @@ fn audit_page_attempt(
         anyhow::ensure!(Instant::now() < deadline, "静默期超时: {url}");
         // 只有网络事件才算"还有活动"：控制台/日志等事件在加载完成后就不再
         // 产生，把它们当活动会让静默期永远等不到头。
-        if let Some((method, _)) = cdp.recv_timeout(Duration::from_millis(100)) {
-            if method.starts_with("Network.") {
-                quiet = Instant::now();
-            }
+        if let Some((method, _)) = cdp.recv_timeout(Duration::from_millis(100))
+            && method.starts_with("Network.")
+        {
+            quiet = Instant::now();
         }
     }
 

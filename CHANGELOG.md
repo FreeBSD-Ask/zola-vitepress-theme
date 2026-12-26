@@ -2,6 +2,7 @@
 
 ## 未发布
 
+- 工具链与依赖升级（2026-12-26）：Windows 构建转 LLVM 原生（`x86_64-pc-windows-gnullvm`，llvm-mingw 20261215／clang 23.1.8，不使用 MSVC 与 GNU 工具链）；`rust-toolchain.toml` 固定 stable 并含 llvm-tools；workspace 升级 edition 2024、resolver 3、rust-version 1.101，依赖补丁升级，修正 Rust 1.101 clippy 新 lint（`collapsible_if` 等）与 edition 2024 匹配人体工学；CI 工具链同步 stable。
 - 覆盖率结构改造：`zola-sep-qa` 与 `xtask` 改为“库 + 薄入口”（`src/lib.rs` 承载 `Harness`、fixture 入口、CLI 解析与分发，`main.rs` 只调用库），并新增 11 个单测（harness 读写与断言、`sidebar_nav`/`count`、仓库根与 zola 查找、CLI 定义、dispatch 错误路径与 crypto provider 幂等）。`zola-sep-qa` 的转换器查找支持 `GITBOOK2ZOLA` 环境变量（只作用于 `gitbook2zola`，不影响审计二进制的定位）；CI 的 fixture 与覆盖率作业现在同时构建 `gitbook2zola` 与 `zola-sep-audit`（修复此前审计 fixture 两条断言被静默跳过的问题），覆盖率作业安装 Zola 后以 debug 插桩的 `cargo llvm-cov run -p zola-sep-qa` 让 QA 二进制运行 fixture 断言，再以 `cargo llvm-cov report` 合并测试与 QA 两次运行的数据生成 `lcov.info`（并上传 `coverage-lcov` 产物 7 天，供按 Linux 实测更新基线）；本地 Windows 实测 workspace 覆盖率由 66.55% 升至 72.79%。
 
 ## 1.1.0 — 2026-12-26

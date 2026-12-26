@@ -18,7 +18,7 @@ use anyhow::{Context, Result};
 
 use crate::check::diff_if_stale;
 use crate::fetch::{Fetcher, Source};
-use crate::paths::{read_optional, read_text, Repo};
+use crate::paths::{Repo, read_optional, read_text};
 
 const SOURCE: Source = Source {
     spec: "vitepress@2.0.0-alpha.21",
@@ -142,12 +142,16 @@ mod tests {
         let vendored = render("base.css", "a {\r\n  color: red;\r\n}\r\n");
         assert!(vendored.text.ends_with("a {\n  color: red;\n}\n"));
         assert!(!vendored.text.contains('\r'));
-        assert!(vendored
-            .text
-            .contains("* Source: dist/client/theme-default/styles/base.css."));
-        assert!(vendored
-            .text
-            .contains("Licensing: see THIRD-PARTY-NOTICES.md."));
+        assert!(
+            vendored
+                .text
+                .contains("* Source: dist/client/theme-default/styles/base.css.")
+        );
+        assert!(
+            vendored
+                .text
+                .contains("Licensing: see THIRD-PARTY-NOTICES.md.")
+        );
         // 中和后的 CSS 行数：`a {`, `  color: red;`, `}`, 结尾空串 → 4。
         assert_eq!(vendored.css_lines, 4);
     }

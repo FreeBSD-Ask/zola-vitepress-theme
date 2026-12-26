@@ -77,7 +77,7 @@ use url::Url;
 use crate::config::Config;
 use crate::html::HtmlAudit;
 use crate::refs::SiteFs;
-use crate::report::{count_by_rule, rule, Issue, Report};
+use crate::report::{Issue, Report, count_by_rule, rule};
 
 /// 命令行接口。
 #[derive(Debug, Parser)]
@@ -267,11 +267,11 @@ fn emit_json(cli: &Cli, report: &Report) -> Result<()> {
     let json = report
         .to_json()
         .context("无法序列化审计报告（这属于实现缺陷）")?;
-    if let Some(parent) = path.parent() {
-        if !parent.as_os_str().is_empty() {
-            std::fs::create_dir_all(parent)
-                .with_context(|| format!("无法创建 {}", parent.display()))?;
-        }
+    if let Some(parent) = path.parent()
+        && !parent.as_os_str().is_empty()
+    {
+        std::fs::create_dir_all(parent)
+            .with_context(|| format!("无法创建 {}", parent.display()))?;
     }
     std::fs::write(path, json.as_bytes()).with_context(|| format!("无法写入 {}", path.display()))
 }

@@ -82,10 +82,10 @@ impl TocDocument {
         if self.groups.is_empty() {
             return Err(ValidationError::EmptyGroups);
         }
-        if let Some(book) = &self.book {
-            if !is_identifier(book) {
-                return Err(ValidationError::InvalidBook(book.clone()));
-            }
+        if let Some(book) = &self.book
+            && !is_identifier(book)
+        {
+            return Err(ValidationError::InvalidBook(book.clone()));
         }
         if let Some(home) = &self.home {
             validate_group_link(home)?;
@@ -217,10 +217,10 @@ fn validate_item(item: &TocItem) -> Result<(), ValidationError> {
     }
     if let Some(path) = &item.path {
         validate_group_link(path)?;
-        if let Some(key) = &item.key {
-            if path != &format!("@/{key}") {
-                return Err(ValidationError::InvalidPath(path.clone()));
-            }
+        if let Some(key) = &item.key
+            && path != &format!("@/{key}")
+        {
+            return Err(ValidationError::InvalidPath(path.clone()));
         }
     }
     if let Some(href) = &item.href {

@@ -393,57 +393,59 @@ pub fn parse_site_config(text: &str, label: &str) -> Result<SiteConfig, SiteErro
     let site_title = opt_string("site_title")?;
     let show_site_title = opt_bool("show_site_title")?;
     let logo = opt_string("logo")?;
-    if let Some(value) = &logo {
-        if !is_safe_asset_path(value) {
-            return Err(invalid(label, "logo 必须是站内资源路径"));
-        }
+    if let Some(value) = &logo
+        && !is_safe_asset_path(value)
+    {
+        return Err(invalid(label, "logo 必须是站内资源路径"));
     }
     let logo_dark = opt_string("logo_dark")?;
-    if let Some(value) = &logo_dark {
-        if !is_safe_asset_path(value) {
-            return Err(invalid(label, "logo_dark 必须是站内资源路径"));
-        }
+    if let Some(value) = &logo_dark
+        && !is_safe_asset_path(value)
+    {
+        return Err(invalid(label, "logo_dark 必须是站内资源路径"));
     }
     let logo_alt = opt_string("logo_alt")?;
     let logo_link = opt_string("logo_link")?;
-    if let Some(value) = &logo_link {
-        if !is_safe_link(value, true) {
-            return Err(invalid(label, "logo_link 使用了不允许的协议或控制字符"));
-        }
+    if let Some(value) = &logo_link
+        && !is_safe_link(value, true)
+    {
+        return Err(invalid(label, "logo_link 使用了不允许的协议或控制字符"));
     }
     let logo_width = opt_number("logo_width")?;
     let logo_height = opt_number("logo_height")?;
     let favicon = opt_string("favicon")?;
-    if let Some(value) = &favicon {
-        if !(is_safe_asset_path(value) || is_http_or_relative(value)) {
-            return Err(invalid(label, "favicon 路径或 URL 不合法"));
-        }
+    if let Some(value) = &favicon
+        && !(is_safe_asset_path(value) || is_http_or_relative(value))
+    {
+        return Err(invalid(label, "favicon 路径或 URL 不合法"));
     }
     let favicon_version = opt_string("favicon_version")?;
     let og_image = opt_string("og_image")?;
-    if let Some(value) = &og_image {
-        if !is_safe_asset_path(value) && !is_http_or_relative(value) {
-            return Err(invalid(label, "og_image 路径或 URL 不合法"));
-        }
+    if let Some(value) = &og_image
+        && !is_safe_asset_path(value)
+        && !is_http_or_relative(value)
+    {
+        return Err(invalid(label, "og_image 路径或 URL 不合法"));
     }
     let og_locale = opt_string("og_locale")?;
     let custom_css = opt_string("custom_css")?;
-    if let Some(value) = &custom_css {
-        if !is_safe_asset_path(value) {
-            return Err(invalid(label, "custom_css 必须是站内资源路径"));
-        }
+    if let Some(value) = &custom_css
+        && !is_safe_asset_path(value)
+    {
+        return Err(invalid(label, "custom_css 必须是站内资源路径"));
     }
     let feed_url = opt_string("feed_url")?;
-    if let Some(value) = &feed_url {
-        if !value.is_empty() && !is_http_or_relative(value) {
-            return Err(invalid(label, "feed_url 使用了不允许的协议或控制字符"));
-        }
+    if let Some(value) = &feed_url
+        && !value.is_empty()
+        && !is_http_or_relative(value)
+    {
+        return Err(invalid(label, "feed_url 使用了不允许的协议或控制字符"));
     }
 
     let outline_level = match lookup("outline_level") {
         None => None,
         Some(value @ TomlValue::Boolean(false)) => Some(value.clone()),
-        Some(value @ TomlValue::String(ref text))
+        Some(value @ TomlValue::String(text))
             if text == "deep"
                 || matches!(text.parse::<u8>(), Ok(level) if (2..=6).contains(&level)) =>
         {
@@ -462,7 +464,7 @@ pub fn parse_site_config(text: &str, label: &str) -> Result<SiteConfig, SiteErro
             return Err(invalid(
                 label,
                 "outline_level 必须是 deep、2–6 的层级、[min, max] 或 false",
-            ))
+            ));
         }
     };
     let pagefind = opt_bool("pagefind")?;
@@ -471,39 +473,38 @@ pub fn parse_site_config(text: &str, label: &str) -> Result<SiteConfig, SiteErro
     let copy_code = opt_bool("copy_code")?;
     let integrity = opt_bool("integrity")?;
     let last_updated_date_style = opt_string("last_updated_date_style")?;
-    if let Some(value) = &last_updated_date_style {
-        if !matches!(
+    if let Some(value) = &last_updated_date_style
+        && !matches!(
             value.as_str(),
             "full" | "long" | "medium" | "short" | "none" | "relative"
-        ) {
-            return Err(invalid(
-                label,
-                "last_updated_date_style 必须是 full、long、medium、short、none 或 relative",
-            ));
-        }
+        )
+    {
+        return Err(invalid(
+            label,
+            "last_updated_date_style 必须是 full、long、medium、short、none 或 relative",
+        ));
     }
     let last_updated_time_style = opt_string("last_updated_time_style")?;
-    if let Some(value) = &last_updated_time_style {
-        if !matches!(
+    if let Some(value) = &last_updated_time_style
+        && !matches!(
             value.as_str(),
             "full" | "long" | "medium" | "short" | "none"
-        ) {
-            return Err(invalid(
-                label,
-                "last_updated_time_style 必须是 full、long、medium、short 或 none",
-            ));
-        }
+        )
+    {
+        return Err(invalid(
+            label,
+            "last_updated_time_style 必须是 full、long、medium、short 或 none",
+        ));
     }
     let last_updated_locale = opt_string("last_updated_locale")?;
-    if let Some(value) = &last_updated_locale {
-        if !value.is_empty()
-            && (value.len() > 35
-                || !value
-                    .chars()
-                    .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_')))
-        {
-            return Err(invalid(label, "last_updated_locale 不是合法的语言区域代码"));
-        }
+    if let Some(value) = &last_updated_locale
+        && !value.is_empty()
+        && (value.len() > 35
+            || !value
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_')))
+    {
+        return Err(invalid(label, "last_updated_locale 不是合法的语言区域代码"));
     }
 
     let nav_extra = match lookup("nav_extra") {
@@ -571,7 +572,7 @@ pub fn parse_site_config(text: &str, label: &str) -> Result<SiteConfig, SiteErro
                         return Err(invalid(
                             label,
                             format!("social_links[{index}].label 必须是字符串"),
-                        ))
+                        ));
                     }
                 };
                 if icon.is_empty()
@@ -630,10 +631,10 @@ pub fn parse_site_config(text: &str, label: &str) -> Result<SiteConfig, SiteErro
     let footer_message = footer_text("message")?;
     let footer_copyright = footer_text("copyright")?;
     let footer_logo = footer_text("logo")?;
-    if let Some(value) = &footer_logo {
-        if !is_safe_asset_path(value) {
-            return Err(invalid(label, "footer.logo 必须是站内资源路径"));
-        }
+    if let Some(value) = &footer_logo
+        && !is_safe_asset_path(value)
+    {
+        return Err(invalid(label, "footer.logo 必须是站内资源路径"));
     }
     let footer_logo_alt = footer_text("logo_alt")?;
     let footer = if footer_message.is_some()
@@ -677,13 +678,14 @@ pub fn parse_site_config(text: &str, label: &str) -> Result<SiteConfig, SiteErro
                 link: field("link")?,
                 link_label: field("link_label")?,
             };
-            if let Some(link) = &parsed.link {
-                if !link.is_empty() && !is_safe_link(link, true) {
-                    return Err(invalid(
-                        label,
-                        "not_found.link 使用了不允许的协议或控制字符",
-                    ));
-                }
+            if let Some(link) = &parsed.link
+                && !link.is_empty()
+                && !is_safe_link(link, true)
+            {
+                return Err(invalid(
+                    label,
+                    "not_found.link 使用了不允许的协议或控制字符",
+                ));
             }
             if parsed.is_empty() {
                 None
@@ -881,13 +883,15 @@ fn validate_zola_table(label: &str, table: &toml::Table) -> Result<toml::Table, 
                 return Err(invalid(
                     label,
                     format!("zola.{key} 由构建器或 site.toml 顶层负责，不能在 [zola] 中覆盖"),
-                ))
+                ));
             }
             other => {
                 return Err(invalid(
                     label,
-                    format!("不支持的 [zola] 键：{other}（可用：{ZOLA_TOP_BOOL:?}、feed_limit、{ZOLA_TOP_ARRAY:?}、slugify、markdown、link_checker、search）"),
-                ))
+                    format!(
+                        "不支持的 [zola] 键：{other}（可用：{ZOLA_TOP_BOOL:?}、feed_limit、{ZOLA_TOP_ARRAY:?}、slugify、markdown、link_checker、search）"
+                    ),
+                ));
             }
         }
     }
@@ -938,7 +942,7 @@ fn validate_zola_string_array(label: &str, name: &str, value: &TomlValue) -> Res
                 return Err(invalid(
                     label,
                     format!("{name} 的每一项都必须是非空且无控制字符的字符串"),
-                ))
+                ));
             }
         }
     }
@@ -968,7 +972,7 @@ fn validate_zola_slugify(label: &str, value: &TomlValue) -> Result<(), SiteError
                 return Err(invalid(
                     label,
                     format!("不支持的 [zola.slugify] 键：{other}"),
-                ))
+                ));
             }
         }
     }
@@ -996,7 +1000,7 @@ fn validate_zola_link_checker(label: &str, value: &TomlValue) -> Result<(), Site
                 return Err(invalid(
                     label,
                     format!("不支持的 [zola.link_checker] 键：{other}"),
-                ))
+                ));
             }
         }
     }
@@ -1024,7 +1028,7 @@ fn validate_zola_search(label: &str, value: &TomlValue) -> Result<(), SiteError>
                     return Err(invalid(
                         label,
                         "zola.search.truncate_content_length 必须是非负整数",
-                    ))
+                    ));
                 }
             },
             "index_format" => {
@@ -1039,7 +1043,7 @@ fn validate_zola_search(label: &str, value: &TomlValue) -> Result<(), SiteError>
                 return Err(invalid(
                     label,
                     format!("不支持的 [zola.search] 键：{other}"),
-                ))
+                ));
             }
         }
     }
@@ -1077,7 +1081,7 @@ fn validate_zola_markdown(label: &str, value: &TomlValue) -> Result<(), SiteErro
                     return Err(invalid(
                         label,
                         "zola.markdown.external_links_class 必须是无控制字符的字符串",
-                    ))
+                    ));
                 }
             },
             "insert_anchor_links" => {
@@ -1093,7 +1097,7 @@ fn validate_zola_markdown(label: &str, value: &TomlValue) -> Result<(), SiteErro
                 return Err(invalid(
                     label,
                     format!("不支持的 [zola.markdown] 键：{other}"),
-                ))
+                ));
             }
         }
     }
@@ -1116,7 +1120,7 @@ fn validate_zola_highlighting(label: &str, value: &TomlValue) -> Result<(), Site
                         return Err(invalid(
                             label,
                             "zola.markdown.highlighting.theme 必须是非空且无控制字符的字符串",
-                        ))
+                        ));
                     }
                 }
                 has_theme = true;
@@ -1130,7 +1134,7 @@ fn validate_zola_highlighting(label: &str, value: &TomlValue) -> Result<(), Site
                             format!(
                                 "zola.markdown.highlighting.{key} 必须是非空且无控制字符的字符串"
                             ),
-                        ))
+                        ));
                     }
                 }
                 has_dual_theme = true;
@@ -1170,7 +1174,7 @@ fn validate_zola_highlighting(label: &str, value: &TomlValue) -> Result<(), Site
                 return Err(invalid(
                     label,
                     format!("不支持的 [zola.markdown.highlighting] 键：{other}"),
-                ))
+                ));
             }
         }
     }
@@ -1754,16 +1758,20 @@ index_format = "fuse_json"
             let text = format!("[extra]\nlast_updated_date_style = \"{value}\"\n");
             assert!(parse_site_config(&text, "theme.toml").is_ok());
         }
-        assert!(parse_site_config(
-            "[extra]\nlast_updated_date_style = \"tiny\"\n",
-            "theme.toml"
-        )
-        .is_err());
-        assert!(parse_site_config(
-            "[extra]\nlast_updated_time_style = \"relative\"\n",
-            "theme.toml"
-        )
-        .is_err());
+        assert!(
+            parse_site_config(
+                "[extra]\nlast_updated_date_style = \"tiny\"\n",
+                "theme.toml"
+            )
+            .is_err()
+        );
+        assert!(
+            parse_site_config(
+                "[extra]\nlast_updated_time_style = \"relative\"\n",
+                "theme.toml"
+            )
+            .is_err()
+        );
         assert!(
             parse_site_config("[extra]\nlast_updated_locale = \"zh CN\"\n", "theme.toml").is_err()
         );

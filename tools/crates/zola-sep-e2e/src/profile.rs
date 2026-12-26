@@ -20,7 +20,7 @@ use std::fs;
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result};
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 
 use super::{Args, Cdp, Chrome};
 
@@ -88,10 +88,10 @@ pub fn run(args: &Args) -> Result<i32> {
         )
         .with_context(|| format!("解析 {}", input.display()))?;
         let svg = flamegraph_svg(&profile, &args.flamegraph_title)?;
-        if let Some(parent) = out.parent() {
-            if !parent.as_os_str().is_empty() {
-                fs::create_dir_all(parent)?;
-            }
+        if let Some(parent) = out.parent()
+            && !parent.as_os_str().is_empty()
+        {
+            fs::create_dir_all(parent)?;
         }
         fs::write(out, svg).with_context(|| format!("写入 {}", out.display()))?;
         println!("flamegraph: {}", out.display());
@@ -430,10 +430,10 @@ fn wait_ready(cdp: &Cdp, session: &str, url: &str, deadline: Instant) -> Result<
                 break;
             }
         }
-        if let Some((method, _)) = cdp.recv_timeout(Duration::from_millis(150)) {
-            if method == "Page.loadEventFired" {
-                loaded = true;
-            }
+        if let Some((method, _)) = cdp.recv_timeout(Duration::from_millis(150))
+            && method == "Page.loadEventFired"
+        {
+            loaded = true;
         }
     }
     Ok(())
@@ -443,10 +443,10 @@ fn wait_quiet(cdp: &Cdp, settle: Duration, deadline: Instant) -> Result<()> {
     let mut quiet = Instant::now();
     while quiet.elapsed() < settle {
         anyhow::ensure!(Instant::now() < deadline, "静默期超时");
-        if let Some((method, _)) = cdp.recv_timeout(Duration::from_millis(100)) {
-            if method.starts_with("Network.") {
-                quiet = Instant::now();
-            }
+        if let Some((method, _)) = cdp.recv_timeout(Duration::from_millis(100))
+            && method.starts_with("Network.")
+        {
+            quiet = Instant::now();
         }
     }
     Ok(())

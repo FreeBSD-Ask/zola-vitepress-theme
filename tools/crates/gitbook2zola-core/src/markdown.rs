@@ -483,58 +483,60 @@ fn rewrite_inline_segment(
                 continue;
             }
         }
-        if b == b'!' && bytes.get(i + 1) == Some(&b'[') {
-            if let Some(link) = parse_inline_link(line, i) {
-                match rewriter.rewrite(link.target, true, line_number) {
-                    Rewrite::Replace(target) => {
-                        out.push_str("![");
-                        out.push_str(link.text);
-                        out.push_str("](");
-                        push_target(&mut out, &target, link.angle);
-                        out.push_str(link.title);
-                        out.push(')');
-                    }
-                    Rewrite::Keep => out.push_str(&line[link.start..link.end]),
-                    // Images degrade to their alt text.
-                    Rewrite::Degrade => out.push_str(link.text),
+        if b == b'!'
+            && bytes.get(i + 1) == Some(&b'[')
+            && let Some(link) = parse_inline_link(line, i)
+        {
+            match rewriter.rewrite(link.target, true, line_number) {
+                Rewrite::Replace(target) => {
+                    out.push_str("![");
+                    out.push_str(link.text);
+                    out.push_str("](");
+                    push_target(&mut out, &target, link.angle);
+                    out.push_str(link.title);
+                    out.push(')');
                 }
-                i = link.end;
-                continue;
+                Rewrite::Keep => out.push_str(&line[link.start..link.end]),
+                // Images degrade to their alt text.
+                Rewrite::Degrade => out.push_str(link.text),
             }
+            i = link.end;
+            continue;
         }
-        if links_allowed && b == b'[' {
-            if let Some(link) = parse_inline_link(line, i) {
-                match rewriter.rewrite(link.target, false, line_number) {
-                    Rewrite::Replace(target) => {
+        if links_allowed
+            && b == b'['
+            && let Some(link) = parse_inline_link(line, i)
+        {
+            match rewriter.rewrite(link.target, false, line_number) {
+                Rewrite::Replace(target) => {
+                    out.push('[');
+                    push_link_label(&mut out, link.text, line_number, rewriter);
+                    out.push_str("](");
+                    push_target(&mut out, &target, link.angle);
+                    out.push_str(link.title);
+                    out.push(')');
+                }
+                Rewrite::Keep => {
+                    if link.text.contains("![") {
                         out.push('[');
                         push_link_label(&mut out, link.text, line_number, rewriter);
                         out.push_str("](");
-                        push_target(&mut out, &target, link.angle);
+                        push_target(&mut out, link.target, link.angle);
                         out.push_str(link.title);
                         out.push(')');
-                    }
-                    Rewrite::Keep => {
-                        if link.text.contains("![") {
-                            out.push('[');
-                            push_link_label(&mut out, link.text, line_number, rewriter);
-                            out.push_str("](");
-                            push_target(&mut out, link.target, link.angle);
-                            out.push_str(link.title);
-                            out.push(')');
-                        } else {
-                            out.push_str(&line[link.start..link.end]);
-                        }
-                    }
-                    // Dropping an outer link must never corrupt inner images
-                    // (old code turned `[![alt](img)](dead.md)` into
-                    // `![alt](dead.md)`): keep the label content and images.
-                    Rewrite::Degrade => {
-                        push_link_label(&mut out, link.text, line_number, rewriter);
+                    } else {
+                        out.push_str(&line[link.start..link.end]);
                     }
                 }
-                i = link.end;
-                continue;
+                // Dropping an outer link must never corrupt inner images
+                // (old code turned `[![alt](img)](dead.md)` into
+                // `![alt](dead.md)`): keep the label content and images.
+                Rewrite::Degrade => {
+                    push_link_label(&mut out, link.text, line_number, rewriter);
+                }
             }
+            i = link.end;
+            continue;
         }
         let ch = line[i..].chars().next().unwrap_or('\u{fffd}');
         out.push(ch);
@@ -1105,10 +1107,10 @@ pub fn heading_ids(markdown: &str) -> BTreeSet<String> {
             continue;
         };
         let text = captures.get(2).map_or("", |m| m.as_str());
-        if let Some(id) = explicit_id_regex().captures(text) {
-            if let Some(id) = id.get(2) {
-                ids.insert(id.as_str().to_string());
-            }
+        if let Some(id) = explicit_id_regex().captures(text)
+            && let Some(id) = id.get(2)
+        {
+            ids.insert(id.as_str().to_string());
         }
     }
     ids
@@ -1558,15 +1560,15 @@ fn sanitize_tag_at(fragment: &str, start: usize) -> (TagOutcome, usize) {
                 None => return (TagOutcome::Drop, len),
             }
         }
-        if let Some(raw) = raw_value {
-            if attribute_allowed(&name, &attr_lower) {
-                let decoded = decode_html_entities(raw);
-                if matches!(attr_lower.as_str(), "href" | "src") && !is_safe_url_target(&decoded) {
-                    continue;
-                }
-                if !attrs.iter().any(|(existing, _)| existing == &attr_lower) {
-                    attrs.push((attr_lower, decoded));
-                }
+        if let Some(raw) = raw_value
+            && attribute_allowed(&name, &attr_lower)
+        {
+            let decoded = decode_html_entities(raw);
+            if matches!(attr_lower.as_str(), "href" | "src") && !is_safe_url_target(&decoded) {
+                continue;
+            }
+            if !attrs.iter().any(|(existing, _)| existing == &attr_lower) {
+                attrs.push((attr_lower, decoded));
             }
         }
     }

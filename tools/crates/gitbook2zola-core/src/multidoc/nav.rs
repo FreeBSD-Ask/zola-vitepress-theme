@@ -12,7 +12,7 @@ use thiserror::Error;
 
 use crate::json::escape_json_string;
 
-use super::docs::{is_safe_slug, DocSpec};
+use super::docs::{DocSpec, is_safe_slug};
 
 /// One book inside a section-nav group.
 #[derive(Debug, Clone, PartialEq, Eq)]

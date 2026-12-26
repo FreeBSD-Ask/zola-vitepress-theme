@@ -17,14 +17,14 @@ use std::process::ExitCode;
 use anyhow::{Context, Result};
 use clap::{Args, Parser, Subcommand, ValueEnum};
 use gitbook2zola_core::build::{
-    materialize, AssetMode, BuildError, BuildOptions, BuildReport, HtmlMode, LanguageBuild,
-    MultilingualBuild,
+    AssetMode, BuildError, BuildOptions, BuildReport, HtmlMode, LanguageBuild, MultilingualBuild,
+    materialize,
 };
-use gitbook2zola_core::langs::{parse_langs, LangSpec};
+use gitbook2zola_core::langs::{LangSpec, parse_langs};
 use gitbook2zola_core::markdown;
 use gitbook2zola_core::multidoc;
 use gitbook2zola_core::{
-    parse_summary_with_options, Diagnostic, ParseOptions, ParsedSummary, Severity,
+    Diagnostic, ParseOptions, ParsedSummary, Severity, parse_summary_with_options,
 };
 use zola_toc::TocDocument;
 
@@ -245,19 +245,19 @@ fn run(cli: Cli) -> Result<i32> {
 }
 
 fn run_nav(args: NavArgs) -> Result<i32> {
-    if let Some(book) = &args.book {
-        if !is_identifier(book) {
-            return usage(format!(
-                "--book 必须匹配 ^[A-Za-z0-9][A-Za-z0-9_-]*$：{book}"
-            ));
-        }
+    if let Some(book) = &args.book
+        && !is_identifier(book)
+    {
+        return usage(format!(
+            "--book 必须匹配 ^[A-Za-z0-9][A-Za-z0-9_-]*$：{book}"
+        ));
     }
-    if let Some(lang) = &args.lang {
-        if !is_identifier(lang) {
-            return usage(format!(
-                "--lang 必须匹配 ^[A-Za-z0-9][A-Za-z0-9_-]*$：{lang}"
-            ));
-        }
+    if let Some(lang) = &args.lang
+        && !is_identifier(lang)
+    {
+        return usage(format!(
+            "--lang 必须匹配 ^[A-Za-z0-9][A-Za-z0-9_-]*$：{lang}"
+        ));
     }
 
     let source = args.source.clone();
@@ -305,13 +305,13 @@ fn run_nav(args: NavArgs) -> Result<i32> {
             output_path.display()
         ));
     }
-    if let Ok(metadata) = fs::symlink_metadata(&output_abs) {
-        if metadata.file_type().is_symlink() {
-            return unsafe_usage(format!(
-                "--output 不能是符号链接: {}",
-                output_path.display()
-            ));
-        }
+    if let Ok(metadata) = fs::symlink_metadata(&output_abs)
+        && metadata.file_type().is_symlink()
+    {
+        return unsafe_usage(format!(
+            "--output 不能是符号链接: {}",
+            output_path.display()
+        ));
     }
     let resolution_root = summary_path.parent().unwrap_or(&source);
 
@@ -394,11 +394,11 @@ fn run_nav(args: NavArgs) -> Result<i32> {
                 }
             }
         } else {
-            if let Some(parent) = output_abs.parent() {
-                if !parent.as_os_str().is_empty() {
-                    fs::create_dir_all(parent)
-                        .with_context(|| format!("创建输出目录失败: {}", parent.display()))?;
-                }
+            if let Some(parent) = output_abs.parent()
+                && !parent.as_os_str().is_empty()
+            {
+                fs::create_dir_all(parent)
+                    .with_context(|| format!("创建输出目录失败: {}", parent.display()))?;
             }
             // Re-check after creating parents: a symlink/junction could have
             // been swapped in between the first check and the write.
@@ -432,27 +432,28 @@ fn run_build(args: BuildArgs) -> Result<i32> {
     if args.source.is_none() {
         return usage("单书模式必须给 --source，或多书模式给 --config");
     }
-    if let Some(book) = &args.book {
-        if !is_identifier(book) {
-            return usage(format!(
-                "--book 必须匹配 ^[A-Za-z0-9][A-Za-z0-9_-]*$：{book}"
-            ));
-        }
+    if let Some(book) = &args.book
+        && !is_identifier(book)
+    {
+        return usage(format!(
+            "--book 必须匹配 ^[A-Za-z0-9][A-Za-z0-9_-]*$：{book}"
+        ));
     }
-    if let Some(lang) = &args.lang {
-        if lang != "auto" && !is_identifier(lang) {
-            return usage(format!(
-                "--lang 必须是 auto 或匹配 ^[A-Za-z0-9][A-Za-z0-9_-]*$：{lang}"
-            ));
-        }
+    if let Some(lang) = &args.lang
+        && lang != "auto"
+        && !is_identifier(lang)
+    {
+        return usage(format!(
+            "--lang 必须是 auto 或匹配 ^[A-Za-z0-9][A-Za-z0-9_-]*$：{lang}"
+        ));
     }
-    if let Some(site_assets) = &args.site_assets {
-        if !site_assets.is_dir() {
-            return usage(format!(
-                "--site-assets 必须是目录: {}",
-                site_assets.display()
-            ));
-        }
+    if let Some(site_assets) = &args.site_assets
+        && !site_assets.is_dir()
+    {
+        return usage(format!(
+            "--site-assets 必须是目录: {}",
+            site_assets.display()
+        ));
     }
     let base_url = match checked_base_url(&args.base_url) {
         Ok(value) => value,
@@ -731,15 +732,15 @@ fn run_build(args: BuildArgs) -> Result<i32> {
         let mut document = TocDocument::new(parsed.groups.clone());
         document.book = args.book.clone();
         document.title = Some(title.clone());
-        if !parsed.groups.is_empty() {
-            if let Err(error) = document.validate() {
-                parsed.diagnostics.push(Diagnostic::error(
-                    "GB008",
-                    &summary_label,
-                    None,
-                    format!("生成的 TOC 未通过 v1 校验: {error}"),
-                ));
-            }
+        if !parsed.groups.is_empty()
+            && let Err(error) = document.validate()
+        {
+            parsed.diagnostics.push(Diagnostic::error(
+                "GB008",
+                &summary_label,
+                None,
+                format!("生成的 TOC 未通过 v1 校验: {error}"),
+            ));
         }
         // The reference converter skips an unsafe link and keeps converting;
         // the diagnostic stays visible.
@@ -1001,13 +1002,13 @@ fn run_multidoc(args: BuildArgs) -> Result<i32> {
         Err(message) => return usage(message),
     };
     let base_url = raw_base.trim_end_matches('/').to_string();
-    if let Some(site_assets) = &args.site_assets {
-        if !site_assets.is_dir() {
-            return usage(format!(
-                "--site-assets 必须是目录: {}",
-                site_assets.display()
-            ));
-        }
+    if let Some(site_assets) = &args.site_assets
+        && !site_assets.is_dir()
+    {
+        return usage(format!(
+            "--site-assets 必须是目录: {}",
+            site_assets.display()
+        ));
     }
     let options = multidoc::MultiDocOptions {
         config,
@@ -1237,10 +1238,10 @@ fn link_theme(output: &Path, theme_root: &Path, theme_name: &str) -> bool {
         Err(_) => theme_root.to_path_buf(),
     };
     let theme_root = theme_root.as_path();
-    if let Some(parent) = dest.parent() {
-        if fs::create_dir_all(parent).is_err() {
-            return false;
-        }
+    if let Some(parent) = dest.parent()
+        && fs::create_dir_all(parent).is_err()
+    {
+        return false;
     }
     #[cfg(windows)]
     {
@@ -1326,12 +1327,12 @@ fn site_title(explicit: Option<&str>, source: &Path, parsed: &ParsedSummary) -> 
     if let Some(title) = explicit.map(str::trim).filter(|title| !title.is_empty()) {
         return title.to_string();
     }
-    if let Some(index) = parsed.indexes.iter().find(|entry| entry.key == "_index.md") {
-        if let Ok(raw) = fs::read_to_string(source.join(&index.source_rel)) {
-            let heading = markdown::first_heading(&raw);
-            if !heading.is_empty() {
-                return heading;
-            }
+    if let Some(index) = parsed.indexes.iter().find(|entry| entry.key == "_index.md")
+        && let Ok(raw) = fs::read_to_string(source.join(&index.source_rel))
+    {
+        let heading = markdown::first_heading(&raw);
+        if !heading.is_empty() {
+            return heading;
         }
     }
     parsed

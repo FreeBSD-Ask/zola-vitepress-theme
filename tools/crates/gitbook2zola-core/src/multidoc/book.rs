@@ -21,12 +21,12 @@ use std::sync::OnceLock;
 use regex::Regex;
 use thiserror::Error;
 
+use crate::Diagnostic;
 use crate::font_preload::FontSubset;
 use crate::json::escape_json_string;
-use crate::parse::{self, strip_inline_markdown, RawNode};
+use crate::parse::{self, RawNode, strip_inline_markdown};
 use crate::resolve::{content_path_for_source, is_safe_page_key};
-use crate::Diagnostic;
-use zola_toc::{TocDocument, TocGroup as SchemaTocGroup, TocItem, TOC_VERSION};
+use zola_toc::{TOC_VERSION, TocDocument, TocGroup as SchemaTocGroup, TocItem};
 
 use super::docs::DocSpec;
 
@@ -398,7 +398,9 @@ fn build_nodes(
                         diagnostic_path,
                         line,
                         "GB002",
-                        format!("外链地址不在 v1 允许范围（限 http/https/mailto/tel，禁止 // 与空白字符），已从侧栏链接中移除：{target}"),
+                        format!(
+                            "外链地址不在 v1 允许范围（限 http/https/mailto/tel，禁止 // 与空白字符），已从侧栏链接中移除：{target}"
+                        ),
                     );
                 }
             } else {
@@ -456,7 +458,9 @@ fn build_nodes(
                             diagnostic_path,
                             line,
                             "GB005",
-                            format!("SUMMARY 引用的 Markdown 文件不存在或路径不安全，已从侧栏链接中跳过：{target}"),
+                            format!(
+                                "SUMMARY 引用的 Markdown 文件不存在或路径不安全，已从侧栏链接中跳过：{target}"
+                            ),
                         );
                     }
                 } else if target.starts_with('/') && is_valid_v1_href(target) {
@@ -909,11 +913,7 @@ pub fn git_date(source_root: &Path, source_rel: &str) -> Option<String> {
         return None;
     }
     let value = String::from_utf8_lossy(&output.stdout).trim().to_string();
-    if value.is_empty() {
-        None
-    } else {
-        Some(value)
-    }
+    if value.is_empty() { None } else { Some(value) }
 }
 
 /// Commit dates for every tracked file under `source_root` in one `git log`

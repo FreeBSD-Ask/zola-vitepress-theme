@@ -9,7 +9,7 @@ use std::sync::LazyLock;
 use regex::Regex;
 
 use crate::lines::LineIndex;
-use crate::report::{rule, Issue};
+use crate::report::{Issue, rule};
 
 /// `<html … class="" …>`（大小写不敏感；`class` 前必须有空白，避免命中 `data-class`）。
 static EMPTY_CLASS_RE: LazyLock<Regex> = LazyLock::new(|| {
@@ -144,9 +144,11 @@ mod tests {
     fn empty_class_is_reported() {
         let issues = check("index.html", CLEAN);
         // 干净夹具里没有 class=""。
-        assert!(!issues
-            .iter()
-            .any(|issue| issue.rule == rule::STRICT_EMPTY_CLASS));
+        assert!(
+            !issues
+                .iter()
+                .any(|issue| issue.rule == rule::STRICT_EMPTY_CLASS)
+        );
 
         let page = "<!DOCTYPE html>\n<html dir=\"ltr\" class=\"\">\n</html>\n";
         let issues = check("index.html", page);
@@ -157,16 +159,22 @@ mod tests {
         assert_eq!(issue.line, Some(2));
 
         // 单引号形式同样命中。
-        assert!(check("index.html", "<html class=''>x</html>")
-            .iter()
-            .any(|issue| issue.rule == rule::STRICT_EMPTY_CLASS));
+        assert!(
+            check("index.html", "<html class=''>x</html>")
+                .iter()
+                .any(|issue| issue.rule == rule::STRICT_EMPTY_CLASS)
+        );
         // 非空 class 不命中；`data-class` 也不命中。
-        assert!(!check("index.html", "<html class=\"main\">x</html>")
-            .iter()
-            .any(|issue| issue.rule == rule::STRICT_EMPTY_CLASS));
-        assert!(!check("index.html", "<html data-class=\"\">x</html>")
-            .iter()
-            .any(|issue| issue.rule == rule::STRICT_EMPTY_CLASS));
+        assert!(
+            !check("index.html", "<html class=\"main\">x</html>")
+                .iter()
+                .any(|issue| issue.rule == rule::STRICT_EMPTY_CLASS)
+        );
+        assert!(
+            !check("index.html", "<html data-class=\"\">x</html>")
+                .iter()
+                .any(|issue| issue.rule == rule::STRICT_EMPTY_CLASS)
+        );
     }
 
     #[test]
@@ -177,14 +185,18 @@ mod tests {
             .find(|issue| issue.rule == rule::STRICT_LINE_ENDINGS)
             .expect("应命中 line-endings");
         assert!(issue.detail.contains("CRLF"), "{}", issue.detail);
-        assert!(issue
-            .detail
-            .contains(&format!("{} 处", WITH_PREFIX.matches("\r\n").count())));
+        assert!(
+            issue
+                .detail
+                .contains(&format!("{} 处", WITH_PREFIX.matches("\r\n").count()))
+        );
 
         // 纯 LF 不命中。
-        assert!(!check("index.html", CLEAN)
-            .iter()
-            .any(|issue| issue.rule == rule::STRICT_LINE_ENDINGS));
+        assert!(
+            !check("index.html", CLEAN)
+                .iter()
+                .any(|issue| issue.rule == rule::STRICT_LINE_ENDINGS)
+        );
     }
 
     #[test]

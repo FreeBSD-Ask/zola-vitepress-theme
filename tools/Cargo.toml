@@ -1,5 +1,5 @@
 [workspace]
-resolver = "2"
+resolver = "3"
 members = [
     "crates/zola-toc",
     "crates/gitbook2zola-core",
@@ -12,7 +12,7 @@ members = [
 
 [workspace.package]
 version = "0.1.0"
-edition = "2021"
+edition = "2024"
 rust-version = "1.101"
 license = "BSD-2-Clause"
 repository = "https://github.com/FreeBSD-Ask/zola-vitepress-theme"
@@ -48,3 +48,6 @@ zola-toc = { path = "crates/zola-toc" }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }

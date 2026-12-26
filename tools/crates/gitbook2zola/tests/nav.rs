@@ -4,7 +4,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
-use tempfile::{tempdir, TempDir};
+use tempfile::{TempDir, tempdir};
 use zola_toc::{TocDocument, TocItem};
 
 struct Book {

@@ -4,9 +4,9 @@
 //! 书写形式一致。校验失败必须视为致命错误：被篡改或被覆盖的缓存会让上游内容
 //! 直接进入 `sass/vendor`。
 
-use anyhow::{bail, Context, Result};
-use base64::prelude::BASE64_STANDARD;
+use anyhow::{Context, Result, bail};
 use base64::Engine as _;
+use base64::prelude::BASE64_STANDARD;
 use sha2::{Digest, Sha256, Sha512};
 
 /// 摘要算法。

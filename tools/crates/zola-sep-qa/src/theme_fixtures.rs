@@ -4,10 +4,10 @@
 //! Ported from `bin/test-theme.ts`; the assertion names and the expected
 //! markup are unchanged so the coverage stays comparable.
 
-use crate::{count, sidebar_nav, Harness};
+use crate::{Harness, count, sidebar_nav};
 use gitbook2zola_core::font_preload::{
-    load_font_subsets, page_preload_subsets, rendered_markdown_text, subsets_for_text,
-    DEFAULT_PRELOAD,
+    DEFAULT_PRELOAD, load_font_subsets, page_preload_subsets, rendered_markdown_text,
+    subsets_for_text,
 };
 use serde_json::json;
 

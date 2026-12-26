@@ -14,7 +14,7 @@ use std::process::Command;
 
 use anyhow::{Context, Result};
 
-use crate::paths::{find_program, Repo};
+use crate::paths::{Repo, find_program};
 
 /// zola 可执行文件不在 PATH 时的提示。
 const ZOLA_HINT: &str = "zola 不在 PATH 中 — 安装 zola\

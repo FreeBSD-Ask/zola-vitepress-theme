@@ -26,16 +26,16 @@ use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::sync::LazyLock;
 
-use base64::engine::general_purpose::STANDARD as BASE64;
 use base64::Engine;
+use base64::engine::general_purpose::STANDARD as BASE64;
 use regex::Regex;
 use sha2::{Digest, Sha256, Sha384, Sha512};
 use url::Url;
 
 use crate::config::Config;
 use crate::lines::LineIndex;
-use crate::refs::{is_unsafe_scheme, split_ref, Resolver, SiteFs, Splitted};
-use crate::report::{rule, Issue};
+use crate::refs::{Resolver, SiteFs, Splitted, is_unsafe_scheme, split_ref};
+use crate::report::{Issue, rule};
 use crate::walk::Page;
 
 /// 一个元素开始标签：`(在页面里的字节偏移, `<name …>`)`。
@@ -688,10 +688,9 @@ fn element_tags(html: &str) -> Vec<Tag<'_>> {
         if RAW_TEXT_TAGS
             .iter()
             .any(|raw| name.eq_ignore_ascii_case(raw))
+            && let Some(close) = closing_tag(&html[index..], name)
         {
-            if let Some(close) = closing_tag(&html[index..], name) {
-                index += close;
-            }
+            index += close;
         }
     }
     tags
@@ -1021,12 +1020,16 @@ mod tests {
         );
 
         let (issues, _, _) = scan(&fixture, "link.html");
-        assert!(issues
-            .iter()
-            .any(|issue| issue.rule == rule::LINK_CROSS_ANCHOR));
-        assert!(!issues
-            .iter()
-            .any(|issue| issue.rule == rule::LINK_MISSING_TARGET));
+        assert!(
+            issues
+                .iter()
+                .any(|issue| issue.rule == rule::LINK_CROSS_ANCHOR)
+        );
+        assert!(
+            !issues
+                .iter()
+                .any(|issue| issue.rule == rule::LINK_MISSING_TARGET)
+        );
     }
 
     #[test]
@@ -1246,7 +1249,10 @@ mod tests {
     #[test]
     fn missing_alt_and_missing_sri_are_reported() {
         let fixture = fixture(&[
-            ("index.html", "<h1>x</h1><img src=\"/logo.svg\"><script src=\"/js/a.js\"></script><link rel=\"stylesheet\" href=\"/css/a.css\">"),
+            (
+                "index.html",
+                "<h1>x</h1><img src=\"/logo.svg\"><script src=\"/js/a.js\"></script><link rel=\"stylesheet\" href=\"/css/a.css\">",
+            ),
             ("logo.svg", "<svg/>"),
             ("js/a.js", ""),
             ("css/a.css", ""),

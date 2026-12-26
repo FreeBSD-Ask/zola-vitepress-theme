@@ -1076,9 +1076,11 @@ mod tests {
         assert!(commands.contains(&"pagefind".to_string()));
         // shebang / set / cd / if / fi 都不算。
         assert!(!commands.iter().any(|c| c == "bin/sh"));
-        assert!(!commands
-            .iter()
-            .any(|c| c == "set" || c == "if" || c == "fi"));
+        assert!(
+            !commands
+                .iter()
+                .any(|c| c == "set" || c == "if" || c == "fi")
+        );
     }
 
     #[test]
@@ -1208,9 +1210,11 @@ mod tests {
         {
             let guard = FileGuard::new(&path).expect("open");
             guard.append("tampered").expect("append");
-            assert!(fs::read_to_string(&path)
-                .expect("read")
-                .contains("tampered"));
+            assert!(
+                fs::read_to_string(&path)
+                    .expect("read")
+                    .contains("tampered")
+            );
         }
         assert_eq!(fs::read(&path).expect("read"), b"original\n");
     }

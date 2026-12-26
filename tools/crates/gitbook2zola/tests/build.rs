@@ -5,7 +5,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
-use tempfile::{tempdir, TempDir};
+use tempfile::{TempDir, tempdir};
 use zola_toc::{TocDocument, TocItem};
 
 struct Fixture {
@@ -243,7 +243,9 @@ fn build_materializes_front_matter_nav_keys_and_pager() {
     assert!(changelog.contains("nav_key = \"CHANGELOG.md\"\n"));
     assert!(changelog.contains("edit_path = \"CHANGELOG.md\"\n"));
     assert!(changelog.contains("prev = { title = \"Home\", path = \"@/_index.md\" }\n"));
-    assert!(changelog.contains("next = { title = \"Guide home\", path = \"@/guide/_index.md\" }\n"));
+    assert!(
+        changelog.contains("next = { title = \"Guide home\", path = \"@/guide/_index.md\" }\n")
+    );
 
     let guide_index = read(&fixture.site().join("content/guide/_index.md"));
     assert!(guide_index.contains("template = \"section.html\"\n"));
@@ -506,10 +508,12 @@ fn generated_site_rewrites_links_assets_and_anchors() {
     assert!(fixture.site().join("public/pic2.png").is_file());
     assert!(fixture.site().join("public/guide/notes.txt").is_file());
     assert!(fixture.site().join("public/logo.svg").is_file());
-    assert!(fixture
-        .site()
-        .join("public/extra/orphan/index.html")
-        .is_file());
+    assert!(
+        fixture
+            .site()
+            .join("public/extra/orphan/index.html")
+            .is_file()
+    );
     assert!(fixture.site().join("public/extra/index.html").is_file());
     assert!(!fixture.site().join("public/guide/deep/index.html").exists());
 
@@ -1106,10 +1110,10 @@ fn find_toc_item<'a>(items: &'a [TocItem], key: &str) -> Option<&'a TocItem> {
         if item.key.as_deref() == Some(key) {
             return Some(item);
         }
-        if let Some(children) = &item.children {
-            if let Some(found) = find_toc_item(children, key) {
-                return Some(found);
-            }
+        if let Some(children) = &item.children
+            && let Some(found) = find_toc_item(children, key)
+        {
+            return Some(found);
         }
     }
     None
@@ -1159,8 +1163,10 @@ fn multilingual_build_writes_translations_and_per_language_tocs() {
     assert!(en_root.contains("title = \"Home\"\n"));
     assert!(en_root.contains("template = \"index.html\"\n"));
     assert!(!en_root.contains("nav_key"));
-    assert!(read(&fixture.site().join("content/guide/_index.en.md"))
-        .contains("title = \"Guide home\"\n"));
+    assert!(
+        read(&fixture.site().join("content/guide/_index.en.md"))
+            .contains("title = \"Guide home\"\n")
+    );
     assert!(fixture.site().join("static/assets/pic.png").is_file());
 
     let zh_toc = parse_site_toc(&read(&fixture.site().join("toc.json")));
@@ -1366,10 +1372,12 @@ fn multilingual_generated_site_builds_with_stock_zola() {
     );
 
     assert!(fixture.site().join("public/guide/a/index.html").is_file());
-    assert!(fixture
-        .site()
-        .join("public/en/guide/a/index.html")
-        .is_file());
+    assert!(
+        fixture
+            .site()
+            .join("public/en/guide/a/index.html")
+            .is_file()
+    );
     assert!(fixture.site().join("public/en/index.html").is_file());
     assert!(fixture.site().join("public/assets/pic.png").is_file());
 

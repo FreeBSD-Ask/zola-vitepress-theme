@@ -194,10 +194,10 @@ pub fn find_zola_with(root: &Path, explicit: Option<String>) -> PathBuf {
     let sibling = root
         .parent()
         .map(|parent| parent.join("tools").join("zola.exe"));
-    if let Some(candidate) = sibling {
-        if candidate.exists() {
-            return candidate;
-        }
+    if let Some(candidate) = sibling
+        && candidate.exists()
+    {
+        return candidate;
     }
     PathBuf::from("zola")
 }

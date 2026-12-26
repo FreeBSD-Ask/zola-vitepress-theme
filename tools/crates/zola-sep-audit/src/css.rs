@@ -41,27 +41,28 @@ pub fn scan(css: &str) -> Vec<CssRef> {
             index = skip_string(bytes, index).unwrap_or(bytes.len());
             continue;
         }
-        if matches_identifier(bytes, index, b"url") && bytes.get(index + 3) == Some(&b'(') {
-            if let Some((value, end)) = parse_url_function(bytes, index + 4) {
-                refs.push(CssRef {
-                    value,
-                    offset: index,
-                    from_import: false,
-                });
-                index = end;
-                continue;
-            }
+        if matches_identifier(bytes, index, b"url")
+            && bytes.get(index + 3) == Some(&b'(')
+            && let Some((value, end)) = parse_url_function(bytes, index + 4)
+        {
+            refs.push(CssRef {
+                value,
+                offset: index,
+                from_import: false,
+            });
+            index = end;
+            continue;
         }
-        if matches_identifier(bytes, index, b"@import") {
-            if let Some((value, end, offset)) = parse_import(bytes, index + 7) {
-                refs.push(CssRef {
-                    value,
-                    offset,
-                    from_import: true,
-                });
-                index = end;
-                continue;
-            }
+        if matches_identifier(bytes, index, b"@import")
+            && let Some((value, end, offset)) = parse_import(bytes, index + 7)
+        {
+            refs.push(CssRef {
+                value,
+                offset,
+                from_import: true,
+            });
+            index = end;
+            continue;
         }
         index += 1;
     }
@@ -285,12 +286,11 @@ impl<'a> CssAudit<'a> {
             // 两者在本仓库的 basePath 下等价，但保持逐字一致以防未来 basePath 变化。
             let base_path = self.base.path();
             let mut rest = stripped;
-            if base_path != "/" {
-                if let Some(tail) = decoded.get(base_path.len().saturating_sub(1)..) {
-                    if decoded.starts_with(base_path) {
-                        rest = tail.strip_prefix('/').unwrap_or(tail);
-                    }
-                }
+            if base_path != "/"
+                && let Some(tail) = decoded.get(base_path.len().saturating_sub(1)..)
+                && decoded.starts_with(base_path)
+            {
+                rest = tail.strip_prefix('/').unwrap_or(tail);
             }
             crate::refs::components_of(rest)
         } else {

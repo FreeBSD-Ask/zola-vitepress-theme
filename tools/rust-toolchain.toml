@@ -1,4 +1,7 @@
+# 固定 stable 通道（当前 1.101.0）＋clippy/rustfmt/llvm-tools：CI 与本地跑同一条工具链；
+# `--locked` 已经锁依赖，这里再锁“编译器的能力面”，避免某次 nightly 提升引入新的 lint 让门禁莫名变红。
+# 本机宿主为 x86_64-pc-windows-gnullvm（LLVM 原生，无 MSVC、无 GNU 工具链）。
 [toolchain]
-channel = "1.101.0"
+channel = "stable"
 profile = "minimal"
-components = ["rustfmt", "clippy"]
+components = ["rustfmt", "clippy", "llvm-tools"]

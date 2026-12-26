@@ -16,10 +16,10 @@
 
 use std::collections::BTreeSet;
 
-use anyhow::{bail, Context, Result};
+use anyhow::{Context, Result, bail};
 use regex::Regex;
 
-use crate::paths::{read_text, Repo};
+use crate::paths::{Repo, read_text};
 
 /// 一处文案来源。
 struct SourceSet {

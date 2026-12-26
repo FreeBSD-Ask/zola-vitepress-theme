@@ -27,10 +27,10 @@ use regex::Regex;
 
 use crate::assets::encode_path;
 use crate::content_fixes::{
-    decode_component, is_protected, protected_ranges, walk_markdown_files, FixError,
+    FixError, decode_component, is_protected, protected_ranges, walk_markdown_files,
 };
 use crate::font_preload::JS_WS_CLASS;
-use crate::json::{escape_json_string, Json};
+use crate::json::{Json, escape_json_string};
 
 /// Rewrite internal `@/…` links so the whole book lands under its own slug.
 ///
@@ -262,28 +262,27 @@ pub fn prefix_toc(node: &mut Json, slug: &str, _all_slugs: &[String]) {
     for (key, value) in entries.iter_mut() {
         match key.as_str() {
             "path" | "link" => {
-                if let Json::String(path) = value {
-                    if let Some(rest) = path.strip_prefix("@/") {
-                        if !rest.is_empty() {
-                            *path = format!("@/{slug}/{rest}");
-                        }
-                    }
+                if let Json::String(path) = value
+                    && let Some(rest) = path.strip_prefix("@/")
+                    && !rest.is_empty()
+                {
+                    *path = format!("@/{slug}/{rest}");
                 }
             }
             "key" => {
-                if let Json::String(key_value) = value {
-                    if !key_value.is_empty() {
-                        *key_value = format!("{slug}/{key_value}");
-                    }
+                if let Json::String(key_value) = value
+                    && !key_value.is_empty()
+                {
+                    *key_value = format!("{slug}/{key_value}");
                 }
             }
             "keys" => {
                 if let Json::Array(items) = value {
                     for item in items.iter_mut() {
-                        if let Json::String(item) = item {
-                            if !item.is_empty() {
-                                *item = format!("{slug}/{item}");
-                            }
+                        if let Json::String(item) = item
+                            && !item.is_empty()
+                        {
+                            *item = format!("{slug}/{item}");
                         }
                     }
                 }
@@ -656,9 +655,10 @@ mod tests {
             )])]),
         )]);
         prefix_toc(&mut node, "book", &["book".to_string()]);
-        assert!(node
-            .to_compact()
-            .contains("\"link\":\"@/book/guide/_index.md\""));
+        assert!(
+            node.to_compact()
+                .contains("\"link\":\"@/book/guide/_index.md\"")
+        );
     }
 
     #[test]

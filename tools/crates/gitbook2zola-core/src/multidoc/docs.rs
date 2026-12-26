@@ -185,7 +185,7 @@ pub fn parse_docs(text: &str, label: &str) -> Result<Vec<DocSpec>, DocsError> {
                 return Err(invalid(
                     label,
                     &format!("docs[{index}].branch must be a safe git ref"),
-                ))
+                ));
             }
         };
 
@@ -197,14 +197,14 @@ pub fn parse_docs(text: &str, label: &str) -> Result<Vec<DocSpec>, DocsError> {
                     return Err(invalid(
                         label,
                         &format!("docs[{index}].assets must be \"all\" or \"referenced\""),
-                    ))
+                    ));
                 }
             },
             Some(_) => {
                 return Err(invalid(
                     label,
                     &format!("docs[{index}].assets must be \"all\" or \"referenced\""),
-                ))
+                ));
             }
         };
 
@@ -237,7 +237,7 @@ pub fn parse_docs(text: &str, label: &str) -> Result<Vec<DocSpec>, DocsError> {
                 return Err(invalid(
                     label,
                     &format!("docs[{index}].group must be a non-empty string"),
-                ))
+                ));
             }
         };
 
@@ -268,7 +268,7 @@ pub fn parse_docs(text: &str, label: &str) -> Result<Vec<DocSpec>, DocsError> {
                 return Err(invalid(
                     label,
                     &format!("docs[{index}].subtitle must be a string"),
-                ))
+                ));
             }
         };
 

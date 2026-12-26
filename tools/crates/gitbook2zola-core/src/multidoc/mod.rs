@@ -32,17 +32,17 @@ use std::path::{Path, PathBuf};
 
 use thiserror::Error;
 
-use crate::build::{materialize, AssetMode as BuildAssetMode, BuildError, BuildOptions, HtmlMode};
-use crate::content_fixes::{walk_markdown_files, FixError};
+use crate::build::{AssetMode as BuildAssetMode, BuildError, BuildOptions, HtmlMode, materialize};
+use crate::content_fixes::{FixError, walk_markdown_files};
 use crate::font_preload::{
-    load_font_subsets, page_preload_subsets, rendered_markdown_text, subsets_for_text, FontSubset,
-    DEFAULT_PRELOAD,
+    DEFAULT_PRELOAD, FontSubset, load_font_subsets, page_preload_subsets, rendered_markdown_text,
+    subsets_for_text,
 };
 
-pub use book::{scan_book, BookModel, PageFonts, PageRecord};
+pub use book::{BookModel, PageFonts, PageRecord, scan_book};
 pub use docs::{AssetMode, DocSpec};
 pub use nav::SectionNavGroup;
-pub use parity::{compare_trees, Normalizers, ParityReport};
+pub use parity::{Normalizers, ParityReport, compare_trees};
 pub use site::SiteConfig;
 
 use book::FrontMatter;
@@ -270,7 +270,7 @@ fn remove_entry(path: &Path) -> Result<(), MultiDocError> {
             return Err(MultiDocError::Write {
                 path: path.display().to_string(),
                 source,
-            })
+            });
         }
     };
     let file_type = metadata.file_type();
@@ -1230,13 +1230,10 @@ mod tests {
         assert!(assert_output_removable(&PathBuf::from("/"), &cwd, &theme, &sources).is_err());
         assert!(assert_output_removable(&PathBuf::from("/work"), &cwd, &theme, &sources).is_err());
         // Output inside the sources (or containing them) is refused.
-        assert!(assert_output_removable(
-            &PathBuf::from("/work/sources/out"),
-            &cwd,
-            &theme,
-            &sources
-        )
-        .is_err());
+        assert!(
+            assert_output_removable(&PathBuf::from("/work/sources/out"), &cwd, &theme, &sources)
+                .is_err()
+        );
         assert!(assert_output_removable(&PathBuf::from("/work"), &cwd, &theme, &sources).is_err());
         // Theme source directories are refused by name.
         assert!(matches!(

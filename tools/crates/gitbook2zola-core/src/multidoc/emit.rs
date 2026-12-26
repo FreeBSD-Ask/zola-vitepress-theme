@@ -10,8 +10,8 @@
 //! reference implementation uses via `JSON.stringify`.
 
 use super::docs::DocSpec;
-use super::nav::{nav_toml, section_nav_toml, SectionNavGroup};
-use super::site::{format_js_number, NotFound, SiteConfig};
+use super::nav::{SectionNavGroup, nav_toml, section_nav_toml};
+use super::site::{NotFound, SiteConfig, format_js_number};
 use crate::font_preload::first_screen_text;
 use crate::json::escape_json_string;
 
@@ -526,10 +526,10 @@ pub fn zola_toml(
         out.push_str(&format!("custom_css = {}\n", escape_json_string(value)));
     }
     out.push_str(&format!("feed_url = {}\n", escape_json_string(&feed_url)));
-    if let Some(value) = &site.outline_level {
-        if let Some(rendered) = render_toml_inline(value) {
-            out.push_str(&format!("outline_level = {rendered}\n"));
-        }
+    if let Some(value) = &site.outline_level
+        && let Some(rendered) = render_toml_inline(value)
+    {
+        out.push_str(&format!("outline_level = {rendered}\n"));
     }
     if let Some(value) = site.pagefind {
         out.push_str(&format!("pagefind = {value}\n"));
@@ -913,14 +913,16 @@ mod tests {
     fn not_found_table_is_emitted_only_for_supplied_fields() {
         let mut site = SiteConfig::default();
         let docs = vec![doc("a", "甲")];
-        assert!(!zola_toml(
-            "https://example.com",
-            &site,
-            &docs,
-            &[],
-            "zola-vitepress-theme"
-        )
-        .contains("not_found"));
+        assert!(
+            !zola_toml(
+                "https://example.com",
+                &site,
+                &docs,
+                &[],
+                "zola-vitepress-theme"
+            )
+            .contains("not_found")
+        );
 
         site.not_found = Some(NotFound {
             code: Some("404".to_string()),

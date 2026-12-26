@@ -610,15 +610,15 @@ pub fn normalize_anchors(root: &Path) -> Result<AnchorReport, FixError> {
                 None => fragment.clone(),
             };
             let mut candidates: Vec<String> = Vec::new();
-            if let Some(captures) = anchor_dotted_regex().captures(&key) {
-                if let Some(value) = captures.get(1) {
-                    candidates.push(value.as_str().to_lowercase());
-                }
+            if let Some(captures) = anchor_dotted_regex().captures(&key)
+                && let Some(value) = captures.get(1)
+            {
+                candidates.push(value.as_str().to_lowercase());
             }
-            if let Some(captures) = anchor_compact_regex().captures(&key) {
-                if let Some(value) = captures.get(1) {
-                    candidates.push(value.as_str().to_string());
-                }
+            if let Some(captures) = anchor_compact_regex().captures(&key)
+                && let Some(value) = captures.get(1)
+            {
+                candidates.push(value.as_str().to_string());
             }
             for (alias, target_number) in ANCHOR_ALIASES {
                 if fragment == *alias {

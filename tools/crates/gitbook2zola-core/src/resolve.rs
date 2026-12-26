@@ -12,9 +12,9 @@ use std::path::Path;
 use walkdir::WalkDir;
 use zola_toc::{TocGroup, TocItem};
 
+use crate::PageEntry;
 use crate::diagnostic::Diagnostic;
 use crate::parse::{RawGroup, RawNode, RawSummary};
-use crate::PageEntry;
 
 /// Directories never scanned for Markdown, mirroring the reference converter.
 const SKIP_DIRS: &[&str] = &[
@@ -457,22 +457,14 @@ fn collect_item_keys(key: &str, children: &[TocItem]) -> Option<Vec<String>> {
     let mut seen = HashSet::new();
     push_unique(&mut out, &mut seen, key);
     walk_keys(children, &mut out, &mut seen);
-    if out.is_empty() {
-        None
-    } else {
-        Some(out)
-    }
+    if out.is_empty() { None } else { Some(out) }
 }
 
 fn collect_keys(items: &[TocItem]) -> Option<Vec<String>> {
     let mut out = Vec::new();
     let mut seen = HashSet::new();
     walk_keys(items, &mut out, &mut seen);
-    if out.is_empty() {
-        None
-    } else {
-        Some(out)
-    }
+    if out.is_empty() { None } else { Some(out) }
 }
 
 fn walk_keys(items: &[TocItem], out: &mut Vec<String>, seen: &mut HashSet<String>) {
@@ -709,14 +701,14 @@ fn percent_decode(input: &str) -> String {
     let mut out = Vec::with_capacity(bytes.len());
     let mut index = 0;
     while index < bytes.len() {
-        if bytes[index] == b'%' && index + 2 < bytes.len() {
-            if let (Some(high), Some(low)) =
+        if bytes[index] == b'%'
+            && index + 2 < bytes.len()
+            && let (Some(high), Some(low)) =
                 (hex_value(bytes[index + 1]), hex_value(bytes[index + 2]))
-            {
-                out.push(high * 16 + low);
-                index += 3;
-                continue;
-            }
+        {
+            out.push(high * 16 + low);
+            index += 3;
+            continue;
         }
         out.push(bytes[index]);
         index += 1;

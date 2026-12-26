@@ -86,7 +86,7 @@ impl<'a> AssetCopier<'a> {
                     return Err(BuildError::Read {
                         path: name.to_string(),
                         source: source_error,
-                    })
+                    });
                 }
             };
             if metadata.file_type().is_symlink() {
@@ -150,7 +150,7 @@ impl<'a> AssetCopier<'a> {
                 return Err(BuildError::Read {
                     path: source_rel.to_string(),
                     source: source_error,
-                })
+                });
             }
         };
         if metadata.file_type().is_symlink() && !self.real_inside(&source) {
@@ -168,7 +168,7 @@ impl<'a> AssetCopier<'a> {
                 return Err(BuildError::Read {
                     path: source_rel.to_string(),
                     source: source_error,
-                })
+                });
             }
         };
         if !followed.is_file() {
@@ -205,7 +205,7 @@ impl<'a> AssetCopier<'a> {
                 return Err(BuildError::Read {
                     path: source_rel.to_string(),
                     source: source_error,
-                })
+                });
             }
         };
         // The directory itself may be a symlink or junction; check the real
@@ -291,7 +291,7 @@ impl<'a> AssetCopier<'a> {
                     return Err(BuildError::ReadDirectory {
                         path: child_source_rel,
                         source: source_error,
-                    })
+                    });
                 }
             };
             if file_type.is_symlink() {
@@ -517,9 +517,11 @@ mod tests {
 
         assert!(!copier.ensure_book_file("missing.png").expect("book file"));
         assert!(!copier.ensure_public_file("missing.png").expect("public"));
-        assert!(!copier
-            .ensure_asset(".gitbook/assets/missing.png", "missing.png")
-            .expect("asset"));
+        assert!(
+            !copier
+                .ensure_asset(".gitbook/assets/missing.png", "missing.png")
+                .expect("asset")
+        );
         assert_eq!(copier.static_files(), 0);
         assert!(copier.diagnostics.is_empty());
     }
@@ -536,9 +538,11 @@ mod tests {
 
         assert!(copier.ensure_book_file("z.png").expect("book"));
         assert!(copier.ensure_public_file("y.png").expect("public"));
-        assert!(copier
-            .ensure_asset(".gitbook/assets/x.png", "x.png")
-            .expect("asset"));
+        assert!(
+            copier
+                .ensure_asset(".gitbook/assets/x.png", "x.png")
+                .expect("asset")
+        );
         // A second reference to the same destination is a no-op.
         assert!(copier.ensure_book_file("z.png").expect("duplicate"));
 
@@ -564,9 +568,11 @@ mod tests {
         let static_dir = statics.path().join("static");
         let mut copier = AssetCopier::new(book.path(), &static_dir);
 
-        assert!(!copier
-            .ensure_book_file("../escape.png")
-            .expect("unsafe path"));
+        assert!(
+            !copier
+                .ensure_book_file("../escape.png")
+                .expect("unsafe path")
+        );
         assert_eq!(copier.diagnostics.len(), 1);
         assert_eq!(copier.diagnostics[0].code, "GB001");
         assert_eq!(copier.static_files(), 0);

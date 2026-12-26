@@ -23,13 +23,13 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 
-use anyhow::{bail, Context, Result};
+use anyhow::{Context, Result, bail};
 use regex::Regex;
 
 use crate::check::diff_if_stale;
 use crate::fetch::{Fetcher, Source};
 use crate::js::{to_fixed_0, utf16_len};
-use crate::paths::{read_optional, read_text, Repo};
+use crate::paths::{Repo, read_optional, read_text};
 
 /// 上游默认主题（同时提供 Inter 字面与 `fonts.css`）。
 const UPSTREAM: Source = Source {
@@ -368,10 +368,10 @@ fn write_all(repo: &Repo, copies: &[(PathBuf, PathBuf)], css: &str) -> Result<i3
         let expected =
             fs::read(source).with_context(|| format!("无法读取 {}", source.display()))?;
         // 内容一致时不动文件：保持 mtime，避免无意义的写入。
-        if let Some(actual) = read_optional(target)? {
-            if actual == expected {
-                continue;
-            }
+        if let Some(actual) = read_optional(target)?
+            && actual == expected
+        {
+            continue;
         }
         if let Some(parent) = target.parent() {
             fs::create_dir_all(parent).with_context(|| format!("无法创建 {}", parent.display()))?;

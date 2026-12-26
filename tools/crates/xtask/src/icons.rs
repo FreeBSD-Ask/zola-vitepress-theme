@@ -24,7 +24,7 @@ use serde::Deserialize;
 use crate::check::diff_if_stale;
 use crate::fetch::{Fetcher, Source};
 use crate::js::svg_data_uri;
-use crate::paths::{read_optional, Repo};
+use crate::paths::{Repo, read_optional};
 
 /// 缓存目录按版本隔离：升级源包时不会读到上一版本的 tarball。
 const CACHE_DIR: &str = "icons/simple-icons-1.2.107";

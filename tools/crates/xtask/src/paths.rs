@@ -6,7 +6,7 @@
 
 use std::path::{Path, PathBuf};
 
-use anyhow::{bail, Context, Result};
+use anyhow::{Context, Result, bail};
 
 /// 一个已定位的主题仓库根目录。
 #[derive(Debug, Clone)]
@@ -29,10 +29,10 @@ impl Repo {
             }
             return Ok(Self { root });
         }
-        if let Ok(cwd) = std::env::current_dir() {
-            if let Some(root) = walk_up(&cwd) {
-                return Ok(Self { root });
-            }
+        if let Ok(cwd) = std::env::current_dir()
+            && let Some(root) = walk_up(&cwd)
+        {
+            return Ok(Self { root });
         }
         if let Some(root) = walk_up(Path::new(env!("CARGO_MANIFEST_DIR"))) {
             return Ok(Self { root });

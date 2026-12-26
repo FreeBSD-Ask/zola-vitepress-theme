@@ -19,12 +19,12 @@ use std::path::{Path, PathBuf};
 use thiserror::Error;
 use zola_toc::{TocDocument, TocGroup, TocItem};
 
-use crate::assets::{encode_path, relative_prefix, url_depth, AssetCopier};
+use crate::assets::{AssetCopier, encode_path, relative_prefix, url_depth};
 use crate::diagnostic::Diagnostic;
 use crate::langs::LangSpec;
 use crate::markdown::{
-    first_heading, heading_ids, internal_link_anchors, rewrite_headings, rewrite_markdown,
-    sanitize_raw_html, Rewrite, TargetRewriter,
+    Rewrite, TargetRewriter, first_heading, heading_ids, internal_link_anchors, rewrite_headings,
+    rewrite_markdown, sanitize_raw_html,
 };
 use crate::resolve::{content_path_for_source, is_safe_page_key, is_safe_url_target, scheme_of};
 use crate::{PageEntry, ParsedSummary};
@@ -520,15 +520,15 @@ pub fn materialize(
     // heading/link rather than silently emitting a dead fragment.
     for link in anchor_links {
         let key = link.target.as_deref().unwrap_or(&link.current_key);
-        if let Some(ids) = heading_map.get(&(link.lang, key.to_string())) {
-            if !ids.contains(&link.anchor) {
-                diagnostics.push(Diagnostic::warning(
-                    "GB003",
-                    &link.source,
-                    None,
-                    format!("锚点 #{} 在 {key} 中不存在", link.anchor),
-                ));
-            }
+        if let Some(ids) = heading_map.get(&(link.lang, key.to_string()))
+            && !ids.contains(&link.anchor)
+        {
+            diagnostics.push(Diagnostic::warning(
+                "GB003",
+                &link.source,
+                None,
+                format!("锚点 #{} 在 {key} 中不存在", link.anchor),
+            ));
         }
     }
 
@@ -1090,10 +1090,10 @@ fn dotted_slug_base(content_rel: &str) -> Option<String> {
 pub(crate) fn assign_dotted_slugs(entries: &[(String, String)]) -> Vec<Option<String>> {
     let mut used: std::collections::BTreeSet<(String, String)> = std::collections::BTreeSet::new();
     for (ns_dir, source) in entries {
-        if let Some(stem) = natural_file_stem(source) {
-            if !stem.contains('.') {
-                used.insert((ns_dir.clone(), stem));
-            }
+        if let Some(stem) = natural_file_stem(source)
+            && !stem.contains('.')
+        {
+            used.insert((ns_dir.clone(), stem));
         }
     }
     entries
@@ -1230,10 +1230,10 @@ fn write_toc_document(
 
 pub(crate) fn prefix_toc(groups: &mut [TocGroup], book: &str) {
     for group in groups {
-        if let Some(link) = &mut group.link {
-            if let Some(rest) = link.strip_prefix("@/") {
-                *link = format!("@/{book}/{rest}");
-            }
+        if let Some(link) = &mut group.link
+            && let Some(rest) = link.strip_prefix("@/")
+        {
+            *link = format!("@/{book}/{rest}");
         }
         if let Some(keys) = &mut group.keys {
             for key in keys {
@@ -1247,10 +1247,10 @@ pub(crate) fn prefix_toc(groups: &mut [TocGroup], book: &str) {
 }
 
 fn prefix_item(item: &mut TocItem, book: &str) {
-    if let Some(path) = &mut item.path {
-        if let Some(rest) = path.strip_prefix("@/") {
-            *path = format!("@/{book}/{rest}");
-        }
+    if let Some(path) = &mut item.path
+        && let Some(rest) = path.strip_prefix("@/")
+    {
+        *path = format!("@/{book}/{rest}");
     }
     if let Some(key) = &mut item.key {
         key.insert_str(0, &format!("{book}/"));
@@ -1466,7 +1466,7 @@ fn prepare_output(
             return Err(BuildError::Write {
                 path: output.display().to_string(),
                 source,
-            })
+            });
         }
     }
 
@@ -1520,7 +1520,7 @@ fn remove_generated(path: &Path) -> Result<(), BuildError> {
             return Err(BuildError::Write {
                 path: path.display().to_string(),
                 source,
-            })
+            });
         }
     };
     let file_type = metadata.file_type();
@@ -2182,15 +2182,15 @@ impl<'a, 'b> PageLinkRewriter<'a, 'b> {
             return Ok(unresolved(is_image));
         }
 
-        if let Some((before, _)) = clean.split_once('?') {
-            if before.to_ascii_lowercase().ends_with(".md") {
-                self.warn(
-                    "GB006",
-                    line,
-                    format!("带查询串的页面链接未改写，已保留原样: {clean}"),
-                );
-                return Ok(unresolved(is_image));
-            }
+        if let Some((before, _)) = clean.split_once('?')
+            && before.to_ascii_lowercase().ends_with(".md")
+        {
+            self.warn(
+                "GB006",
+                line,
+                format!("带查询串的页面链接未改写，已保留原样: {clean}"),
+            );
+            return Ok(unresolved(is_image));
         }
 
         let mut resolved = self.resolve_path(&clean);
@@ -2205,12 +2205,11 @@ impl<'a, 'b> PageLinkRewriter<'a, 'b> {
                 .is_some_and(|path| self.file_exists(path))
         {
             let in_book = strip_leading_parents(&clean);
-            if in_book != clean {
-                if let Some(candidate) = self.resolve_path(&in_book) {
-                    if self.file_exists(&candidate) {
-                        resolved = Some(candidate);
-                    }
-                }
+            if in_book != clean
+                && let Some(candidate) = self.resolve_path(&in_book)
+                && self.file_exists(&candidate)
+            {
+                resolved = Some(candidate);
             }
         }
 
@@ -2605,22 +2604,22 @@ fn decode_uri(input: &str) -> String {
     let mut out: Vec<u8> = Vec::with_capacity(bytes.len());
     let mut index = 0usize;
     while index < bytes.len() {
-        if bytes[index] == b'%' && index + 2 < bytes.len() {
-            if let (Some(high), Some(low)) =
+        if bytes[index] == b'%'
+            && index + 2 < bytes.len()
+            && let (Some(high), Some(low)) =
                 (hex_value(bytes[index + 1]), hex_value(bytes[index + 2]))
-            {
-                let byte = high * 16 + low;
-                if matches!(
-                    byte,
-                    b';' | b'/' | b'?' | b':' | b'@' | b'&' | b'=' | b'+' | b'$' | b',' | b'#'
-                ) {
-                    out.extend_from_slice(&bytes[index..index + 3]);
-                } else {
-                    out.push(byte);
-                }
-                index += 3;
-                continue;
+        {
+            let byte = high * 16 + low;
+            if matches!(
+                byte,
+                b';' | b'/' | b'?' | b':' | b'@' | b'&' | b'=' | b'+' | b'$' | b',' | b'#'
+            ) {
+                out.extend_from_slice(&bytes[index..index + 3]);
+            } else {
+                out.push(byte);
             }
+            index += 3;
+            continue;
         }
         out.push(bytes[index]);
         index += 1;
@@ -2996,10 +2995,12 @@ mod tests {
         let page_fm = fs::read_to_string(with_dates.path().join("content/ch/a.md")).expect("page");
         let page_inner = page_fm.split("+++\n").nth(1).expect("front matter");
         let page_table: toml::Value = toml::from_str(page_inner).expect("page toml");
-        assert!(page_table
-            .get("date")
-            .and_then(toml::Value::as_datetime)
-            .is_some());
+        assert!(
+            page_table
+                .get("date")
+                .and_then(toml::Value::as_datetime)
+                .is_some()
+        );
         assert_eq!(
             page_table
                 .get("extra")
