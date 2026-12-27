@@ -20,6 +20,12 @@ pub mod rule {
     pub const HEADING_ORDER: &str = "html/heading-order";
     /// 同一页面内 id 重复。
     pub const DUPLICATE_ID: &str = "html/duplicate-id";
+    /// 页面缺少 `<title>`。
+    pub const HTML_MISSING_TITLE: &str = "html/missing-title";
+    /// 页面 `<title>` 超过 1 个。
+    pub const HTML_MULTIPLE_TITLE: &str = "html/multiple-title";
+    /// `<html>` 缺少 `lang` 属性。
+    pub const HTML_MISSING_LANG: &str = "html/missing-lang";
     /// `<a>` 的 href 使用 javascript:/vbscript:/file:。
     pub const LINK_UNSAFE_SCHEME: &str = "link/unsafe-scheme";
     /// `<a href="#x">` 的页内锚点不存在。
@@ -66,6 +72,12 @@ pub mod rule {
     pub const CONFIG_INVALID_TOML: &str = "config/invalid-toml";
     /// 站点目录里没有 HTML。
     pub const SITE_NO_HTML: &str = "site/no-html";
+    /// RSS/Atom 订阅文件缺少 `<title>`。
+    pub const FEED_MISSING_TITLE: &str = "feed/missing-title";
+    /// RSS/Atom 订阅文件缺少 `<link>`。
+    pub const FEED_MISSING_LINK: &str = "feed/missing-link";
+    /// RSS 订阅文件缺少 `<description>`。
+    pub const FEED_MISSING_DESCRIPTION: &str = "feed/missing-description";
 
     /// `--strict`：`<!DOCTYPE` 前存在内容。
     pub const STRICT_DOCTYPE_FIRST: &str = "html/doctype-first";

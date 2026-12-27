@@ -78,6 +78,7 @@ use crate::config::Config;
 use crate::html::HtmlAudit;
 use crate::refs::SiteFs;
 use crate::report::{Issue, Report, count_by_rule, rule};
+use crate::walk::Page;
 
 /// 命令行接口。
 #[derive(Debug, Parser)]
@@ -177,6 +178,21 @@ fn run(cli: &Cli) -> Result<u8> {
         css_audit.scan_file(page, &css);
     }
     report.issues.extend(css_audit.issues);
+
+    // 订阅文件（RSS 2.0 / Atom 1.0）的最小结构校验：每个 feed 至少要有
+    // 标题、链接与（RSS）描述，避免发布空壳 feed。
+    let feed_files = collect_feed_files(&site_dir);
+    for feed in &feed_files {
+        match read_page(&feed.path) {
+            Ok(text) => check_feed(&feed.label(), &text, &mut report),
+            Err(error) => report.issues.push(Issue::new(
+                rule::CONFIG_INVALID_TOML,
+                feed.label(),
+                None,
+                format!("无法读取订阅文件：{error}"),
+            )),
+        }
+    }
 
     report.by_rule = count_by_rule(&report.issues);
     emit_json(cli, &report)?;
@@ -280,6 +296,89 @@ fn emit_json(cli: &Cli, report: &Report) -> Result<()> {
 fn read_page(path: &Path) -> Result<String> {
     let bytes = std::fs::read(path).with_context(|| format!("无法读取 {}", path.display()))?;
     Ok(String::from_utf8_lossy(&bytes).into_owned())
+}
+
+/// 递归收集站点根下的订阅文件（RSS 2.0 / Atom 1.0），按路径排序。
+fn collect_feed_files(root: &Path) -> Vec<Page> {
+    let mut files = Vec::new();
+    let mut parts: Vec<String> = Vec::new();
+    collect_feed_files_into(root, &mut parts, &mut files);
+    files.sort_by(|left, right| left.parts.cmp(&right.parts));
+    files
+}
+
+fn collect_feed_files_into(dir: &Path, parts: &mut Vec<String>, files: &mut Vec<Page>) {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    let mut entries: Vec<std::fs::DirEntry> = entries.flatten().collect();
+    entries.sort_by_key(|entry| entry.file_name());
+    for entry in entries {
+        let Ok(file_type) = entry.file_type() else {
+            continue;
+        };
+        let name = entry.file_name().to_string_lossy().into_owned();
+        if file_type.is_dir() {
+            parts.push(name);
+            collect_feed_files_into(&entry.path(), parts, files);
+            parts.pop();
+            continue;
+        }
+        if !file_type.is_file() {
+            continue;
+        }
+        let lower = name.to_ascii_lowercase();
+        if lower == "feed.xml" || lower == "feed.rss" || lower == "atom.xml" || lower == "rss.xml" {
+            let mut child = parts.clone();
+            child.push(name);
+            files.push(Page {
+                path: entry.path(),
+                parts: child,
+            });
+        }
+    }
+}
+
+/// 最小结构校验：每个 feed 至少要有标题、链接；RSS 还要有描述。
+fn check_feed(label: &str, text: &str, report: &mut Report) {
+    let lower = text.to_ascii_lowercase();
+    let is_rss = lower.contains("<rss");
+    let is_atom = lower.contains("<feed");
+    if !is_rss && !is_atom {
+        return;
+    }
+    let has_title = lower.contains("<title") && lower.contains("</title>");
+    let has_link = if is_rss {
+        lower.contains("<link") && lower.contains("</link>")
+    } else {
+        lower.contains("<link")
+    };
+    let has_description = lower.contains("<description") && lower.contains("</description>");
+
+    if !has_title {
+        report.issues.push(Issue::new(
+            rule::FEED_MISSING_TITLE,
+            label,
+            None,
+            "订阅文件缺少 <title>".to_string(),
+        ));
+    }
+    if !has_link {
+        report.issues.push(Issue::new(
+            rule::FEED_MISSING_LINK,
+            label,
+            None,
+            "订阅文件缺少 <link>".to_string(),
+        ));
+    }
+    if is_rss && !has_description {
+        report.issues.push(Issue::new(
+            rule::FEED_MISSING_DESCRIPTION,
+            label,
+            None,
+            "RSS 订阅文件缺少 <description>".to_string(),
+        ));
+    }
 }
 
 /// `path.resolve()` 的等价：相对当前目录展开成绝对路径（不做符号链接解析）。

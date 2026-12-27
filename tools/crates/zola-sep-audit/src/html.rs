@@ -70,6 +70,8 @@ pub enum AttrName {
     Integrity,
     /// `id`
     Id,
+    /// `lang`
+    Lang,
 }
 
 impl AttrName {
@@ -82,13 +84,23 @@ impl AttrName {
             Self::Rel => "rel",
             Self::Integrity => "integrity",
             Self::Id => "id",
+            Self::Lang => "lang",
         }
     }
 
     fn regex(self) -> &'static Regex {
         static RES: LazyLock<HashMap<&'static str, Regex>> = LazyLock::new(|| {
             let mut map = HashMap::new();
-            for name in ["href", "src", "poster", "alt", "rel", "integrity", "id"] {
+            for name in [
+                "href",
+                "src",
+                "poster",
+                "alt",
+                "rel",
+                "integrity",
+                "id",
+                "lang",
+            ] {
                 let pattern = format!(r#"(?i)\s{name}\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))"#);
                 map.insert(name, Regex::new(&pattern).expect("静态正则必然有效"));
             }
@@ -177,6 +189,8 @@ impl<'a> HtmlAudit<'a> {
 
         self.check_headings(&tags);
         self.check_duplicate_ids(&ids);
+        self.check_title(&tags);
+        self.check_html_lang(html);
         self.check_tags(page, &tags);
     }
 
@@ -225,6 +239,59 @@ impl<'a> HtmlAudit<'a> {
                 let detail = format!("id 重复：{id}");
                 self.report(rule::DUPLICATE_ID, *offset, detail);
             }
+        }
+    }
+
+    /// 3a) 每个 HTML 页面必须有且仅有一个 <title>。
+    ///
+    /// 只对包含 `<html>` 的完整文档生效：测试夹具与局部片段没有 `<html>`，
+    /// 不应被当作缺标题的页面。
+    fn check_title(&mut self, tags: &[Tag<'_>]) {
+        if !tags
+            .iter()
+            .any(|(_, tag)| raw_name(tag).is_some_and(|name| name.eq_ignore_ascii_case("html")))
+        {
+            return;
+        }
+        let titles: Vec<usize> = tags
+            .iter()
+            .filter_map(|(offset, tag)| {
+                raw_name(tag)
+                    .filter(|name| name.eq_ignore_ascii_case("title"))
+                    .map(|_| *offset)
+            })
+            .collect();
+        if titles.is_empty() {
+            let offset = tags.first().map(|tag| tag.0).unwrap_or(0);
+            self.report(rule::HTML_MISSING_TITLE, offset, "缺少 <title>".to_string());
+        } else if titles.len() > 1 {
+            self.report(
+                rule::HTML_MULTIPLE_TITLE,
+                titles[1],
+                format!("<title> 超过 1 个（{} 个）", titles.len()),
+            );
+        }
+    }
+
+    /// 3b) <html> 必须声明 lang 属性，供无障碍与搜索引擎使用。
+    fn check_html_lang(&mut self, html: &str) {
+        let tags = element_tags(html);
+        let Some((offset, tag)) = tags.iter().find_map(|(offset, tag)| {
+            raw_name(tag)
+                .filter(|name| name.eq_ignore_ascii_case("html"))
+                .map(|_| (*offset, *tag))
+        }) else {
+            return;
+        };
+        let ok = attr(tag, AttrName::Lang)
+            .map(|value| !value.trim().is_empty())
+            .unwrap_or(false);
+        if !ok {
+            self.report(
+                rule::HTML_MISSING_LANG,
+                offset,
+                "<html> 缺少 lang 属性".to_string(),
+            );
         }
     }
 
