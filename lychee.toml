@@ -7,8 +7,8 @@
 # Exclude Zola internal link syntax.
 exclude = [
   ".*@/.*",
+  "https://librebsd.org.*",
 ]
-
 # Resolve root-relative asset links (e.g. /logo.svg) against the theme's static
 # directory so they are checked locally instead of reported as unresolved.
 root_dir = "static"
