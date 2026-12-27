@@ -15,6 +15,7 @@
   - 打印样式：`sass/_custom.scss` 新增 `@media print`，隐藏导航/侧栏/搜索/目录/复制按钮，保留标题层级与代码换行。
   - 文档：`README.md` 说明 `min_version` 不被 Zola 强制；`docs/upgrade-playbook.md` 补 0.23.0 破坏点清单；`content/guide/deployment.md` 补 Cloudflare Pages 预览部署、GitLab/Codeberg Pages 与 `_headers` 定制说明。
   - 明确未做：重定向门禁（用户裁定“这个没用不做”）；Lighthouse 四类别门禁、git-sumi 提交门禁、零 JS 冒烟、PR 预览站、`cargo-mutants` 变异测试、`hard_link_static` 实测仍留作后续。
+  - 第二轮追加（2026-12-27 晚）：支持按页样式表（`page.extra.stylesheets` / `config.extra.stylesheets`）、暗色无 JS 兜底（`<noscript>`）、Pagefind 标题权重（隐藏的 `data-pagefind-weight="2"` 标题 span + description meta）；新增 `templates/atom.xml`（Atom 1.0 模板，与 RSS 并存）；CI 的 workflow-lint 增加 Tera 1 反模式与自引用主题路径静态检查；新增 `docs/users.md` 使用者站点清单。
 - 工具链与依赖升级（2026-12-26，提交 `9e3c2e6`）：Windows 构建转 LLVM 原生（`x86_64-pc-windows-gnullvm`，llvm-mingw 20261215／clang 23.1.8，不使用 MSVC 与 GNU 工具链）；`rust-toolchain.toml` 固定 stable 并含 rustfmt/clippy/llvm-tools；workspace 升级 edition 2024、resolver 3、rust-version 1.101，依赖补丁升级，修正 Rust 1.101 clippy 新 lint（`collapsible_if` 等）与 edition 2024 匹配人体工学；CI 工具链同步 stable。**这是当前 HEAD 的状态；`v1.1.0` 发布提交 `e69edac` 仍是部署示例的固定点。**
 
 ## 1.1.0 — 2026-12-26
