@@ -1215,3 +1215,64 @@ summary:focus-visible,
     width: auto;
   }
 }
+
+// 打印/PDF 输出：隐藏导航、侧栏、搜索、目录、复制按钮等交互控件，保留
+// 标题层级与代码块换行，避免把整站 UI 印进 PDF。
+@media print {
+  .VPNav,
+  .VPNavBar,
+  .VPNavBarSearch,
+  .VPNavBarAppearance,
+  .VPSidebar,
+  .VPLocalNav,
+  .VPDocAside,
+  .VPDocFooter,
+  .VPFooter,
+  .VPBackdrop,
+  .VPSkipLink,
+  .header-anchor,
+  .copy-code-button,
+  .medium-zoom-overlay,
+  .medium-zoom-image {
+    display: none !important;
+  }
+
+  .VPContent,
+  .VPDoc,
+  .vp-doc {
+    width: 100% !important;
+    max-width: 100% !important;
+    margin: 0 !important;
+    padding: 0 !important;
+  }
+
+  body {
+    background: #fff !important;
+    color: #000 !important;
+  }
+
+  a {
+    color: #000 !important;
+    text-decoration: none;
+  }
+
+  pre,
+  code {
+    white-space: pre-wrap !important;
+    word-break: break-word;
+  }
+
+  pre,
+  table,
+  img,
+  figure {
+    break-inside: avoid;
+  }
+
+  h1,
+  h2,
+  h3,
+  h4 {
+    break-after: avoid;
+  }
+}
