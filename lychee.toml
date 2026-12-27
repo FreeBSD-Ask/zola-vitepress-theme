@@ -1,0 +1,26 @@
+# Lychee configuration for this repository.
+#
+# Zola's own `zola check` already validates internal `@/...` and root-relative
+# links, so lychee is used here only for external links. Zola's internal
+# syntax and root-relative asset paths are excluded below.
+
+# Exclude Zola internal link syntax.
+exclude = [
+  ".*@/.*",
+]
+
+# Resolve root-relative asset links (e.g. /logo.svg) against the theme's static
+# directory so they are checked locally instead of reported as unresolved.
+root_dir = "static"
+
+# Do not verify mailto: addresses (offline MX lookups are unreliable).
+include_mail = false
+
+# Status codes that count as "link is alive".
+accept = [200, 201, 202, 206, 301, 302, 429, 500, 502, 503]
+
+# Be polite to small hosts.
+max_concurrency = 4
+timeout = 20
+max_retries = 1
+no_progress = true

@@ -1,0 +1,49 @@
+# Typos configuration. Only documentation-facing text is checked in CI
+# (see the `quality` workflow); this file also keeps the default `typos`
+# invocation consistent if someone runs it from the repository root.
+
+[files]
+extend-exclude = [
+  "docs/performance/*.svg",
+  "static/**",
+  "sass/vendor/**",
+  "tools/**",
+  "tmp/**",
+  "public/**",
+  ".cache/**",
+  "node_modules/**",
+  "*.svg",
+  "*.woff2",
+  "*.png",
+  "*.jpg",
+  "*.jpeg",
+]
+
+[default]
+# Technical terms and project names that are not English dictionary words.
+extend-ignore-identifiers-re = [
+  "Zola",
+  "VitePress",
+  "Vitepress",
+  "Pagefind",
+  "MathJax",
+  "Giallo",
+  "GitBook",
+  "FreeBSD",
+  "librebsd",
+  "Tera",
+  "TOML",
+  "JSON",
+  "JSONLD",
+  "JSON-LD",
+  "SRI",
+  "CSP",
+  "HSTS",
+  "XCTO",
+  "XFO",
+  "OG",
+  "hreflang",
+  "Pagefind",
+  "PagefindExtended",
+  "Font Awesome",
+]

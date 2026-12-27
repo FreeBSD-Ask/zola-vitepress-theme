@@ -106,6 +106,12 @@ jobs:
           cargo run -p xtask -- build-fonts --check
       - name: Check UI string key sets
         run: cargo run -p xtask -- check-ui-strings
+      - name: Check theme security headers
+        run: cargo run -p xtask -- check-headers
+      - name: Check theme gallery assets
+        run: cargo run -p xtask -- check-gallery
+      - name: Check Zola version floor
+        run: cargo run -p xtask -- check-min-version
       - name: Check the no-Node gate
         run: cargo run -p xtask -- guard --check
       - name: Test theme fixtures
