@@ -152,9 +152,9 @@
         <div class="content-container">
           <main class="main">
             {% include "partials/breadcrumb.html" %}
-            <div style="position:relative;" class="vp-doc {{ page_name }}">
+            <article style="position:relative;" class="vp-doc {{ page_name }}">
               <div data-pagefind-body="true"{% if doc_updated %} data-pagefind-meta="date:{{ doc_updated | date(format="%s") }}"{% endif %}{% if page is defined and page.description %} data-pagefind-meta="description:{{ page.description }}"{% endif %}>{% if page is defined and page.title %}<span data-pagefind-weight="2" hidden>{{ page.title }}</span>{% endif %}{{ doc.content | safe }}</div>
-            </div>
+            </article>
             {# 页脚放在 main 地标内：独立 <footer> 会成为第二个 contentinfo
                地标（与站点 VPFooter 重复），而裸 div 又不在任何地标中；
                <main> 内的 <footer> 按 HTML 规范只是通用页脚，不构成地标。 #}
