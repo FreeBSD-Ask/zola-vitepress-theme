@@ -25,6 +25,21 @@ for feed in public/feed.xml public/*/feed.xml public/*/*/feed.xml public/*/*/*/f
   fi
 done
 
+# Theme security headers: _headers is the strict default and _headers.pagefind
+# adds the WebAssembly and Web Worker permissions Pagefind needs. The first-line
+# marker tells the theme default apart from a site's own static/_headers
+# override, and the extra template is never published.
+if [ -f pagefind.yml ] && [ -f public/_headers.pagefind ]; then
+  if [ -f public/_headers ]; then
+    first_header_line=""
+    IFS= read -r first_header_line < public/_headers || true
+    case "$first_header_line" in
+      "# zola-vitepress-theme default headers"*) cp -- public/_headers.pagefind public/_headers ;;
+    esac
+  fi
+fi
+rm -f -- public/_headers.pagefind
+
 if [ -f pagefind.yml ]; then
   # Chinese, Japanese and Thai need pagefind_extended: the standard build
   # does not segment unspaced text, so a Chinese paragraph becomes one token.

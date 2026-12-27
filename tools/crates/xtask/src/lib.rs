@@ -21,6 +21,7 @@
 //! cargo xtask build-icons    [--check]
 //! cargo xtask build-fonts    [--check]
 //! cargo xtask check-ui-strings
+//! cargo xtask check-headers [--vercel PATH]
 //! cargo xtask build
 //! ```
 //!
@@ -32,13 +33,16 @@ mod check;
 mod coverage;
 mod fetch;
 mod fonts;
+mod gallery;
 mod guard;
+mod headers;
 mod icons;
 mod integrity;
 mod js;
 mod paths;
 mod ui_strings;
 mod vendor_css;
+mod version;
 
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -89,6 +93,16 @@ enum Command {
     },
     /// 校验界面文案键集在各副本间一致。
     CheckUiStrings,
+    /// 校验主题画廊提交要求（screenshot.png、theme.toml 必填键、默认站点）。
+    CheckGallery,
+    /// 校验 Zola 版本不低于 theme.toml 的 min_version。
+    CheckMinVersion,
+    /// 校验主题响应头两份文件与聚合站 vercel.json 的关键指令集一致。
+    CheckHeaders {
+        /// 项目 vercel.json 路径；省略时尝试同级目录的 FreeBSD-Ask.github.io/vercel.json。
+        #[arg(long, value_name = "PATH")]
+        vercel: Option<PathBuf>,
+    },
     /// 构建演示站点：zola build → feed.rss → pagefind。
     Build {
         /// 覆盖站点 base_url（等价于 zola build --base-url）；CI 用 Pages 报告的地址。
@@ -160,6 +174,9 @@ fn dispatch(cli: Cli) -> Result<i32> {
         Command::BuildIcons { check } => icons::run(&repo, check),
         Command::BuildFonts { check } => fonts::run(&repo, check),
         Command::CheckUiStrings => ui_strings::run(&repo),
+        Command::CheckHeaders { vercel } => headers::run(&repo, vercel.as_deref()),
+        Command::CheckGallery => gallery::run(&repo),
+        Command::CheckMinVersion => version::run(&repo),
         Command::Build { base_url } => build_site::run(&repo, base_url.as_deref()),
         Command::Guard {
             check,

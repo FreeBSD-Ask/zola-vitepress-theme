@@ -66,8 +66,10 @@ pub fn run_with(
     }
 
     copy_feed_aliases(&repo.join("public"))?;
+    let pagefind_enabled = repo.join("pagefind.yml").is_file();
+    select_theme_headers(&repo.join("public"), pagefind_enabled)?;
 
-    if repo.join("pagefind.yml").is_file() {
+    if pagefind_enabled {
         let pagefind = resolve("pagefind").ok_or_else(|| anyhow::anyhow!(PAGEFIND_HINT))?;
         let code = execute(&pagefind, &["--site", "public"])?;
         if code != 0 {
@@ -76,6 +78,48 @@ pub fn run_with(
     }
 
     Ok(0)
+}
+
+/// 主题自带响应头的第一行标记；站点覆写 `static/_headers` 时应删去这一行，
+/// 构建脚本据此不再用 Pagefind 变体替换。
+const HEADERS_MARKER: &str = "# zola-vitepress-theme default headers";
+
+/// 根据 Pagefind 开关选择主题自带的安全响应头，并删除额外的模板文件。
+///
+/// `static/_headers` 是严格默认值，`static/_headers.pagefind` 额外放行
+/// Pagefind 需要的 WebAssembly 与 Web Worker。只有当前 `_headers` 仍是主题
+/// 默认值（首行带标记）或尚不存在时才替换；站点自定义的 `_headers` 原样保留。
+/// `_headers.pagefind` 无论是否选用都不应发布到产物里。
+fn select_theme_headers(public: &Path, pagefind_enabled: bool) -> Result<()> {
+    let pagefind_header = public.join("_headers.pagefind");
+    if !pagefind_header.is_file() {
+        return Ok(());
+    }
+    let headers = public.join("_headers");
+    if pagefind_enabled {
+        let keep_site_header = if headers.is_file() {
+            let text = fs::read_to_string(&headers)
+                .with_context(|| format!("无法读取 {}", headers.display()))?;
+            !text
+                .lines()
+                .next()
+                .is_some_and(|line| line.starts_with(HEADERS_MARKER))
+        } else {
+            false
+        };
+        if !keep_site_header {
+            fs::copy(&pagefind_header, &headers).with_context(|| {
+                format!(
+                    "无法把 {} 复制为 {}",
+                    pagefind_header.display(),
+                    headers.display()
+                )
+            })?;
+        }
+    }
+    fs::remove_file(&pagefind_header)
+        .with_context(|| format!("无法删除 {}", pagefind_header.display()))?;
+    Ok(())
 }
 
 /// 把 `public/` 下每一份 `feed.xml` 复制为同目录的 `feed.rss`。
@@ -263,6 +307,67 @@ mod tests {
                 "pagefind --site public".to_string()
             ]
         );
+    }
+
+    fn write_headers_fixture(repo: &Repo, with_pagefind_config: bool) {
+        fs::create_dir_all(repo.join("public")).expect("mkdir");
+        fs::write(
+            repo.join("public/_headers"),
+            format!("{HEADERS_MARKER}\n/*\n  Content-Security-Policy: default-src 'none'\n"),
+        )
+        .expect("write strict");
+        fs::write(
+            repo.join("public/_headers.pagefind"),
+            format!("{HEADERS_MARKER}\n/*\n  Content-Security-Policy: script-src 'self' 'wasm-unsafe-eval'\n"),
+        )
+        .expect("write pagefind");
+        if with_pagefind_config {
+            fs::write(repo.join("pagefind.yml"), "site: public\n").expect("write pagefind.yml");
+        }
+    }
+
+    #[test]
+    fn pagefind_enabled_swaps_the_default_headers_and_removes_the_template() {
+        let temp = tempfile::tempdir().expect("tempdir");
+        let repo = Repo::at(temp.path());
+        write_headers_fixture(&repo, true);
+        let code =
+            run_with(&repo, None, |name| Some(PathBuf::from(name)), noop_execute).expect("无错误");
+        assert_eq!(code, 0);
+        let headers = fs::read_to_string(repo.join("public/_headers")).expect("read");
+        assert!(headers.contains("'wasm-unsafe-eval'"), "{headers}");
+        assert!(!repo.join("public/_headers.pagefind").exists());
+    }
+
+    #[test]
+    fn pagefind_disabled_keeps_strict_headers_and_removes_the_template() {
+        let temp = tempfile::tempdir().expect("tempdir");
+        let repo = Repo::at(temp.path());
+        write_headers_fixture(&repo, false);
+        let code =
+            run_with(&repo, None, |name| Some(PathBuf::from(name)), noop_execute).expect("无错误");
+        assert_eq!(code, 0);
+        let headers = fs::read_to_string(repo.join("public/_headers")).expect("read");
+        assert!(!headers.contains("'wasm-unsafe-eval'"), "{headers}");
+        assert!(!repo.join("public/_headers.pagefind").exists());
+    }
+
+    #[test]
+    fn site_headers_without_the_marker_are_not_overwritten() {
+        let temp = tempfile::tempdir().expect("tempdir");
+        let repo = Repo::at(temp.path());
+        write_headers_fixture(&repo, true);
+        fs::write(
+            repo.join("public/_headers"),
+            "# site override\n/*\n  X-Test: 1\n",
+        )
+        .expect("write site headers");
+        let code =
+            run_with(&repo, None, |name| Some(PathBuf::from(name)), noop_execute).expect("无错误");
+        assert_eq!(code, 0);
+        let headers = fs::read_to_string(repo.join("public/_headers")).expect("read");
+        assert!(headers.contains("X-Test: 1"), "{headers}");
+        assert!(!repo.join("public/_headers.pagefind").exists());
     }
 
     #[test]
