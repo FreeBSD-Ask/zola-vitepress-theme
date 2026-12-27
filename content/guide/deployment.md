@@ -252,6 +252,7 @@ fi
 
 合并前评审文档变更时，可以用 `rossjrw/pr-preview-action` 给每个 PR 生成独立预览地址：
 
+{% raw %}
 ```yaml
 - uses: actions/checkout@v7
 - id: build
@@ -263,6 +264,7 @@ fi
   with:
     source-dir: ${{ steps.build.outputs.site }}/public
 ```
+{% endraw %}
 
 预览地址带 PR 编号，`--drafts` 可一并构建草稿页；合并到 `main` 后预览自动清理。
 
@@ -287,3 +289,5 @@ fi
 **子模块更新后工作流仍用旧内容**：确认 `.gitmodules` 写了 `branch = main`，并检查 sync 作业日志里是否有“configured branch unavailable”告警。手动触发工作流（`workflow_dispatch`）可以立即重跑同步。
 
 **代码扫描报 `actions/unpinned-tag`**：调用方把可复用工作流写成了 `@v1` 或 `@v1.x.y`。改为 40 位提交 SHA 并在行尾注释版本，见[主题版本、标签与提交 SHA](#versions)。
+
+**大站构建可选 `hard_link_static`**：Zola 0.23 提供 `hard_link_static = true`，在同文件系统时用硬链接替代复制 `static/` 与 colocated 资源。对 3000+ 页、字体 29 MB 级别的站点可实测构建时间与磁盘占用后再开启；主题默认 `false`。
