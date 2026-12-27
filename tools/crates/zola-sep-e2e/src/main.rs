@@ -59,6 +59,10 @@ struct Args {
     /// 再收集控制台消息（默认只做加载验收）。
     #[arg(long)]
     interact: bool,
+    /// 禁用 JavaScript 后加载页面，验证渐进增强：正文与导航仍可见。开启时
+    /// 自动关闭 --interact（交互依赖脚本）。
+    #[arg(long = "no-js")]
+    no_js: bool,
     /// JSON 报告输出路径（可选）。
     #[arg(long)]
     out: Option<PathBuf>,
@@ -889,7 +893,8 @@ fn audit_page_attempt(
 ) -> anyhow::Result<Vec<Value>> {
     let settle_ms = args.settle_ms;
     let user_agent = args.user_agent.as_deref();
-    let interact = args.interact;
+    let interact = args.interact && !args.no_js;
+    let no_js = args.no_js;
     let deadline = Instant::now() + Duration::from_millis(args.timeout_ms);
     let result = cdp.send(None, "Target.createTarget", json!({ "url": "about:blank" }))?;
     let target = cdp.wait_for(result, deadline)?;
@@ -935,6 +940,14 @@ fn audit_page_attempt(
     )?;
     cdp.wait_for(id, deadline)?;
 
+    if no_js {
+        let id = cdp.send(
+            Some(&session),
+            "Emulation.setScriptExecutionDisabled",
+            json!({ "value": true }),
+        )?;
+        cdp.wait_for(id, deadline)?;
+    }
     cdp.drain();
     let id = cdp.send(Some(&session), "Page.navigate", json!({ "url": url }))?;
     cdp.wait_for(id, deadline)?;
@@ -1016,6 +1029,29 @@ fn audit_page_attempt(
     }
 
     let mut violations: Vec<Value> = Vec::new();
+
+    if no_js {
+        let id = cdp.send(
+            Some(&session),
+            "Runtime.evaluate",
+            json!({
+                "expression": "document.body && document.body.innerText.trim().length > 0",
+                "returnByValue": true,
+            }),
+        )?;
+        let has_content = cdp
+            .wait_for(id, deadline)
+            .ok()
+            .and_then(|value| value.pointer("/result/value").and_then(Value::as_bool))
+            .unwrap_or(false);
+        if !has_content {
+            violations.push(json!({
+                "kind": "no-content",
+                "level": "error",
+                "text": format!("无脚本模式下页面无可见正文：{url}"),
+            }));
+        }
+    }
     for (method, params) in cdp.drain() {
         match method.as_str() {
             "Runtime.consoleAPICalled" => {
