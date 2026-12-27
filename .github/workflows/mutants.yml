@@ -1,0 +1,43 @@
+name: Mutation testing (manual)
+
+on:
+  workflow_dispatch:
+    inputs:
+      package:
+        description: "Crate to mutate"
+        required: true
+        default: "gitbook2zola-core"
+        type: choice
+        options:
+          - gitbook2zola-core
+          - gitbook2zola
+      timeout:
+        description: "Per-mutant timeout in seconds"
+        required: false
+        default: "300"
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  mutants:
+    name: cargo mutants
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    defaults:
+      run:
+        working-directory: tools
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
+        with:
+          toolchain: stable
+          components: rustfmt, clippy
+      - name: Install cargo-mutants
+        run: cargo install cargo-mutants --locked
+      - name: Run mutants
+        run: |
+          cargo mutants -p ${{ inputs.package }} --timeout ${{ inputs.timeout }} --no-shuffle
