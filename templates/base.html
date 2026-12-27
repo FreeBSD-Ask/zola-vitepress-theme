@@ -106,6 +106,14 @@
   <link rel="stylesheet" href="{{ get_url(path='css/fonts.css', cachebust=true) }}" {% if integrity_enabled %}integrity="sha384-{{ get_hash(path='css/fonts.css', sha_type=384, base64=true) }}" crossorigin="anonymous"{% endif %}>
   <link rel="stylesheet" href="{{ get_url(path='main.css', cachebust=true) }}" {% if integrity_enabled %}integrity="sha384-{{ get_hash(path='main.css', sha_type=384, base64=true) }}" crossorigin="anonymous"{% endif %}>
   {% if config.extra.custom_css %}<link rel="stylesheet" href="{{ get_url(path=config.extra.custom_css, cachebust=true) }}" {% if integrity_enabled %}integrity="sha384-{{ get_hash(path=config.extra.custom_css, sha_type=384, base64=true) }}" crossorigin="anonymous"{% endif %}>{% endif %}
+  {# Per-page stylesheets: page.extra.stylesheets (list of static/ paths) or
+     config.extra.stylesheets for site-wide additions. #}
+  {% set page_stylesheets = config.extra.stylesheets | default(value=[]) %}
+  {% if page is defined and page.extra is defined and page.extra.stylesheets is defined %}{% set page_stylesheets = page.extra.stylesheets %}{% endif %}
+  {% for sheet in page_stylesheets %}
+  <link rel="stylesheet" href="{{ get_url(path=sheet, cachebust=true) }}" {% if integrity_enabled %}integrity="sha384-{{ get_hash(path=sheet, sha_type=384, base64=true) }}" crossorigin="anonymous"{% endif %}>
+  {% endfor %}
+  <noscript><style>:root { color-scheme: light dark; } @media (prefers-color-scheme: dark) { html { background: #000407; color: #e6edf3; } }</style></noscript>
   <script id="check-dark-mode" data-cfasync="false">
     (function () {
       var stored = null;

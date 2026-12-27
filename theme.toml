@@ -35,6 +35,8 @@ twitter_site = ""
 twitter_creator = ""
 # Additional stylesheet from static/, loaded after main.css (e.g. "css/site.css").
 custom_css = ""
+# Per-page/site-wide stylesheets from static/ (list of paths). Empty by default.
+stylesheets = []
 # Public feed URL for autodiscovery (e.g. "/feed.rss" served by a host alias).
 # Only the default language advertises it; other languages advertise their own
 # generated feed. Empty falls back to the feed_filenames Zola generates.
