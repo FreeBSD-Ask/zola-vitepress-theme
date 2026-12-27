@@ -30,6 +30,9 @@ favicon_version = "3"
 # Social preview image (static/ path or absolute URL) and Open Graph locale.
 og_image = ""
 og_locale = ""
+# Twitter card site/creator handles (e.g. "@handle"). Empty disables the tags.
+twitter_site = ""
+twitter_creator = ""
 # Additional stylesheet from static/, loaded after main.css (e.g. "css/site.css").
 custom_css = ""
 # Public feed URL for autodiscovery (e.g. "/feed.rss" served by a host alias).

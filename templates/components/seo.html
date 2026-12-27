@@ -34,6 +34,12 @@
 {%- if seo_description %}
 <meta name="twitter:description" content="{{ seo_description }}">
 {%- endif %}
+{%- if config.extra.twitter_site %}
+<meta name="twitter:site" content="{{ config.extra.twitter_site }}">
+{%- endif %}
+{%- if config.extra.twitter_creator %}
+<meta name="twitter:creator" content="{{ config.extra.twitter_creator }}">
+{%- endif %}
 {%- set seo_image_url = "" -%}
 {%- if seo_image -%}
 {%- if seo_image is starting_with(pat="//") or seo_image is matching(pat=`(?i)^https?://`) -%}
@@ -42,8 +48,19 @@
 {%- set seo_image_url = get_url(path=seo_image) -%}
 {%- endif -%}
 {%- endif -%}
+{%- set seo_image_w = "" -%}
+{%- set seo_image_h = "" -%}
+{%- if seo_image and not (seo_image_url is matching(pat=`(?i)^https?://`)) and not (seo_image_url is starting_with(pat="//")) -%}
+  {%- set seo_image_meta = get_image_metadata(path=seo_image, allow_missing=true) -%}
+  {%- if seo_image_meta -%}
+    {%- set seo_image_w = seo_image_meta.width -%}
+    {%- set seo_image_h = seo_image_meta.height -%}
+  {%- endif -%}
+{%- endif -%}
 {%- if seo_image %}
 <meta property="og:image" content="{{ seo_image_url }}">
+{%- if seo_image_w %}<meta property="og:image:width" content="{{ seo_image_w }}">{% endif -%}
+{%- if seo_image_h %}<meta property="og:image:height" content="{{ seo_image_h }}">{% endif -%}
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:image" content="{{ seo_image_url }}">
 {%- else %}
@@ -90,6 +107,10 @@
 {%- if seo_x_default %}
 <link rel="alternate" hreflang="x-default" href="{{ seo_x_default }}">
 {%- endif %}
+{%- for t in seo_translations -%}
+{%- set t_lang = t.lang | default(value=config.default_language) -%}
+{%- if t_lang != lang -%}<meta property="og:locale:alternate" content="{{ t_lang | replace(from="-", to="_") }}">{% endif -%}
+{%- endfor -%}
 {%- endif %}
 {%- endif %}
 {# Structured data (schema.org). Pages get an Article, other sections a
@@ -107,12 +128,27 @@
 {%- if not ld_updated and page.updated is defined and page.updated -%}{%- set ld_updated = page.updated -%}{%- endif -%}
 {%- if ld_updated -%}{%- set ld_entity = {...ld_entity, "dateModified": ld_updated} -%}{%- endif -%}
 {%- if seo_image_url -%}{%- set ld_entity = {...ld_entity, "image": seo_image_url} -%}{%- endif -%}
+{%- set ld_author_name = "" -%}
+{%- if page.authors is defined and page.authors and (page.authors | length) > 0 -%}{%- set ld_author_name = page.authors[0] -%}{%- elif config.author is defined and config.author -%}{%- set ld_author_name = config.author -%}{%- endif -%}
+{%- if ld_author_name -%}{%- set ld_entity = {...ld_entity, "author": {"@type": "Person", "name": ld_author_name}} -%}{%- endif -%}
+{%- set ld_publisher_name = config.title -%}
+{%- set ld_publisher = {"@type": "Organization", "name": ld_publisher_name} -%}
+{%- if config.extra.logo -%}{%- set ld_publisher = {...ld_publisher, "logo": get_url(path=config.extra.logo)} -%}{%- endif -%}
+{%- set ld_entity = {...ld_entity, "publisher": ld_publisher} -%}
 {%- elif section and not seo_is_home -%}
 {%- set ld_entity = {"@context": "https://schema.org", "@type": "WebPage", "name": seo_title, "url": seo_url, "inLanguage": lang} -%}
 {%- if seo_description -%}{%- set ld_entity = {...ld_entity, "description": seo_description} -%}{%- endif -%}
+{%- set ld_publisher = {"@type": "Organization", "name": config.title} -%}
+{%- if config.extra.logo -%}{%- set ld_publisher = {...ld_publisher, "logo": get_url(path=config.extra.logo)} -%}{%- endif -%}
+{%- set ld_entity = {...ld_entity, "publisher": ld_publisher} -%}
 {%- else -%}
 {%- set ld_entity = {"@context": "https://schema.org", "@type": "WebSite", "name": config.title, "url": config.base_url, "inLanguage": lang} -%}
 {%- if config.description -%}{%- set ld_entity = {...ld_entity, "description": config.description} -%}{%- endif -%}
+{%- if config.extra.pagefind is not defined or config.extra.pagefind -%}
+{%- set ld_search_url = config.base_url -%}
+{%- if not (ld_search_url is ending_with(pat="/")) -%}{%- set ld_search_url = ld_search_url ~ "/" -%}{%- endif -%}
+{%- set ld_entity = {...ld_entity, "potentialAction": {"@type": "SearchAction", "target": {"@type": "EntryPoint", "urlTemplate": ld_search_url ~ "?q={search_term_string}"}, "query-input": "required name=search_term_string"}} -%}
+{%- endif -%}
 {%- endif -%}
 <script type="application/ld+json">{{ ld_entity | json_encode | replace(from="<", to="\\u003c") | safe }}</script>
 {%- endif -%}
