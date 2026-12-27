@@ -248,6 +248,24 @@ else
 fi
 ```
 
+## PR 预览站 {#pr-preview}
+
+合并前评审文档变更时，可以用 `rossjrw/pr-preview-action` 给每个 PR 生成独立预览地址：
+
+```yaml
+- uses: actions/checkout@v7
+- id: build
+  uses: ./.theme/.github/actions/build
+  with:
+    base-url: https://example.com/pr-preview/pr-${{ github.event.number }}/
+    # --drafts 可通过 base-url 之外的构建参数传入
+- uses: rossjrw/pr-preview-action@v1
+  with:
+    source-dir: ${{ steps.build.outputs.site }}/public
+```
+
+预览地址带 PR 编号，`--drafts` 可一并构建草稿页；合并到 `main` 后预览自动清理。
+
 ## GitLab Pages 与 Codeberg Pages {#gitlab-codeberg}
 
 - **GitLab Pages**：产物目录必须名为 `public`，`.gitlab-ci.yml` 里用 `GIT_SUBMODULE_STRATEGY: recursive` 检出主题子模块；Zola 版本通过 `ZOLA_VERSION` 环境变量指定，CI 会下载对应 release 二进制。
