@@ -2,7 +2,10 @@
 <rss xmlns:atom="http://www.w3.org/2005/Atom" version="2.0">
     <channel>
       <title>{% if config.title %}{{ config.title | escape_xml | safe }}{% endif %}{% if term is defined and term %} - {{ term.name | escape_xml | safe }}{% elif section is defined and section.title %} - {{ section.title | escape_xml | safe }}{% endif %}</title>
-      <link>{% if section is defined and section %}{{ section.permalink | escape_xml | safe }}{% else %}{{ config.base_url | escape_xml | safe }}{% endif %}</link>
+      {#- The channel link is the site URL. RSS 2.0 expects a canonical URL, so
+          add the trailing slash when base_url omits it; section permalinks
+          already end with one. -#}
+      <link>{% if section is defined and section %}{{ section.permalink | escape_xml | safe }}{% else %}{{ config.base_url | escape_xml | safe }}{% if not config.base_url is ending_with(pat="/") %}/{% endif %}{% endif %}</link>
       <description>{% if config.description %}{{ config.description | escape_xml | safe }}{% endif %}</description>
       <generator>Zola</generator>
       <language>{{ lang }}</language>
