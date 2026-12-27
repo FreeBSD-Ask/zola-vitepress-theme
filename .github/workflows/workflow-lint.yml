@@ -8,12 +8,14 @@ on:
     paths:
       - .github/**
       - scripts/**
-      - tools/check-scripts.sh
+      - tools/**
+      - templates/**
   pull_request:
     paths:
       - .github/**
       - scripts/**
-      - tools/check-scripts.sh
+      - tools/**
+      - templates/**
 
 permissions:
   contents: read
@@ -39,6 +41,16 @@ jobs:
           persist-credentials: false
       - name: bash -n / sh -n every script
         run: bash tools/check-scripts.sh
+      - name: Static template anti-pattern checks
+        run: |
+          set -euo pipefail
+          if rg -n '\{%\s*(macro|import)\b|templates/shortcodes/' templates/; then
+            echo "Forbidden Tera 1 constructs found"; exit 1
+          fi
+          if rg -n 'themes/[^/]+/(templates|static)' templates/; then
+            echo "Self-referencing theme path found"; exit 1
+          fi
+          echo "ok   template anti-patterns"
       - name: Install pinned shellcheck and actionlint
         run: |
           set -euo pipefail
