@@ -230,6 +230,30 @@ git add .gitmodules && git commit -m "子模块跟踪 main"
 
 自己维护 Zola 站点的读者可以把这份工作流当作模板，去掉 Rust 相关的审计步骤即可。
 
+## Cloudflare Pages 的预览部署 {#cloudflare-preview}
+
+Cloudflare Pages 会给每个分支/PR 生成不同的 `pages.dev` 地址，`zola.toml` 里写死的 `base_url` 会让预览站的资源与链接指向生产域名。官方推荐的写法是把构建命令改成：
+
+```sh
+if [ "$CF_PAGES_BRANCH" = "main" ]; then zola build; else zola build --base-url "$CF_PAGES_URL"; fi
+```
+
+本主题的 `scripts/build-site.sh` 只接受一个 `--base-url`，可以在 CI 里包一层：
+
+```sh
+if [ "$CF_PAGES_BRANCH" = "main" ]; then
+  PATH="$PWD/.local/bin:$PATH" sh scripts/build-site.sh .
+else
+  PATH="$PWD/.local/bin:$PATH" sh scripts/build-site.sh . --base-url "$CF_PAGES_URL"
+fi
+```
+
+## GitLab Pages 与 Codeberg Pages {#gitlab-codeberg}
+
+- **GitLab Pages**：产物目录必须名为 `public`，`.gitlab-ci.yml` 里用 `GIT_SUBMODULE_STRATEGY: recursive` 检出主题子模块；Zola 版本通过 `ZOLA_VERSION` 环境变量指定，CI 会下载对应 release 二进制。
+- **Codeberg Pages**：用 Woodpecker CI，产物推送到 `pages` 分支；自定义域名需要把 `.domains` 文件放在 `static/` 里，Zola 会把它复制到 `public/`。
+- **安全响应头**：GitLab/Codeberg 不能用 `_headers` 文件；需要在 CI 或托管平台配置里单独设置 HSTS、X-Content-Type-Options、X-Frame-Options 等，与主题 `static/_headers` 的指令集保持一致（`cargo xtask check-headers` 可作比对基准）。
+
 ## 常见问题 {#faq}
 
 **Pages 部署失败或站点 404**：确认仓库 Settings → Pages 的 Source 是 GitHub Actions，并且调用方工作流授予了 `pages: write` 与 `id-token: write`。自定义域名下项目站点位于 `https://<域名>/<仓库名>/`，`base_url` 必须与之一致。

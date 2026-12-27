@@ -134,6 +134,10 @@ data_attr_position = "pre"
 
 所有可调项在 `theme.toml` 的 `[extra]` 里都有默认值；站点只需覆盖想改的键（Zola 递归合并主题默认值）。完整选项、组件、多语言、无障碍与部署说明见站内文档的[站点配置](content/guide/configuration.md)、[部署](content/guide/deployment.md)、[组件](content/reference/components.md)与[从 GitBook 迁移](content/guide/gitbook.md)。
 
+**安全响应头**：主题自带 `static/_headers`（Cloudflare Pages / Netlify 识别）的安全头模板，Pagefind 开启时构建脚本自动切换到含 WebAssembly 与 Web Worker 权限的变体。站点若提供自己的 `static/_headers`，请删去首行 `# zola-vitepress-theme default headers` 标记，避免构建脚本覆盖。Vercel 部署请使用聚合站的 `vercel.json` 配置。
+
+**版本要求**：`theme.toml` 的 `min_version`（当前 `0.23.6`）是主题的最低支持版本，但 Zola 只把 `theme.toml` 的 `[extra]` 递归合并进站点配置，其余字段（包括 `min_version`）仅作元数据，Zola 不做运行时强制——旧版 Zola 不会给出“版本太低”的提示，只会报模板解析错误。请用 `zola --version` 确认版本后再构建；本主题的构建脚本与 CI 固定 Zola 0.23.6。
+
 ## 与 VitePress 的差异
 
 主题的目标是**外观与阅读体验**对齐，而不是复刻运行时。以下差异是有意保留的，不是缺陷：

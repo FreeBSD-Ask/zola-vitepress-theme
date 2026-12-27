@@ -64,6 +64,16 @@ rg -n 'themes/[^/]+/templates/' templates/
 
 # 严格未定义：抽查 default/get 的用法是否覆盖可选字段
 rg -n 'is defined|default\(|get\(' templates/ | wc -l
+
+# 版本相关破坏点（0.23.0 起；候选版本发布说明里出现以下关键字时必须逐项复核）：
+# - get_page/get_section 不再接受带语言代码的路径，必须用规范路径 + lang 参数
+# - 旧高亮配置键 highlight_code/highlight_theme/extra_syntaxes 已移除，改用 [markdown.highlighting]
+# - generate_feed 已改名为 generate_feeds；feed_filenames 必须在每个 [languages.<code>] 显式写出
+# - native-tls feature 已移除
+# - Tera 过滤器 concat/filter 已移除，as_str 已改名 str
+# - anchor-link.html 以 bare 上下文渲染，不能调用 <t> 组件
+# - Zola 只把 theme.toml 的 [extra] 合并进站点配置；min_version 等字段仅元数据，
+#   不做运行时强制，旧版二进制只会报模板解析错误
 ```
 
 **失败判定**：任一 `rg` 有命中 → 修正后重跑；修正方式必须是改写模板，不得通过关闭严格检查绕过。
