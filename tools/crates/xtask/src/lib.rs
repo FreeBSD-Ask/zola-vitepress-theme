@@ -40,6 +40,7 @@ mod icons;
 mod integrity;
 mod js;
 mod paths;
+mod redirects;
 mod ui_strings;
 mod vendor_css;
 mod version;
@@ -97,6 +98,15 @@ enum Command {
     CheckGallery,
     /// 校验 Zola 版本不低于 theme.toml 的 min_version。
     CheckMinVersion,
+    /// 可选：被删除的 Markdown 页面必须留下 aliases/redirect_to 重定向入口。
+    CheckRedirects {
+        /// 基准分支或提交。
+        #[arg(long, value_name = "REF", default_value = "main")]
+        base: String,
+        /// 内容目录。
+        #[arg(long, value_name = "DIR", default_value = "content")]
+        content_dir: String,
+    },
     /// 校验主题响应头两份文件与聚合站 vercel.json 的关键指令集一致。
     CheckHeaders {
         /// 项目 vercel.json 路径；省略时尝试同级目录的 FreeBSD-Ask.github.io/vercel.json。
@@ -177,6 +187,7 @@ fn dispatch(cli: Cli) -> Result<i32> {
         Command::CheckHeaders { vercel } => headers::run(&repo, vercel.as_deref()),
         Command::CheckGallery => gallery::run(&repo),
         Command::CheckMinVersion => version::run(&repo),
+        Command::CheckRedirects { base, content_dir } => redirects::run(&repo, &base, &content_dir),
         Command::Build { base_url } => build_site::run(&repo, base_url.as_deref()),
         Command::Guard {
             check,

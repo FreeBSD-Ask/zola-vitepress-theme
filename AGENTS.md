@@ -65,6 +65,7 @@ cargo run --release --manifest-path tools/Cargo.toml -p xtask -- check-ui-string
 cargo run --release --manifest-path tools/Cargo.toml -p xtask -- check-headers   # 响应头一致性
 cargo run --release --manifest-path tools/Cargo.toml -p xtask -- check-gallery  # 画廊素材自查
 cargo run --release --manifest-path tools/Cargo.toml -p xtask -- check-min-version  # Zola 版本下限
+cargo run --release --manifest-path tools/Cargo.toml -p xtask -- check-redirects   # 可选：被删页面必须留重定向入口
 cargo run --release --manifest-path tools/Cargo.toml -p zola-sep-qa   # fixture 验收（135 条断言）
 cargo run --release --manifest-path tools/Cargo.toml -p zola-sep-audit -- public --config=zola.toml
 cargo run --release --manifest-path tools/Cargo.toml -p xtask -- guard --check   # 防 Node/Bun/Python 回潮

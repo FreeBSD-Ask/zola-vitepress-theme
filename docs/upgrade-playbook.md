@@ -178,6 +178,15 @@ cargo test --workspace --locked
 | ---- | ---- | ---- | ---- |
 | （暂无） | — | — | — |
 
+## 8. 向后兼容的可选手法（aliases / redirect_to）
+
+Zola 原生支持两种重定向机制，主题**默认不启用、不依赖**，生成站与聚合站可按需选用：
+
+- `aliases = ["/old/path/"]`：在页面 front matter 里声明，Zola 为每个别名生成一个跳转页，把旧 URL 301/302 到该页面。适合"改了章节路径但旧链接仍要能打开"的场景。
+- `redirect_to = "other-section"`：在分节 `_index.md` 的 front matter 里声明，把整个分节重定向到另一个分节。适合合并/重命名分节。
+
+配套的可选门禁：`cargo xtask check-redirects [--base <ref>] [--content-dir <dir>]` 对比基准分支与当前 HEAD，列出 `content/` 下被删除的 `.md`，要求每个被删页面在当前内容里通过 `aliases` 或 `redirect_to` 留下重定向入口，否则退出 1。主题演示站**默认不启用**该门禁（CI 未调用），生成站与聚合站可在自己的 CI 里按需接入。
+
 ## 7. 主题使用者升级
 
 本节说明本主题对使用者的兼容承诺。使用者指的是把本仓库作为 `themes/` 安装的站点。
