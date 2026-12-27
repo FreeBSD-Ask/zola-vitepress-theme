@@ -11,5 +11,6 @@ trim_trailing_whitespace = true
 [*.md]
 trim_trailing_whitespace = false
 
-[*.{rs,ts,js}]
+# Rust 由 rustfmt 按 4 空格格式化；这里只给 JavaScript 设 2 空格缩进。
+[*.js]
 indent_size = 2

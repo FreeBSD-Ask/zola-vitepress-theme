@@ -34,10 +34,20 @@ jobs:
           persist-credentials: false
       - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
         with:
-          toolchain: stable
+          toolchain: 1.101.0
           components: rustfmt, clippy
       - name: Install cargo-mutants
-        run: cargo install cargo-mutants --locked
+        run: cargo install cargo-mutants --version 27.1.0 --locked
       - name: Run mutants
+        env:
+          MUTANTS_PACKAGE: ${{ inputs.package }}
+          MUTANTS_TIMEOUT: ${{ inputs.timeout }}
         run: |
-          cargo mutants -p ${{ inputs.package }} --timeout ${{ inputs.timeout }} --no-shuffle
+          case "$MUTANTS_PACKAGE" in
+            gitbook2zola-core | gitbook2zola) ;;
+            *) echo "unsupported package: $MUTANTS_PACKAGE" >&2; exit 1 ;;
+          esac
+          case "$MUTANTS_TIMEOUT" in
+            '' | *[!0-9]*) echo "timeout must be a positive integer" >&2; exit 1 ;;
+          esac
+          cargo mutants -p "$MUTANTS_PACKAGE" --timeout "$MUTANTS_TIMEOUT" --no-shuffle

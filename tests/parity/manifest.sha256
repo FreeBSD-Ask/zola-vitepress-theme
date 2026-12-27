@@ -5,8 +5,8 @@
 #
 #
 # 变更记录
-# - 2026-12-13：zola.toml 的首行注释由「由 bin/build-multidoc-demo.ts 生成」
-#   改为「由 gitbook2zola 生成」。1.x 实现已删除，无法重新生成参考产物，
+# - 2026-12-13：zola.toml 的首行注释由“由 bin/build-multidoc-demo.ts 生成”
+#   改为“由 gitbook2zola 生成”。1.x 实现已删除，无法重新生成参考产物，
 #   因此只更新这一条哈希并在上面记明理由；其余 5393 条逐字节不变。
 #
 # 生成命令（只做一次，人工执行；CI 不重跑，避免把 Bun 拖回流水线）：

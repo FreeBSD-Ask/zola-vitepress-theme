@@ -13,7 +13,7 @@
 | 工具 | 版本 | 用途 | 备注 |
 | ---- | ---- | ---- | ---- |
 | Zola | 0.23.6 或更高 | 构建站点、`zola check`、`zola serve` | 下限由 `theme.toml` 的 `min_version` 固定 |
-| Rust | 见 `tools/rust-toolchain.toml`（`stable` 通道，当前 1.101.0，含 rustfmt/clippy/llvm-tools） | `tools/` workspace 的转换器与工具 | `rustup` 会按该文件自动选择；Windows 本机用 `x86_64-pc-windows-gnullvm`（LLVM 原生） |
+| Rust | 见 `tools/rust-toolchain.toml`（固定 1.101.0，含 rustfmt/clippy/llvm-tools） | `tools/` workspace 的转换器与工具 | `rustup` 会按该文件自动选择；Windows 本机用 `x86_64-pc-windows-gnullvm`（LLVM 原生） |
 | Pagefind | 1.6.0 `pagefind_extended` | 搜索索引 | 中文必须用扩展版，标准版不切分无空格文本 |
 
 `zola` 与 `pagefind_extended` 都是独立二进制，解压后放进 `PATH` 即可。Windows 上本机 `zola.exe` 常放在工作区根目录 `../tools/`，Git Bash 用法：
@@ -51,7 +51,7 @@ cargo run --release --manifest-path tools/Cargo.toml -p xtask -- build-icons --c
 # 界面文案键集一致性
 cargo run --release --manifest-path tools/Cargo.toml -p xtask -- check-ui-strings
 
-# 主题 fixture 测试（生成临时站点并断言，135 条）
+# 主题 fixture 测试（生成临时站点并断言，136 条）
 cargo run --release --manifest-path tools/Cargo.toml -p zola-sep-qa
 
 # 产物审计：外联、缺失资源、alt、SRI、锚点、标题层级
@@ -105,7 +105,7 @@ cargo xtask build                     # zola build + feed.rss 别名 + pagefind
 两个独立二进制负责验收与审计：
 
 ```sh
-cargo run --release -p zola-sep-qa                          # fixture 站点 + 135 条断言
+cargo run --release -p zola-sep-qa                          # fixture 站点 + 136 条断言
 cargo run --release -p zola-sep-audit -- public --config=zola.toml   # 产物审计
 ```
 
@@ -113,7 +113,7 @@ cargo run --release -p zola-sep-audit -- public --config=zola.toml   # 产物审
 
 ## 4. 提交规范
 
-采用 Conventional Commits，标题仍用中文简述：
+采用 Conventional Commits，标题仍用中文简述（与 AGENTS.md 的“修改流程”一致）：
 
 ```gitcommit
 <type>(<scope>): <中文摘要>
@@ -137,7 +137,7 @@ cargo run --release -p zola-sep-audit -- public --config=zola.toml   # 产物审
 - 直接提交到 `main`。未经用户明确要求不要 push、不要 force push。
 - 不要提交 `public/`、`demo/`、`.cache/`、`node_modules/`、`tools/target/`、日志、截图或临时文件。
 
-说明：AGENTS.md 的"修改流程"只要求"中文一行简述"，尚未写类型前缀。在 AGENTS.md 同步更新之前，带前缀与不带前缀的标题都接受；维护者更新 AGENTS.md 后以带前缀为准。两种写法都不改变"一行、中文、不加句号"的要求。
+两种写法都不改变“一行、中文、不加句号”的要求；`type` 与 `scope` 取上表与仓库目录名，历史提交里没有前缀的标题不必回溯修改。
 
 ## 5. 必须同步更新的位置
 

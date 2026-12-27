@@ -64,7 +64,7 @@ edit_path = "reference/workflows.md"
 作业：
 
 1. **sync**（仅 `refs/heads/main`）：检出 `main` 与递归子模块，逐个读取 `.gitmodules` 的 `branch` 并检出 `origin/<branch>`；分支不存在时回退 `origin/HEAD` 并告警。指针变化时以“同步子模块指针”提交并推送回 `main`（最多重试三次，失败时 rebase 后重试）。输出 `revision` 与 `changed`。
-2. **build**（`needs: sync`，sync 成功或被跳过时执行）：检出 sync 后的提交，记录 `main`、主题与各子模块的修订；调用 `build-multidoc` 构建；上传 `generated-site`（`demo/**`，排除 `public/` 与 `.build/`）与 `source-revisions` 构件。
+2. **build**（`needs: sync`，sync 成功或被跳过时执行）：检出 sync 后的提交，记录 `main`、主题与各子模块的修订；直接执行主题子模块的 `scripts/ci-build.sh`（`BUILD_MODE=multidoc`）构建；上传 `generated-site`（`demo/**`，排除 `public/` 与 `.build/`）与 `source-revisions` 构件。
 3. **publish**（`needs: build`，`inputs.deploy` 为真且分支为 `main` 时执行）：把生成的站点源码、`vercel.json` 与只含主题 gitlink 的 `.gitmodules` 提交到部署分支并强制推送。站点内容未变化且上一次 Vercel 提交状态不是 `failure`/`error` 时跳过。
 
 调用方应把 `uses:` 固定到完整提交 SHA；该 SHA 约束工作流文件本身，主题代码来自聚合仓库的 `themes/zola-vitepress-theme` 子模块（sync 阶段按 `branch = main` 更新）。
@@ -106,10 +106,12 @@ edit_path = "reference/workflows.md"
 
 | 工作流 | 触发 | 内容 |
 | ---- | ---- | ---- |
-| `ci.yml` | push `main`、PR、手动 | `rust` 作业：fmt、clippy、test、rumdl、覆盖率（单元/集成测试与插桩运行的 `zola-sep-qa` 合并进同一份 lcov，含安装 Zola）、cargo-deny；`site` 作业：生成资源 `--check`、文案键集、`guard`、fixture 验收、构建、产物审计（普通与 `--strict`）、浏览器验收、内链检查 |
-| `pages.yml` | push `main`、手动 | 构建本仓库的演示与文档站并部署到 GitHub Pages；见[主题仓库自己的 Pages 站点](@/guide/deployment.md#theme-pages) |
-| `release.yml` | 推送 `v*` 标签、手动（`version` 输入） | 构建各平台 `gitbook2zola`、`SHA256SUMS`、SLSA 来源证明、GitHub Release 与移动主版本标签 `v1` |
-| `workflow-lint.yml` | 改动 `.github/**`、`scripts/**` 或 `tools/check-scripts.sh` | 用 `bash -n` / `sh -n` 检查全部脚本语法，并用固定版本的 `shellcheck`（0.12.0）与 `actionlint`（1.7.12，自动对 `run:` 脚本跑 shellcheck）做静态检查；`.github/actionlint.yaml` 只忽略 actionlint 1.7.12 尚未收录的 `job.workflow_sha`/`job.workflow_repository` 官方上下文 |
+| `ci.yml` | push `main`、PR、手动 | `rust` 作业：fmt、clippy、test、rumdl、覆盖率（单元/集成测试与插桩运行的 `zola-sep-qa` 合并进同一份 lcov，含安装 Zola）、cargo-deny；`site` 作业：缓存、生成资源 `--check`、文案键集、`check-headers`、`check-gallery`、`check-min-version`、`guard`、fixture 验收、构建、产物审计（普通与 `--strict`）、本地源 e2e 交互验收、内链检查、Lighthouse CI（对本地静态服务器）、零 JS 验收 |
+| `quality.yml` | push `main`/PR（改文档与配置文件时）、每周定时、手动 | `crate-ci/typos` 拼写检查与 `lycheeverse/lychee-action` 外链检查（均固定到提交 SHA） |
+| `mutants.yml` | 手动（`package`、`timeout` 输入） | `cargo-mutants` 变异测试，固定 `cargo-mutants 27.1.0`，输入经环境变量校验后传入 |
+| `pages.yml` | push `main`、手动 | 构建本仓库的演示与文档站并部署到 GitHub Pages（需先在 Settings → Pages 将 Source 设为 GitHub Actions）；见[主题仓库自己的 Pages 站点](@/guide/deployment.md#theme-pages) |
+| `release.yml` | 推送 `v*` 标签、手动（`version` 输入） | 构建各平台 `gitbook2zola`、`SHA256SUMS`、SLSA 来源证明、GitHub Release 与移动主版本标签 `v1`；工具链固定 1.101.0 |
+| `workflow-lint.yml` | 改动 `.github/**`、`scripts/**`、`tools/**`、`templates/**` | 用 `bash -n` / `sh -n` 检查全部脚本语法，并检查 Tera 1 反模式与主题自引用路径；用固定版本的 `shellcheck`（0.12.0）与 `actionlint`（1.7.12，自动对 `run:` 脚本跑 shellcheck）做静态检查；`.github/actionlint.yaml` 只忽略 actionlint 1.7.12 尚未收录的 `job.workflow_sha`/`job.workflow_repository` 官方上下文 |
 | `deploy-pages.yml` | `workflow_call` | 单书 GitHub Pages 部署 |
 | `deploy-multidoc.yml` | `workflow_call` | 多书同步、构建与部署分支发布 |
 
@@ -124,6 +126,6 @@ edit_path = "reference/workflows.md"
 | `install-gitbook2zola.sh` | `INSTALL_DIR`、`GITBOOK2ZOLA_VERSION` | 按 `.gitbook2zola-version`（或指定版本、或最新 Release）下载预编译包，校验 `SHA256SUMS` 并验证 `--version`；平台无资产时退出非零 |
 | `build-site.sh` | — | `sh build-site.sh [站点目录 [zola 参数…]]`：`zola build` → 输出树中每份 `feed.xml` 复制为 `feed.rss`（含各语言与分区）→ `pagefind_extended`（回退 `pagefind` 并告警） |
 | `ci-build.sh` | `THEME_PATH`、`BUILD_MODE`、`SOURCE`、`SUMMARY`、`OUTPUT`、`BASE_URL`、`PRESET`、`SITE_ASSETS`、`LANGUAGE`、`CONFIG`、`SOURCES`、`SITE_CONFIG` | 两个复合 Action 的共同实现；写出 `GITHUB_OUTPUT` 的 `site` 与 `output` |
-| `install-rumdl.sh` | `INSTALL_DIR` | 安装固定版本的 Markdown 检查器 `rumdl` |
+| `install-rumdl.sh` | `INSTALL_DIR` | 安装固定版本的 Markdown 检查器 `rumdl`（当前 0.4.4，校验 SHA-256） |
 
 `INSTALL_DIR` 缺省为仓库根目录的 `.local/bin`；相对路径按当前工作目录解析。生成站点自带的 `build.sh` 是 `build-site.sh` 的逐字副本。

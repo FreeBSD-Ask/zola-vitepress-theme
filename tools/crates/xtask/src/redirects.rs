@@ -7,7 +7,7 @@
 
 use std::collections::BTreeSet;
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::Command;
 
 use anyhow::{Context, Result};
@@ -115,8 +115,6 @@ fn collect_markers(dir: &Path, markers: &mut BTreeSet<String>) {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
-
     #[test]
     fn parse_deleted_list_filters_non_markdown() {
         // 空基准不可用时由 run() 跳过；这里只验证路径键提取逻辑。

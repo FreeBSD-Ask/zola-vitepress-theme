@@ -32,7 +32,7 @@ edit_path = "showcase/accessibility.md"
 | 移动端抽屉 / 侧栏 | 打开时焦点限制在面板内，背景内容 `inert`，关闭后恢复焦点 |
 | 搜索弹窗 | `Ctrl K` / `⌘ K` 打开；方向键选择、`Enter` 打开、`Escape` 关闭；正文与侧栏 `inert` |
 | 右侧大纲 | 当前标题随滚动高亮；移动端“此页目录”下拉同样支持 `Escape` |
-| 代码复制 | 按钮有可访问名称，复制结果通过 live region 播报“已复制” |
+| 代码复制 | 按钮有可访问名称，复制结果通过 `role="status"` 的 `aria-live` 区域播报“已复制” |
 | 表格横向滚动 | 容器可聚焦，名称取 `table_scroll_label` |
 
 ## 对比度与配色
@@ -54,7 +54,7 @@ edit_path = "showcase/accessibility.md"
 
 ## 语义与结构
 
-- 每个页面只有一个 H1；标题层级不跳级，锚点由 Zola 生成并带可访问名称。
+- 每个页面只有一个 H1；标题层级不跳级。标题锚点是 `aria-hidden="true"` 的装饰性链接（不进入 Tab 顺序与无障碍树），语义由标题本身承担，需要带名称的永久链接时由站点覆写 `templates/anchor-link.html`。
 - 正文图片必须有 `alt`；独立图片的 `alt` 非空时自动生成图注。
 - 搜索结果摘要只保留无属性的 `<mark>`；其余 DOM 写入使用 `textContent` / `createElement`。
 - 搜索框、语言切换、外观切换、导航与大纲都有 `aria-label` 或 `aria-labelledby`，语言文案随当前语言切换。

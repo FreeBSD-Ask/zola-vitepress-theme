@@ -5,7 +5,7 @@
 ## 中文说明
 
 * 适用范围：本仓库的 issue、pull request、代码评审、提交信息，以及以本项目名义参与的公开场合。
-* 报告渠道：`conduct@bsdcn.org`（**占位地址，维护者必须替换为真实可用邮箱**）。若该地址尚未启用，请通过仓库维护者的 GitHub 主页所列联系方式私下联系。
+* 报告渠道：通过仓库维护者的 GitHub 主页所列联系方式私下联系；不要在公开 issue 中提交。
 * 处理方式：由仓库维护者按下方“Enforcement Guidelines”分级处理。当前仓库未设立独立的行为准则委员会，也不承诺固定的处理时限；所有报告都会被阅读、记录并尽可能公平处理。
 * 举报人隐私：维护者有义务对举报人身份与事件细节保密。
 * 与技术争议的区分：关于实现方案、性能取舍、是否引入某项依赖的激烈讨论属于正常技术分歧，不受本准则处罚；人身攻击、骚扰、歧视性言论、公开他人私人信息不受保护。
@@ -77,9 +77,8 @@ representative at an online or offline event.
 ## Enforcement
 
 Instances of abusive, harassing, or otherwise unacceptable behavior may be
-reported to the community leaders responsible for enforcement at
-`conduct@bsdcn.org` (placeholder address; maintainers must replace it before
-relying on this document).
+reported to the community leaders responsible for enforcement through the
+contact details listed on the maintainers' GitHub profiles.
 All complaints will be reviewed and investigated promptly and fairly.
 
 All community leaders are obligated to respect the privacy and security of the

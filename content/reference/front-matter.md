@@ -26,11 +26,11 @@ Zola 的 front matter 写在 Markdown 文件顶部的 `+++` TOML 块里。这一
 
 | 键 | 类型 | 说明 |
 | ---- | ---- | ---- |
-| `nav_key` | 字符串 | 侧栏高亮用的页面键；与 `toc.json` 条目的 `key` 逐字符相同（v1 写带 `.md` 的相对路径，如 `guide/deployment.md`）。不写时不会高亮侧栏项 |
+| `nav_key` | 字符串 | 侧栏高亮用的页面键；与 `toc.json` 条目的 `key` 逐字符相同（v1 写带 `.md` 的相对路径，如 `guide/deployment.md`）。不写时回退为页面的 `relative_path`，多数情况下仍能匹配并高亮；建议显式写出与 toc 的 key 一致的值 |
 | `edit_path` | 字符串 | 相对 `content/` 的路径，替换 `edit_link_pattern` 的 `:path`；不写时用页面自身的 `relative_path` |
 | `edit_link` | 字符串 | 绝对编辑地址（仅 `http(s)://`）；多书站点按页写入，优先于 `edit_link_pattern` |
 | `updated` | 字符串 | 页面“最后更新于”时间（转换器从 Git 提交时间写入）；不写时不显示该行 |
-| `prev` / `next` | 表 | 翻页卡片，`{ title = "…", path = "…" }`；`path` 为内容路径，由 `get_url` 生成链接 |
+| `prev` / `next` | 表 | 翻页卡片，`{ title = "…", path = "…" }`；`path` 为 `@/` 内容路径，由 `nav.href` 解析（缺失译文回退默认语言，无法解析则隐藏） |
 | `math` | 布尔 | 覆盖站点 `math` 开关 |
 | `lightbox` | 布尔 | 覆盖站点 `lightbox` 开关 |
 | `copy_code` | 布尔 | 覆盖站点 `copy_code` 开关 |

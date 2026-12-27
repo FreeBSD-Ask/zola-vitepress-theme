@@ -33,7 +33,7 @@ cargo run --release --manifest-path tools/Cargo.toml -p gitbook2zola -- build \
   --output ../site \
   --base-url https://docs.bsdcn.org \
   --preset presets/freebsd.json \
-  --theme-path ../zola-vitepress-theme \
+  --theme-path . \
   --force
 ```
 

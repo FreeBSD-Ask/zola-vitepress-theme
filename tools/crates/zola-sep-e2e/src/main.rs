@@ -9,7 +9,7 @@
 //!    加载失败的请求、4xx/5xx 响应；
 //! 4. 任何一条都算违规，报告并返回非零退出码。
 //!
-//! 这是「构建与线上所有页面控制台零告警/零错误」要求的常态化门。
+//! 这是“构建与线上所有页面控制台零告警/零错误”要求的常态化门。
 
 use std::collections::BTreeSet;
 use std::io::{BufRead, BufReader, Read, Write};
@@ -96,6 +96,10 @@ struct Args {
     /// 单页超时（毫秒）。
     #[arg(long, default_value_t = 30_000)]
     timeout_ms: u64,
+    /// 只托管 `--site` 的静态文件并阻塞服务，不启动浏览器。供 Lighthouse CI
+    /// 等外部工具在本地构建产物上采样（与验收测试共用同一静态服务器）。
+    #[arg(long)]
+    serve_only: bool,
 }
 
 fn main() {
@@ -116,6 +120,20 @@ struct PageSpec {
 }
 
 fn run(args: &Args) -> anyhow::Result<i32> {
+    if args.serve_only {
+        let site = args
+            .site
+            .as_deref()
+            .ok_or_else(|| anyhow::anyhow!("--serve-only 需要 --site"))?;
+        let site = site
+            .canonicalize()
+            .map_err(|e| anyhow::anyhow!("站点目录 {} 不存在: {e}", site.display()))?;
+        let server = Server::start(&site, args.port)?;
+        println!("serving http://127.0.0.1:{}", server.port);
+        loop {
+            std::thread::sleep(Duration::from_secs(3600));
+        }
+    }
     if args.profile_dir.is_some() || args.flamegraph.is_some() {
         return profile::run(args);
     }

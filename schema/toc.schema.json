@@ -101,6 +101,9 @@
           "description": "分组内的条目，顺序即 SUMMARY.md 中的出现顺序。出现时必须至少有一个条目。"
         }
       },
+      "required": [
+        "title"
+      ],
       "anyOf": [
         {
           "required": [

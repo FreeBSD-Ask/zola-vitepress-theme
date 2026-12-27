@@ -675,6 +675,14 @@
       return;
     }
     if (modal.hidden) return;
+    if (key === 'Escape') {
+      close();
+      return;
+    }
+    // 结果导航只在焦点位于搜索输入框时接管：弹窗内的按钮与链接（详细列表、
+    // 关闭、Pagefind 署名）获得焦点时，Enter 必须激活它们本身，方向键也应
+    // 保留原生的滚动行为。
+    if (event.target !== input) return;
     if (key === 'ArrowDown') {
       event.preventDefault();
       setActive(Math.min(active + 1, results.length - 1));
@@ -685,10 +693,21 @@
       event.preventDefault();
       var current = itemsBox.querySelector('[command-item][aria-selected="true"]');
       if (current) current.click();
-    } else if (key === 'Escape') {
-      close();
     }
   });
 
   setEmpty(emptyText);
+
+  // JSON-LD 的 SearchAction 与外部链接用 ?q= 打开站内搜索：自动弹出搜索框、
+  // 填入查询并开始搜索。
+  var initialQuery = '';
+  try {
+    initialQuery = new URLSearchParams(window.location.search).get('q') || '';
+  } catch (e) {}
+  if (initialQuery.trim()) {
+    open();
+    input.value = initialQuery;
+    clearBtn.disabled = false;
+    scheduleSearch();
+  }
 })();

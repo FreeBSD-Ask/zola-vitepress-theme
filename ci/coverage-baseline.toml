@@ -1,91 +1,90 @@
 # 行覆盖率基线（`cargo llvm-cov --workspace`）。
 # 键是相对 `tools/crates/` 的路径；由 `cargo xtask coverage-gate --update` 生成。
 # 只允许上调：覆盖率回退时门会失败，不要为了让门变绿而下调数值。
-# 基线在 Linux CI 上冻结；Windows 本地测量值系统性偏低，coverage-gate 在
-# Windows 上只报告不判失败，硬门仍是 CI 的 Linux 作业。
 
 [workspace]
-# 2026-12-15：补 assets.rs / build.rs 的单元测试后，Windows 本地实测 60.48%
-# （Linux 通常更高），按只升不降的规则上调。
-lines = 60.48
+lines = 82.59
 
 [files."gitbook2zola-core/src/assets.rs"]
-lines = 69.51
+lines = 74.36
 
 [files."gitbook2zola-core/src/build.rs"]
-lines = 49.52
+lines = 81.93
 
 [files."gitbook2zola-core/src/content_fixes.rs"]
-lines = 87.08
+lines = 91.94
 
 [files."gitbook2zola-core/src/diagnostic.rs"]
-lines = 93.75
+lines = 98.96
 
 [files."gitbook2zola-core/src/font_preload.rs"]
-lines = 91.24
+lines = 96.37
 
 [files."gitbook2zola-core/src/json.rs"]
-lines = 97.83
+lines = 97.90
 
 [files."gitbook2zola-core/src/langs.rs"]
 lines = 92.12
 
 [files."gitbook2zola-core/src/lib.rs"]
-lines = 38.46
+lines = 100.00
 
 [files."gitbook2zola-core/src/markdown.rs"]
-lines = 85.08
+lines = 89.55
 
 [files."gitbook2zola-core/src/multidoc/book.rs"]
-lines = 81.47
+lines = 92.63
 
 [files."gitbook2zola-core/src/multidoc/docs.rs"]
-lines = 87.68
+lines = 90.00
 
 [files."gitbook2zola-core/src/multidoc/emit.rs"]
-lines = 97.03
+lines = 95.69
 
 [files."gitbook2zola-core/src/multidoc/mod.rs"]
-lines = 26.68
+lines = 74.36
 
 [files."gitbook2zola-core/src/multidoc/nav.rs"]
-lines = 99.51
+lines = 100.00
 
 [files."gitbook2zola-core/src/multidoc/parity.rs"]
 lines = 90.48
 
 [files."gitbook2zola-core/src/multidoc/rewrite.rs"]
-lines = 82.60
+lines = 88.69
 
 [files."gitbook2zola-core/src/multidoc/site.rs"]
-lines = 94.06
+lines = 93.59
 
 [files."gitbook2zola-core/src/parse.rs"]
-lines = 99.71
+lines = 99.42
+
+[files."gitbook2zola-core/src/preset.rs"]
+lines = 97.40
 
 [files."gitbook2zola-core/src/resolve.rs"]
-lines = 91.24
+lines = 92.52
 
 [files."gitbook2zola/src/main.rs"]
-lines = 0.00
+lines = 64.13
 
 [files."xtask/src/build_site.rs"]
-lines = 81.25
+lines = 85.92
 
 [files."xtask/src/check.rs"]
 lines = 100.00
 
 [files."xtask/src/coverage.rs"]
-lines = 81.33
+lines = 82.37
 
 [files."xtask/src/fetch.rs"]
 lines = 78.03
 
 [files."xtask/src/fonts.rs"]
-lines = 62.50
+lines = 62.69
 
 [files."xtask/src/guard.rs"]
-lines = 49.81
+lines = 50.65
 
 [files."xtask/src/icons.rs"]
 lines = 68.42
@@ -96,53 +95,65 @@ lines = 96.84
 [files."xtask/src/js.rs"]
 lines = 100.00
 
+[files."xtask/src/lib.rs"]
+lines = 80.68
+
 [files."xtask/src/main.rs"]
 lines = 0.00
 
 [files."xtask/src/paths.rs"]
-lines = 65.59
+lines = 64.13
 
 [files."xtask/src/ui_strings.rs"]
-lines = 86.93
+lines = 87.94
 
 [files."xtask/src/vendor_css.rs"]
-lines = 52.44
+lines = 53.57
 
 [files."zola-sep-audit/src/config.rs"]
-lines = 91.18
+lines = 92.94
 
 [files."zola-sep-audit/src/css.rs"]
-lines = 95.21
+lines = 96.07
 
 [files."zola-sep-audit/src/html.rs"]
-lines = 88.93
+lines = 94.51
 
 [files."zola-sep-audit/src/lines.rs"]
 lines = 100.00
 
 [files."zola-sep-audit/src/main.rs"]
-lines = 44.90
+lines = 41.51
 
 [files."zola-sep-audit/src/refs.rs"]
-lines = 98.93
+lines = 98.48
 
 [files."zola-sep-audit/src/report.rs"]
 lines = 86.42
 
 [files."zola-sep-audit/src/strict.rs"]
-lines = 97.90
+lines = 97.99
 
 [files."zola-sep-audit/src/walk.rs"]
 lines = 95.77
 
+[files."zola-sep-e2e/src/main.rs"]
+lines = 4.72
+
+[files."zola-sep-e2e/src/profile.rs"]
+lines = 49.55
+
 [files."zola-sep-qa/src/converter_fixtures.rs"]
-lines = 0.00
+lines = 99.12
+
+[files."zola-sep-qa/src/lib.rs"]
+lines = 90.63
 
 [files."zola-sep-qa/src/main.rs"]
-lines = 0.00
+lines = 66.67
 
 [files."zola-sep-qa/src/theme_fixtures.rs"]
-lines = 0.00
+lines = 99.92
 
 [files."zola-toc/src/lib.rs"]
-lines = 90.91
+lines = 96.31

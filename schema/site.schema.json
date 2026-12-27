@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://docs.bsdcn.org/schema/site.schema.json",
   "title": "zola-vitepress-theme 站点配置 v1",
-  "description": "站点级配置（站点作者维护、导入器读取）的 v1 契约，覆盖品牌、许可、社交预览、编辑链接与顶层导航。它描述的是归一化后的站点描述文件，不是 Zola 的 zola.toml 全量配置；导入器负责把本文件与书稿内容编译成 zola.toml、toc.*.json 与页面 front matter。除 brand 与 nav 外均可省略；省略 brand 时回退 zola.toml 的 title，省略 nav 时不生成顶层导航。v1 是封闭契约：出现未列出的键即校验失败，扩展字段必须先升版本。",
+  "description": "【历史契约】1.x TypeScript 导入器使用的归一化站点描述 v1 形状，覆盖品牌、许可、社交预览、编辑链接与顶层导航。当前 Rust 转换器不读取也不校验本文件：单书用 --preset JSON（title/description/default_language 加其余键透传 [extra]），多书用 site.toml。保留本文件仅供旧配置迁移参考，详见 docs/contracts/gitbook.md。",
   "type": "object",
   "properties": {
     "github": {

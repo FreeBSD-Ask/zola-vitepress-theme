@@ -38,7 +38,7 @@ Zola 0.23 的模板引擎是 Tera 2.4：宏与 {% raw %}`{% import %}`{% endraw 
 {% raw %}
 
 ```markdown
-{{< image src="diagram.png" alt="架构图" caption="图 1：架构" class="my-figure" lazy=true zoom=true />}}
+{{< image src="diagram.png" alt="架构图" caption="图 1：架构" class="my-figure" lazy={true} zoom={true} />}}
 ```
 
 {% endraw %}
@@ -75,15 +75,18 @@ Zola 0.23 的模板引擎是 Tera 2.4：宏与 {% raw %}`{% import %}`{% endraw 
 | `lang.label` | `lang.label(code: string, @config)` | 语言显示名（`extra.language_names` → 该语言 `language_name` → 代码） |
 | `lang.item` | `lang.item(code: string, translations: array, place: string, @config, @lang)` | 单个语言链接 |
 | `lang.flyout` / `lang.menu` / `lang.screen` | `(translations: array, @config, @lang)` | 语言切换器的三种形态 |
-| `appearance.switch` | `appearance.switch(labelledby: string = "", @config, @lang)` | 顶栏三态外观菜单 |
+| `appearance.switch` | `appearance.switch(@config, @lang)` | 顶栏三态外观菜单 |
 | `appearance.row` | `appearance.row(kind: string, id: string, @config, @lang)` | 移动端分段按钮组 |
 | `appearance.option` | `appearance.option(value: string, place: string, @config, @lang)` | 单个外观选项 |
 | `sidebar.group` / `sidebar.items` / `sidebar.item` | `(group/items/item, depth, nav_key, nav_key_bare = "", @config, @lang)` | 按 `toc.json` 渲染侧栏 |
-| `sidebar.auto_root` / `auto_group` / `auto_items` / `auto_page` / `auto_section` | `(…, depth, nav_key, nav_key_bare = "", @config, @lang)` | 没有 `toc.json` 时按 section 树生成侧栏 |
+| `sidebar.auto_root` | `auto_root(root: map, nav_key: string, nav_key_bare: string = "", @config, @lang)` | 自动侧栏根：根页面组 + 子分节递归（无 `depth`） |
+| `sidebar.auto_group` / `auto_section` | `(section_path: string, depth: integer, nav_key: string, nav_key_bare: string = "", @config, @lang)` | 自动侧栏的分组与嵌套分节 |
+| `sidebar.auto_items` | `auto_items(section: map, depth: integer, nav_key: string, nav_key_bare: string = "", @config, @lang)` | 递归渲染一个分节的页面与子分节 |
+| `sidebar.auto_page` | `auto_page(page: map, depth: integer, nav_key: string, nav_key_bare: string = "", @lang)` | 自动侧栏的页面条目 |
 | `sidebar.auto_has` | `auto_has(section_path: string, nav_key: string, nav_key_bare: string = "", @lang)` | 递归判断 active trail，group 与 section 自身也参与 active |
 | `toc.items` | `toc.items(items: array, min: integer = 2, max: integer = 6, strip: bool = true)` | 按 `outline_level` 过滤并剥离编号的大纲条目 |
 
-组件没有返回值：需要“取值”时用 {% raw %}`{% set value %}{{<component … />}}{% endset %}`{% endraw %} 捕获（`nav.href`、`nav.active`、`setting` 都这样使用）。`templates/anchor-link.html` 由 Zola 以 bare 上下文渲染，只有 `id`/`level`/`lang`，不能在其中调用 `t` 组件；需要本地化锚点提示时由站点覆写该模板。
+组件没有返回值：需要“取值”时用 {% raw %}`{% set value %}{{<component … />}}{% endset %}`{% endraw %} 捕获（`nav.href`、`nav.active`、`setting` 都这样使用）。`templates/anchor-link.html` 由 Zola 以 bare 上下文渲染，只有 `id`/`level`/`lang`，不能在其中调用 `t` 组件；默认输出 `aria-hidden="true" tabindex="-1"` 的装饰性锚点，需要带名称的永久链接时由站点覆写该模板。
 
 ## 覆写示例
 

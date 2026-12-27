@@ -189,7 +189,7 @@ jobs:
 工作流分三个阶段：
 
 1. **sync**（仅 `main`）：初始化子模块，逐个读取 `.gitmodules` 的 `branch` 并检出远端同名分支；指针有变化时提交并推送回 `main`。配置的分支在远端不存在时回退到远端默认分支并打印告警。
-2. **build**：以 sync 后的提交构建多书站点，通过 `build-multidoc` 安装固定版本工具链、合并书目、检查内链并生成 Pagefind 索引；构建产物与源修订记录作为构件上传。
+2. **build**：以 sync 后的提交构建多书站点，直接执行主题子模块的 `scripts/ci-build.sh`（`BUILD_MODE=multidoc`；可复用工作流里的本地复合 Action 按调用方仓库解析，所以不通过 `uses: ./.github/actions/build-multidoc`）安装固定版本工具链、合并书目、检查内链并生成 Pagefind 索引；构建产物与源修订记录作为构件上传。
 3. **publish**：把生成的站点源码（不含 `public/`、`.build/` 与主题文件）推送到 `deploy-branch`，主题以 gitlink 记录，由 Vercel 按 `.gitmodules` 初始化。站点内容没有变化且上一次 Vercel 状态不是失败时跳过推送；上一次部署失败时会重新推送以触发重试。
 
 ### 子模块必须指定 main {#submodule-main}
@@ -223,10 +223,12 @@ git add .gitmodules && git commit -m "子模块跟踪 main"
 `https://docs.bsdcn.org/zola-vitepress-theme/` 就是本仓库：`.github/workflows/pages.yml` 直接构建仓库根目录的 `content/`、`zola.toml`、`sass/` 与 `static/`，不检出任何书稿。流程是：
 
 1. 检出本仓库，安装 Rust 工具链、Zola 0.23.6 与 Pagefind 扩展版。
-2. 用 `actions/configure-pages` 解析站点 URL，`zola check --skip-external-links` 检查内链。
+2. 用 `actions/configure-pages` 解析站点 URL（需要仓库已把 Settings → Pages → Build and deployment → Source 设为 GitHub Actions；工作流不使用 `enablement`），`zola check --skip-external-links` 检查内链。
 3. `cargo run --release -p xtask -- build --base-url <url>`：Zola 构建、复制 `feed.rss`、生成 Pagefind 索引。
 4. `zola-sep-audit` 审计构建产物（含 `--strict`），`zola-sep-e2e` 做浏览器验收（控制台零告警/零错误、无失败请求）。
 5. 上传 `public/` 并由 `actions/deploy-pages` 发布。
+
+本地构建产物的 Lighthouse CI（`ci.yml`，仅本仓库 CI 使用）在对 `.cache/e2e-site`（本地源构建）启动的本地静态服务器上运行，不会从生产域名拉取资源。
 
 自己维护 Zola 站点的读者可以把这份工作流当作模板，去掉 Rust 相关的审计步骤即可。
 
@@ -262,11 +264,11 @@ fi
     # --drafts 可通过 base-url 之外的构建参数传入
 - uses: rossjrw/pr-preview-action@v1
   with:
-    source-dir: ${{ steps.build.outputs.site }}/public
+    source-dir: ${{ steps.build.outputs.site }}
 ```
 {% endraw %}
 
-预览地址带 PR 编号，`--drafts` 可一并构建草稿页；合并到 `main` 后预览自动清理。
+`steps.build.outputs.site` 已经是 `public/` 的绝对路径。预览地址带 PR 编号；合并到 `main` 后预览自动清理。`ci-build.sh` 目前没有 `--drafts` 透传，需要草稿构建时请在书稿侧自行处理。
 
 ## GitLab Pages 与 Codeberg Pages {#gitlab-codeberg}
 

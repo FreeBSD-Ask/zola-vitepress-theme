@@ -402,8 +402,9 @@ impl<'a> HtmlAudit<'a> {
         Some(reference)
     }
 
-    /// 同源 URL → 站点根相对引用（`/guide/`）；不同源，或越出 `base_url` 的部署
-    /// 子路径时返回 `None`。
+    /// 同源 URL → 保留 `base_url` 前缀的站内根相对引用（`/sub/guide/`）；不同源，
+    /// 或越出 `base_url` 的部署子路径时返回 `None`。保留部署前缀是为了让
+    /// `Resolver` 对“根相对引用必须落在部署子路径内”的检查同样覆盖绝对 URL。
     fn same_site_reference(&self, url: &Url) -> Option<String> {
         if url.origin() != self.base.origin() {
             return None;
@@ -412,7 +413,7 @@ impl<'a> HtmlAudit<'a> {
         // `base_url` 写成 `https://e.example/sub` 也不会拼出 `//guide/`。
         let base = self.base.path().trim_end_matches('/');
         let rest = url.path().strip_prefix(base)?;
-        rest.starts_with('/').then(|| rest.to_string())
+        rest.starts_with('/').then(|| url.path().to_string())
     }
 
     /// 资源标签（script/link/img/…）的处理分支。
@@ -1187,13 +1188,13 @@ mod tests {
             audit
                 .same_site_reference(&url("http://localhost:1111/sub/guide/"))
                 .as_deref(),
-            Some("/guide/")
+            Some("/sub/guide/")
         );
         assert_eq!(
             audit
                 .same_site_reference(&url("http://localhost:1111/sub/"))
                 .as_deref(),
-            Some("/")
+            Some("/sub/")
         );
         assert_eq!(
             audit.same_site_reference(&url("http://localhost:1111/submarine/")),

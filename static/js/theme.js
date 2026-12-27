@@ -144,6 +144,22 @@
     return !!(el && el.getClientRects().length && getComputedStyle(el).visibility !== 'hidden');
   }
 
+  // 屏幕阅读器播报区：复制成功等非焦点状态变化写进 aria-live，避免只改按钮
+  // 文字时读屏没有任何反馈。
+  var liveRegion = null;
+  function announce(message) {
+    if (!message) return;
+    if (!liveRegion) {
+      liveRegion = document.createElement('span');
+      liveRegion.className = 'visually-hidden';
+      liveRegion.setAttribute('role', 'status');
+      liveRegion.setAttribute('aria-live', 'polite');
+      liveRegion.setAttribute('aria-atomic', 'true');
+      document.body.appendChild(liveRegion);
+    }
+    liveRegion.textContent = message;
+  }
+
   /* ------------------------------------------------------------------------
    * 外观（浅色 / 跟随系统 / 深色）
    *
@@ -1213,7 +1229,10 @@
    * Search hotkey label ("⌘ K" on Apple platforms, "Ctrl K" elsewhere)
    * --------------------------------------------------------------------- */
 
-  var metaKeyLabel = /Mac|iPhone|iPod|iPad/i.test(navigator.platform) ? '⌘' : 'Ctrl';
+  // navigator.platform 已弃用；优先用 userAgentData.platform，Safari/Firefox
+  // 没有该字段时回退到 platform，最后兜底 userAgent。
+  var platformHint = (navigator.userAgentData && navigator.userAgentData.platform) || navigator.platform || navigator.userAgent || '';
+  var metaKeyLabel = /Mac|iPhone|iPod|iPad/i.test(platformHint) ? '⌘' : 'Ctrl';
   each(document.querySelectorAll('[data-meta-key]'), function (el) {
     el.textContent = metaKeyLabel + ' K ';
     // The shortcut hint is visible text inside the search button, so the
@@ -1286,10 +1305,11 @@
         each(clone.querySelectorAll('.giallo-ln'), function (ln) { ln.remove(); });
         var text = clone.textContent;
         var resetTimer = null;
-        var announce = function () {
+        var announceCopy = function () {
           clearTimeout(resetTimer);
           copy.classList.add('copied');
           copy.textContent = copiedLabel;
+          announce(copiedLabel);
           resetTimer = setTimeout(function () {
             copy.classList.remove('copied');
             copy.textContent = copyLabel;
@@ -1314,11 +1334,11 @@
         if (navigator.clipboard && navigator.clipboard.writeText) {
           // Only claim success after the write resolves; a rejected permission
           // (insecure context, denied clipboard) used to show "Copied" anyway.
-          navigator.clipboard.writeText(text).then(announce, function () {
-            if (legacyCopy()) announce();
+          navigator.clipboard.writeText(text).then(announceCopy, function () {
+            if (legacyCopy()) announceCopy();
           });
         } else if (legacyCopy()) {
-          announce();
+          announceCopy();
         }
       });
     });

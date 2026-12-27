@@ -21,7 +21,7 @@
 
 ## 实现状态
 
-契约与实现目前**全部满足**；不存在“契约要求但实现缺失”的条目。下表给出与早期文档（TS 时代）容易混淆的对照：
+本文件描述的导入契约（SUMMARY 解析、内容映射、链接与资产、锚点、HTML 清洗、诊断与退出码）已**全部满足**。例外是 `schema/site.schema.json`：它是 1.x TS 时代的“归一化站点描述”v1 形状，当前 Rust 实现不读取也不校验该文件；单书使用 `--preset` JSON（`title`/`description`/`default_language` + 其余键透传 `[extra]`），多书使用 `site.toml`（见 `schema/site.schema.json` 文件头的说明与下文“站点配置输入”）。下表给出与早期文档（TS 时代）容易混淆的对照：
 
 | 条目 | 早期文档的表述 | 当前实现 |
 | ---- | -------------- | -------- |
@@ -247,7 +247,12 @@
 | `items[].children` | 递归渲染 | 子条目，出现时数组不得为空 |
 | `items[].title` | 必填 | 非空纯文本；缺标题的条目直接校验失败 |
 
-`site.schema.json` 的字段不是主题的直接输入，导入器要把它编译成 Zola 配置。映射如下：
+`site.schema.json` 的字段不是主题的直接输入，也不被当前 Rust 实现读取；它是 1.x TS 导入器使用的归一化站点描述 v1 契约，保留作历史文档。当前输入形状：
+
+- 单书 `--preset <json>`：顶层只识别 `title`、`description`、`default_language`（字符串），其余键原样落入生成的 `[extra]`（如 `nav[].text/link`、`social_links`、`edit_link_pattern`、`i18n`、`language_names`）；未知键不拒绝（供主题选项透传）。
+- 多书 `--site-config <site.toml>`：顶层站点身份与构建输入，主题覆盖写 `[extra]`，可选 `[zola]` 表按白名单校验（`docs`/`workflows` 文档另有说明）。
+
+历史 `site.schema.json` 与 Zola 配置的对应关系（仅供迁移旧配置参考）：
 
 | `site.schema.json` | 生成配置 | 说明 |
 | ------------------ | -------- | ---- |

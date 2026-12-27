@@ -123,15 +123,15 @@ data_attr_position = "pre"
 
 ## 图片与图注 {#images}
 
-普通 Markdown 图片保持 eager 加载，`alt` 非空且不位于链接内时自动生成图注，点击图片通过 medium-zoom 放大：
+图片默认 eager 加载，`alt` 非空且不位于链接内时自动生成图注，点击图片通过 medium-zoom 放大。下面用 `image` 组件并关闭懒加载，保证子路径部署下资源路径随 `base_url` 解析：
 
-![主题 Logo](/logo.svg)
+{{< image src="logo.svg" alt="主题 Logo" lazy={false} />}}
 
 需要显式尺寸、懒加载、图注或自定义类时，使用 `image` 组件。组件按“页面同目录资源 → `static/`”解析路径，用 `get_image_metadata` 写入 `width`/`height`：
 
 {{< image src="logo.svg" alt="Zola 文档主题 Logo" caption="图 1：由 image 组件渲染的主题 Logo，带尺寸、懒加载与图注" class="demo-image" />}}
 
-用法（`zoom=false` 可退出 medium-zoom，`lazy=false` 关闭懒加载）：
+用法（`zoom={false}` 可退出 medium-zoom，`lazy={false}` 关闭懒加载；组件参数里的布尔值要写成 `{false}` 表达式）：
 
 {% raw %}
 

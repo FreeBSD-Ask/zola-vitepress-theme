@@ -10,7 +10,7 @@
 | ---- | ---- | ---- |
 | P1 `gitbook2zola` Rust CLI（单书 + 多书） | 完成 | [`tools/crates/gitbook2zola`](../../tools/crates/gitbook2zola)；1.x 产物逐字节基线在 [`tests/parity/manifest.sha256`](../../tests/parity/manifest.sha256) |
 | P2 `xtask` 资源子命令 | 完成 | [`tools/crates/xtask`](../../tools/crates/xtask)：`sync-vendor-css`、`build-fonts`、`build-icons`、`check-ui-strings`，另有 `guard`、`coverage-gate` 与演示站 `build` |
-| P3 `zola-sep-qa` / `zola-sep-audit` | 完成 | `zola-sep-qa`（135 条断言）、`zola-sep-audit`（29 个规则码 + `--strict`） |
+| P3 `zola-sep-qa` / `zola-sep-audit` | 完成 | `zola-sep-qa`（136 条断言）、`zola-sep-audit`（35 个规则码 + `--strict`） |
 | P4 CI 去 Bun | 完成 | `.github/workflows/ci.yml` 与 `pages.yml` 只用 Rust 工具链；聚合站 `sync_deploy.yml` 改用 Rust 构建器 |
 | P5 删除 TS/Bun 脚本 | 完成 | `bin/`、`package.json`、`bun.lock`、`build.ts` 已删除；`AGENTS.md`、`README.md`、`CONTRIBUTING.md` 全部改写为 Rust 命令 |
 | P6 浏览器验收 | 完成 | `zola-sep-e2e`（自建 CDP 客户端，替代 Playwright）在 CI 运行：控制台零告警/零错误、无失败请求，并支持 `--interact` 与性能采样 |
@@ -24,12 +24,14 @@
 | 工具 | 版本 | 用途 |
 | ---- | ---- | ---- |
 | Zola | 0.23.6（以 `theme.toml` 的 `min_version` 为准） | 站点构建、`zola check`、`zola serve` |
-| Rust stable | 由 `tools/rust-toolchain.toml` 固定（当前 1.101.0，含 clippy/rustfmt/llvm-tools） | 导入器、`xtask`、QA/审计/浏览器验收二进制 |
+| Rust 1.101.0 | 由 `tools/rust-toolchain.toml` 固定（1.101.0，含 clippy/rustfmt/llvm-tools） | 导入器、`xtask`、QA/审计/浏览器验收二进制 |
 | Pagefind | 1.6.0（独立二进制） | 搜索索引，构建后执行；`scripts/install-pagefind.sh` 按平台下载并校验 SHA-256 |
 | 浏览器 | 由验收环境提供（`zola-sep-e2e` 自建 CDP，无需 WebDriver） | 浏览器端到端验收 |
 | axe-core | 固定版本，人工注入（未进 CI） | 无障碍扫描 |
 
-**禁止出现在构建、部署、测试、浏览器验收中的**：Node.js、npm、npx、Bun、Python、Playwright、Lighthouse，以及任何以 `node_modules/` 为运行前提的工具。
+**禁止出现在构建、部署、测试、浏览器验收中的**：Node.js、npm、npx、Bun、Python、Playwright，以及任何以 `node_modules/` 为运行前提的工具。
+
+**唯一例外（CI 专用）**：主题仓库自身 `ci.yml` 的 Lighthouse CI（`treosh/lighthouse-ci-action`，固定到提交 SHA）用于质量水位门，运行在 `.cache/e2e-site` 的本地静态服务器上；它只属于本仓库的 CI，不进入站点构建、部署链路或消费方运行时，也不为它引入任何 npm 依赖。
 
 **判定标准**：把 `node`、`npm`、`npx`、`bun`、`python` 从构建机的 `PATH` 中移除后，下列命令仍能全部成功：
 
@@ -71,7 +73,7 @@
 
 ## 供应链
 
-- **版本钉死**：由本项目下载或执行的可执行工具（Zola、Pagefind、转换器与审计二进制）一律写精确版本（不接受范围与 `latest`）；`Cargo.lock` 入库，CI 用 `--locked`。Rust 工具链由 `tools/rust-toolchain.toml` 固定（当前为 `stable` 通道，即 1.101.0）；浏览器与 axe-core 由验收镜像或人工注入的固定版本锁定。
+- **版本钉死**：由本项目下载或执行的可执行工具（Zola、Pagefind、转换器与审计二进制）一律写精确版本（不接受范围与 `latest`）；`Cargo.lock` 入库，CI 用 `--locked`。Rust 工具链由 `tools/rust-toolchain.toml` 固定为 `1.101.0`（各工作流同样写 `1.101.0`，不再使用移动的 `stable` 通道）；浏览器与 axe-core 由验收镜像或人工注入的固定版本锁定。
 - **SHA-256**：下载的二进制与归档（Zola、Pagefind、字体与图标的数据源 tarball）在解压前校验摘要；摘要写在脚本或 CI 配置里，不写“下载后直接执行”。npm tarball 的 `dist.integrity`（SHA-512）校验保留，下载器是 Rust。
 - **SBOM 与 attestation**：发布产物附构建来源证明（`actions/attest-build-provenance`，SLSA provenance），记录 commit、工作流与工具链版本；`gitbook2zola` 发布附 `SHA256SUMS`。
 - **`cargo deny`**：检查许可证白名单、禁止的依赖、重复版本与来源；配置在 [`tools/deny.toml`](../../tools/deny.toml)，CI 必跑（在 `tools/` 目录执行）。

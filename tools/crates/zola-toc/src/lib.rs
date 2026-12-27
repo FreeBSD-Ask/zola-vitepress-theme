@@ -321,7 +321,7 @@ pub enum ValidationError {
     EmptyLocalizedTitle,
     #[error("非法的本地化语言码：{0}")]
     InvalidLang(String),
-    #[error("分组「{title}」没有条目或 link，v1 不允许空分组")]
+    #[error("分组“{title}”没有条目或 link，v1 不允许空分组")]
     EmptyGroupItems { title: String },
     #[error("条目标题不能为空")]
     EmptyItemTitle,

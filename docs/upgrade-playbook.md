@@ -59,8 +59,8 @@ tar -xzf zola-v<version>-<target>.tar.gz -C .cache/upstream/zola-<version>
 # 宏、import、shortcode 已删除，命中即失败
 rg -n '\{%\s*(macro|import)\b|templates/shortcodes/' templates/
 
-# 模板内不得出现自引用主题路径，否则站点无法覆盖模板
-rg -n 'themes/[^/]+/templates/' templates/
+# 模板内不得出现自引用主题路径（templates/ 与 static/ 都算），否则站点无法覆盖模板
+rg -n 'themes/[^/]+/(templates|static)' templates/
 
 # 严格未定义：抽查 default/get 的用法是否覆盖可选字段
 rg -n 'is defined|default\(|get\(' templates/ | wc -l
@@ -81,7 +81,7 @@ rg -n 'is defined|default\(|get\(' templates/ | wc -l
 ### 4.3 最小站点构建
 
 ```sh
-# 演示站是最小回归集（content/ 共 24 个 Markdown、构建后 25 个 HTML 页）
+# 演示站是最小回归集（content/ 共 22 个 Markdown、构建后 25 个 HTML 页，含 404 与英文页）
 .cache/upstream/zola-<version>/zola build
 
 # 内部链接与锚点
@@ -163,7 +163,7 @@ cargo test --workspace --locked
 预演通过后，按以下顺序提交，每步可独立回滚：
 
 1. 更新 `theme.toml` 的 `min_version`（仅在确实需要新版本特性时；能保持则保持）；
-2. 更新 `rust-toolchain.toml`（若涉及 Rust 版本）；
+2. 更新 `tools/rust-toolchain.toml` 与各工作流固定的 Rust 版本（若涉及 Rust 版本）；
 3. 更新 CI 中固定的 Zola 与 Pagefind 版本（`install-action` 的 `tool:` 参数、部署仓的 `install-zola.sh` 校验和）；
 4. 在 `CHANGELOG.md` 写明升级原因、验证过的命令、已知行为差异；
 5. 更新 `CONTRIBUTING.md` 的“开发环境”依赖表与 `README.md` 的“开发”命令段（两份文档都列出 Zola、Rust、Pagefind 的版本）。
@@ -177,15 +177,6 @@ cargo test --workspace --locked
 | 上游版本 | 不兼容项 | 结论 | 复核日期 |
 | ---- | ---- | ---- | ---- |
 | （暂无） | — | — | — |
-
-## 8. 向后兼容的可选手法（aliases / redirect_to）
-
-Zola 原生支持两种重定向机制，主题**默认不启用、不依赖**，生成站与聚合站可按需选用：
-
-- `aliases = ["/old/path/"]`：在页面 front matter 里声明，Zola 为每个别名生成一个跳转页，把旧 URL 301/302 到该页面。适合"改了章节路径但旧链接仍要能打开"的场景。
-- `redirect_to = "other-section"`：在分节 `_index.md` 的 front matter 里声明，把整个分节重定向到另一个分节。适合合并/重命名分节。
-
-配套的可选门禁：`cargo xtask check-redirects [--base <ref>] [--content-dir <dir>]` 对比基准分支与当前 HEAD，列出 `content/` 下被删除的 `.md`，要求每个被删页面在当前内容里通过 `aliases` 或 `redirect_to` 留下重定向入口，否则退出 1。主题演示站**默认不启用**该门禁（CI 未调用），生成站与聚合站可在自己的 CI 里按需接入。
 
 ## 7. 主题使用者升级
 
@@ -224,3 +215,12 @@ pagefind_extended --site public
 ```
 
 升级后出现构建失败时，先确认 Zola 版本不低于新主题的 `min_version`，再对照 CHANGELOG 的破坏性变更条目；仍无法解决时按 `CONTRIBUTING.md` 第 9 节“提问前”提交 issue，附上 Zola 版本、主题 commit 与完整构建日志。
+
+## 8. 向后兼容的可选手法（aliases / redirect_to）
+
+Zola 原生支持两种重定向机制，主题**默认不启用、不依赖**，生成站与聚合站可按需选用：
+
+- `aliases = ["/old/path/"]`：在页面 front matter 里声明，Zola 为每个别名生成一个跳转页，把旧 URL 301/302 到该页面。适合“改了章节路径但旧链接仍要能打开”的场景。
+- `redirect_to = "other-section"`：在分节 `_index.md` 的 front matter 里声明，把整个分节重定向到另一个分节。适合合并/重命名分节。
+
+配套的可选门禁：`cargo xtask check-redirects [--base <ref>] [--content-dir <dir>]` 对比基准分支与当前 HEAD，列出 `content/` 下被删除的 `.md`，要求每个被删页面在当前内容里通过 `aliases` 或 `redirect_to` 留下重定向入口，否则退出 1。主题演示站**默认不启用**该门禁（CI 未调用），生成站与聚合站可在自己的 CI 里按需接入。

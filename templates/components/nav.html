@@ -57,7 +57,8 @@
    that can load or style content, event handlers, and any content after </svg>. #}
 {% set svg_rest = svg_lower | regex_replace(pattern="</?(?:svg|path|g|circle|rect|line|polyline|polygon|ellipse|defs|title|desc|clippath|mask|lineargradient|radialgradient|stop)\\b", rep="") %}
 {% set svg_after_root = svg_lower | regex_replace(pattern="<svg", rep="") %}
-{% if svg_probe is starting_with(pat="<svg") and svg_lower is ending_with(pat="</svg>") and not (svg_probe is containing(pat="&")) and not (svg_rest is containing(pat="<")) and not (svg_after_root is containing(pat="<svg")) and not (svg_lower is matching(pat=`on[a-z]+=`)) and not (svg_lower is matching(pat=`(?:href|src|style|xlink)\\s*=`)) and not (svg_lower is matching(pat=`(?:javascript|data|vbscript|file):`)) %}<span class="VPIcon">{{ svg | safe }}</span>{% endif %}{% endif %}{% endcomponent %}
+{# `on[a-z]+\\s*=`：HTML 允许属性等号前带空白（`onload = "…"`），不带 \\s* 会漏拦事件属性。 #}
+{% if svg_probe is starting_with(pat="<svg") and svg_lower is ending_with(pat="</svg>") and not (svg_probe is containing(pat="&")) and not (svg_rest is containing(pat="<")) and not (svg_after_root is containing(pat="<svg")) and not (svg_lower is matching(pat=`on[a-z]+\\s*=`)) and not (svg_lower is matching(pat=`(?:href|src|style|xlink)\\s*=`)) and not (svg_lower is matching(pat=`(?:javascript|data|vbscript|file):`)) %}<span class="VPIcon">{{ svg | safe }}</span>{% endif %}{% endif %}{% endcomponent %}
 
 {# `extra_class` carries the variant classes used by the bar and the mobile
    screen, e.g. "VPNavSocialLinks VPNavBarSocialLinks". #}

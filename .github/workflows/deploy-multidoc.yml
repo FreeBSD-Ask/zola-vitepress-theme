@@ -269,7 +269,8 @@ jobs:
           cp -R demo "$publish/demo"
           rm -rf "$publish/demo/public" "$publish/demo/.build" "$publish/demo/themes"
           mkdir -p "$publish/demo/themes"
-          cp vercel.json "$publish/vercel.json"
+          # vercel.json 可选：消费仓库没有该文件（或改用其他托管）时不阻断发布。
+          if [ -f vercel.json ]; then cp vercel.json "$publish/vercel.json"; fi
           theme_dir="$(sed -n 's/^theme = "\([^"]*\)"[[:space:]]*$/\1/p' "$publish/demo/zola.toml" | head -n 1)"
           if [ -z "$theme_dir" ]; then
             theme_dir="${THEME_PATH##*/}"

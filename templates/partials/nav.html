@@ -44,7 +44,7 @@
         </div>
         <div class="content">
           <div class="content-body" data-nav-content>
-            {% if config.extra.pagefind is not defined or config.extra.pagefind %}
+            {% if config.extra.pagefind | default(value=false) %}
             <div class="blog-search search" data-pagefind-ignore="all">
               {# The name has to contain the visible text (WCAG 2.5.3 "Label in
                  Name"), and on narrow screens the visible label is hidden, so

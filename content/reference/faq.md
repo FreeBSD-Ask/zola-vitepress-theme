@@ -30,7 +30,7 @@ Zola 递归合并主题 `[extra]` 时不做联合类型。`site_title`、`logo`�
 
 ### 代码块没有语言标签
 
-启用 `copy_code` 后复制按钮取代了语言标签（与参考站一致）。需要标签时在页面/分区设置 `[extra] copy_code = false`，并在围栏信息里写 `label=`（如 ```` ```sh,label=sh ````）。还需要 `zola.toml` 的 `[markdown.highlighting] data_attr_position = "pre"`。
+语言标签与复制按钮同在代码块右上角的工具条里（标签在按钮左侧）；标签文本取围栏信息里的 `label=`（如 ```` ```sh,label=sh ````），没有写作别名时回退 Giallo 的语法名。标签读 `data-lang`/`data-label` 需要 `zola.toml` 的 `[markdown.highlighting] data_attr_position = "pre"`。
 
 ### MathJax 不加载 / 误加载
 

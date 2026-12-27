@@ -279,11 +279,14 @@ impl Resolver<'_> {
         }
 
         let parts = if let Some(rooted) = decoded.strip_prefix('/') {
-            // 站点根相对：先按 base_path 前缀剥掉部署子路径。
+            // 站点根相对：部署在子路径（base_path 非 `/`）时必须以 base_path 开头。
+            // 剥不掉前缀说明浏览器会请求域名根下的文件（例如 /logo.svg 落到域名根
+            // 而不是 /zola-vitepress-theme/logo.svg）——按缺失处理，不得回退按站点根
+            // 解析，否则子路径部署的真实 404 会被漏报。
             let rest = if self.base_path == "/" {
                 rooted
             } else {
-                decoded.strip_prefix(self.base_path).unwrap_or(rooted)
+                decoded.strip_prefix(self.base_path)?
             };
             components_of(rest)
         } else {
@@ -464,11 +467,14 @@ mod tests {
             resolver.resolve("/zola-vitepress-theme/css/main.css", &page),
             Some(parts(&["css", "main.css"]))
         );
-        // base 前缀不匹配时按站点根相对处理（与 TS 一致）。
+        // base 前缀不匹配时不得回退按站点根解析（与 TS 的行为有意不同：
+        // 子路径部署下 /x 会请求域名根，真实结果是 404）。
         assert_eq!(
             resolver.resolve("/zola-vitepress-theme-other/css/main.css", &page),
             None
         );
+        assert_eq!(resolver.resolve("/css/main.css", &page), None);
+        assert_eq!(resolver.resolve("/logo.svg", &page), None);
     }
 
     #[test]

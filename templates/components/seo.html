@@ -144,7 +144,7 @@
 {%- else -%}
 {%- set ld_entity = {"@context": "https://schema.org", "@type": "WebSite", "name": config.title, "url": config.base_url, "inLanguage": lang} -%}
 {%- if config.description -%}{%- set ld_entity = {...ld_entity, "description": config.description} -%}{%- endif -%}
-{%- if config.extra.pagefind is not defined or config.extra.pagefind -%}
+{%- if config.extra.pagefind | default(value=false) -%}
 {%- set ld_search_url = config.base_url -%}
 {%- if not (ld_search_url is ending_with(pat="/")) -%}{%- set ld_search_url = ld_search_url ~ "/" -%}{%- endif -%}
 {%- set ld_entity = {...ld_entity, "potentialAction": {"@type": "SearchAction", "target": {"@type": "EntryPoint", "urlTemplate": ld_search_url ~ "?q={search_term_string}"}, "query-input": "required name=search_term_string"}} -%}

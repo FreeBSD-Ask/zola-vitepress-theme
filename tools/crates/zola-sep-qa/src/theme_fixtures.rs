@@ -95,7 +95,7 @@ nav = [
   { text = "Home", link = "@/_index.md" }
 ]
 pagefind = false
-social_links = [{ icon = "rss", link = "/", label = "RSS" }]
+social_links = [{ icon = "rss", link = "/", label = "RSS" }, { icon = { svg = '<svg viewBox="0 0 1 1" onload = "alert(1)"><path d="M0 0"/></svg>' }, link = "/", label = "Bad" }]
 "#,
     );
     harness.write(
@@ -293,6 +293,11 @@ edit_link = "javascript:alert(1)"
     harness.check(
         "unsafe feed_url is dropped",
         !home.contains("javascript:alert('feed')"),
+        "",
+    );
+    harness.check(
+        "inline svg event attributes with spaces before = are rejected",
+        !home.contains("alert(1)") && !home.contains("onload"),
         "",
     );
     harness.check(

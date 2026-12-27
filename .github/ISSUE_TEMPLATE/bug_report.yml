@@ -121,5 +121,5 @@ body:
           required: true
         - label: 我已阅读 AGENTS.md 与 README 中与本问题相关的章节
           required: true
-        - label: 我理解本仓库正在移除 Bun/Node，过渡期脚本的行为差异会被单独处理
+        - label: 我已确认问题不来自第三方浏览器扩展（可先在无痕窗口或禁用扩展后复现）
           required: false

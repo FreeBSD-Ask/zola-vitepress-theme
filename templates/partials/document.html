@@ -153,7 +153,11 @@
           <main class="main">
             {% include "partials/breadcrumb.html" %}
             <article style="position:relative;" class="vp-doc {{ page_name }}">
-              <div data-pagefind-body="true"{% if doc_updated %} data-pagefind-meta="date:{{ doc_updated | date(format="%s") }}"{% endif %}{% if page is defined and page.description %} data-pagefind-meta="description:{{ page.description }}"{% endif %}>{% if page is defined and page.title %}<span data-pagefind-weight="2" hidden>{{ page.title }}</span>{% endif %}{{ doc.content | safe }}</div>
+              {# Pagefind 的 inline 元数据只能作为属性列表的最后一项，且同一元素不能
+                 重复 data-pagefind-meta（HTML 禁止重复属性）：description 单独放在
+                 隐藏元素上，date 留在正文容器上，二者各自只有一个属性。 #}
+              {% if page is defined and page.description %}<div data-pagefind-meta="description:{{ page.description }}" hidden></div>{% endif %}
+              <div data-pagefind-body="true"{% if doc_updated %} data-pagefind-meta="date:{{ doc_updated | date(format="%s") }}"{% endif %}>{% if page is defined and page.title %}<span data-pagefind-weight="2" hidden>{{ page.title }}</span>{% endif %}{{ doc.content | safe }}</div>
             </article>
             {# 页脚放在 main 地标内：独立 <footer> 会成为第二个 contentinfo
                地标（与站点 VPFooter 重复），而裸 div 又不在任何地标中；

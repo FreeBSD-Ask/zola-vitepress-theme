@@ -15,11 +15,9 @@
 
 ## 报告渠道
 
-**优先使用 GitHub Security Advisories**：仓库 "Security" 标签页 → "Report a vulnerability"。该通道为私密，只有维护者可见，且便于后续发布公告。
+**统一使用 GitHub Security Advisories**：仓库 “Security” 标签页 → “Report a vulnerability”。该通道为私密，只有维护者可见，且便于后续发布公告。
 
-邮件备选：`security@bsdcn.org`（**占位地址，维护者必须替换为真实可用邮箱**）。邮件请使用"SECURITY: 简短描述"作为主题。
-
-**不要**在公开 issue、pull request、讨论区或社交平台披露未修复的漏洞细节。
+**不要**在公开 issue、pull request、讨论区或社交平台披露未修复的漏洞细节。若因特殊原因无法使用 GitHub 通道，请通过仓库维护者的 GitHub 主页所列联系方式私下联系。
 
 ## 响应预期
 

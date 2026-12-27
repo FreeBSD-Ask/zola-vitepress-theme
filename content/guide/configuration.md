@@ -33,8 +33,11 @@ edit_path = "guide/configuration.md"
 | `favicon_version` | 字符串 | `3` | 图标 URL 的 `?v=` 缓存版本；替换图标后递增 |
 | `og_image` | 字符串 | 空 | 社交预览图（`static/` 路径或绝对 URL）；页面可用 `[extra] og_image` 覆盖 |
 | `og_locale` | 字符串 | 空 | Open Graph locale，如 `zh_CN`；空则由语言代码把 `-` 换成 `_` |
+| `twitter_site` | 字符串 | 空 | Twitter 卡片站点署名（如 `@handle`）；空则不输出 `twitter:site` |
+| `twitter_creator` | 字符串 | 空 | Twitter 卡片作者署名；空则不输出 `twitter:creator` |
 | `custom_css` | 字符串 | 空 | 相对于 `static/` 的站点样式表，在 `main.css` 之后加载；启用 `integrity` 时同样输出 SRI |
-| `feed_url` | 字符串 | 空 | 默认语言 RSS 自动发现地址（如 `/feed.rss` 别名）；其他语言使用 Zola 生成的 feed（非默认语言须在 `[languages.<code>]` 显式写 `generate_feeds = true` 与 `feed_filenames = ["feed.xml"]`，Zola 不会继承顶层设置） |
+| `stylesheets` | 数组 | `[]` | 站点级附加样式表（`static/` 相对路径列表）；页面可用 `[extra] stylesheets` 覆盖。只接受站内静态路径，scheme 或 `//` 写法会被忽略 |
+| `feed_url` | 字符串 | 空 | 默认语言 RSS 自动发现地址（如 `/feed.rss` 别名）；站内路径随 `base_url` 解析，也接受 http(s) 绝对地址。其他语言与 Atom 订阅走 Zola 生成的 `feed_filenames`（非默认语言须在 `[languages.<code>]` 显式写 `generate_feeds = true` 与 `feed_filenames = ["feed.xml"]`，Zola 不会继承顶层设置） |
 | `apple_mobile_web_app_title` | 字符串 | 空 | iOS 主屏幕标题；空则回退站点标题 |
 | `apple_mobile_web_app_status_bar_style` | 字符串 | `default` | iOS 状态栏样式：`default`、`black` 或 `black-translucent` |
 
@@ -231,7 +234,7 @@ en = "English"
 | ---- | ---- | ------ | ---- |
 | `math` | 布尔 | `true` | 是否启用 MathJax；页面/分区 `[extra] math = false/true` 可覆盖，正文检测到公式分隔符才加载 |
 | `lightbox` | 布尔 | `true` | 是否启用图片缩放（medium-zoom）；页面/分区可覆盖；链接图片不接管，`data-no-zoom` 可单独关闭 |
-| `copy_code` | 布尔 | `true` | 是否为代码块追加复制按钮；页面/分区可覆盖。按钮是常驻文字按钮，文案取 `copy_code_label` / `copied_label`；启用后代码块不再显示语言标签 |
+| `copy_code` | 布尔 | `true` | 是否为代码块追加复制按钮；页面/分区可覆盖。按钮是常驻文字按钮，文案取 `copy_code_label` / `copied_label`，与语言标签同在代码块右上角（语言标签在按钮左侧）；复制成功会写入 `role="status"` 的 live region 供读屏播报 |
 | `integrity` | 布尔 | `true` | 为本地 CSS/JS 输出 SRI（sha384）与 `crossorigin`；CDN 或代理会改写资源时设为 `false` |
 | `pagefind` | 布尔 | `false` | 是否渲染搜索界面；启用后需在 `zola build` 之后运行 `pagefind_extended --site public` |
 | `pagefind_branding` | 布尔 | `true` | 搜索弹窗页脚是否显示 Pagefind 署名链接；`false` 仅保留快捷键提示 |
@@ -322,4 +325,4 @@ Pagefind 按 `<html lang>` 分别建索引，浏览器端也只搜索当前语�
 - 输出默认依赖 Tera 自动转义；`innerHTML` 只出现在 Pagefind 摘要渲染处，并先经过白名单清洗（只保留无属性的 `<mark>`）。
 - 可点击的配置 URL 只允许 `http(s):`、`mailto:`、`tel:`、协议相对路径与站内路径；转换器与多书构建器拒绝逃出源目录/输出目录的路径。
 - 转换器默认以严格模式清洗正文原始 HTML（`--html strict`，白名单标签与属性）；导入的书稿仍应视为可信内容（Zola 会渲染 Markdown 中的原始 HTML）。
-- 主题不内置 CSP：内联脚本、MathJax 与 Pagefind 的动态导入使严格 CSP 需要按站点定制；需要时在托管层添加。
+- 主题自带安全响应头模板：`static/_headers`（严格版）与 `static/_headers.pagefind`（启用 Pagefind 时构建脚本自动切换，额外允许 WebAssembly 与 Web Worker），覆盖 Cloudflare Pages / Netlify 识别的 HSTS、X-Content-Type-Options、X-Frame-Options、Referrer-Policy、Permissions-Policy 与 CSP。默认 CSP 只允许站内资源与内联脚本/样式；**启用 `analytics_google` 需放行 `https://www.googletagmanager.com` 与 `https://*.google-analytics.com`，正文引用站外图片/媒体需放行对应来源**。站点可在自己的 `static/_headers` 去掉首行主题标记以覆盖默认头，并与 `cargo xtask check-headers` 比对。

@@ -10,6 +10,8 @@
 {% set footer_disabled = doc.extra.footer is defined and doc.extra.footer == false %}
 {% if footer and not footer_disabled and not (seo_is_404 is defined and seo_is_404) %}
 {% set footer_logo = footer.logo | default(value="") %}
+{% set footer_logo_probe = footer_logo | regex_replace(pattern="[\\s\\x00-\\x1f]+", rep="") %}
+{% if footer_logo_probe is matching(pat=`^[A-Za-z][A-Za-z0-9+.-]*:`) or footer_logo_probe is starting_with(pat="//") %}{% set footer_logo = "" %}{% endif %}
 {% set footer_logo_alt = footer.logo_alt | default(value="") %}
 {% if footer.message is defined or footer.copyright is defined or footer_logo %}
 <footer class="VPFooter">

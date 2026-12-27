@@ -1,6 +1,6 @@
 # 允许出现脚本运行时依赖字样的文件清单（逐行精确匹配，排序后比较）。
 #
-# 规则：**只减不增**。这个列表是 S5「彻底去除脚本运行时依赖」的进度条——
+# 规则：**只减不增**。这个列表是 S5“彻底去除脚本运行时依赖”的进度条——
 # 删掉一个运行时依赖时，必须同时删掉这里的对应行，门禁才算真的往前走。
 # 任何新增条目都需要维护者显式执行 `cargo xtask guard --write-whitelist` 并
 # review diff，因此普通提交无法悄悄把运行时依赖加回来。
@@ -14,7 +14,6 @@
 #
 # 由 `cargo xtask guard --write-whitelist` 生成；手改会被 --check 判为漂移。
 .github/CODEOWNERS
-.github/ISSUE_TEMPLATE/bug_report.yml
 .github/ISSUE_TEMPLATE/feature_request.yml
 .github/actions/build-multidoc/action.yml
 .github/actions/build/action.yml

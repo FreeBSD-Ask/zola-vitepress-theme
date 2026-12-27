@@ -37,7 +37,7 @@
 
 - 项目：<https://github.com/francoischalifour/medium-zoom>
 - 许可：MIT，见 `licenses/MEDIUM-ZOOM-MIT.txt`
-- 使用范围：`static/js/medium-zoom.min.js`，来自 npm 包 `medium-zoom` 1.1.0。
+- 使用范围：`static/js/medium-zoom.min.js`，来自 npm 包 `medium-zoom` 1.1.2（上游 dist 原样，仅补行尾换行）。
 
 ## Pagefind
 
@@ -49,7 +49,7 @@
 
 - 项目：<https://simpleicons.org/>
 - 许可：CC0 1.0，见 `licenses/SIMPLE-ICONS-CC0.md`
-- 使用范围：`sass/vendor/_simple-icons.scss` 中的 `vpi-simple-icons-*` 图标，由 `bin/build-icons.ts` 从 `@iconify-json/simple-icons` 1.2.99（VitePress 2.0.0-alpha.21 使用的图标集）生成。
+- 使用范围：`sass/vendor/_simple-icons.scss` 中的 `vpi-simple-icons-*` 图标，由 `cargo xtask build-icons`（`tools/crates/xtask/src/icons.rs`）从 `@iconify-json/simple-icons` 1.2.107 生成；生成物不要手改。
 
 ## Lucide
 

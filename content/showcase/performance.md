@@ -19,7 +19,7 @@ edit_path = "showcase/performance.md"
 | `css/fonts.css` | 约 452 KB（536 条 `@font-face`、259 个中文子集声明） | 渲染阻塞样式表；`unicode-range` 让浏览器只下载页面用到的子集 |
 | `main.css` | 由 Zola 编译 Sass，随站点内容变化 | 渲染阻塞；带 SRI |
 | `js/theme.js` | 约 66 KB（未压缩） | `defer`；外观、抽屉、导航溢出、大纲滚动、复制按钮与表格渐隐 |
-| `js/medium-zoom.min.js` | 约 9.4 KB | `defer`；仅当 `lightbox = true` |
+| `js/medium-zoom.min.js` | 约 9.5 KB | `defer`；仅当 `lightbox = true` |
 | `js/search.js` | 约 28 KB | `defer`；Pagefind 运行时在悬停或聚焦搜索框时预取 |
 | `js/mathjax/` | 约 12 MB 目录 | 只有正文检测到公式分隔符的页面才加载 `tex-svg.js` |
 | 三个 JS 合计 | 约 103 KB（gzip 32 KB） | 均为 `defer`，Pagefind 本体在首次搜索时才加载 |

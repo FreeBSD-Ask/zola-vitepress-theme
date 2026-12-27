@@ -26,7 +26,7 @@ jobs:
           persist-credentials: false
       - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
         with:
-          toolchain: stable
+          toolchain: 1.101.0
           components: rustfmt, clippy, llvm-tools
       - name: Format
         run: cargo fmt --all --check
@@ -83,7 +83,7 @@ jobs:
           persist-credentials: false
       - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
         with:
-          toolchain: stable
+          toolchain: 1.101.0
           components: rustfmt, clippy, llvm-tools
       - uses: taiki-e/install-action@22bcfa50df7492e061fabef284e558f934ac863e # v2.91.9
         with:
@@ -140,12 +140,34 @@ jobs:
       - name: Check internal links
         working-directory: .
         run: zola check --skip-external-links
+      - name: Start a local server for Lighthouse
+        working-directory: .
+        run: |
+          # Lighthouse 必须测本地产物（.cache/e2e-site 的 base_url 是
+          # http://127.0.0.1:1130/）；不要对带生产 base_url 的 public/ 采样，
+          # 那会从生产域名拉 CSS/JS，门禁失真且依赖外网。
+          tools/target/release/zola-sep-e2e --site .cache/e2e-site --port 1130 --serve-only \
+            > "$RUNNER_TEMP/lh-server.log" 2>&1 &
+          echo $! > "$RUNNER_TEMP/lh-server.pid"
+          for _ in $(seq 1 30); do
+            if curl -fsS -o /dev/null http://127.0.0.1:1130/; then exit 0; fi
+            sleep 0.5
+          done
+          cat "$RUNNER_TEMP/lh-server.log"
+          exit 1
       - name: Lighthouse CI
         uses: treosh/lighthouse-ci-action@3e7e23fb74242897f95c0ba9cabad3d0227b9b18 # v13.9.0
         with:
           configPath: ./lighthouserc.json
           uploadArtifacts: true
           temporaryPublicStorage: true
+      - name: Stop the Lighthouse server
+        if: always()
+        working-directory: .
+        run: |
+          if [ -f "$RUNNER_TEMP/lh-server.pid" ]; then
+            kill "$(cat "$RUNNER_TEMP/lh-server.pid")" 2>/dev/null || true
+          fi
       - name: Browser acceptance (zero JavaScript)
         run: |
           cargo run --release -p zola-sep-e2e -- --site ../.cache/e2e-site --port 1130 --settle-ms 800 --no-js

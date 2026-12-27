@@ -13,20 +13,20 @@ set -euo pipefail
 script_dir="$(CDPATH='' cd -- "$(dirname "$0")" && pwd)"
 repo_root="$(CDPATH='' cd -- "$script_dir/.." && pwd)"
 
-version="0.4.2"
+version="0.4.4"
 
 case "$(uname -s)" in
   Linux)
     asset="rumdl-v${version}-x86_64-unknown-linux-gnu.tar.gz"
-    sha256="7aca5b15811abc34ce1a235d73b0936900a37dd09b639604f874f7d350610a92"
+    sha256="ca0b6e1508e57ff0dfb370ac6567e08a969a8e89354b31ab41bbf3554e68388e"
     ;;
   Darwin)
     asset="rumdl-v${version}-x86_64-apple-darwin.tar.gz"
-    sha256="d3791b32dfd07b471e38d2a560a520009e641e074adc84960ae999efba75093d"
+    sha256="56e8dadf905bc879b30fc38e6efe728409d7bb26b6170622dd9ffb75d0b5e202"
     ;;
   MINGW* | MSYS* | CYGWIN*)
     asset="rumdl-v${version}-x86_64-pc-windows-msvc.zip"
-    sha256="c11b9f638c954cdc8701276519f95d8eee8a753cfb243c824e108e14d3a4915c"
+    sha256="30eff563102c7d9012294ca371e7230ffba347dc3f61a389a6ddcee57b31e519"
     ;;
   *)
     echo "unsupported platform: $(uname -s) $(uname -m)" >&2

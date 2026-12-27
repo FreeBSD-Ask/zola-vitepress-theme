@@ -274,7 +274,7 @@ pub fn scan_book(
                 &diag_path,
                 raw_group.line.max(1),
                 "GB008",
-                format!("分组「{}」没有有效条目，已丢弃", raw_group.title),
+                format!("分组“{}”没有有效条目，已丢弃", raw_group.title),
             );
             continue;
         }
@@ -491,7 +491,7 @@ fn build_nodes(
                     line,
                     "GB008",
                     format!(
-                        "无链接条目「{}」没有有效子项，已丢弃（TOC v1 不生成空条目）",
+                        "无链接条目“{}”没有有效子项，已丢弃（TOC v1 不生成空条目）",
                         node.title
                     ),
                 );
@@ -502,7 +502,7 @@ fn build_nodes(
                     diagnostic_path,
                     line,
                     "GB008",
-                    "分组条目标题为空，已用「未命名」代替".to_string(),
+                    "分组条目标题为空，已用“未命名”代替".to_string(),
                 );
                 toc_node.title = "未命名".to_string();
             }
@@ -511,7 +511,7 @@ fn build_nodes(
                 diagnostic_path,
                 line,
                 "GB008",
-                "条目标题为空，已用「未命名」代替".to_string(),
+                "条目标题为空，已用“未命名”代替".to_string(),
             );
             toc_node.title = "未命名".to_string();
         }

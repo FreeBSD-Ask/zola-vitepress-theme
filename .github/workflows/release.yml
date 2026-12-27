@@ -29,7 +29,7 @@ concurrency:
 
 env:
   CARGO_TERM_COLOR: always
-  RUSTUP_TOOLCHAIN: stable
+  RUSTUP_TOOLCHAIN: 1.101.0
   BIN: gitbook2zola
   RELEASE_VERSION: ${{ github.event.inputs.version || github.ref_name }}
 
@@ -79,7 +79,7 @@ jobs:
           persist-credentials: false
       - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
         with:
-          toolchain: stable
+          toolchain: 1.101.0
           targets: ${{ matrix.target }}
       - name: Test once on a native Linux runner
         if: matrix.target == 'x86_64-unknown-linux-musl'
@@ -150,8 +150,16 @@ jobs:
           # The action syncs the checkout back out of the VM, so the target
           # dir lives under $HOME: only sources and the tarball come back.
           prepare: |
+            set -eu
             pkg install -y bash curl pkgconf
-            curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain "$RUSTUP_TOOLCHAIN"
+            # 固定 rustup-init 并校验官方 .sha256，再用固定的工具链版本安装。
+            curl --proto '=https' --tlsv1.2 -fsSL -o /tmp/rustup-init \
+              https://static.rust-lang.org/rustup/dist/x86_64-unknown-freebsd/rustup-init
+            curl --proto '=https' --tlsv1.2 -fsSL -o /tmp/rustup-init.sha256 \
+              https://static.rust-lang.org/rustup/dist/x86_64-unknown-freebsd/rustup-init.sha256
+            [ "$(sha256 -q /tmp/rustup-init)" = "$(tr -d '[:space:]' < /tmp/rustup-init.sha256)" ]
+            chmod +x /tmp/rustup-init
+            /tmp/rustup-init -y --profile minimal --default-toolchain "$RUSTUP_TOOLCHAIN"
           run: |
             set -eu
             . "$HOME/.cargo/env"

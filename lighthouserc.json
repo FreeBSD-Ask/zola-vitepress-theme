@@ -1,7 +1,12 @@
 {
   "ci": {
     "collect": {
-      "staticDistDir": "public",
+      "url": [
+        "http://127.0.0.1:1130/",
+        "http://127.0.0.1:1130/guide/getting-started/",
+        "http://127.0.0.1:1130/guide/deployment/",
+        "http://127.0.0.1:1130/showcase/content/"
+      ],
       "numberOfRuns": 1
     },
     "assert": {

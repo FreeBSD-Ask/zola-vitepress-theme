@@ -66,7 +66,7 @@ cargo run --release --manifest-path tools/Cargo.toml -p xtask -- check-headers  
 cargo run --release --manifest-path tools/Cargo.toml -p xtask -- check-gallery  # 画廊素材自查
 cargo run --release --manifest-path tools/Cargo.toml -p xtask -- check-min-version  # Zola 版本下限
 cargo run --release --manifest-path tools/Cargo.toml -p xtask -- check-redirects   # 可选：被删页面必须留重定向入口
-cargo run --release --manifest-path tools/Cargo.toml -p zola-sep-qa   # fixture 验收（135 条断言）
+cargo run --release --manifest-path tools/Cargo.toml -p zola-sep-qa   # fixture 验收（136 条断言）
 cargo run --release --manifest-path tools/Cargo.toml -p zola-sep-audit -- public --config=zola.toml
 cargo run --release --manifest-path tools/Cargo.toml -p xtask -- guard --check   # 防 Node/Bun/Python 回潮
 ```
@@ -175,7 +175,7 @@ Zola 的模板引擎就是 Tera，本仓库的 `.html` 模板全部由 Tera 2.4.
 
 1. 先读 `README.md`、`CHANGELOG.md` 与相关模板/脚本，再动手；涉及上游行为时，以 `vitepress-src/`（VitePress 2.0.0-alpha.21）与线上站为准，不凭记忆。
 2. 修改后至少运行 `zola check --skip-external-links` 与 `cargo xtask build`；涉及生成资源时再跑三个 `--check` 子命令与 `cargo xtask check-ui-strings`；改动模板或脚本时跑 `cargo run -p zola-sep-qa`（fixture 验收）与 `cargo run -p zola-sep-audit -- public --config=zola.toml`（产物审计）。
-3. 一次改动只做一件事；新增选项、修复行为、重构分别提交。提交信息用中文一行简述，例如“修正导航根相对链接的回退”。
+3. 一次改动只做一件事；新增选项、修复行为、重构分别提交。提交信息用 Conventional Commits、标题用中文简述：`<type>(<scope>): <中文摘要>`，例如 `fix(nav): 修正导航根相对链接的回退`；一行、不加句号，需要时在正文说明“为什么”。（历史提交中无类型前缀的写法不再新增使用。）
 4. 直接提交到 `main`；未经用户明确要求不要 push、不要 force。不要提交 `public/`、`demo/`、`.cache/`、日志、截图或临时文件。
 5. 行为或配置变化同步更新 `README.md` 与 `CHANGELOG.md`；涉及许可或第三方来源时同步 `THIRD-PARTY-NOTICES.md`。
 6. 不要为了“看起来像 VitePress”引入非必要 hack。Zola 没有的运行时能力（Vue 组件、客户端路由、按需编译）应通过静态 HTML/CSS/原生 JS 的等价实现解决；无法等价时在 README 的“与 VitePress 的差异”中明确记录。

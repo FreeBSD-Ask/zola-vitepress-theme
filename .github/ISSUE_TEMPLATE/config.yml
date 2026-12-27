@@ -18,4 +18,4 @@ contact_links:
 
   - name: 先读文档与已知差异
     url: https://github.com/FreeBSD-Ask/zola-vitepress-theme/blob/main/README.md
-    about: README 的"与 VitePress 的差异""搜索""多语言"章节，以及 docs/contracts/ 下的契约，已覆盖多数疑问。
+    about: README 的“与 VitePress 的差异”一节、content/showcase/search.md 与 content/showcase/i18n.md，以及 docs/contracts/ 下的契约，已覆盖多数疑问。

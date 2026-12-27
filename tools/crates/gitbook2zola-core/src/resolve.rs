@@ -111,7 +111,7 @@ impl Resolver<'_> {
                 self.warn(
                     group.line.max(1),
                     "GB008",
-                    format!("分组「{}」没有有效条目，已丢弃", group.title),
+                    format!("分组“{}”没有有效条目，已丢弃", group.title),
                 );
             }
             return None;
@@ -224,11 +224,7 @@ impl Resolver<'_> {
 
     fn non_empty_title(&mut self, title: &str, fallback: &str, line: usize) -> String {
         if title.is_empty() {
-            self.warn(
-                line,
-                "GB008",
-                format!("条目标题为空，已用「{fallback}」代替"),
-            );
+            self.warn(line, "GB008", format!("条目标题为空，已用“{fallback}”代替"));
             fallback.to_string()
         } else {
             title.to_string()
@@ -414,7 +410,7 @@ fn nest_groups(
                 "GB008",
                 diagnostic_path,
                 None,
-                "分组标题为空，已用「未命名」代替",
+                "分组标题为空，已用“未命名”代替",
             ));
             "未命名".to_string()
         } else {

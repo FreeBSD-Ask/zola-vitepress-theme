@@ -639,7 +639,7 @@ fn write_whitelist(repo: &Repo) -> Result<i32> {
 const WHITELIST_HEADER: &str = "\
 # 允许出现脚本运行时依赖字样的文件清单（逐行精确匹配，排序后比较）。
 #
-# 规则：**只减不增**。这个列表是 S5「彻底去除脚本运行时依赖」的进度条——
+# 规则：**只减不增**。这个列表是 S5“彻底去除脚本运行时依赖”的进度条——
 # 删掉一个运行时依赖时，必须同时删掉这里的对应行，门禁才算真的往前走。
 # 任何新增条目都需要维护者显式执行 `cargo xtask guard --write-whitelist` 并
 # review diff，因此普通提交无法悄悄把运行时依赖加回来。
@@ -865,14 +865,14 @@ fn self_test(repo: &Repo) -> Result<i32> {
         let now = during.get(case.expect).copied().unwrap_or(0);
         if now <= was {
             eprintln!(
-                "FAIL 自测 {}：篡改后「{}」的失败条数没有增加（{} → {}）",
+                "FAIL 自测 {}：篡改后“{}”的失败条数没有增加（{} → {}）",
                 case.label, case.expect, was, now
             );
             failed += 1;
             continue;
         }
         println!(
-            "ok   {} → 「{}」失败条数 {was} → {now}（已复原，逐字节一致）",
+            "ok   {} → “{}”失败条数 {was} → {now}（已复原，逐字节一致）",
             case.label, case.expect
         );
     }
