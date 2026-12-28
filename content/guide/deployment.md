@@ -255,17 +255,18 @@ fi
 合并前评审文档变更时，可以用 `rossjrw/pr-preview-action` 给每个 PR 生成独立预览地址：
 
 {% raw %}
+
 ```yaml
 - uses: actions/checkout@v7
 - id: build
   uses: ./.theme/.github/actions/build
   with:
     base-url: https://example.com/pr-preview/pr-${{ github.event.number }}/
-    # --drafts 可通过 base-url 之外的构建参数传入
 - uses: rossjrw/pr-preview-action@v1
   with:
     source-dir: ${{ steps.build.outputs.site }}
 ```
+
 {% endraw %}
 
 `steps.build.outputs.site` 已经是 `public/` 的绝对路径。预览地址带 PR 编号；合并到 `main` 后预览自动清理。`ci-build.sh` 目前没有 `--drafts` 透传，需要草稿构建时请在书稿侧自行处理。
