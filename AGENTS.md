@@ -29,7 +29,7 @@
 | `tools/crates/zola-sep-e2e` | 浏览器验收门（自建 CDP，替代 Playwright） |
 | `content/`、`zola.toml`、`toc.json` | 能力演示与部署文档站（主题仓库本身即可构建；含英文译文页面） |
 | `presets/` | 站点预设，例如 `presets/freebsd.json` |
-| `schema/` | TOC v1 与站点配置 v1 的 JSON Schema；导入器与主题的数据契约 |
+| `schema/` | TOC v1、转换器预设 v1 与（历史）站点配置 v1 的 JSON Schema；导入器与主题的数据契约 |
 | `docs/contracts/` | GitBook 导入契约与无 Node/Bun 工具链契约；实现与测试的验收依据 |
 | `docs/upgrade-playbook.md` | 上游（Zola/Tera/Pagefind）发版后的预演流程与不兼容记录 |
 | `docs/performance/` | 运行时性能报告与 SVG 火焰图（`runtime-2026-12-10.md`、`runtime-2026-12-22.md`） |

@@ -59,6 +59,8 @@ jobs:
           cargo llvm-cov report --lcov --output-path lcov.info
           cargo run --release -p xtask -- coverage-gate --lcov lcov.info
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        # 覆盖率门失败时也上传 lcov，便于用本次 Linux 实测值重建基线。
+        if: always()
         with:
           name: coverage-lcov
           # upload-artifact 的 path 相对 GITHUB_WORKSPACE，不受作业级

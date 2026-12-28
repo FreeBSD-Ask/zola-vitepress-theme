@@ -1,14 +1,17 @@
 //! `cargo xtask check-headers` — 主题自带响应头与部署端配置的一致性校验。
 //!
-//! 主题的 `static/_headers`（严格版）与 `static/_headers.pagefind`（Pagefind 版）
-//! 供 Cloudflare Pages / Netlify 使用；多书聚合站的 `vercel.json` 为 Vercel 再写
-//! 一份。两处手写，本任务比对关键指令集，防止一边收紧或放宽、另一边没跟上：
+//! 主题的四份 `static/_headers`（严格版、Pagefind 版、analytics 版与
+//! Pagefind + analytics 版）供 Cloudflare Pages / Netlify 使用；多书聚合站的
+//! `vercel.json` 为 Vercel 再写一份。两处手写，本任务比对关键指令集，防止一边
+//! 收紧或放宽、另一边没跟上：
 //!
-//! * 两份 `_headers` 必须声明同一组安全响应头；CSP 只允许在 `script-src` 上多出
-//!   `'wasm-unsafe-eval'`，Pagefind 版另加 `worker-src 'self' blob:`；
+//! * 四份 `_headers` 必须声明同一组安全响应头；CSP 只允许各自声明的增量：
+//!   Pagefind 版在 `script-src` 多 `'wasm-unsafe-eval'` 并加 `worker-src 'self' blob:`，
+//!   analytics 版在 `script-src` 多 gtag loader、`connect-src` 多 GA 上报域、
+//!   `img-src` 多 GA 图片域，合并版是两者的并集；
 //! * 若显式传入 `--vercel <PATH>`，或同级目录存在聚合站的 `vercel.json`，其
-//!   `/(.*)` 响应头必须包含同样的安全头，且 CSP 放行主题 Pagefind 版的全部来源
-//!   （可多不可少：聚合站可以额外允许统计域名）。
+//!   `/(.*)` 响应头必须包含同样的安全头，且 CSP 放行主题最宽的
+//!   Pagefind + analytics 版的全部来源（可多不可少）。
 
 use std::collections::BTreeMap;
 use std::fs;
@@ -41,7 +44,7 @@ fn display_header(key: &str) -> &str {
     }
 }
 
-/// CSP 基线：主题两种变体都必须具备的直接指令。
+/// CSP 基线：主题四种变体都必须具备的直接指令。
 const BASELINE_CSP: [(&str, &str); 5] = [
     ("default-src", "'none'"),
     ("base-uri", "'self'"),
@@ -126,96 +129,185 @@ fn check_required(label: &str, headers: &BTreeMap<String, String>) -> Vec<String
     failures
 }
 
-/// 校验主题仓库内的两份 `_headers`。
-fn check_theme_headers(root: &Path) -> Result<Vec<String>> {
-    let strict_path = root.join("static/_headers");
-    let pagefind_path = root.join("static/_headers.pagefind");
-    let strict_text = fs::read_to_string(&strict_path)
-        .with_context(|| format!("无法读取 {}", strict_path.display()))?;
-    let pagefind_text = fs::read_to_string(&pagefind_path)
-        .with_context(|| format!("无法读取 {}", pagefind_path.display()))?;
-    let strict = parse_headers(&strict_text)?;
-    let pagefind = parse_headers(&pagefind_text)?;
+/// analytics 变体相对基准 CSP 额外放行的来源。
+const GA_SCRIPT: &str = "https://www.googletagmanager.com";
+const GA_IMG: &str = "https://www.google-analytics.com";
+const GA_CONNECT: [&str; 3] = [
+    "https://*.google-analytics.com",
+    "https://*.analytics.google.com",
+    "https://*.googletagmanager.com",
+];
 
-    let mut failures = Vec::new();
-    failures.extend(check_required("static/_headers", &strict));
-    failures.extend(check_required("static/_headers.pagefind", &pagefind));
+/// 比较两份 CSP 是否相等（忽略来源顺序）。
+fn csp_directives_equal(
+    left: &BTreeMap<String, Vec<String>>,
+    right: &BTreeMap<String, Vec<String>>,
+) -> bool {
+    if left.len() != right.len() {
+        return false;
+    }
+    left.iter().all(|(directive, tokens)| {
+        let mut a = tokens.clone();
+        a.sort();
+        right.get(directive).is_some_and(|other| {
+            let mut b = other.clone();
+            b.sort();
+            a == b
+        })
+    })
+}
 
-    // 两份文件只有 CSP 可以不同（script-src 多一个指令，外加 worker-src）。
-    for key in REQUIRED_HEADERS {
-        if let (Some(left), Some(right)) = (strict.get(key), pagefind.get(key))
-            && left != right
-        {
+/// 按严格版基线检查一个变体的 CSP 是否恰好等于预期（只允许该变体声明的增量）。
+fn check_csp_variant(
+    label: &str,
+    strict: &BTreeMap<String, Vec<String>>,
+    variant: &BTreeMap<String, Vec<String>>,
+    want_pagefind: bool,
+    want_analytics: bool,
+    failures: &mut Vec<String>,
+) {
+    let mut expected = strict.clone();
+    if want_pagefind {
+        let script = expected.entry("script-src".to_string()).or_default();
+        if !script.iter().any(|token| token == "'wasm-unsafe-eval'") {
+            script.push("'wasm-unsafe-eval'".to_string());
+        }
+        let worker = expected.entry("worker-src".to_string()).or_default();
+        for token in ["'self'", "blob:"] {
+            if !worker.iter().any(|existing| existing == token) {
+                worker.push(token.to_string());
+            }
+        }
+    }
+    if want_analytics {
+        let script = expected.entry("script-src".to_string()).or_default();
+        if !script.iter().any(|token| token == GA_SCRIPT) {
+            script.push(GA_SCRIPT.to_string());
+        }
+        let image = expected.entry("img-src".to_string()).or_default();
+        if !image.iter().any(|token| token == GA_IMG) {
+            image.push(GA_IMG.to_string());
+        }
+        let connect = expected.entry("connect-src".to_string()).or_default();
+        for token in GA_CONNECT {
+            if !connect.iter().any(|existing| existing == token) {
+                connect.push(token.to_string());
+            }
+        }
+    }
+    if csp_directives_equal(&expected, variant) {
+        return;
+    }
+    for directive in expected
+        .keys()
+        .chain(variant.keys())
+        .collect::<std::collections::BTreeSet<_>>()
+    {
+        let render = |tokens: Option<&Vec<String>>| {
+            tokens
+                .map(|tokens| {
+                    let mut sorted = tokens.clone();
+                    sorted.sort();
+                    sorted.join(" ")
+                })
+                .unwrap_or_else(|| "（无）".to_string())
+        };
+        let want = render(expected.get(directive));
+        let got = render(variant.get(directive));
+        if want != got {
             failures.push(format!(
-                "{}: 两份 _headers 取值不同（{} vs {}）",
-                display_header(key),
-                left,
-                right
+                "{label}: CSP {directive} 与预期不符（期望 {want}，实际 {got}）"
             ));
         }
     }
+}
 
-    if let (Some(strict_csp), Some(pagefind_csp)) = (
-        strict.get("content-security-policy"),
-        pagefind.get("content-security-policy"),
-    ) {
-        let strict_csp = parse_csp(strict_csp);
-        let pagefind_csp = parse_csp(pagefind_csp);
+/// 校验主题仓库内的四份 `_headers`：严格版、Pagefind 版、analytics 版与
+/// Pagefind + analytics 版。非 CSP 安全头四份必须一致；CSP 只允许变体声明的
+/// 增量（Pagefind：`'wasm-unsafe-eval'` + `worker-src`；analytics：gtag loader、
+/// GA 上报域与 GA 图片域）。
+fn check_theme_headers(root: &Path) -> Result<Vec<String>> {
+    let names = [
+        "_headers",
+        "_headers.pagefind",
+        "_headers.analytics",
+        "_headers.pagefind.analytics",
+    ];
+    let mut maps = BTreeMap::new();
+    let mut failures = Vec::new();
+    for name in names {
+        let path = root.join("static").join(name);
+        let text =
+            fs::read_to_string(&path).with_context(|| format!("无法读取 {}", path.display()))?;
+        let headers = parse_headers(&text)?;
+        failures.extend(check_required(&format!("static/{name}"), &headers));
+        maps.insert(name, headers);
+    }
 
-        if strict_csp.contains_key("worker-src") {
-            failures.push("static/_headers: 严格版不应声明 worker-src".to_string());
-        }
-        let strict_script = strict_csp.get("script-src").cloned().unwrap_or_default();
-        if strict_script.iter().any(|t| t == "'wasm-unsafe-eval'") {
-            failures
-                .push("static/_headers: 严格版 script-src 不应含 'wasm-unsafe-eval'".to_string());
-        }
-        let pagefind_script = pagefind_csp.get("script-src").cloned().unwrap_or_default();
-        if !pagefind_script.iter().any(|t| t == "'wasm-unsafe-eval'") {
-            failures.push(
-                "static/_headers.pagefind: script-src 需要 'wasm-unsafe-eval'（Pagefind 的 WebAssembly）"
-                    .to_string(),
-            );
-        }
-        for token in &strict_script {
-            if !pagefind_script.contains(token) {
+    let strict = maps.get("_headers").cloned().unwrap_or_default();
+    for name in &names[1..] {
+        let other = maps.get(*name).cloned().unwrap_or_default();
+        for key in REQUIRED_HEADERS {
+            if let (Some(left), Some(right)) = (strict.get(key), other.get(key))
+                && left != right
+            {
                 failures.push(format!(
-                    "static/_headers.pagefind: script-src 缺少严格版的来源 {token}"
+                    "static/{name}: {} 与严格版取值不同（{} vs {}）",
+                    display_header(key),
+                    left,
+                    right
                 ));
             }
         }
-        let worker_ok = pagefind_csp.get("worker-src").is_some_and(|tokens| {
-            tokens.iter().any(|t| t == "'self'") && tokens.iter().any(|t| t == "blob:")
-        });
-        if !worker_ok {
-            failures.push(
-                "static/_headers.pagefind: worker-src 需要 'self' 与 blob:（Pagefind 的 Web Worker）"
-                    .to_string(),
-            );
-        }
+    }
 
-        // 除 script-src / worker-src 外，两份 CSP 的指令必须逐项相同。
-        for (directive, strict_tokens) in &strict_csp {
-            if directive == "script-src" {
-                continue;
-            }
-            match pagefind_csp.get(directive) {
-                Some(pagefind_tokens) if pagefind_tokens == strict_tokens => {}
-                Some(pagefind_tokens) => failures.push(format!(
-                    "CSP {directive}: 两份 _headers 取值不同（{} vs {}）",
-                    strict_tokens.join(" "),
-                    pagefind_tokens.join(" ")
-                )),
-                None => failures.push(format!("CSP {directive}: Pagefind 版缺少该指令")),
-            }
-        }
-        for directive in pagefind_csp.keys() {
-            if directive != "worker-src" && !strict_csp.contains_key(directive) {
-                failures.push(format!(
-                    "CSP {directive}: 严格版缺少该指令（只允许 Pagefind 版多出 worker-src）"
-                ));
-            }
-        }
+    let Some(strict_csp_value) = strict.get("content-security-policy") else {
+        return Ok(failures);
+    };
+    let strict_csp = parse_csp(strict_csp_value);
+    if strict_csp.contains_key("worker-src") {
+        failures.push("static/_headers: 严格版不应声明 worker-src".to_string());
+    }
+    let strict_script = strict_csp.get("script-src").cloned().unwrap_or_default();
+    if strict_script
+        .iter()
+        .any(|token| token == "'wasm-unsafe-eval'" || token == GA_SCRIPT)
+    {
+        failures.push(
+            "static/_headers: 严格版 script-src 不应含 'wasm-unsafe-eval' 或 GA 来源".to_string(),
+        );
+    }
+    let strict_connect = strict_csp.get("connect-src").cloned().unwrap_or_default();
+    let strict_img = strict_csp.get("img-src").cloned().unwrap_or_default();
+    if strict_connect
+        .iter()
+        .any(|token| GA_CONNECT.contains(&token.as_str()))
+        || strict_img.iter().any(|token| token == GA_IMG)
+    {
+        failures.push("static/_headers: 严格版不应含 GA 上报或图片来源".to_string());
+    }
+
+    let variants: [(&str, bool, bool); 3] = [
+        ("_headers.pagefind", true, false),
+        ("_headers.analytics", false, true),
+        ("_headers.pagefind.analytics", true, true),
+    ];
+    for (name, pagefind, analytics) in variants {
+        let Some(headers) = maps.get(name) else {
+            continue;
+        };
+        let Some(csp_value) = headers.get("content-security-policy") else {
+            continue;
+        };
+        let csp = parse_csp(csp_value);
+        check_csp_variant(
+            &format!("static/{name}"),
+            &strict_csp,
+            &csp,
+            pagefind,
+            analytics,
+            &mut failures,
+        );
     }
     Ok(failures)
 }
@@ -286,7 +378,12 @@ fn check_vercel(
             let effective = vercel_csp
                 .get(directive)
                 .or_else(|| vercel_csp.get("default-src"));
-            if !effective.is_some_and(|allowed| allowed.contains(token)) {
+            // `https:` 通配放行任意 https 来源（聚合站用它覆盖外链图片）。
+            let allowed = effective.is_some_and(|allowed| {
+                allowed.contains(token)
+                    || (token.starts_with("https://") && allowed.iter().any(|t| t == "https:"))
+            });
+            if !allowed {
                 failures.push(format!(
                     "{label}: CSP 未放行主题需要的 `{directive} {token}`"
                 ));
@@ -316,7 +413,7 @@ fn resolve_vercel(repo: &Repo, explicit: Option<&Path>) -> (Option<PathBuf>, boo
 pub fn run(repo: &Repo, vercel: Option<&Path>) -> Result<i32> {
     let mut failures = check_theme_headers(repo.root())?;
 
-    let theme_text = fs::read_to_string(repo.join("static/_headers.pagefind"))?;
+    let theme_text = fs::read_to_string(repo.join("static/_headers.pagefind.analytics"))?;
     let theme_headers = parse_headers(&theme_text)?;
 
     let (vercel_path, explicit) = resolve_vercel(repo, vercel);
@@ -354,11 +451,20 @@ mod tests {
     const STRICT: &str = "# zola-vitepress-theme default headers\n/*\n  Strict-Transport-Security: max-age=63072000; includeSubDomains; preload\n  X-Content-Type-Options: nosniff\n  X-Frame-Options: DENY\n  Referrer-Policy: strict-origin-when-cross-origin\n  Permissions-Policy: camera=()\n  Content-Security-Policy: default-src 'none'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'; form-action 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; manifest-src 'self'\n";
     const PAGEFIND: &str = "# zola-vitepress-theme default headers\n/*\n  Strict-Transport-Security: max-age=63072000; includeSubDomains; preload\n  X-Content-Type-Options: nosniff\n  X-Frame-Options: DENY\n  Referrer-Policy: strict-origin-when-cross-origin\n  Permissions-Policy: camera=()\n  Content-Security-Policy: default-src 'none'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'; form-action 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; manifest-src 'self'; worker-src 'self' blob:\n";
 
+    const ANALYTICS: &str = "# zola-vitepress-theme default headers\n/*\n  Strict-Transport-Security: max-age=63072000; includeSubDomains; preload\n  X-Content-Type-Options: nosniff\n  X-Frame-Options: DENY\n  Referrer-Policy: strict-origin-when-cross-origin\n  Permissions-Policy: camera=()\n  Content-Security-Policy: default-src 'none'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'; form-action 'self'; script-src 'self' 'unsafe-inline' https://www.googletagmanager.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://www.google-analytics.com; font-src 'self'; connect-src 'self' https://*.google-analytics.com https://*.analytics.google.com https://*.googletagmanager.com; manifest-src 'self'\n";
+    const PAGEFIND_ANALYTICS: &str = "# zola-vitepress-theme default headers\n/*\n  Strict-Transport-Security: max-age=63072000; includeSubDomains; preload\n  X-Content-Type-Options: nosniff\n  X-Frame-Options: DENY\n  Referrer-Policy: strict-origin-when-cross-origin\n  Permissions-Policy: camera=()\n  Content-Security-Policy: default-src 'none'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'; form-action 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' https://www.googletagmanager.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://www.google-analytics.com; font-src 'self'; connect-src 'self' https://*.google-analytics.com https://*.analytics.google.com https://*.googletagmanager.com; manifest-src 'self'; worker-src 'self' blob:\n";
+
     fn temp_repo() -> tempfile::TempDir {
         let temp = tempfile::tempdir().expect("tempdir");
         fs::create_dir_all(temp.path().join("static")).expect("mkdir");
         fs::write(temp.path().join("static/_headers"), STRICT).expect("write");
         fs::write(temp.path().join("static/_headers.pagefind"), PAGEFIND).expect("write");
+        fs::write(temp.path().join("static/_headers.analytics"), ANALYTICS).expect("write");
+        fs::write(
+            temp.path().join("static/_headers.pagefind.analytics"),
+            PAGEFIND_ANALYTICS,
+        )
+        .expect("write");
         temp
     }
 
@@ -392,7 +498,21 @@ mod tests {
         assert!(
             failures
                 .iter()
-                .any(|failure| failure.contains("worker-src 需要")),
+                .any(|failure| failure.contains("CSP worker-src 与预期不符")),
+            "{failures:?}"
+        );
+    }
+
+    #[test]
+    fn analytics_header_without_ga_sources_is_rejected() {
+        let temp = temp_repo();
+        let analytics = ANALYTICS.replace(" https://www.googletagmanager.com", "");
+        fs::write(temp.path().join("static/_headers.analytics"), analytics).expect("write");
+        let failures = check_theme_headers(temp.path()).expect("ok");
+        assert!(
+            failures
+                .iter()
+                .any(|failure| failure.contains("CSP script-src 与预期不符")),
             "{failures:?}"
         );
     }
@@ -409,14 +529,14 @@ mod tests {
               { "key": "X-Frame-Options", "value": "DENY" },
               { "key": "Referrer-Policy", "value": "strict-origin-when-cross-origin" },
               { "key": "Permissions-Policy", "value": "camera=()" },
-              { "key": "Content-Security-Policy", "value": "default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'; form-action 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; font-src 'self'; connect-src 'self' https://example.com; worker-src 'self' blob:" }
+              { "key": "Content-Security-Policy", "value": "default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'; form-action 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' https://www.googletagmanager.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; font-src 'self'; connect-src 'self' https://*.google-analytics.com https://*.analytics.google.com https://*.googletagmanager.com; worker-src 'self' blob:" }
             ]
           }]
         }"#;
         let path = temp.path().join("vercel.json");
         fs::write(&path, vercel).expect("write");
         let parsed = parse_vercel_headers(vercel, &path).expect("parse");
-        let theme = parse_headers(PAGEFIND).expect("theme");
+        let theme = parse_headers(PAGEFIND_ANALYTICS).expect("theme");
         assert!(check_vercel(&parsed, &theme, "vercel.json").is_empty());
 
         let missing_wasm = vercel.replace(" 'wasm-unsafe-eval'", "");

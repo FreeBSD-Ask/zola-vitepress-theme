@@ -344,7 +344,7 @@ fn build_applies_the_preset_to_the_generated_config() {
     assert!(config.contains("description = \"预设描述\"\n"));
     assert!(config.contains("default_language = \"zh-CN\"\n"));
     assert!(config.contains("generate_feeds = true\n"));
-    assert!(config.contains("feed_filenames = [\"feed.xml\"]\n"));
+    assert!(config.contains("feed_filenames = [\"feed.xml\", \"atom.xml\"]\n"));
     // Every other preset key lands under [extra], including nested shapes.
     assert!(config.contains("site_title = \"社区\"\n"));
     assert!(config.contains("edit_link_pattern = \"https://example.com/edit/:path\"\n"));
@@ -1222,12 +1222,14 @@ fn multilingual_preset_build_generates_a_feed_for_every_language() {
     );
 
     let config = read(&fixture.site().join("zola.toml"));
-    assert!(config.contains("generate_feeds = true\nfeed_filenames = [\"feed.xml\"]\n"));
     assert!(
-        config.contains("[languages.zh]\ngenerate_feeds = true\nfeed_filenames = [\"feed.xml\"]\n")
+        config.contains("generate_feeds = true\nfeed_filenames = [\"feed.xml\", \"atom.xml\"]\n")
     );
     assert!(config.contains(
-        "[languages.en]\ntitle = \"English Manual\"\ngenerate_feeds = true\nfeed_filenames = [\"feed.xml\"]\n"
+        "[languages.zh]\ngenerate_feeds = true\nfeed_filenames = [\"feed.xml\", \"atom.xml\"]\n"
+    ));
+    assert!(config.contains(
+        "[languages.en]\ntitle = \"English Manual\"\ngenerate_feeds = true\nfeed_filenames = [\"feed.xml\", \"atom.xml\"]\n"
     ));
 }
 

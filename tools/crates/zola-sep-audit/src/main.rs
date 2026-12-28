@@ -379,6 +379,15 @@ fn check_feed(label: &str, text: &str, report: &mut Report) {
             "RSS 订阅文件缺少 <description>".to_string(),
         ));
     }
+    // RFC 4287 §4.1.1：Atom feed 必须包含一条 feed 级 <updated>。
+    if is_atom && !(lower.contains("<updated") && lower.contains("</updated>")) {
+        report.issues.push(Issue::new(
+            rule::FEED_MISSING_UPDATED,
+            label,
+            None,
+            "Atom 订阅文件缺少 <updated>".to_string(),
+        ));
+    }
 }
 
 /// `path.resolve()` 的等价：相对当前目录展开成绝对路径（不做符号链接解析）。
@@ -409,6 +418,26 @@ mod tests {
         let resolved = absolute(Path::new("public")).expect("ok");
         assert!(resolved.is_absolute());
         assert!(resolved.ends_with("public"));
+    }
+
+    #[test]
+    fn atom_feed_without_updated_is_reported() {
+        let mut report = base_report_for_test();
+        check_feed(
+            "atom.xml",
+            "<feed><title>T</title><link href=\"https://x/\"/></feed>",
+            &mut report,
+        );
+        assert_eq!(report.issues.len(), 1);
+        assert_eq!(report.issues[0].rule, rule::FEED_MISSING_UPDATED);
+
+        let mut ok = base_report_for_test();
+        check_feed(
+            "atom.xml",
+            "<feed><title>T</title><link href=\"https://x/\"/><updated>2026-01-01T00:00:00Z</updated></feed>",
+            &mut ok,
+        );
+        assert!(ok.issues.is_empty(), "{:?}", ok.issues);
     }
 
     #[test]

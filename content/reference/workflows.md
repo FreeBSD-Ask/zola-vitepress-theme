@@ -124,7 +124,7 @@ edit_path = "reference/workflows.md"
 | `install-zola.sh` | `INSTALL_DIR` | 下载固定版本 0.23.6 并校验平台 SHA-256；写入 `GITHUB_PATH`（若存在） |
 | `install-pagefind.sh` | `INSTALL_DIR` | 下载 `pagefind_extended` 1.6.0 并校验 SHA-256，安装为 `pagefind_extended`（同时提供 `pagefind` 别名） |
 | `install-gitbook2zola.sh` | `INSTALL_DIR`、`GITBOOK2ZOLA_VERSION` | 按 `.gitbook2zola-version`（或指定版本、或最新 Release）下载预编译包，校验 `SHA256SUMS` 并验证 `--version`；平台无资产时退出非零 |
-| `build-site.sh` | — | `sh build-site.sh [站点目录 [zola 参数…]]`：`zola build` → 输出树中每份 `feed.xml` 复制为 `feed.rss`（含各语言与分区）→ `pagefind_extended`（回退 `pagefind` 并告警） |
+| `build-site.sh` | — | `sh build-site.sh [站点目录 [zola 参数…]]`：`zola build` → 输出树中每份 `feed.xml` 复制为 `feed.rss`（含各语言与分区）→ 按 `pagefind.yml` 与 `zola.toml` 的非空 `analytics_google` 选择 `_headers` 变体并删除额外模板 → `pagefind_extended`（回退 `pagefind` 并告警） |
 | `ci-build.sh` | `THEME_PATH`、`BUILD_MODE`、`SOURCE`、`SUMMARY`、`OUTPUT`、`BASE_URL`、`PRESET`、`SITE_ASSETS`、`LANGUAGE`、`CONFIG`、`SOURCES`、`SITE_CONFIG` | 两个复合 Action 的共同实现；写出 `GITHUB_OUTPUT` 的 `site` 与 `output` |
 | `install-rumdl.sh` | `INSTALL_DIR` | 安装固定版本的 Markdown 检查器 `rumdl`（当前 0.4.4，校验 SHA-256） |
 

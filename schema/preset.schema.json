@@ -1,0 +1,22 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/FreeBSD-Ask/zola-vitepress-theme/main/schema/preset.schema.json",
+  "title": "zola-vitepress-theme 转换器预设 v1",
+  "description": "gitbook2zola `--preset <file>` 的 JSON 契约。顶层只识别 title、description、default_language 三个字符串键；其余键（nav、social_links、edit_link_pattern、i18n、language_names、not_found 与任何主题 [extra] 选项）原样透传到生成 zola.toml 的 [extra] 表，未知键不拒绝。顶层这三个键出现非字符串值（字符串、数字、布尔、数组、对象）时转换器报错，不会被静默丢弃；JSON null 视为未设置。",
+  "type": "object",
+  "properties": {
+    "title": {
+      "type": "string",
+      "description": "站点标题，写入生成配置的顶层 title。"
+    },
+    "description": {
+      "type": "string",
+      "description": "站点描述，写入生成配置的顶层 description。"
+    },
+    "default_language": {
+      "type": "string",
+      "description": "默认语言代码，写入生成配置的顶层 default_language，并覆盖 --lang auto 的自动判断。"
+    }
+  },
+  "additionalProperties": true
+}

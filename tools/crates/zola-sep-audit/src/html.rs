@@ -189,6 +189,7 @@ impl<'a> HtmlAudit<'a> {
 
         self.check_headings(&tags);
         self.check_duplicate_ids(&ids);
+        self.check_duplicate_attributes(&tags);
         self.check_title(&tags);
         self.check_html_lang(html);
         self.check_tags(page, &tags);
@@ -238,6 +239,79 @@ impl<'a> HtmlAudit<'a> {
             if !seen.insert(id.as_str()) {
                 let detail = format!("id 重复：{id}");
                 self.report(rule::DUPLICATE_ID, *offset, detail);
+            }
+        }
+    }
+
+    /// 2b) 同一开始标签内不得出现同名属性。
+    ///
+    /// HTML 禁止重复属性（浏览器与 Pagefind 只读第一个），例如同一元素上的
+    /// 两个 `data-pagefind-meta`。标签名与闭合斜杠之后按 HTML 语法扫描属性名
+    /// （大小写不敏感），跳过引号值内的等号与空白。
+    fn check_duplicate_attributes(&mut self, tags: &[Tag<'_>]) {
+        for (offset, tag) in tags {
+            let Some(name) = raw_name(tag) else {
+                continue;
+            };
+            let bytes = tag.as_bytes();
+            let mut index = 1 + name.len();
+            let mut seen: HashSet<String> = HashSet::new();
+            while index < bytes.len() {
+                while index < bytes.len()
+                    && (bytes[index].is_ascii_whitespace() || bytes[index] == b'/')
+                {
+                    index += 1;
+                }
+                if index >= bytes.len() || bytes[index] == b'>' {
+                    break;
+                }
+                let start = index;
+                while index < bytes.len()
+                    && !bytes[index].is_ascii_whitespace()
+                    && bytes[index] != b'='
+                    && bytes[index] != b'>'
+                    && bytes[index] != b'/'
+                {
+                    index += 1;
+                }
+                let attr = tag[start..index].to_ascii_lowercase();
+                if attr.is_empty() {
+                    index += 1;
+                    continue;
+                }
+                if !seen.insert(attr.clone()) {
+                    self.report(
+                        rule::HTML_DUPLICATE_ATTRIBUTE,
+                        *offset,
+                        format!("属性重复：{attr}"),
+                    );
+                }
+                while index < bytes.len() && bytes[index].is_ascii_whitespace() {
+                    index += 1;
+                }
+                if index < bytes.len() && bytes[index] == b'=' {
+                    index += 1;
+                    while index < bytes.len() && bytes[index].is_ascii_whitespace() {
+                        index += 1;
+                    }
+                    if index < bytes.len() && (bytes[index] == b'"' || bytes[index] == b'\'') {
+                        let quote = bytes[index];
+                        index += 1;
+                        while index < bytes.len() && bytes[index] != quote {
+                            index += 1;
+                        }
+                        if index < bytes.len() {
+                            index += 1;
+                        }
+                    } else {
+                        while index < bytes.len()
+                            && !bytes[index].is_ascii_whitespace()
+                            && bytes[index] != b'>'
+                        {
+                            index += 1;
+                        }
+                    }
+                }
             }
         }
     }
@@ -987,6 +1061,27 @@ mod tests {
         let raw_fixture = fixture(&[("index.html", "<h1>real</h1><pre><h1>raw</h1></pre>")]);
         let (issues, _, _) = scan(&raw_fixture, "index.html");
         assert!(issues.iter().any(|issue| issue.rule == rule::HEADING_COUNT));
+    }
+
+    #[test]
+    fn duplicate_attributes_on_one_element_are_reported() {
+        let fixture = fixture(&[(
+            "index.html",
+            "<h1>Title</h1>\
+             <div data-pagefind-meta=\"date:1\" data-pagefind-meta=\"description:x\"></div>\
+             <p title=\"a=b\" title='c'></p>",
+        )]);
+        let (issues, _, _) = scan(&fixture, "index.html");
+        let duplicates: Vec<_> = issues
+            .iter()
+            .filter(|issue| issue.rule == rule::HTML_DUPLICATE_ATTRIBUTE)
+            .collect();
+        assert_eq!(duplicates.len(), 2, "{issues:?}");
+        assert!(
+            duplicates
+                .iter()
+                .all(|issue| issue.detail.contains("属性重复"))
+        );
     }
 
     #[test]

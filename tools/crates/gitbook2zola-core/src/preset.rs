@@ -61,6 +61,8 @@ pub enum PresetError {
     },
     #[error("{path}: 预设顶层必须是 JSON 对象")]
     NotObject { path: String },
+    #[error("{path}: 预设的 `{key}` 必须是字符串")]
+    InvalidType { path: String, key: String },
 }
 
 /// Read a preset file.
@@ -84,15 +86,9 @@ pub fn from_json(text: &str, label: &str) -> Result<Preset, PresetError> {
         });
     };
 
-    let take_string = |map: &mut serde_json::Map<String, JsonValue>, key: &str| {
-        map.remove(key).and_then(|value| match value {
-            JsonValue::String(text) => Some(text),
-            _ => None,
-        })
-    };
-    let title = take_string(&mut map, "title");
-    let description = take_string(&mut map, "description");
-    let default_language = take_string(&mut map, "default_language");
+    let title = take_top_string(&mut map, "title", label)?;
+    let description = take_top_string(&mut map, "description", label)?;
+    let default_language = take_top_string(&mut map, "default_language", label)?;
     let extra = match json_to_toml(&JsonValue::Object(map)) {
         Some(TomlValue::Table(table)) => table,
         _ => toml::Table::new(),
@@ -104,6 +100,24 @@ pub fn from_json(text: &str, label: &str) -> Result<Preset, PresetError> {
         default_language,
         extra,
     })
+}
+
+/// Take one of the top-level string keys (`title`, `description`,
+/// `default_language`). A wrong type (for example a boolean `title`) is a
+/// configuration error rather than a silently dropped value.
+fn take_top_string(
+    map: &mut serde_json::Map<String, JsonValue>,
+    key: &str,
+    label: &str,
+) -> Result<Option<String>, PresetError> {
+    match map.remove(key) {
+        None | Some(JsonValue::Null) => Ok(None),
+        Some(JsonValue::String(text)) => Ok(Some(text)),
+        Some(_) => Err(PresetError::InvalidType {
+            path: label.to_string(),
+            key: key.to_string(),
+        }),
+    }
 }
 
 /// Convert JSON to TOML. JSON `null` has no TOML equivalent and is dropped,
@@ -227,6 +241,24 @@ mod tests {
     fn site_title_falls_back_to_title() {
         let preset = from_json(r#"{"title": "书名"}"#, "preset.json").expect("preset");
         assert_eq!(preset.site_title(), "书名");
+    }
+
+    #[test]
+    fn rejects_non_string_top_level_values() {
+        for (json, key) in [
+            (r#"{"title": false}"#, "title"),
+            (r#"{"description": 12}"#, "description"),
+            (r#"{"default_language": ["zh"]}"#, "default_language"),
+        ] {
+            let error = from_json(json, "preset.json").expect_err("must reject");
+            let PresetError::InvalidType { key: got, .. } = error else {
+                panic!("unexpected error for {json}");
+            };
+            assert_eq!(got, key);
+        }
+        // null 与缺失等同，视为未设置。
+        let preset = from_json(r#"{"title": null, "nav": []}"#, "preset.json").expect("preset");
+        assert!(preset.title.is_none());
     }
 
     #[test]

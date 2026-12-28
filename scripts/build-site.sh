@@ -25,20 +25,43 @@ for feed in public/feed.xml public/*/feed.xml public/*/*/feed.xml public/*/*/*/f
   fi
 done
 
-# Theme security headers: _headers is the strict default and _headers.pagefind
-# adds the WebAssembly and Web Worker permissions Pagefind needs. The first-line
-# marker tells the theme default apart from a site's own static/_headers
-# override, and the extra template is never published.
-if [ -f pagefind.yml ] && [ -f public/_headers.pagefind ]; then
+# Theme security headers: four variants (strict / pagefind / analytics /
+# pagefind.analytics). pagefind.yml selects the Pagefind variant; a non-empty
+# analytics_google in zola.toml selects the analytics variant (Google Tag
+# Manager + Analytics origins). The first-line marker tells the theme default
+# apart from a site's own static/_headers override, and the extra templates are
+# never published.
+has_analytics=false
+if [ -f zola.toml ]; then
+  while IFS= read -r line || [ -n "$line" ]; do
+    case "$line" in
+      \#*) ;;
+      analytics_google[[:space:]]=*\"?*\"* | *[[:space:]]analytics_google[[:space:]]=*\"?*\"*)
+        has_analytics=true
+        ;;
+    esac
+  done < zola.toml
+fi
+header_variant=""
+if [ -f pagefind.yml ]; then
+  if [ "$has_analytics" = "true" ]; then
+    header_variant="_headers.pagefind.analytics"
+  else
+    header_variant="_headers.pagefind"
+  fi
+elif [ "$has_analytics" = "true" ]; then
+  header_variant="_headers.analytics"
+fi
+if [ -n "$header_variant" ] && [ -f "public/$header_variant" ]; then
   if [ -f public/_headers ]; then
     first_header_line=""
     IFS= read -r first_header_line < public/_headers || true
     case "$first_header_line" in
-      "# zola-vitepress-theme default headers"*) cp -- public/_headers.pagefind public/_headers ;;
+      "# zola-vitepress-theme default headers"*) cp -- "public/$header_variant" public/_headers ;;
     esac
   fi
 fi
-rm -f -- public/_headers.pagefind
+rm -f -- public/_headers.pagefind public/_headers.analytics public/_headers.pagefind.analytics
 
 if [ -f pagefind.yml ]; then
   # Chinese, Japanese and Thai need pagefind_extended: the standard build

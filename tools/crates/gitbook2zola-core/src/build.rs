@@ -1305,9 +1305,11 @@ fn write_zola_config(options: &BuildOptions<'_>) -> Result<(), BuildError> {
     config.push_str("skip_content_templating = [\"**/*.md\"]\n");
     if options.preset.is_some() {
         // The reference converter always generated a feed; preset RSS links
-        // point at /feed.rss, which build.sh aliases from feed.xml.
-        config
-            .push_str("generate_feeds = true\nfeed_filenames = [\"feed.xml\"]\nfeed_limit = 20\n");
+        // point at /feed.rss, which build.sh aliases from feed.xml. The theme
+        // ships templates/atom.xml as well, so publish Atom alongside RSS.
+        config.push_str(
+            "generate_feeds = true\nfeed_filenames = [\"feed.xml\", \"atom.xml\"]\nfeed_limit = 20\n",
+        );
     }
     // Explicit IDs written by `rewrite_headings` are used verbatim; the
     // fallback slugifier is fixed so pages without an ID stay deterministic.
@@ -1379,7 +1381,9 @@ fn write_zola_config(options: &BuildOptions<'_>) -> Result<(), BuildError> {
                 config.push_str(&format!("title = {}\n", toml_string(language.title)));
             }
             if generate_feeds {
-                config.push_str("generate_feeds = true\nfeed_filenames = [\"feed.xml\"]\n");
+                config.push_str(
+                    "generate_feeds = true\nfeed_filenames = [\"feed.xml\", \"atom.xml\"]\n",
+                );
             }
             config.push_str(&format!(
                 "\n[languages.{code}.translations]\nlanguage_name = {}\n",

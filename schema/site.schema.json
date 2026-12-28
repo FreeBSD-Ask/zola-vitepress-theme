@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://docs.bsdcn.org/schema/site.schema.json",
+  "$id": "https://raw.githubusercontent.com/FreeBSD-Ask/zola-vitepress-theme/main/schema/site.schema.json",
   "title": "zola-vitepress-theme 站点配置 v1",
   "description": "【历史契约】1.x TypeScript 导入器使用的归一化站点描述 v1 形状，覆盖品牌、许可、社交预览、编辑链接与顶层导航。当前 Rust 转换器不读取也不校验本文件：单书用 --preset JSON（title/description/default_language 加其余键透传 [extra]），多书用 site.toml。保留本文件仅供旧配置迁移参考，详见 docs/contracts/gitbook.md。",
   "type": "object",

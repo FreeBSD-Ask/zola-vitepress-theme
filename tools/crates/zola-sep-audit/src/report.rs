@@ -20,6 +20,8 @@ pub mod rule {
     pub const HEADING_ORDER: &str = "html/heading-order";
     /// 同一页面内 id 重复。
     pub const DUPLICATE_ID: &str = "html/duplicate-id";
+    /// 同一开始标签内属性名重复。
+    pub const HTML_DUPLICATE_ATTRIBUTE: &str = "html/duplicate-attribute";
     /// 页面缺少 `<title>`。
     pub const HTML_MISSING_TITLE: &str = "html/missing-title";
     /// 页面 `<title>` 超过 1 个。
@@ -78,6 +80,8 @@ pub mod rule {
     pub const FEED_MISSING_LINK: &str = "feed/missing-link";
     /// RSS 订阅文件缺少 `<description>`。
     pub const FEED_MISSING_DESCRIPTION: &str = "feed/missing-description";
+    /// Atom 订阅文件缺少 `<updated>`。
+    pub const FEED_MISSING_UPDATED: &str = "feed/missing-updated";
 
     /// `--strict`：`<!DOCTYPE` 前存在内容。
     pub const STRICT_DOCTYPE_FIRST: &str = "html/doctype-first";

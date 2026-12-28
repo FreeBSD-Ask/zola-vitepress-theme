@@ -67,7 +67,8 @@ pub fn run_with(
 
     copy_feed_aliases(&repo.join("public"))?;
     let pagefind_enabled = repo.join("pagefind.yml").is_file();
-    select_theme_headers(&repo.join("public"), pagefind_enabled)?;
+    let analytics_enabled = site_analytics_enabled(repo);
+    select_theme_headers(&repo.join("public"), pagefind_enabled, analytics_enabled)?;
 
     if pagefind_enabled {
         let pagefind = resolve("pagefind").ok_or_else(|| anyhow::anyhow!(PAGEFIND_HINT))?;
@@ -84,41 +85,81 @@ pub fn run_with(
 /// 构建脚本据此不再用 Pagefind 变体替换。
 const HEADERS_MARKER: &str = "# zola-vitepress-theme default headers";
 
-/// 根据 Pagefind 开关选择主题自带的安全响应头，并删除额外的模板文件。
-///
-/// `static/_headers` 是严格默认值，`static/_headers.pagefind` 额外放行
-/// Pagefind 需要的 WebAssembly 与 Web Worker。只有当前 `_headers` 仍是主题
-/// 默认值（首行带标记）或尚不存在时才替换；站点自定义的 `_headers` 原样保留。
-/// `_headers.pagefind` 无论是否选用都不应发布到产物里。
-fn select_theme_headers(public: &Path, pagefind_enabled: bool) -> Result<()> {
-    let pagefind_header = public.join("_headers.pagefind");
-    if !pagefind_header.is_file() {
-        return Ok(());
-    }
-    let headers = public.join("_headers");
-    if pagefind_enabled {
-        let keep_site_header = if headers.is_file() {
-            let text = fs::read_to_string(&headers)
-                .with_context(|| format!("无法读取 {}", headers.display()))?;
-            !text
-                .lines()
-                .next()
-                .is_some_and(|line| line.starts_with(HEADERS_MARKER))
-        } else {
-            false
+/// `zola.toml` 里是否配置了非空的 `analytics_google`。与 `build-site.sh` 的
+/// shell 判定保持一致：只看未注释的 `analytics_google = "..."` 行，空串不算。
+fn site_analytics_enabled(repo: &Repo) -> bool {
+    let Ok(text) = fs::read_to_string(repo.join("zola.toml")) else {
+        return false;
+    };
+    for line in text.lines() {
+        let line = line.trim();
+        if line.starts_with('#') {
+            continue;
+        }
+        let Some((key, value)) = line.split_once('=') else {
+            continue;
         };
-        if !keep_site_header {
-            fs::copy(&pagefind_header, &headers).with_context(|| {
-                format!(
-                    "无法把 {} 复制为 {}",
-                    pagefind_header.display(),
-                    headers.display()
-                )
-            })?;
+        if key.trim() != "analytics_google" {
+            continue;
+        }
+        let value = value.trim().trim_end_matches(',');
+        return !(value.is_empty() || value == "\"\"" || value == "''");
+    }
+    false
+}
+
+/// 根据 Pagefind 与 analytics 开关选择主题自带的安全响应头，并删除额外的
+/// 模板文件。
+///
+/// 四个变体：`_headers`（严格默认）、`_headers.pagefind`（放行 Pagefind 的
+/// WebAssembly 与 Web Worker）、`_headers.analytics`（放行 Google Analytics
+/// 的脚本与上报域名）、`_headers.pagefind.analytics`（两者合并）。只有当前
+/// `_headers` 仍是主题默认值（首行带标记）或尚不存在时才替换；站点自定义的
+/// `_headers` 原样保留。额外的模板无论是否选用都不应发布到产物里。
+fn select_theme_headers(
+    public: &Path,
+    pagefind_enabled: bool,
+    analytics_enabled: bool,
+) -> Result<()> {
+    let template_names = [
+        "_headers.pagefind",
+        "_headers.analytics",
+        "_headers.pagefind.analytics",
+    ];
+    let variant = match (pagefind_enabled, analytics_enabled) {
+        (true, true) => Some("_headers.pagefind.analytics"),
+        (true, false) => Some("_headers.pagefind"),
+        (false, true) => Some("_headers.analytics"),
+        (false, false) => None,
+    };
+    if let Some(name) = variant {
+        let template = public.join(name);
+        if template.is_file() {
+            let headers = public.join("_headers");
+            let keep_site_header = if headers.is_file() {
+                let text = fs::read_to_string(&headers)
+                    .with_context(|| format!("无法读取 {}", headers.display()))?;
+                !text
+                    .lines()
+                    .next()
+                    .is_some_and(|line| line.starts_with(HEADERS_MARKER))
+            } else {
+                false
+            };
+            if !keep_site_header {
+                fs::copy(&template, &headers).with_context(|| {
+                    format!("无法把 {} 复制为 {}", template.display(), headers.display())
+                })?;
+            }
         }
     }
-    fs::remove_file(&pagefind_header)
-        .with_context(|| format!("无法删除 {}", pagefind_header.display()))?;
+    for name in template_names {
+        let template = public.join(name);
+        if template.is_file() {
+            fs::remove_file(&template)
+                .with_context(|| format!("无法删除 {}", template.display()))?;
+        }
+    }
     Ok(())
 }
 
@@ -321,9 +362,66 @@ mod tests {
             format!("{HEADERS_MARKER}\n/*\n  Content-Security-Policy: script-src 'self' 'wasm-unsafe-eval'\n"),
         )
         .expect("write pagefind");
+        fs::write(
+            repo.join("public/_headers.analytics"),
+            format!(
+                "{HEADERS_MARKER}\n/*\n  Content-Security-Policy: script-src 'self' https://www.googletagmanager.com\n"
+            ),
+        )
+        .expect("write analytics");
+        fs::write(
+            repo.join("public/_headers.pagefind.analytics"),
+            format!(
+                "{HEADERS_MARKER}\n/*\n  Content-Security-Policy: script-src 'self' 'wasm-unsafe-eval' https://www.googletagmanager.com\n"
+            ),
+        )
+        .expect("write pagefind analytics");
         if with_pagefind_config {
             fs::write(repo.join("pagefind.yml"), "site: public\n").expect("write pagefind.yml");
         }
+    }
+
+    #[test]
+    fn analytics_enabled_selects_analytics_header_variants() {
+        let temp = tempfile::tempdir().expect("tempdir");
+        let repo = Repo::at(temp.path());
+        write_headers_fixture(&repo, false);
+        fs::write(
+            repo.join("zola.toml"),
+            "[extra]\nanalytics_google = \"G-TEST123\"\n",
+        )
+        .expect("write zola.toml");
+        let code =
+            run_with(&repo, None, |name| Some(PathBuf::from(name)), noop_execute).expect("无错误");
+        assert_eq!(code, 0);
+        let headers = fs::read_to_string(repo.join("public/_headers")).expect("read");
+        assert!(headers.contains("googletagmanager.com"), "{headers}");
+        assert!(!headers.contains("'wasm-unsafe-eval'"), "{headers}");
+        assert!(!repo.join("public/_headers.analytics").exists());
+        assert!(!repo.join("public/_headers.pagefind.analytics").exists());
+
+        // 同时启用 Pagefind：选合并变体。
+        write_headers_fixture(&repo, true);
+        fs::write(
+            repo.join("zola.toml"),
+            "[extra]\nanalytics_google = \"G-TEST123\"\n",
+        )
+        .expect("write zola.toml");
+        let code =
+            run_with(&repo, None, |name| Some(PathBuf::from(name)), noop_execute).expect("无错误");
+        assert_eq!(code, 0);
+        let headers = fs::read_to_string(repo.join("public/_headers")).expect("read");
+        assert!(headers.contains("'wasm-unsafe-eval'"), "{headers}");
+        assert!(headers.contains("googletagmanager.com"), "{headers}");
+
+        // 空值不启用 analytics 变体。
+        write_headers_fixture(&repo, true);
+        fs::write(repo.join("zola.toml"), "[extra]\nanalytics_google = \"\"\n").expect("write");
+        let code =
+            run_with(&repo, None, |name| Some(PathBuf::from(name)), noop_execute).expect("无错误");
+        assert_eq!(code, 0);
+        let headers = fs::read_to_string(repo.join("public/_headers")).expect("read");
+        assert!(!headers.contains("googletagmanager.com"), "{headers}");
     }
 
     #[test]
@@ -337,6 +435,7 @@ mod tests {
         let headers = fs::read_to_string(repo.join("public/_headers")).expect("read");
         assert!(headers.contains("'wasm-unsafe-eval'"), "{headers}");
         assert!(!repo.join("public/_headers.pagefind").exists());
+        assert!(!repo.join("public/_headers.pagefind.analytics").exists());
     }
 
     #[test]

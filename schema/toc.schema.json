@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://docs.bsdcn.org/schema/toc.schema.json",
+  "$id": "https://raw.githubusercontent.com/FreeBSD-Ask/zola-vitepress-theme/main/schema/toc.schema.json",
   "title": "zola-vitepress-theme 侧栏数据（TOC）v1",
   "description": "GitBook/HonKit 的 SUMMARY.md 导入 Zola 后生成的侧栏数据文件（toc.json、toc.<lang>.json、toc.doc.<slug>.json）的 v1 契约。主题按 doc.relative_path 的顶层目录选择 toc.doc.<slug>.json，缺失时回退 toc.<lang>.json，再回退 toc.json；单书默认语言可以只有 toc.json，多语言单书还会写 toc.<lang>.json。本契约只冻结数据形状与语义，不规定导入器的实现语言。1.x 时代的 toc.json 没有 version 与 book 字段，且 key 不带 .md 后缀，不属于 v1；迁移步骤见 docs/contracts/gitbook.md。",
   "type": "object",

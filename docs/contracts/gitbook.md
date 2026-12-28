@@ -7,7 +7,8 @@
 数据形状由两份 JSON Schema 定义：
 
 - [`schema/toc.schema.json`](../../schema/toc.schema.json)：侧栏数据（`toc.json`、`toc.<lang>.json`、`toc.doc.<slug>.json`）。
-- [`schema/site.schema.json`](../../schema/site.schema.json)：归一化站点配置（品牌、许可、预览图、编辑链接、顶层导航）。
+- [`schema/preset.schema.json`](../../schema/preset.schema.json)：单书 `--preset <file>` 的 JSON 契约（顶层 `title`/`description`/`default_language` 须为字符串，其余键透传 `[extra]`）；`preset::from_json` 对这三个键做类型校验。
+- [`schema/site.schema.json`](../../schema/site.schema.json)：**历史契约**——1.x TypeScript 导入器使用的归一化站点配置（品牌、许可、预览图、编辑链接、顶层导航），当前 Rust 实现不读取；多书站点配置改用 `site.toml`（顶层站点身份与构建输入 + `[extra]` 主题覆盖 + 可选 `[zola]` 白名单表）。
 
 ## 目的与范围
 
@@ -173,7 +174,7 @@
 - **重复 key 报错**：同一站点内 `content/` 的页面路径（即 `key`）必须唯一；两本书的 slug 重复、SUMMARY 中同一文件重复出现、多条条目指向同一 key，都属于内容错误，按 `GB004` 失败而不是后者覆盖前者。
 - **多语言（`LANGS.md`）**：`* [简体中文](zh/)` 这类条目定义语言目录与显示名；语言码必须匹配 `^[A-Za-z0-9][A-Za-z0-9_-]*$` 且不是 `.`/`..`。默认语言取预设的 `default_language`（必须与某个目录一致），未配置时取第一条。默认语言落在无后缀路径，其余语言写成 Zola 译文文件（`page.<lang>.md`、`_index.<lang>.md`）。
 - 每种语言生成自己的侧栏：`toc.<lang>.json` 只含该语言 SUMMARY 里的条目，缺译文的条目不出现，避免链接到未翻译页面；全局 `toc.json` 的 `titles` 保留各语言标题并回退默认语言。
-- 每种语言生成自己的 `feed.xml`：Zola 不把顶层的 `generate_feeds`/`feed_filenames` 继承给 `[languages.*]`，所以转换器在启用 feed 时给每个 `[languages.<code>]` 显式写出这两项，构建脚本再把全树每一份 `feed.xml` 复制为同目录的 `feed.rss`（默认语言在站点根，其他语言在 `<lang>/`）。
+- 每种语言生成自己的订阅文件：转换器启用 feed 时写出 `generate_feeds = true` 与 `feed_filenames = ["feed.xml", "atom.xml"]`（顶层与每个 `[languages.<code>]` 都写，Zola 不把这两项继承给语言表），因此同时产出 RSS 2.0 的 `feed.xml` 与 Atom 1.0 的 `atom.xml`（主题自带 `templates/atom.xml`）；构建脚本再把全树每一份 `feed.xml` 复制为同目录的 `feed.rss` 别名（默认语言在站点根，其他语言在 `<lang>/`）。
 
 ## 确定性与 `--check`
 
@@ -247,7 +248,7 @@
 | `items[].children` | 递归渲染 | 子条目，出现时数组不得为空 |
 | `items[].title` | 必填 | 非空纯文本；缺标题的条目直接校验失败 |
 
-`site.schema.json` 的字段不是主题的直接输入，也不被当前 Rust 实现读取；它是 1.x TS 导入器使用的归一化站点描述 v1 契约，保留作历史文档。当前输入形状：
+`site.schema.json` 的字段不是主题的直接输入，也不被当前 Rust 实现读取；它是 1.x TS 导入器使用的归一化站点描述 v1 契约，保留作历史文档。当前机读契约是 [`schema/preset.schema.json`](../../schema/preset.schema.json)（单书 `--preset`；`preset::from_json` 对顶层三个键做类型校验）与多书 `site.toml`（由 `multidoc/site.rs` 解析校验）。当前输入形状：
 
 - 单书 `--preset <json>`：顶层只识别 `title`、`description`、`default_language`（字符串），其余键原样落入生成的 `[extra]`（如 `nav[].text/link`、`social_links`、`edit_link_pattern`、`i18n`、`language_names`）；未知键不拒绝（供主题选项透传）。
 - 多书 `--site-config <site.toml>`：顶层站点身份与构建输入，主题覆盖写 `[extra]`，可选 `[zola]` 表按白名单校验（`docs`/`workflows` 文档另有说明）。

@@ -388,8 +388,8 @@ pub fn zola_toml(
         "generate_feeds = {}\n",
         zola_bool(site, "generate_feeds", true)
     ));
-    let feed_filenames =
-        zola_array(site, "feed_filenames").unwrap_or_else(|| "[\"feed.xml\"]".to_string());
+    let feed_filenames = zola_array(site, "feed_filenames")
+        .unwrap_or_else(|| "[\"feed.xml\", \"atom.xml\"]".to_string());
     out.push_str(&format!("feed_filenames = {feed_filenames}\n"));
     out.push_str(&format!(
         "feed_limit = {}\n",
