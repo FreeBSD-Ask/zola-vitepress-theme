@@ -99,11 +99,14 @@ fi
 
 mkdir -p "$tmp/unpacked"
 if [ "$archive" = "zip" ]; then
-  if ! command -v unzip >/dev/null 2>&1; then
-    echo "unzip is required to extract the Windows Zola archive" >&2
+  if command -v unzip >/dev/null 2>&1; then
+    unzip -q -o "$tmp/zola.zip" -d "$tmp/unpacked"
+  elif tar -xf "$tmp/zola.zip" -C "$tmp/unpacked" 2>/dev/null; then
+    :
+  else
+    echo "unzip or a zip-capable tar is required to extract the Windows Zola archive" >&2
     exit 1
   fi
-  unzip -q -o "$tmp/zola.zip" -d "$tmp/unpacked"
 else
   tar -xzf "$tmp/zola.tar.gz" -C "$tmp/unpacked"
 fi

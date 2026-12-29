@@ -118,11 +118,14 @@ download_and_install() {
   ) || return 1
   mkdir -p "$tmp/unpacked"
   if [ "$target" = "x86_64-pc-windows-msvc" ]; then
-    if ! command -v unzip >/dev/null 2>&1; then
-      echo "unzip is required to extract the Windows converter archive" >&2
+    if command -v unzip >/dev/null 2>&1; then
+      unzip -q -o "$tmp/$asset" -d "$tmp/unpacked"
+    elif tar -xf "$tmp/$asset" -C "$tmp/unpacked" 2>/dev/null; then
+      :
+    else
+      echo "unzip or a zip-capable tar is required to extract the Windows converter archive" >&2
       return 1
     fi
-    unzip -q -o "$tmp/$asset" -d "$tmp/unpacked"
   else
     tar -xzf "$tmp/$asset" -C "$tmp/unpacked"
   fi

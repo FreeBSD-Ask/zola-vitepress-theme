@@ -228,7 +228,13 @@ jobs:
           remote="https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
           if [ -n "$VERSION_INPUT" ]; then
             TAG="v${RELEASE_VERSION#v}"
-            if ! git rev-parse "$TAG" >/dev/null 2>&1; then
+            if git rev-parse -q --verify "refs/tags/$TAG" >/dev/null 2>&1; then
+              TAG_SHA="$(git rev-list -n 1 "refs/tags/$TAG")"
+              if [ "$TAG_SHA" != "$GITHUB_SHA" ]; then
+                echo "tag $TAG already points at $TAG_SHA; refusing to overwrite its release from $GITHUB_SHA" >&2
+                exit 1
+              fi
+            else
               git tag "$TAG"
               git push "$remote" "$TAG"
             fi

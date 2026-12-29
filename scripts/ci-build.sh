@@ -27,7 +27,7 @@ if ! INSTALL_DIR="$bin" bash "$theme/scripts/install-gitbook2zola.sh"; then
     cargo build --release --locked --manifest-path "$theme/tools/Cargo.toml" -p gitbook2zola
     cp "$theme/tools/target/release/gitbook2zola"* "$bin/"
   else
-    echo "no release asset for this platform and no Rust toolchain to build the converter" >&2
+    echo "converter install failed (no usable release asset or extraction tool) and no Rust toolchain is available to build it" >&2
     exit 1
   fi
 fi
@@ -51,7 +51,7 @@ if [ "$mode" = "multidoc" ]; then
     echo "multidoc mode requires BASE_URL" >&2
     exit 1
   fi
-  if [ "${GITHUB_ACTIONS:-}" = "true" ]; then
+  if [ "${GITHUB_ACTIONS:-}" = "true" ] && [ "$(uname -s 2>/dev/null || echo unknown)" = "Linux" ]; then
     # GitHub-hosted runners already carry zram swap; third-party swap actions
     # delete /dev/zram0 and fail with "No space left on device".
     if [ -z "$(swapon --show=NAME --noheadings 2>/dev/null || true)" ]; then
@@ -74,6 +74,14 @@ else
   [ -n "${PRESET:-}" ] && args+=(--preset "$PRESET")
   [ -n "${SITE_ASSETS:-}" ] && args+=(--site-assets "$SITE_ASSETS")
   gitbook2zola "${args[@]}"
+fi
+
+# 生成站点的 build.sh 必须与当前主题的 build-site.sh 逐字一致。发布版
+# 转换器内嵌的是构建该发布时的旧副本，这里直接用主题检出里的当前脚本覆盖，
+# 避免 `_headers` 变体选择/清理等后置修复在消费方缺失（C24）。
+if [ -d "$output" ] && [ -f "$theme/scripts/build-site.sh" ]; then
+  cp -- "$theme/scripts/build-site.sh" "$output/build.sh"
+  chmod +x "$output/build.sh" 2>/dev/null || true
 fi
 
 (

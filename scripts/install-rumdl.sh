@@ -15,6 +15,16 @@ repo_root="$(CDPATH='' cd -- "$script_dir/.." && pwd)"
 
 version="0.4.4"
 
+# 资产按 x86_64 发布；不要把 x86_64 二进制装到 ARM 主机上。
+case "$(uname -m)" in
+  x86_64 | amd64) ;;
+  *)
+    echo "unsupported rumdl architecture: $(uname -m) (only x86_64 assets are pinned)" >&2
+    echo "install rumdl manually: https://github.com/rvben/rumdl/releases/tag/v${version}" >&2
+    exit 1
+    ;;
+esac
+
 case "$(uname -s)" in
   Linux)
     asset="rumdl-v${version}-x86_64-unknown-linux-gnu.tar.gz"
@@ -64,11 +74,24 @@ curl -fsSL \
   "https://github.com/rvben/rumdl/releases/download/v${version}/${asset}" \
   -o "$tmp/$asset"
 
-# 先校验再解压。
-echo "${sha256}  $tmp/$asset" | sha256sum -c -
+# 先校验再解压。macOS 自带 shasum 而不一定有 sha256sum。
+if command -v sha256sum >/dev/null 2>&1; then
+  echo "${sha256}  $tmp/$asset" | sha256sum -c -
+else
+  echo "${sha256}  $tmp/$asset" | shasum -a 256 -c -
+fi
 
 case "$asset" in
-  *.zip) unzip -o -q "$tmp/$asset" -d "$install_dir" ;;
+  *.zip)
+    if command -v unzip >/dev/null 2>&1; then
+      unzip -o -q "$tmp/$asset" -d "$install_dir"
+    elif tar -xf "$tmp/$asset" -C "$install_dir" 2>/dev/null; then
+      :
+    else
+      echo "unzip or a zip-capable tar is required to extract the Windows rumdl archive" >&2
+      exit 1
+    fi
+    ;;
   *) tar -xzf "$tmp/$asset" -C "$install_dir" ;;
 esac
 

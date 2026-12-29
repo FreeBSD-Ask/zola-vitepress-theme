@@ -28,6 +28,9 @@ jobs:
         with:
           toolchain: 1.101.0
           components: rustfmt, clippy, llvm-tools
+      - uses: taiki-e/install-action@22bcfa50df7492e061fabef284e558f934ac863e # v2.91.9
+        with:
+          tool: zola@${{ env.ZOLA_VERSION }}
       - name: Format
         run: cargo fmt --all --check
       - name: Clippy
@@ -43,9 +46,6 @@ jobs:
       - uses: taiki-e/install-action@22bcfa50df7492e061fabef284e558f934ac863e # v2.91.9
         with:
           tool: cargo-llvm-cov@0.9.4
-      - uses: taiki-e/install-action@22bcfa50df7492e061fabef284e558f934ac863e # v2.91.9
-        with:
-          tool: zola@${{ env.ZOLA_VERSION }}
       - name: Coverage
         run: |
           # 单元/集成测试与 zola-sep-qa 二进制共用一份覆盖数据：先跑测试并保留
@@ -55,7 +55,7 @@ jobs:
           # 合并两次运行的数据生成 lcov。
           cargo llvm-cov --workspace --locked --no-report
           cargo build --release --locked -p gitbook2zola -p zola-sep-audit
-          GITBOOK2ZOLA="$PWD/target/release/gitbook2zola" cargo llvm-cov run --locked --no-clean -p zola-sep-qa --lcov --output-path qa.info
+          GITBOOK2ZOLA="$PWD/target/release/gitbook2zola" ZOLA_SEP_AUDIT="$PWD/target/release/zola-sep-audit" cargo llvm-cov run --locked --no-clean -p zola-sep-qa --lcov --output-path qa.info
           cargo llvm-cov report --lcov --output-path lcov.info
           cargo run --release -p xtask -- coverage-gate --lcov lcov.info
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

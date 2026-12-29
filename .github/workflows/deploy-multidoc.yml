@@ -203,6 +203,15 @@ jobs:
         # where the theme's composite action does not exist; the aggregator
         # already carries the theme as a submodule at inputs.theme-path.
         run: bash "$THEME_PATH/scripts/ci-build.sh"
+      - name: Record converter version
+        shell: bash
+        run: |
+          set -eu
+          version="unknown"
+          if command -v gitbook2zola >/dev/null 2>&1; then
+            version="$(gitbook2zola --version)"
+          fi
+          echo "gitbook2zola: ${version}" >> "$RUNNER_TEMP/source-revisions.txt"
       - name: Remove the theme symlink and upload the generated sources
         shell: bash
         env:

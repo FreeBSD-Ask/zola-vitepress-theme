@@ -67,9 +67,6 @@ concurrency:
   group: pages-${{ github.ref }}
   cancel-in-progress: false
 
-env:
-  OUTPUT: .zola-site
-
 jobs:
   build:
     runs-on: ubuntu-24.04
@@ -134,7 +131,6 @@ jobs:
         with:
           source: ${{ inputs.source }}
           summary: ${{ inputs.summary }}
-          output: ${{ env.OUTPUT }}
           base-url: ${{ steps.base.outputs.url }}
           theme-path: .theme
           preset: ${{ inputs.preset }}

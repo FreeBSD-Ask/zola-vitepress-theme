@@ -34,10 +34,20 @@ done
 has_analytics=false
 if [ -f zola.toml ]; then
   while IFS= read -r line || [ -n "$line" ]; do
+    # 去掉行首空白后再判注释/键：缩进的 `# analytics_google = ...` 是注释，
+    # 不能被当成启用统计（2026-12-30 审计 B44）。
+    line="${line#"${line%%[![:space:]]*}"}"
     case "$line" in
       \#*) ;;
-      analytics_google[[:space:]]=*\"?*\"* | *[[:space:]]analytics_google[[:space:]]=*\"?*\"*)
-        has_analytics=true
+      analytics_google[[:space:]]=*)
+        value="${line#*=}"
+        value="${value%%#*}"
+        value="${value#"${value%%[![:space:]]*}"}"
+        value="${value%"${value##*[![:space:]]}"}"
+        case "$value" in
+          "" | '""' | "''") ;;
+          *) has_analytics=true ;;
+        esac
         ;;
     esac
   done < zola.toml

@@ -52,8 +52,8 @@ jobs:
         run: |
           # GitHub Pages reports custom domains as http://; the site is served
           # over https and the theme expects no trailing slash.
-          URL="$BASE_URL"
-          echo "url=${URL/http:\/\//https:\/\/}" >> "$GITHUB_OUTPUT"
+          URL="${BASE_URL/http:\/\//https:\/\/}"
+          echo "url=${URL%/}" >> "$GITHUB_OUTPUT"
 
       - name: Check internal links
         run: zola check --skip-external-links
@@ -82,6 +82,12 @@ jobs:
       - name: Browser acceptance (console + failed requests)
         run: |
           cargo run --release --manifest-path tools/Cargo.toml -p zola-sep-e2e -- --site .cache/e2e-site --port 1130 --settle-ms 800 --interact
+
+      - name: Drop _headers from the Pages artifact
+        run: |
+          # GitHub Pages does not consume `_headers`; it would publish the file
+          # verbatim (https://docs.bsdcn.org/_headers downloads as text).
+          find public -maxdepth 2 -type f -name '_headers*' -delete
 
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
