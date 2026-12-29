@@ -178,12 +178,12 @@ html.has-section-nav:not(.hide-nav) {
 // 夜间当前分类用参考站的浅青绿，和夜间按钮底色一致。
 .dark .VPNavBarSections .section-link.active,
 .dark .VPNavBarSections .section-toggle.active {
-  color: #a8e6cf;
+  color: var(--site-section-active);
 }
 
 .dark .VPNavBarSections .section-link.active::after,
 .dark .VPNavBarSections .section-toggle.active::after {
-  background-color: #a8e6cf;
+  background-color: var(--site-section-active);
 }
 
 .VPNavBarSections .section-link:focus-visible,

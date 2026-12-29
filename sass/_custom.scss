@@ -37,6 +37,8 @@
   // #c5005a（约 4.85:1），与左侧 #fff1f4 上的 #d0005c（4.99:1）一起过 WCAG AA。
   --book-outline-active-bg: #ffe0e7;
   --book-outline-active-fg: #c5005a;
+  // 夜间当前分类沿用参考站的浅青绿（与其夜间导航按钮底色一致）。
+  --site-section-active: #a8e6cf;
 }
 
 // zh-CN：霞鹜文楷屏幕阅读版打头。按页子集预加载（`font_preload`）负责首屏
