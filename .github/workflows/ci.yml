@@ -108,6 +108,15 @@ jobs:
           cargo run -p xtask -- build-fonts --check
       - name: Check UI string key sets
         run: cargo run -p xtask -- check-ui-strings
+      - name: Fetch aggregator vercel.json (pinned)
+        working-directory: .
+        run: |
+          # 聚合站（FreeBSD-Ask.github.io）的 vercel.json 固定到提交 SHA，供
+          # check-headers 比对；CI 里缺少它会被 check-headers 判为失败。
+          mkdir -p ../FreeBSD-Ask.github.io
+          curl -fsSL --retry 3 --retry-delay 2 \
+            https://raw.githubusercontent.com/FreeBSD-Ask/FreeBSD-Ask.github.io/9b63a38f7eea60db26c882a98c11f14e8516f9db/vercel.json \
+            -o ../FreeBSD-Ask.github.io/vercel.json
       - name: Check theme security headers
         run: cargo run -p xtask -- check-headers
       - name: Check theme gallery assets
