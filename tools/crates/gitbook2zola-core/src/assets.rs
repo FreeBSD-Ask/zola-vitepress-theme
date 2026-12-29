@@ -4,7 +4,8 @@
 //!
 //! Every file that ends up under `static/` is copied here:
 //!
-//! * `.gitbook/assets/**` → `static/assets/**` (full tree, the v1 default);
+//! * `.gitbook/assets/**` → `static/assets/**` (only with `--assets all`; the
+//!   v1 default `referenced` copies just the files the pages reference);
 //! * `public/**` → `static/**` (full tree, used as the root-relative fallback);
 //! * referenced book files → `static/<book relative path>`;
 //! * root `logo.svg` / `favicon.ico` → `static/`.

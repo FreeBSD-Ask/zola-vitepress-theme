@@ -20,7 +20,7 @@ use gitbook2zola_core::build::{
     AssetMode, BuildError, BuildOptions, BuildReport, HtmlMode, LanguageBuild, MultilingualBuild,
     materialize,
 };
-use gitbook2zola_core::langs::{LangSpec, parse_langs};
+use gitbook2zola_core::langs::{LangSpec, is_safe_lang_code, parse_langs};
 use gitbook2zola_core::markdown;
 use gitbook2zola_core::multidoc;
 use gitbook2zola_core::{
@@ -160,7 +160,7 @@ struct BuildArgs {
     /// 多书模式：转换器预设；只用于无 README 书稿的兜底标题。
     #[arg(long)]
     preset: Option<PathBuf>,
-    /// 多书模式：标记跳过内联关键字体（内联字体本就不生成；按页预加载子集与 critical_text 始终写出）。
+    /// 多书模式：标记跳过内联关键字体（内联字体本就不生成；按页预加载子集始终写出）。
     #[arg(long)]
     no_critical_fonts: bool,
     /// 多书模式：并行书目数；当前顺序执行以保证确定性。
@@ -256,10 +256,10 @@ fn run_nav(args: NavArgs) -> Result<i32> {
         ));
     }
     if let Some(lang) = &args.lang
-        && !is_identifier(lang)
+        && !is_safe_lang_code(lang)
     {
         return usage(format!(
-            "--lang 必须匹配 ^[A-Za-z0-9][A-Za-z0-9_-]*$：{lang}"
+            "--lang 必须是 BCP 47 形式的语言代码（如 zh、zh-CN、pt-BR）：{lang}"
         ));
     }
 
@@ -444,10 +444,10 @@ fn run_build(args: BuildArgs) -> Result<i32> {
     }
     if let Some(lang) = &args.lang
         && lang != "auto"
-        && !is_identifier(lang)
+        && !is_safe_lang_code(lang)
     {
         return usage(format!(
-            "--lang 必须是 auto 或匹配 ^[A-Za-z0-9][A-Za-z0-9_-]*$：{lang}"
+            "--lang 必须是 auto 或 BCP 47 形式的语言代码（如 zh、zh-CN、pt-BR）：{lang}"
         ));
     }
     if let Some(site_assets) = &args.site_assets
@@ -1053,7 +1053,7 @@ fn run_multidoc(args: BuildArgs) -> Result<i32> {
             }
             if report.critical_fonts_skipped {
                 println!(
-                    "critical fonts: inline subsetting skipped by --no-critical-fonts (按页预加载子集与 critical_text 已写出)"
+                    "critical fonts: inline subsetting skipped by --no-critical-fonts (按页预加载子集已写出)"
                 );
             }
             println!("wrote: {}", args.output.display());

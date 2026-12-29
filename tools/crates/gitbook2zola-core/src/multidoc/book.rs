@@ -201,6 +201,8 @@ pub struct BookModel {
     pub section_dirs: Vec<(String, DirMeta)>,
     /// Title used for a root section when the book has no root page.
     pub root_title: String,
+    /// Warnings collected while scanning this book (same text as stderr).
+    pub diagnostics: Vec<String>,
 }
 
 impl BookModel {
@@ -240,11 +242,21 @@ pub fn scan_book(
     })?;
     let all_md = walk_markdown(source_root)?;
     let all_set: BTreeSet<String> = all_md.iter().cloned().collect();
+    let mut all_case: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    for source_rel in &all_md {
+        all_case
+            .entry(source_rel.to_lowercase())
+            .or_default()
+            .push(source_rel.clone());
+    }
 
     let diag_path = format!("{title}/SUMMARY.md");
     let (raw, parse_diagnostics) = parse::parse(&summary_text, &diag_path);
+    let mut diagnostics: Vec<String> = Vec::new();
     for diagnostic in &parse_diagnostics {
-        eprintln!("{}", diagnostic.to_text_line());
+        let line = diagnostic.to_text_line();
+        eprintln!("{line}");
+        diagnostics.push(line);
     }
     let mut dir_titles: BTreeMap<String, DirMeta> = BTreeMap::new();
     let mut listed: Vec<PageRecord> = Vec::new();
@@ -262,15 +274,18 @@ pub fn scan_book(
             &diag_path,
             source_root,
             &all_set,
+            &all_case,
             &raw_group.title,
             group_index,
             &mut dir_titles,
             &mut listed,
             &mut listed_sources,
             &mut ordered,
+            &mut diagnostics,
         )?;
         if items.is_empty() {
             warn_line(
+                &mut diagnostics,
                 &diag_path,
                 raw_group.line.max(1),
                 "GB008",
@@ -362,6 +377,7 @@ pub fn scan_book(
         groups,
         section_dirs,
         root_title,
+        diagnostics,
     })
 }
 
@@ -371,12 +387,14 @@ fn build_nodes(
     diagnostic_path: &str,
     source_root: &Path,
     all_set: &BTreeSet<String>,
+    all_case: &BTreeMap<String, Vec<String>>,
     group_title: &str,
     group_index: usize,
     dir_titles: &mut BTreeMap<String, DirMeta>,
     listed: &mut Vec<PageRecord>,
     listed_sources: &mut BTreeSet<String>,
     ordered: &mut Vec<PageRecord>,
+    diagnostics: &mut Vec<String>,
 ) -> Result<Vec<TocNode>, BookError> {
     let mut out = Vec::with_capacity(nodes.len());
     for node in nodes {
@@ -395,6 +413,7 @@ fn build_nodes(
                     toc_node.href = Some(normalize_href_scheme(target));
                 } else {
                     warn_line(
+                        diagnostics,
                         diagnostic_path,
                         line,
                         "GB002",
@@ -406,9 +425,24 @@ fn build_nodes(
             } else {
                 let clean = decode_target(strip_fragment(target));
                 if clean.to_lowercase().ends_with(".md") {
-                    let source_rel = normalize_relative(&clean);
+                    let wanted = normalize_relative(&clean).unwrap_or_default();
+                    // Same case-insensitive rule as `resolve::lookup_case`: a
+                    // uniquely matching file with different casing resolves to
+                    // its real path instead of being dropped.
+                    let source_rel = if all_set.contains(&wanted) {
+                        Some(wanted.clone())
+                    } else {
+                        all_case
+                            .get(&wanted.to_lowercase())
+                            .filter(|matches| matches.len() == 1)
+                            .map(|matches| matches[0].clone())
+                    }
+                    .unwrap_or(wanted);
                     let content_rel = content_path_for_source(&source_rel);
-                    if all_set.contains(&source_rel) && is_safe_page_key(&content_rel) {
+                    if !source_rel.is_empty()
+                        && all_set.contains(&source_rel)
+                        && is_safe_page_key(&content_rel)
+                    {
                         let fallback = if toc_node.title.is_empty() {
                             first_heading(source_root, &source_rel)
                         } else {
@@ -455,6 +489,7 @@ fn build_nodes(
                         }
                     } else {
                         warn_line(
+                            diagnostics,
                             diagnostic_path,
                             line,
                             "GB005",
@@ -477,16 +512,19 @@ fn build_nodes(
             diagnostic_path,
             source_root,
             all_set,
+            all_case,
             group_title,
             group_index,
             dir_titles,
             listed,
             listed_sources,
             ordered,
+            diagnostics,
         )?;
         if toc_node.path.is_none() && toc_node.href.is_none() {
             if toc_node.children.is_empty() {
                 warn_line(
+                    diagnostics,
                     diagnostic_path,
                     line,
                     "GB008",
@@ -499,6 +537,7 @@ fn build_nodes(
             }
             if toc_node.title.is_empty() {
                 warn_line(
+                    diagnostics,
                     diagnostic_path,
                     line,
                     "GB008",
@@ -508,6 +547,7 @@ fn build_nodes(
             }
         } else if toc_node.title.is_empty() {
             warn_line(
+                diagnostics,
                 diagnostic_path,
                 line,
                 "GB008",
@@ -520,6 +560,7 @@ fn build_nodes(
         // right after the external link so they stay reachable.
         if toc_node.href.is_some() && !toc_node.children.is_empty() {
             warn_line(
+                diagnostics,
                 diagnostic_path,
                 line,
                 "GB008",
@@ -673,11 +714,10 @@ fn non_empty_or(primary: &str, fallback: &str) -> String {
     }
 }
 
-fn warn_line(path: &str, line: usize, code: &str, message: String) {
-    eprintln!(
-        "{}",
-        Diagnostic::warning(code, path, Some(line), message).to_text_line()
-    );
+fn warn_line(diagnostics: &mut Vec<String>, path: &str, line: usize, code: &str, message: String) {
+    let text = Diagnostic::warning(code, path, Some(line), message).to_text_line();
+    eprintln!("{text}");
+    diagnostics.push(text);
 }
 
 /// Lowercase an external URL's scheme so `href` satisfies the case-sensitive
@@ -729,18 +769,25 @@ fn decode_target(target: &str) -> String {
     crate::content_fixes::decode_uri(&unescaped)
 }
 
-fn normalize_relative(value: &str) -> String {
+fn normalize_relative(value: &str) -> Option<String> {
     let mut parts: Vec<&str> = Vec::new();
     for part in value.trim_start_matches('/').split('/') {
         match part {
             "" | "." => {}
             ".." => {
-                parts.pop();
+                // Same rule as `resolve::normalize_relative`: a path that
+                // escapes the book root is rejected instead of clamping to
+                // an unrelated file inside the book.
+                parts.pop()?;
             }
             other => parts.push(other),
         }
     }
-    parts.join("/")
+    if parts.is_empty() {
+        None
+    } else {
+        Some(parts.join("/"))
+    }
 }
 
 fn is_external(target: &str) -> bool {
@@ -877,22 +924,16 @@ pub fn front_matter(front: &FrontMatter<'_>) -> String {
             escape_json_string(path)
         ));
     }
-    if let Some(fonts) = front.fonts {
-        if !fonts.preload.is_empty() {
-            let list = fonts
-                .preload
-                .iter()
-                .map(u32::to_string)
-                .collect::<Vec<_>>()
-                .join(", ");
-            out.push_str(&format!("font_preload = [{list}]\n"));
-        }
-        if !fonts.critical_text.is_empty() {
-            out.push_str(&format!(
-                "critical_text = {}\n",
-                escape_json_string(&fonts.critical_text)
-            ));
-        }
+    if let Some(fonts) = front.fonts
+        && !fonts.preload.is_empty()
+    {
+        let list = fonts
+            .preload
+            .iter()
+            .map(u32::to_string)
+            .collect::<Vec<_>>()
+            .join(", ");
+        out.push_str(&format!("font_preload = [{list}]\n"));
     }
     out.push_str("+++\n");
     out
@@ -979,7 +1020,7 @@ pub fn page_fonts(
     static HEADING_ID: OnceLock<Regex> = OnceLock::new();
     let heading = HEADING.get_or_init(|| Regex::new(r"(?m)^#{1,6}\s+(.+)$").expect("heading"));
     // Converter writes `{#id}` at end of headings; it is markup, not visible text,
-    // so exclude it from font-subset glyph selection and `critical_text`.
+    // so exclude it from font-subset glyph selection.
     let heading_id =
         HEADING_ID.get_or_init(|| Regex::new(r"\s*\{#[^}]*\}\s*$").expect("heading id suffix"));
     let headings: Vec<String> = heading
@@ -1223,7 +1264,7 @@ mod tests {
         });
         assert_eq!(
             text,
-            "+++\ntitle = \"编辑日志\"\ntemplate = \"page.html\"\nweight = 2\ndate = 2026-12-11T19:48:56+08:00\n[extra]\nnav_key = \"bian-ji-ri-zhi\"\nedit_path = \"bian-ji-ri-zhi.md\"\nupdated = \"2026-12-11T19:48:56+08:00\"\nprev = { title = \"架构手册\", path = \"@/_index.md\" }\nfont_preload = [5, 7]\ncritical_text = \"标题\\n正文\"\n+++\n"
+            "+++\ntitle = \"编辑日志\"\ntemplate = \"page.html\"\nweight = 2\ndate = 2026-12-11T19:48:56+08:00\n[extra]\nnav_key = \"bian-ji-ri-zhi\"\nedit_path = \"bian-ji-ri-zhi.md\"\nupdated = \"2026-12-11T19:48:56+08:00\"\nprev = { title = \"架构手册\", path = \"@/_index.md\" }\nfont_preload = [5, 7]\n+++\n"
         );
     }
 

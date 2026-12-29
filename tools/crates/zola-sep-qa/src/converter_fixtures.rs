@@ -571,9 +571,9 @@ fn converter_guards(harness: &mut Harness) {
     );
     let chinese = harness.read(site, "out/content/zh.md");
     harness.check(
-        "converter records first-screen text for the inline font",
-        chinese.contains("critical_text = "),
-        "missing critical_text",
+        "converter omits the unused critical_text field",
+        !chinese.contains("critical_text"),
+        "critical_text is dead data and must not be written",
     );
     harness.check(
         "converter writes per-page font preloads",

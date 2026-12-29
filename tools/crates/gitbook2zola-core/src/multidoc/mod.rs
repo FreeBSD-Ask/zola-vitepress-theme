@@ -32,7 +32,9 @@ use std::path::{Path, PathBuf};
 
 use thiserror::Error;
 
-use crate::build::{AssetMode as BuildAssetMode, BuildError, BuildOptions, HtmlMode, materialize};
+use crate::build::{
+    AssetMode as BuildAssetMode, BuildError, BuildOptions, HtmlMode, materialize_with_git_dates,
+};
 use crate::content_fixes::{FixError, walk_markdown_files};
 use crate::font_preload::{
     DEFAULT_PRELOAD, FontSubset, load_font_subsets, page_preload_subsets, rendered_markdown_text,
@@ -90,7 +92,7 @@ pub struct MultiDocOptions {
     /// (`logo`, `favicon`), never guessed by the builder.
     pub site_assets: Option<PathBuf>,
     /// Request skipping inline font subsetting (inline font subsetting is never
-    /// embedded; per-page preload subsets and `critical_text` are always
+    /// embedded; per-page preload subsets are always
     /// written either way). Recorded in the build report.
     pub no_critical_fonts: bool,
     pub force: bool,
@@ -130,7 +132,7 @@ pub struct MultiDocReport {
     pub unlisted: usize,
     pub static_files: usize,
     pub case_fixes: usize,
-    /// The inline-font subsetter is not ported; `critical_text` stays in place.
+    /// The inline-font subsetter is not ported; only per-page `font_preload` is written.
     pub critical_fonts_skipped: bool,
     pub output: PathBuf,
     pub diagnostics: Vec<String>,
@@ -155,6 +157,8 @@ pub enum MultiDocError {
     Parity(#[from] parity::ParityError),
     #[error("拒绝删除不安全的输出目录: {0}")]
     UnsafeOutput(String),
+    #[error("--site-assets 与生成的 static 目录重叠: {0}")]
+    UnsafeSiteAssets(String),
     #[error("输出目录非空，必须显式 --force: {0}")]
     OutputNotEmpty(String),
     #[error("拒绝删除主题源目录: {0}")]
@@ -207,7 +211,9 @@ fn create_dir(path: &Path) -> Result<(), MultiDocError> {
     })
 }
 
-/// Entries owned by `build`: removed by `--force`, along with `toc.*.json`.
+/// Entries owned by `build`: removed by `--force`, along with the generated
+/// `toc.json` and `toc.doc.<slug>.json` files (other `toc.*.json`, such as a
+/// hand-written `toc.notes.json`, are left untouched).
 const GENERATED_ENTRIES: &[&str] = &[
     "content",
     "static",
@@ -248,7 +254,7 @@ fn prepare_output(output: &Path, force: bool) -> Result<(), MultiDocError> {
                 let Some(name) = name.to_str() else {
                     continue;
                 };
-                if name.starts_with("toc.") && name.ends_with(".json") {
+                if name == "toc.json" || (name.starts_with("toc.doc.") && name.ends_with(".json")) {
                     remove_entry(&entry.path())?;
                 }
             }
@@ -299,10 +305,10 @@ impl Drop for Scratch {
 /// Build the aggregate site.
 pub fn build(options: &MultiDocOptions) -> Result<MultiDocReport, MultiDocError> {
     let docs = docs::load_docs(&options.config)?;
-    let site = site::load_site_config(options.site_config.as_deref())?;
+    let theme_root = absolute(&options.theme_path)?;
+    let site = site::load_site_config_for_theme(options.site_config.as_deref(), &theme_root)?;
     let preset_title = site::preset_site_title(options.preset.as_deref());
 
-    let theme_root = absolute(&options.theme_path)?;
     let sources = absolute(&options.sources)?;
     let output = absolute(&options.output)?;
     let cwd = std::env::current_dir()?;
@@ -371,7 +377,7 @@ pub fn build(options: &MultiDocOptions) -> Result<MultiDocReport, MultiDocError>
             // A book that is not a submodule (SHA-256 object format cannot be
             // recorded in a SHA-1 superproject) is fetched here.
             if options.auto_clone {
-                ensure_repo(&source, Some(&doc.repo), &doc.title)?;
+                ensure_repo(&source, Some(&doc.repo), &doc.title, doc.branch.as_deref())?;
             }
             if !source.join("SUMMARY.md").is_file() {
                 return Err(MultiDocError::MissingSummary {
@@ -389,8 +395,17 @@ pub fn build(options: &MultiDocOptions) -> Result<MultiDocReport, MultiDocError>
         }
 
         let model = scan_book(&source, &doc.title, &preset_title)?;
+        report.diagnostics.extend(model.diagnostics.iter().cloned());
         report.pages += model.listed.len();
         report.unlisted += model.unlisted.len();
+
+        // One `git log` scan per book, shared by materialization (front-matter
+        // dates) and `rewrite_book` (pager/heading rewriting).
+        let dates = if options.git_dates {
+            book::git_dates_map(&source)
+        } else {
+            std::collections::BTreeMap::new()
+        };
 
         let work = scratch.join(&doc.slug);
         let book_options = BuildOptions {
@@ -423,7 +438,7 @@ pub fn build(options: &MultiDocOptions) -> Result<MultiDocReport, MultiDocError>
             // merge, when the sidebar titles of the whole site are known.
             font_subsets: None,
         };
-        materialize(&model_as_summary(&source)?, &book_options)?;
+        materialize_with_git_dates(&model_as_summary(&source)?, &book_options, Some(&dates))?;
         // Content repair runs once, after merging and `@/` link prefixing (see
         // below); running it per book here too would traverse every Markdown
         // file twice and re-apply non-idempotent rewrites twice.
@@ -441,6 +456,7 @@ pub fn build(options: &MultiDocOptions) -> Result<MultiDocReport, MultiDocError>
             &work_content,
             &subsets,
             &chrome_subsets,
+            &dates,
             options,
         )?;
 
@@ -481,7 +497,20 @@ pub fn build(options: &MultiDocOptions) -> Result<MultiDocReport, MultiDocError>
     // `--site-assets` directory is the only source, and icon file names come
     // from the site configuration (`logo`, `favicon`).
     if let Some(site_assets) = &options.site_assets {
-        copy_site_assets(&absolute(site_assets)?, &static_dir)?;
+        let assets_dir = absolute(site_assets)?;
+        let assets_real = fs::canonicalize(&assets_dir)
+            .map_err(|source| MultiDocError::Io(format!("无法解析 --site-assets: {source}")))?;
+        let static_real = fs::canonicalize(&static_dir)
+            .map_err(|source| MultiDocError::Io(format!("无法解析 static 目录: {source}")))?;
+        if assets_real == static_real
+            || assets_real.starts_with(&static_real)
+            || static_real.starts_with(&assets_real)
+        {
+            return Err(MultiDocError::UnsafeSiteAssets(
+                assets_dir.display().to_string(),
+            ));
+        }
+        copy_site_assets(&assets_dir, &static_dir)?;
     }
 
     // Content repairs run once on the merged, prefixed tree, in the reference order.
@@ -493,7 +522,7 @@ pub fn build(options: &MultiDocOptions) -> Result<MultiDocReport, MultiDocError>
     let home_preload = page_preload_subsets(&subsets, &home_text, &DEFAULT_PRELOAD);
     write_text(
         &content_dir.join("_index.md"),
-        &emit::home_page(&site, &home, &home_preload, &home_text),
+        &emit::home_page(&site, &home, &home_preload),
     )?;
     let toc_index = emit::toc_index_json(&docs)
         .map_err(|error| MultiDocError::Build(BuildError::InvalidToc(error)))?;
@@ -536,11 +565,12 @@ fn model_as_summary(source: &Path) -> Result<crate::ParsedSummary, MultiDocError
 /// Rewrite the converted book's front matter, sections and sidebar-ready state.
 fn rewrite_book(
     model: &BookModel,
-    source: &Path,
+    _source: &Path,
     content: &Path,
     subsets: &[FontSubset],
     chrome_subsets: &[u32],
-    options: &MultiDocOptions,
+    dates: &std::collections::BTreeMap<String, String>,
+    _options: &MultiDocOptions,
 ) -> Result<(), MultiDocError> {
     let sidebar: Vec<String> = model
         .listed
@@ -548,12 +578,6 @@ fn rewrite_book(
         .take(20)
         .map(|page| page.title.clone())
         .collect();
-    // One `git log` scan per book (empty map when `--no-git` or no git repo).
-    let dates = if options.git_dates {
-        book::git_dates_map(source)
-    } else {
-        std::collections::BTreeMap::new()
-    };
     let mut expected: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
     let page_list: Vec<&PageRecord> = model.pages().collect();
     let slug_assignments = crate::build::assign_dotted_slugs(
@@ -838,7 +862,12 @@ pub fn assert_output_removable(
 /// would silently drop the dates. It lands in a temporary directory that is
 /// moved into place, so an interrupted clone never leaves a half-written book
 /// behind.
-fn ensure_repo(dir: &Path, repo: Option<&str>, title: &str) -> Result<(), MultiDocError> {
+fn ensure_repo(
+    dir: &Path,
+    repo: Option<&str>,
+    title: &str,
+    branch: Option<&str>,
+) -> Result<(), MultiDocError> {
     let Some(repo) = repo else {
         return Err(MultiDocError::MissingSummary {
             title: title.to_string(),
@@ -890,8 +919,12 @@ fn ensure_repo(dir: &Path, repo: Option<&str>, title: &str) -> Result<(), MultiD
     let url = format!("https://github.com/{repo}.git");
     // 必须是完整克隆，不许 --depth 1：转换器要用 git log 推导每页的
     // date/updated，浅克隆没有历史，日期会全部缺失。
-    let status = std::process::Command::new("git")
-        .args(["clone", &url])
+    let mut command = std::process::Command::new("git");
+    command.args(["clone", &url]);
+    if let Some(branch) = branch {
+        command.args(["--branch", branch]);
+    }
+    let status = command
         .arg(&temporary)
         .status()
         .map_err(|source| MultiDocError::Io(format!("无法执行 git: {source}")))?;
@@ -1156,7 +1189,7 @@ mod ensure_repo_tests {
         let dir = std::env::temp_dir().join("g2z-ensure-repo-invalid");
         let _ = std::fs::remove_dir_all(&dir);
         for repo in ["dev-model", "", "a/b/c", "../escape", "a b/cd", "a/b c"] {
-            let error = ensure_repo(&dir, Some(repo), "测试书").expect_err(repo);
+            let error = ensure_repo(&dir, Some(repo), "测试书", None).expect_err(repo);
             assert!(
                 matches!(error, MultiDocError::InvalidRepo { .. }),
                 "{repo} 应判为非法仓库名，实际 {error:?}"
@@ -1171,7 +1204,7 @@ mod ensure_repo_tests {
         let dir = std::env::temp_dir().join("g2z-ensure-repo-filled");
         std::fs::create_dir_all(&dir).expect("mkdir");
         std::fs::write(dir.join("something.txt"), b"x").expect("write");
-        let error = ensure_repo(&dir, Some("FreeBSD-Ask/does-not-exist-zz"), "测试书")
+        let error = ensure_repo(&dir, Some("FreeBSD-Ask/does-not-exist-zz"), "测试书", None)
             .expect_err("非空目录必须拒绝");
         assert!(matches!(error, MultiDocError::NotABook { .. }), "{error:?}");
         assert!(dir.join("something.txt").exists(), "目录内容必须原样保留");
@@ -1186,7 +1219,7 @@ mod ensure_repo_tests {
             std::env::temp_dir().join(format!("g2z-ensure-repo-empty-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).expect("mkdir");
-        let error = ensure_repo(&dir, Some("FreeBSD-Ask/does-not-exist-zz"), "测试书")
+        let error = ensure_repo(&dir, Some("FreeBSD-Ask/does-not-exist-zz"), "测试书", None)
             .expect_err("离线环境必然克隆失败");
         assert!(
             matches!(error, MultiDocError::CloneFailed { .. }),
@@ -1202,7 +1235,7 @@ mod ensure_repo_tests {
     #[test]
     fn ensure_repo_reports_missing_summary_without_repo() {
         let dir = std::env::temp_dir().join("g2z-ensure-repo-norepo");
-        let error = ensure_repo(&dir, None, "测试书").expect_err("必须有错误");
+        let error = ensure_repo(&dir, None, "测试书", None).expect_err("必须有错误");
         assert!(
             matches!(error, MultiDocError::MissingSummary { .. }),
             "{error:?}"

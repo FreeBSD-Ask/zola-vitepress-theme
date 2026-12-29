@@ -63,7 +63,7 @@ pub enum AssetMode {
 /// How raw HTML inside Markdown is handled.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum HtmlMode {
-    /// Sanitize with ammonia before link rewriting (v1 default).
+    /// Sanitize with the built-in HTML allowlist before link rewriting (v1 default).
     Strict,
     /// Keep raw HTML verbatim (`--html=allow`).
     Allow,
@@ -188,6 +188,16 @@ pub enum BuildError {
 pub fn materialize(
     parsed: &ParsedSummary,
     options: &BuildOptions<'_>,
+) -> Result<BuildReport, BuildError> {
+    materialize_with_git_dates(parsed, options, None)
+}
+
+/// [`materialize`] with a precomputed git date map so multi-book builds can
+/// reuse one `git log` scan for both front-matter dates and pager/rewrite dates.
+pub fn materialize_with_git_dates(
+    parsed: &ParsedSummary,
+    options: &BuildOptions<'_>,
+    dates: Option<&BTreeMap<String, String>>,
 ) -> Result<BuildReport, BuildError> {
     prepare_output(options.output_dir, options.force, options)?;
 
@@ -429,11 +439,19 @@ pub fn materialize(
         .map(|task| task.title.clone())
         .collect();
 
-    // One batched `git log` per build (empty map when --no-git or no git repo).
-    let git_dates = if options.git_dates {
-        crate::multidoc::book::git_dates_map(options.source_root)
-    } else {
-        std::collections::BTreeMap::new()
+    // One batched `git log` per build (empty map when --no-git or no git repo),
+    // unless the caller already scanned it once for the whole multi-book build.
+    let computed_dates;
+    let git_dates: &BTreeMap<String, String> = match dates {
+        Some(map) => map,
+        None => {
+            computed_dates = if options.git_dates {
+                crate::multidoc::book::git_dates_map(options.source_root)
+            } else {
+                BTreeMap::new()
+            };
+            &computed_dates
+        }
     };
     let mut pages = 0usize;
     let mut section_indexes = 0usize;
@@ -998,8 +1016,9 @@ fn section_front_matter(
     out
 }
 
-/// `font_preload` and `critical_text`: the two fields the theme reads to
-/// start the first screen's font without a fallback.
+/// `font_preload`: the per-page subset list the theme preloads. The
+/// first-screen text used to select those subsets is not written to the front
+/// matter (templates never read it; 2026-12-30 审计 B45 移除死数据).
 fn push_font_fields(out: &mut String, fonts: Option<&crate::multidoc::book::PageFonts>) {
     let Some(fonts) = fonts else {
         return;
@@ -1012,9 +1031,6 @@ fn push_font_fields(out: &mut String, fonts: Option<&crate::multidoc::book::Page
             .collect::<Vec<_>>()
             .join(", ");
         out.push_str(&format!("font_preload = [{list}]\n"));
-    }
-    if !fonts.critical_text.is_empty() {
-        push_key_value(out, "critical_text", &fonts.critical_text);
     }
 }
 

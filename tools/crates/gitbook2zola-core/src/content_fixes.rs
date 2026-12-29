@@ -12,7 +12,7 @@
 //! back into the files they read, and a symlinked page would write through to a
 //! host file.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -204,6 +204,15 @@ pub(crate) fn protected_ranges(text: &str) -> Vec<(usize, usize)> {
                 .strip_prefix("\r\n")
                 .or_else(|| rest.strip_prefix('\n'));
             if let Some(rest) = rest {
+                if delimiter == "---" {
+                    // A leading `---` is a horizontal rule unless the first
+                    // line looks like a YAML `key: value` entry (same rule as
+                    // `build::strip_front_matter`).
+                    let first_line = rest.split_inclusive('\n').next().unwrap_or("");
+                    if !looks_like_yaml_key_line(first_line) {
+                        continue;
+                    }
+                }
                 let mut offset = text.len() - rest.len();
                 for line in rest.split_inclusive('\n') {
                     offset += line.len();
@@ -256,6 +265,52 @@ pub(crate) fn protected_ranges(text: &str) -> Vec<(usize, usize)> {
         ranges.push((start, text.len()));
     }
 
+    // Indented code blocks: a line indented by four spaces or a tab that
+    // starts after a blank line (or at the start of the document) opens a
+    // block that continues over indented and blank lines. List continuations
+    // directly after a list item are not code and stay editable.
+    let mut in_indented: Option<usize> = None;
+    let mut last_code_end = 0usize;
+    let mut previous_blank = true;
+    let mut previous_was_list = false;
+    let mut offset = 0usize;
+    for line in text.split_inclusive('\n') {
+        let line_start = offset;
+        offset += line.len();
+        if ranges
+            .iter()
+            .any(|(start, end)| line_start >= *start && line_start < *end)
+        {
+            continue;
+        }
+        let content = line.trim_end_matches(['\r', '\n']);
+        let is_blank = content.trim().is_empty();
+        let indented = line.starts_with("    ") || line.starts_with('\t');
+        if let Some(start) = in_indented {
+            if is_blank || indented {
+                if !is_blank {
+                    last_code_end = offset;
+                }
+                continue;
+            }
+            ranges.push((start, last_code_end));
+            in_indented = None;
+        }
+        if !is_blank && indented && previous_blank && !previous_was_list {
+            in_indented = Some(line_start);
+            last_code_end = offset;
+        }
+        if is_blank {
+            previous_blank = true;
+        } else {
+            previous_blank = false;
+            previous_was_list = is_list_marker_line(content.trim_start());
+        }
+    }
+    if let Some(start) = in_indented {
+        ranges.push((start, last_code_end.max(start)));
+    }
+
     // Inline code spans outside the fenced ranges, matching backtick runs of
     // the same length.
     let mut i = 0usize;
@@ -265,7 +320,7 @@ pub(crate) fn protected_ranges(text: &str) -> Vec<(usize, usize)> {
             i += 1;
             continue;
         }
-        if ranges.iter().any(|(start, end)| i >= *start && i < *end) {
+        if offset_protected(&ranges, i) {
             i += 1;
             continue;
         }
@@ -274,7 +329,7 @@ pub(crate) fn protected_ranges(text: &str) -> Vec<(usize, usize)> {
         let mut j = i + run_length;
         let mut found = None;
         while j < bytes.len() {
-            if bytes[j] == b'`' && !ranges.iter().any(|(start, end)| j >= *start && j < *end) {
+            if bytes[j] == b'`' && !offset_protected(&ranges, j) {
                 let count = bytes[j..].iter().take_while(|b| **b == b'`').count();
                 if count == run_length {
                     found = Some(j + count);
@@ -298,9 +353,65 @@ pub(crate) fn protected_ranges(text: &str) -> Vec<(usize, usize)> {
 }
 
 pub(crate) fn is_protected(ranges: &[(usize, usize)], start: usize, end: usize) -> bool {
+    // `ranges` is sorted by start and non-overlapping, so binary search the
+    // first range that can still reach `start`.
+    let index = ranges.partition_point(|(_, range_end)| *range_end <= start);
     ranges
-        .iter()
-        .any(|(range_start, range_end)| start < *range_end && end > *range_start)
+        .get(index)
+        .is_some_and(|(range_start, range_end)| start < *range_end && end > *range_start)
+}
+
+fn offset_protected(ranges: &[(usize, usize)], offset: usize) -> bool {
+    let index = ranges.partition_point(|(_, range_end)| *range_end <= offset);
+    ranges
+        .get(index)
+        .is_some_and(|(range_start, range_end)| offset >= *range_start && offset < *range_end)
+}
+
+/// First line of a `---` block looks like `key: value` (YAML key chars only).
+fn looks_like_yaml_key_line(line: &str) -> bool {
+    let line = line.trim_end_matches(['\r', '\n']);
+    let trimmed = line.trim_start();
+    if trimmed.is_empty() || trimmed.starts_with('#') {
+        return false;
+    }
+    let Some((key, _)) = trimmed.split_once(':') else {
+        return false;
+    };
+    let Some(first) = key.chars().next() else {
+        return false;
+    };
+    first.is_ascii_alphabetic()
+        && key
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.' | ' '))
+}
+
+/// CommonMark list marker (`-`, `*`, `+`, `1.`, `1)`) followed by whitespace.
+fn is_list_marker_line(line: &str) -> bool {
+    let mut chars = line.chars().peekable();
+    match chars.peek() {
+        Some('-' | '*' | '+') => {
+            let mut rest = chars;
+            rest.next();
+            rest.next().is_some_and(char::is_whitespace)
+        }
+        Some(c) if c.is_ascii_digit() => {
+            let mut index = 0usize;
+            while line[index..]
+                .chars()
+                .next()
+                .is_some_and(|c| c.is_ascii_digit())
+                && index < 9
+            {
+                index += line[index..].chars().next().map_or(1, char::len_utf8);
+            }
+            let rest = &line[index..];
+            (rest.starts_with('.') || rest.starts_with(')'))
+                && rest[1..].chars().next().is_some_and(char::is_whitespace)
+        }
+        _ => false,
+    }
 }
 
 /// Decode one URI component the way `decodeURIComponent` does.
@@ -565,7 +676,7 @@ const ANCHOR_ALIASES: &[(&str, &str)] = &[("diao-shi-pxe-wen-ti", "35.10.3")];
 /// writes Chinese explicit ids derived from the heading; the heading numbering
 /// is the only thing both sides share.
 pub fn normalize_anchors(root: &Path) -> Result<AnchorReport, FixError> {
-    let headings = collect_headings(root)?;
+    let (headings, direct_anchors) = collect_headings(root)?;
     let mut report = AnchorReport::default();
     for file in walk_markdown_files(root)? {
         let text = read(&file)?;
@@ -642,6 +753,16 @@ pub fn normalize_anchors(root: &Path) -> Result<AnchorReport, FixError> {
                     }
                 }
             }
+            // Non-heading anchors (`<span id="...">`, `<a name="...">`) are
+            // legal targets too: keep the link untouched instead of stripping
+            // a fragment that happens not to match a heading id.
+            if id.is_empty()
+                && direct_anchors
+                    .get(&target_file)
+                    .is_some_and(|anchors| anchors.contains(&fragment))
+            {
+                continue;
+            }
             next.push_str(&text[last..whole.start()]);
             if id.is_empty() {
                 report.unmatched += 1;
@@ -695,12 +816,37 @@ fn has_scheme(target: &str) -> bool {
 /// `"编号 → 显式 ID"` maps per file, used by [`normalize_anchors`].
 type HeadingMap = BTreeMap<String, String>;
 
-fn collect_headings(root: &Path) -> Result<BTreeMap<PathBuf, HeadingMap>, FixError> {
+type AnchorSet = BTreeSet<String>;
+
+fn direct_anchor_regex() -> &'static Regex {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    RE.get_or_init(|| {
+        Regex::new(r#"(?i)\b(?:id|name)\s*=\s*["']([^"']+)["']"#).expect("anchor regex")
+    })
+}
+
+type AnchorMaps = (BTreeMap<PathBuf, HeadingMap>, BTreeMap<PathBuf, AnchorSet>);
+
+fn collect_headings(root: &Path) -> Result<AnchorMaps, FixError> {
     let mut maps: BTreeMap<PathBuf, HeadingMap> = BTreeMap::new();
+    let mut anchors: BTreeMap<PathBuf, AnchorSet> = BTreeMap::new();
     for file in walk_markdown_files(root)? {
         let text = read(&file)?;
         let ranges = protected_ranges(&text);
-        let mut map: HeadingMap = BTreeMap::new();
+        let mut direct: AnchorSet = BTreeSet::new();
+        for captures in direct_anchor_regex().captures_iter(&text) {
+            let Some(whole) = captures.get(0) else {
+                continue;
+            };
+            if is_protected(&ranges, whole.start(), whole.end()) {
+                continue;
+            }
+            if let Some(value) = captures.get(1) {
+                direct.insert(decode_component(value.as_str()));
+            }
+        }
+        anchors.insert(file.clone(), direct);
+        let mut map: HeadingMap = HeadingMap::new();
         let mut offset = 0usize;
         for line in text.split_inclusive('\n') {
             let line_start = offset;
@@ -736,7 +882,7 @@ fn collect_headings(root: &Path) -> Result<BTreeMap<PathBuf, HeadingMap>, FixErr
         }
         maps.insert(file, map);
     }
-    Ok(maps)
+    Ok((maps, anchors))
 }
 
 #[cfg(test)]
@@ -840,6 +986,19 @@ mod tests {
         normalize_anchors(dir.path()).expect("anchors");
         let text = fs::read_to_string(dir.path().join("a.md")).expect("read");
         assert!(text.contains("[链接](#)"));
+    }
+
+    #[test]
+    fn keeps_non_heading_html_anchors() {
+        let dir = fixture(&[(
+            "a.md",
+            "# 标题 {#biao-ti}\n\n<span id=\"custom-anchor\"></span>\n\n[链接](#custom-anchor) [坏](#missing)\n",
+        )]);
+        let report = normalize_anchors(dir.path()).expect("anchors");
+        assert_eq!(report.unmatched, 1, "{report:?}");
+        let text = fs::read_to_string(dir.path().join("a.md")).expect("read");
+        assert!(text.contains("[链接](#custom-anchor)"), "{text}");
+        assert!(text.contains("[坏](#)"), "{text}");
     }
 
     #[test]

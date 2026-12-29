@@ -158,9 +158,7 @@ pub fn parse(summary: &str, diagnostic_path: &str) -> (RawSummary, Vec<Diagnosti
         let body = item_captures.get(2).map_or("", |m| m.as_str()).trim();
         let indent = indent_width(indent_raw);
 
-        let (title, target) = if let Some(link) = link_regex().captures(body) {
-            let text = link.get(1).map_or("", |m| m.as_str());
-            let target = link.get(2).map_or("", |m| m.as_str()).trim();
+        let (title, target) = if let Some((text, target)) = split_link_target(body) {
             (strip_inline_markdown(text), Some(target.to_string()))
         } else {
             if body.contains("](") {
@@ -286,12 +284,131 @@ fn separator_regex() -> &'static Regex {
 
 fn item_regex() -> &'static Regex {
     static RE: OnceLock<Regex> = OnceLock::new();
-    RE.get_or_init(|| Regex::new(r"^(\s*)[*-]\s+(.*)$").expect("item regex is valid"))
+    RE.get_or_init(|| {
+        Regex::new(r"^(\s*)(?:[*+-]|\d{1,9}[.)])\s+(.*)$").expect("item regex is valid")
+    })
 }
 
-fn link_regex() -> &'static Regex {
-    static RE: OnceLock<Regex> = OnceLock::new();
-    RE.get_or_init(|| Regex::new(r"^\[(.*?)\]\((.*?)\)\s*$").expect("link regex is valid"))
+/// Split a SUMMARY list item body `[title](target "optional title")`.
+///
+/// Follows CommonMark closely enough for navigation files: balanced brackets
+/// in the title, balanced parentheses / `<...>` / quoted titles in the
+/// destination, and backslash escapes.
+fn split_link_target(body: &str) -> Option<(&str, &str)> {
+    let body = body.trim();
+    if !body.starts_with('[') {
+        return None;
+    }
+    let bytes = body.as_bytes();
+    let mut depth = 0usize;
+    let mut title_end = None;
+    let mut i = 0usize;
+    while i < bytes.len() {
+        match bytes[i] {
+            b'\\' => {
+                i += 2;
+                continue;
+            }
+            b'[' => depth += 1,
+            b']' => {
+                depth -= 1;
+                if depth == 0 {
+                    title_end = Some(i);
+                    break;
+                }
+            }
+            _ => {}
+        }
+        i += 1;
+    }
+    let title_end = title_end?;
+    if bytes.get(title_end + 1) != Some(&b'(') {
+        return None;
+    }
+    let start = title_end + 2;
+    let mut depth = 1usize;
+    let mut in_angle = false;
+    let mut quote: Option<u8> = None;
+    let mut end = None;
+    let mut j = start;
+    while j < bytes.len() {
+        let byte = bytes[j];
+        if byte == b'\\' {
+            j += 2;
+            continue;
+        }
+        if let Some(active) = quote {
+            if byte == active {
+                quote = None;
+            }
+            j += 1;
+            continue;
+        }
+        if in_angle {
+            if byte == b'>' {
+                in_angle = false;
+            }
+            j += 1;
+            continue;
+        }
+        match byte {
+            b'<' => in_angle = true,
+            b'"' | b'\'' => quote = Some(byte),
+            b'(' => depth += 1,
+            b')' => {
+                depth -= 1;
+                if depth == 0 {
+                    end = Some(j);
+                    break;
+                }
+            }
+            _ => {}
+        }
+        j += 1;
+    }
+    let end = end?;
+    if !body[end + 1..].trim().is_empty() {
+        return None;
+    }
+    let title = &body[1..title_end];
+    let target = parse_link_destination(body[start..end].trim())?;
+    Some((title, target))
+}
+
+fn parse_link_destination(inner: &str) -> Option<&str> {
+    if inner.is_empty() {
+        return Some("");
+    }
+    if let Some(rest) = inner.strip_prefix('<') {
+        let close = rest.find('>')?;
+        let target = &rest[..close];
+        let trailing = rest[close + 1..].trim();
+        if !trailing.is_empty() && !is_link_title(trailing) {
+            return None;
+        }
+        return Some(target);
+    }
+    if let Some(index) = inner.find(char::is_whitespace) {
+        let (target, trailing) = inner.split_at(index);
+        if !is_link_title(trailing.trim()) {
+            return None;
+        }
+        Some(target)
+    } else {
+        Some(inner)
+    }
+}
+
+fn is_link_title(value: &str) -> bool {
+    let bytes = value.as_bytes();
+    let Some(&first) = bytes.first() else {
+        return true;
+    };
+    match first {
+        b'"' | b'\'' => bytes.len() >= 2 && bytes.last() == Some(&first),
+        b'(' => bytes.len() >= 2 && bytes.last() == Some(&b')'),
+        _ => false,
+    }
 }
 
 /// Strip inline Markdown from a title, keeping only plain text.
@@ -456,6 +573,19 @@ mod tests {
         let (_, diagnostics) = parse(summary, "SUMMARY.md");
         assert_eq!(diagnostics.len(), 1);
         assert_eq!(diagnostics[0].code, "GB008");
+    }
+
+    #[test]
+    fn plus_and_ordered_markers_and_link_titles_are_supported() {
+        let summary =
+            "\n+ [Plus](plus.md)\n1. [Ordered](one.md \"title\")\n2) [Angle](<two words.md> 't')\n";
+        let (raw, diagnostics) = parse(summary, "SUMMARY.md");
+        assert!(diagnostics.is_empty(), "{diagnostics:?}");
+        let items = &raw.groups[0].items;
+        assert_eq!(items.len(), 3);
+        assert_eq!(items[0].target.as_deref(), Some("plus.md"));
+        assert_eq!(items[1].target.as_deref(), Some("one.md"));
+        assert_eq!(items[2].target.as_deref(), Some("two words.md"));
     }
 
     #[test]

@@ -518,27 +518,7 @@ pub fn is_safe_url_target(target: &str) -> bool {
         return true;
     };
     let scheme = probe[..index].to_ascii_lowercase();
-    matches!(
-        scheme.as_str(),
-        "http"
-            | "https"
-            | "mailto"
-            | "tel"
-            | "ftp"
-            | "ftps"
-            | "sftp"
-            | "rsync"
-            | "ssh"
-            | "git"
-            | "svn"
-            | "irc"
-            | "ircs"
-            | "news"
-            | "nntp"
-            | "magnet"
-            | "xmpp"
-            | "webcal"
-    )
+    matches!(scheme.as_str(), "http" | "https" | "mailto" | "tel")
 }
 
 /// A single path segment that is safe to place in Markdown links, TOC JSON and
@@ -1031,7 +1011,9 @@ mod tests {
     fn url_target_allowlist_blocks_schemes_after_whitespace() {
         assert!(is_safe_url_target("https://example.com/a"));
         assert!(is_safe_url_target("../page.md#anchor"));
-        assert!(is_safe_url_target("ftp://host/file"));
+        assert!(!is_safe_url_target("ftp://host/file"));
+        assert!(is_safe_url_target("mailto:a@example.com"));
+        assert!(is_safe_url_target("tel:+123"));
         assert!(!is_safe_url_target("java\tscript:alert(1)"));
         assert!(!is_safe_url_target("JaVaScRiPt:alert(1)"));
         assert!(!is_safe_url_target("data:text/html,x"));

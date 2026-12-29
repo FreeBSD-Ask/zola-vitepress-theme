@@ -102,8 +102,8 @@ pub fn load_font_subsets(css: &str) -> Vec<FontSubset> {
                     }
                 }
                 None => {
-                    if let Some(cp) = parse_js_hex(value) {
-                        ranges.push((cp, cp));
+                    if let Some((start, end)) = parse_unicode_wildcard(value) {
+                        ranges.push((start, end));
                     }
                 }
             }
@@ -121,6 +121,35 @@ fn strip_u_plus(value: &str) -> &str {
     } else {
         value
     }
+}
+
+/// A single code point or a CSS `?` wildcard like `4??` (U+0400..U+04FF).
+fn parse_unicode_wildcard(value: &str) -> Option<(u32, u32)> {
+    let value = value.trim();
+    if let Some(prefix) = value.strip_suffix('?') {
+        let trimmed = prefix.trim_end_matches('?');
+        let questions = value.len() - trimmed.len();
+        // `?` is a hex-digit placeholder; more than six digits is invalid.
+        if questions > 6 || trimmed.len() + questions > 6 {
+            return None;
+        }
+        if trimmed.is_empty() {
+            return None;
+        }
+        if !trimmed.bytes().all(|b| b.is_ascii_hexdigit()) {
+            // Reject e.g. `4?g` while still allowing a single `?` placeholder.
+            return None;
+        }
+        let mut start_digits = trimmed.to_string();
+        let mut end_digits = trimmed.to_string();
+        start_digits.extend(std::iter::repeat_n('0', questions));
+        end_digits.extend(std::iter::repeat_n('F', questions));
+        let start = u32::from_str_radix(&start_digits, 16).ok()?;
+        let end = u32::from_str_radix(&end_digits, 16).ok()?;
+        return Some((start, end));
+    }
+    let cp = parse_js_hex(value)?;
+    Some((cp, cp))
 }
 
 /// Leading hexadecimal digits of `value`, like `parseInt(value, 16)`.
@@ -397,6 +426,14 @@ mod tests {
         assert_eq!(slice_utf16_units("a😀b", 2), "a");
         assert_eq!(slice_utf16_units("a😀b", 3), "a😀");
         assert_eq!(slice_utf16_units("a😀b", 4), "a😀b");
+    }
+
+    #[test]
+    fn unicode_range_wildcards_expand_like_css() {
+        let css = "@font-face { src: url(fonts/lxgw-wenkai-gb-screen/7.woff2); unicode-range: U+4??, U+00A0-00FF; }";
+        let subsets = load_font_subsets(css);
+        assert_eq!(subsets.len(), 1);
+        assert_eq!(subsets[0].ranges, vec![(0x0400, 0x04FF), (0x00A0, 0x00FF)]);
     }
 
     #[test]

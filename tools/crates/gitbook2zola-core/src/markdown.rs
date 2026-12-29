@@ -2120,7 +2120,8 @@ mod tests {
         let source = "<a href=\"../guide/a.md\">a</a> <a href=\"ftp://host/x\">f</a>\n";
         let cleaned = sanitize_raw_html(source);
         assert!(cleaned.contains("href=\"../guide/a.md\""), "{cleaned}");
-        assert!(cleaned.contains("href=\"ftp://host/x\""), "{cleaned}");
+        // 契约只允许 http/https/mailto/tel 与相对地址，ftp 属性的 href 被移除。
+        assert!(!cleaned.contains("ftp://host/x"), "{cleaned}");
     }
 
     #[test]

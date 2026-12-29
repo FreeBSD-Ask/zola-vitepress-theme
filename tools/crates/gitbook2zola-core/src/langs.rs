@@ -127,15 +127,19 @@ pub fn parse_langs(markdown: &str, diagnostic_path: &str) -> (Vec<LangSpec>, Vec
 
 /// Whether a `LANGS.md` link target is a single safe directory name.
 pub fn is_safe_lang_code(code: &str) -> bool {
-    if code.is_empty() || code == "." || code == ".." {
+    if code.is_empty() || code.len() > 35 {
         return false;
     }
-    let mut characters = code.chars();
-    match characters.next() {
-        Some(first) if first.is_ascii_alphanumeric() => {}
-        _ => return false,
+    let mut parts = code.split('-');
+    let Some(language) = parts.next() else {
+        return false;
+    };
+    if !(2..=8).contains(&language.len()) || !language.bytes().all(|b| b.is_ascii_alphabetic()) {
+        return false;
     }
-    characters.all(|character| character.is_ascii_alphanumeric() || matches!(character, '_' | '-'))
+    parts.all(|part| {
+        (1..=8).contains(&part.len()) && part.bytes().all(|b| b.is_ascii_alphanumeric())
+    })
 }
 
 fn item_regex() -> &'static Regex {
@@ -228,11 +232,12 @@ mod tests {
 
     #[test]
     fn language_codes_are_validated() {
-        for code in ["zh", "en-US", "pt_BR", "0", "a-b_c"] {
+        for code in ["zh", "en-US", "zh-Hans-CN", "pt-BR", "es-419"] {
             assert!(is_safe_lang_code(code), "{code} should be safe");
         }
         for code in [
-            "", ".", "..", "../zh", "zh/en", "zh old", "-zh", "_zh", "zh\\en",
+            "", ".", "..", "../zh", "zh/en", "zh old", "-zh", "_zh", "zh\\en", "pt_BR", "0", "123",
+            "a-b_c", "zh-", "zh--CN", "x",
         ] {
             assert!(!is_safe_lang_code(code), "{code} should be rejected");
         }

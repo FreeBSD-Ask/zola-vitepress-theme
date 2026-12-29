@@ -295,6 +295,54 @@ pub fn load_site_config(path: Option<&Path>) -> Result<SiteConfig, SiteError> {
     parse_site_config(&text, &path.display().to_string())
 }
 
+/// [`load_site_config`] plus a type check of `[extra]` overrides against the
+/// theme's own `theme.toml [extra]` defaults, so e.g. `logo = false` fails at
+/// conversion time instead of during `zola build`.
+pub fn load_site_config_for_theme(
+    path: Option<&Path>,
+    theme_root: &Path,
+) -> Result<SiteConfig, SiteError> {
+    let site = load_site_config(path)?;
+    let theme_path = theme_root.join("theme.toml");
+    let Ok(text) = std::fs::read_to_string(&theme_path) else {
+        return Ok(site);
+    };
+    let Ok(value) = toml::from_str::<TomlValue>(&text) else {
+        return Ok(site);
+    };
+    let Some(defaults) = value.get("extra").and_then(TomlValue::as_table) else {
+        return Ok(site);
+    };
+    for (key, override_value) in &site.extra {
+        let Some(default_value) = defaults.get(key) else {
+            continue;
+        };
+        let expected = toml_type_name(default_value);
+        let actual = toml_type_name(override_value);
+        if expected != actual {
+            return Err(invalid(
+                &theme_path.display().to_string(),
+                format!(
+                    "extra.{key} 的类型与 theme.toml 默认值不一致：期望 {expected}，实际 {actual}"
+                ),
+            ));
+        }
+    }
+    Ok(site)
+}
+
+fn toml_type_name(value: &TomlValue) -> &'static str {
+    match value {
+        TomlValue::String(_) => "string",
+        TomlValue::Integer(_) => "integer",
+        TomlValue::Float(_) => "float",
+        TomlValue::Boolean(_) => "boolean",
+        TomlValue::Datetime(_) => "datetime",
+        TomlValue::Array(_) => "array",
+        TomlValue::Table(_) => "table",
+    }
+}
+
 /// Parse `--site-config` text.
 ///
 /// Canonical layout keeps site identity at the top level and theme-owned

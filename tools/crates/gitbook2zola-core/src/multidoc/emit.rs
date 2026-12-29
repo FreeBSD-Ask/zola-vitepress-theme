@@ -97,40 +97,26 @@ pub fn home_markdown(site: &SiteConfig, docs: &[DocSpec]) -> String {
     }
 }
 
-/// First-screen text of the home page, used for `critical_text` and for the
-/// subset preloads.
+/// First-screen text of the home page, used to pick the subset preloads.
 pub fn home_critical_text(site: &SiteConfig, home: &str) -> String {
     first_screen_text(&site.title, home, &[], &[], &[], 600)
 }
 
 /// `content/_index.md` for the aggregate site root.
-pub fn home_page(
-    site: &SiteConfig,
-    home: &str,
-    font_preload: &[u32],
-    critical_text: &str,
-) -> String {
+pub fn home_page(site: &SiteConfig, home: &str, font_preload: &[u32]) -> String {
     let mut out = String::new();
     out.push_str("+++\n");
     out.push_str(&format!("title = {}\n", escape_json_string(&site.title)));
     out.push_str("sort_by = \"weight\"\n");
     out.push_str("template = \"index.html\"\n");
-    if !font_preload.is_empty() || !critical_text.is_empty() {
+    if !font_preload.is_empty() {
         out.push_str("[extra]\n");
-        if !font_preload.is_empty() {
-            let list = font_preload
-                .iter()
-                .map(u32::to_string)
-                .collect::<Vec<_>>()
-                .join(", ");
-            out.push_str(&format!("font_preload = [{list}]\n"));
-        }
-        if !critical_text.is_empty() {
-            out.push_str(&format!(
-                "critical_text = {}\n",
-                escape_json_string(critical_text)
-            ));
-        }
+        let list = font_preload
+            .iter()
+            .map(u32::to_string)
+            .collect::<Vec<_>>()
+            .join(", ");
+        out.push_str(&format!("font_preload = [{list}]\n"));
     }
     out.push_str("+++\n");
     out.push_str(home.trim());
@@ -635,15 +621,15 @@ mod tests {
     }
 
     #[test]
-    fn home_page_carries_font_preload_and_critical_text() {
+    fn home_page_carries_font_preload_without_critical_text() {
         let site = SiteConfig {
             title: "站点".to_string(),
             ..SiteConfig::default()
         };
-        let page = home_page(&site, "# 站点\n\n正文\n", &[5, 7], "站点\n正文");
+        let page = home_page(&site, "# 站点\n\n正文\n", &[5, 7]);
         assert_eq!(
             page,
-            "+++\ntitle = \"站点\"\nsort_by = \"weight\"\ntemplate = \"index.html\"\n[extra]\nfont_preload = [5, 7]\ncritical_text = \"站点\\n正文\"\n+++\n# 站点\n\n正文\n"
+            "+++\ntitle = \"站点\"\nsort_by = \"weight\"\ntemplate = \"index.html\"\n[extra]\nfont_preload = [5, 7]\n+++\n# 站点\n\n正文\n"
         );
     }
 
@@ -653,7 +639,7 @@ mod tests {
             title: "站点".to_string(),
             ..SiteConfig::default()
         };
-        let page = home_page(&site, "正文\n", &[], "");
+        let page = home_page(&site, "正文\n", &[]);
         assert_eq!(
             page,
             "+++\ntitle = \"站点\"\nsort_by = \"weight\"\ntemplate = \"index.html\"\n+++\n正文\n"
@@ -803,7 +789,7 @@ mod tests {
         let mut link_checker = toml::Table::new();
         link_checker.insert(
             "external_level".to_string(),
-            toml::Value::String("warning".to_string()),
+            toml::Value::String("warn".to_string()),
         );
         let mut zola = toml::Table::new();
         zola.insert("minify_html".to_string(), toml::Value::Boolean(true));
@@ -829,9 +815,13 @@ mod tests {
         assert!(toml.contains("insert_anchor_links = \"false\"\n"));
         assert!(toml.contains("[markdown.highlighting]\n"));
         assert!(toml.contains("light_theme = \"github-light-high-contrast\"\n"));
-        assert!(toml.contains(
-            "[link_checker]\ninternal_level = \"error\"\nexternal_level = \"warning\"\n"
-        ));
+        assert!(
+            toml.contains(
+                "[link_checker]\ninternal_level = \"error\"\nexternal_level = \"warn\"\n"
+            )
+        );
+        // 生成的 zola.toml 必须能被 TOML 解析器读回（覆盖手写/转义错误）。
+        let _parsed: toml::Table = toml::from_str(&toml).expect("generated zola.toml must parse");
     }
 
     #[test]
