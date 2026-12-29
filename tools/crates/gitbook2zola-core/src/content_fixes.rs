@@ -304,7 +304,11 @@ pub(crate) fn protected_ranges(text: &str) -> Vec<(usize, usize)> {
             previous_blank = true;
         } else {
             previous_blank = false;
-            previous_was_list = is_list_marker_line(content.trim_start());
+            // Indented lines continue the current list item instead of ending
+            // it, so keep the list context across them.
+            if !line.starts_with("    ") && !line.starts_with('\t') {
+                previous_was_list = is_list_marker_line(content.trim_start());
+            }
         }
     }
     if let Some(start) = in_indented {
@@ -899,6 +903,21 @@ mod tests {
             fs::write(path, content).expect("write fixture");
         }
         dir
+    }
+
+    #[test]
+    fn indented_list_continuation_is_not_protected_code() {
+        let text = "2. 第一步\n\n    这是[组织](a.md)的说明。\n\n    还有[第二段](b.md)。\n";
+        let ranges = protected_ranges(text);
+        let line = text.find("这是").expect("line");
+        assert!(!is_protected(&ranges, line, line + 1), "{ranges:?}");
+        let second = text.find("还有").expect("second line");
+        assert!(!is_protected(&ranges, second, second + 1), "{ranges:?}");
+        // A genuine indented code block after a paragraph is still protected.
+        let code = "普通段落\n\n    let x = [a](b.md);\n";
+        let ranges = protected_ranges(code);
+        let pos = code.find("let x").expect("code");
+        assert!(is_protected(&ranges, pos, pos + 1), "{ranges:?}");
     }
 
     #[test]
