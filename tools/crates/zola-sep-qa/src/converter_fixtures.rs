@@ -13,8 +13,13 @@ use serde_json::json;
 /// into the normal target directory while the QA binary runs under
 /// cargo-llvm-cov's separate target directory.
 fn binary(root: &std::path::Path, name: &str) -> Option<std::path::PathBuf> {
-    if name == "gitbook2zola"
-        && let Some(explicit) = std::env::var_os("GITBOOK2ZOLA")
+    let override_var = match name {
+        "gitbook2zola" => Some("GITBOOK2ZOLA"),
+        "zola-sep-audit" => Some("ZOLA_SEP_AUDIT"),
+        _ => None,
+    };
+    if let Some(var) = override_var
+        && let Some(explicit) = std::env::var_os(var)
     {
         let path = std::path::PathBuf::from(explicit);
         if path.exists() {
@@ -26,10 +31,20 @@ fn binary(root: &std::path::Path, name: &str) -> Option<std::path::PathBuf> {
     } else {
         name.to_string()
     };
-    for profile in ["release", "debug"] {
-        let candidate = root.join("tools").join("target").join(profile).join(&exe);
-        if candidate.exists() {
-            return Some(candidate);
+    let target_dir = std::env::var_os("CARGO_TARGET_DIR")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|| root.join("tools").join("target"));
+    let mut dirs = vec![target_dir];
+    let default_target = root.join("tools").join("target");
+    if !dirs.contains(&default_target) {
+        dirs.push(default_target);
+    }
+    for target in dirs {
+        for profile in ["release", "debug"] {
+            let candidate = target.join(profile).join(&exe);
+            if candidate.exists() {
+                return Some(candidate);
+            }
         }
     }
     None
@@ -748,6 +763,11 @@ fn path_guards(harness: &mut Harness) {
 /// report malformed URLs instead of crashing.
 fn audit_guards(harness: &mut Harness) {
     let Some(audit) = binary(&harness.root, "zola-sep-audit") else {
+        if std::env::var("CI").as_deref() == Ok("true") {
+            panic!(
+                "zola-sep-audit binary not built; audit fixture assertions must not be skipped in CI"
+            );
+        }
         println!("skip audit fixtures (zola-sep-audit binary not built)");
         return;
     };

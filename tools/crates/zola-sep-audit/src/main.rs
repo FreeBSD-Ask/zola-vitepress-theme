@@ -186,7 +186,7 @@ fn run(cli: &Cli) -> Result<u8> {
         match read_page(&feed.path) {
             Ok(text) => check_feed(&feed.label(), &text, &mut report),
             Err(error) => report.issues.push(Issue::new(
-                rule::CONFIG_INVALID_TOML,
+                rule::FEED_UNREADABLE,
                 feed.label(),
                 None,
                 format!("无法读取订阅文件：{error}"),
@@ -388,6 +388,21 @@ fn check_feed(label: &str, text: &str, report: &mut Report) {
             "Atom 订阅文件缺少 <updated>".to_string(),
         ));
     }
+    // 空壳订阅（标题/链接齐全但 0 条 item/entry）仍然不可用；librebsd 曾以此
+    // 通过全部门禁，见 2026-12-30 审计 E02/B26。
+    let has_items = if is_rss {
+        lower.contains("<item")
+    } else {
+        lower.contains("<entry")
+    };
+    if !has_items {
+        report.issues.push(Issue::new(
+            rule::FEED_EMPTY,
+            label,
+            None,
+            "订阅文件没有任何条目".to_string(),
+        ));
+    }
 }
 
 /// `path.resolve()` 的等价：相对当前目录展开成绝对路径（不做符号链接解析）。
@@ -425,7 +440,7 @@ mod tests {
         let mut report = base_report_for_test();
         check_feed(
             "atom.xml",
-            "<feed><title>T</title><link href=\"https://x/\"/></feed>",
+            "<feed><title>T</title><link href=\"https://x/\"/><entry></entry></feed>",
             &mut report,
         );
         assert_eq!(report.issues.len(), 1);
@@ -434,10 +449,31 @@ mod tests {
         let mut ok = base_report_for_test();
         check_feed(
             "atom.xml",
-            "<feed><title>T</title><link href=\"https://x/\"/><updated>2026-01-01T00:00:00Z</updated></feed>",
+            "<feed><title>T</title><link href=\"https://x/\"/><updated>2026-01-01T00:00:00Z</updated><entry></entry></feed>",
             &mut ok,
         );
         assert!(ok.issues.is_empty(), "{:?}", ok.issues);
+    }
+
+    #[test]
+    fn empty_rss_and_atom_feeds_are_reported() {
+        let mut rss = base_report_for_test();
+        check_feed(
+            "feed.xml",
+            "<rss><channel><title>T</title><link>https://x/</link><description>D</description></channel></rss>",
+            &mut rss,
+        );
+        assert_eq!(rss.issues.len(), 1);
+        assert_eq!(rss.issues[0].rule, rule::FEED_EMPTY);
+
+        let mut atom = base_report_for_test();
+        check_feed(
+            "atom.xml",
+            "<feed><title>T</title><link href=\"https://x/\"/><updated>2026-01-01T00:00:00Z</updated></feed>",
+            &mut atom,
+        );
+        assert_eq!(atom.issues.len(), 1);
+        assert_eq!(atom.issues[0].rule, rule::FEED_EMPTY);
     }
 
     #[test]

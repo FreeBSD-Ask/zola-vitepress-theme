@@ -124,7 +124,67 @@ fn attr_span(tag: &str, name: AttrName) -> Option<(String, usize)> {
         .get(1)
         .or_else(|| caps.get(2))
         .or_else(|| caps.get(3))?;
-    Some((matched.as_str().to_string(), matched.start()))
+    // HTML 解析器会解码属性值里的字符引用；审计器若直接比较原文，`id="a&amp;b"`
+    // 与 `#a&b` 这类本来匹配的锚点会被误报（见 2026-12-30 审计 B29）。
+    Some((decode_html_entities(matched.as_str()), matched.start()))
+}
+
+/// 解码 HTML 属性值中的字符引用（命名字符引用与数字引用）。
+///
+/// 只覆盖浏览器会稳定解码的常用命名与全部数字引用即可满足审计比对；未知
+/// 命名引用原样保留（浏览器同样保持字面文本）。
+fn decode_html_entities(value: &str) -> String {
+    let mut out = String::with_capacity(value.len());
+    let mut rest = value;
+    while let Some(pos) = rest.find('&') {
+        out.push_str(&rest[..pos]);
+        let after = &rest[pos + 1..];
+        let decoded = if let Some(body) = after.strip_prefix('#') {
+            let (digits, consumed, radix) = if let Some(hex) = body.strip_prefix(['x', 'X']) {
+                let len = hex.bytes().take_while(u8::is_ascii_hexdigit).count();
+                (&hex[..len], 1 + 1 + len, 16)
+            } else {
+                let len = body.bytes().take_while(u8::is_ascii_digit).count();
+                (&body[..len], 1 + len, 10)
+            };
+            let semi = after[consumed..].starts_with(';');
+            let total = consumed + usize::from(semi);
+            if digits.is_empty() {
+                None
+            } else {
+                u32::from_str_radix(digits, radix)
+                    .ok()
+                    .and_then(char::from_u32)
+                    .map(|ch| (ch.to_string(), total))
+            }
+        } else {
+            let len = after.bytes().take_while(u8::is_ascii_alphanumeric).count();
+            let name = &after[..len];
+            let replacement = match name {
+                "amp" => Some("&"),
+                "lt" => Some("<"),
+                "gt" => Some(">"),
+                "quot" => Some("\""),
+                "apos" => Some("'"),
+                "nbsp" => Some("\u{a0}"),
+                _ => None,
+            };
+            replacement.and_then(|text| {
+                after[len..]
+                    .starts_with(';')
+                    .then(|| (text.to_string(), len + 1))
+            })
+        };
+        if let Some((text, total)) = decoded {
+            out.push_str(&text);
+            rest = &after[total..];
+        } else {
+            out.push('&');
+            rest = after;
+        }
+    }
+    out.push_str(rest);
+    out
 }
 
 /// HTML 审计的累积状态。
@@ -207,7 +267,19 @@ impl<'a> HtmlAudit<'a> {
             .iter()
             .filter_map(|(offset, tag)| Some((*offset, heading_level(tag)?)))
             .collect();
+        let is_document = tags
+            .iter()
+            .any(|(_, tag)| raw_name(tag).is_some_and(|name| name.eq_ignore_ascii_case("html")));
         if headings.is_empty() {
+            // 完整文档一个标题都没有同样是缺陷；局部片段（测试夹具）维持豁免。
+            if is_document {
+                let offset = tags.first().map(|(offset, _)| *offset).unwrap_or(0);
+                self.report(
+                    rule::HEADING_COUNT,
+                    offset,
+                    "应有 1 个 h1，实际 0 个".to_string(),
+                );
+            }
             return;
         }
         let h1_count = headings.iter().filter(|(_, level)| *level == 1).count();
@@ -219,16 +291,20 @@ impl<'a> HtmlAudit<'a> {
                 format!("应有 1 个 h1，实际 {h1_count} 个"),
             );
         }
-        let mut previous = 1usize;
+        // 只在实际出现过的相邻标题之间比较跳级；页面完全没有 h1 时由
+        // HEADING_COUNT 报告，不再给出“从 h1 跳到 h3”这类不存在起点的文案。
+        let mut previous: Option<usize> = None;
         for (offset, level) in &headings {
-            if *level > previous + 1 {
+            if let Some(prev) = previous
+                && *level > prev + 1
+            {
                 self.report(
                     rule::HEADING_ORDER,
                     *offset,
-                    format!("标题层级从 h{previous} 跳到 h{level}"),
+                    format!("标题层级从 h{prev} 跳到 h{level}"),
                 );
             }
-            previous = *level;
+            previous = Some(*level);
         }
     }
 
@@ -501,6 +577,26 @@ impl<'a> HtmlAudit<'a> {
         if reference.is_empty() {
             return;
         }
+        if name == "link" {
+            let rel = attr(tag, AttrName::Rel).unwrap_or_default();
+            if !is_subresource_link_rel(&rel) {
+                // `<link rel="canonical">`、hreflang alternate、preconnect 等不是
+                // 子资源：只保留危险协议检查，不要求目标落在站内/存在。见 B27。
+                let probe = trim_js(&reference);
+                if !probe.is_empty()
+                    && !probe.starts_with('#')
+                    && !DATA_IMAGE_RE.is_match(&probe)
+                    && is_unsafe_scheme(&probe)
+                {
+                    self.report(
+                        rule::ASSET_UNSAFE_SCHEME,
+                        offset,
+                        format!("<link> 使用危险协议：{probe}"),
+                    );
+                }
+                return;
+            }
+        }
         self.asset_refs += 1;
         let mut value = trim_js(&reference);
         if value.is_empty() || value.starts_with('#') {
@@ -757,6 +853,25 @@ fn ids_of(tags: &[Tag<'_>]) -> Vec<(String, usize)> {
             (!id.is_empty()).then(|| (id, offset + at))
         })
         .collect()
+}
+
+/// `<link>` 中真正取回子资源、需要做同源/存在性/SRI 检查的 `rel` 取值。
+/// canonical、alternate、preconnect、dns-prefetch 等指向的是元数据或外部站点，
+/// 不属于子资源。
+fn is_subresource_link_rel(rel: &str) -> bool {
+    rel.split_whitespace().any(|token| {
+        matches!(
+            token.to_ascii_lowercase().as_str(),
+            "stylesheet"
+                | "preload"
+                | "modulepreload"
+                | "prefetch"
+                | "icon"
+                | "apple-touch-icon"
+                | "mask-icon"
+                | "manifest"
+        )
+    })
 }
 
 /// 内容不是标记的元素（HTML 的 raw text / RCDATA 元素）。
@@ -1030,10 +1145,9 @@ mod tests {
 
     #[test]
     fn heading_rules_report_count_and_skipped_levels() {
-        let fixture = fixture(&[("index.html", "<h3>x</h3><h3>y</h3>")]);
-        let (issues, _, _) = scan(&fixture, "index.html");
+        let with_h1 = fixture(&[("index.html", "<h1>t</h1><h3>x</h3><h3>y</h3>")]);
+        let (issues, _, _) = scan(&with_h1, "index.html");
         let rules: Vec<&str> = issues.iter().map(|issue| issue.rule).collect();
-        assert!(rules.contains(&rule::HEADING_COUNT));
         assert!(rules.contains(&rule::HEADING_ORDER));
         assert_eq!(
             issues
@@ -1042,6 +1156,24 @@ mod tests {
                 .map(|issue| issue.detail.as_str()),
             Some("标题层级从 h1 跳到 h3")
         );
+
+        // A page whose first heading is h3 already gets HEADING_COUNT; it must
+        // not also claim a nonexistent h1 -> h3 jump.
+        let no_h1 = fixture(&[("index.html", "<h3>x</h3><h3>y</h3>")]);
+        let (issues, _, _) = scan(&no_h1, "index.html");
+        let rules: Vec<&str> = issues.iter().map(|issue| issue.rule).collect();
+        assert!(rules.contains(&rule::HEADING_COUNT));
+        assert!(!rules.contains(&rule::HEADING_ORDER));
+
+        // A complete document without any heading still needs exactly one h1.
+        let zero = fixture(&[(
+            "index.html",
+            "<!DOCTYPE html><html lang=\"en\"><head><title>t</title></head><body><p>x</p></body></html>",
+        )]);
+        let (issues, _, _) = scan(&zero, "index.html");
+        assert!(issues.iter().any(|issue| {
+            issue.rule == rule::HEADING_COUNT && issue.detail == "应有 1 个 h1，实际 0 个"
+        }));
     }
 
     #[test]

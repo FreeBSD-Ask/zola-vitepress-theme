@@ -82,6 +82,10 @@ pub mod rule {
     pub const FEED_MISSING_DESCRIPTION: &str = "feed/missing-description";
     /// Atom 订阅文件缺少 `<updated>`。
     pub const FEED_MISSING_UPDATED: &str = "feed/missing-updated";
+    /// RSS/Atom 订阅文件没有任何 `<item>`/`<entry>`。
+    pub const FEED_EMPTY: &str = "feed/empty";
+    /// 订阅文件无法读取。
+    pub const FEED_UNREADABLE: &str = "feed/unreadable";
 
     /// `--strict`：`<!DOCTYPE` 前存在内容。
     pub const STRICT_DOCTYPE_FIRST: &str = "html/doctype-first";

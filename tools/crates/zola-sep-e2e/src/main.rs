@@ -166,6 +166,9 @@ fn run(args: &Args) -> anyhow::Result<i32> {
         pages
     };
 
+    if !matches!(args.viewport.as_str(), "desktop" | "mobile" | "both") {
+        anyhow::bail!("未知视口: {}（可选 desktop、mobile、both）", args.viewport);
+    }
     let viewports: &[(&str, u32, u32, bool)] = match args.viewport.as_str() {
         "desktop" => &[("desktop", 1440, 900, false)],
         "mobile" => &[("mobile", 390, 844, true)],
@@ -283,15 +286,17 @@ fn remote_url(origin: &str, path: &str) -> String {
 fn walk(root: &Path, dir: &Path, out: &mut Vec<PageSpec>) -> anyhow::Result<()> {
     for entry in std::fs::read_dir(dir)? {
         let entry = entry?;
+        // 不跟随符号链接目录（与审计器的目录遍历一致，避免越出站点目录）。
+        let file_type = entry.file_type()?;
         let path = entry.path();
-        if path.is_dir() {
+        if file_type.is_dir() {
             if let Some(name) = path.file_name().and_then(|n| n.to_str())
                 && (name == "pagefind" || name == "fonts" || name.starts_with('.'))
             {
                 continue;
             }
             walk(root, &path, out)?;
-        } else if path.extension().and_then(|e| e.to_str()) == Some("html") {
+        } else if file_type.is_file() && path.extension().and_then(|e| e.to_str()) == Some("html") {
             let relative = path
                 .strip_prefix(root)?
                 .to_string_lossy()
@@ -442,17 +447,25 @@ fn write_response(
 }
 
 fn url_decode(input: &str) -> String {
+    fn hex(byte: u8) -> Option<u8> {
+        match byte {
+            b'0'..=b'9' => Some(byte - b'0'),
+            b'a'..=b'f' => Some(byte - b'a' + 10),
+            b'A'..=b'F' => Some(byte - b'A' + 10),
+            _ => None,
+        }
+    }
     let bytes = input.as_bytes();
     let mut out = Vec::with_capacity(bytes.len());
     let mut index = 0;
     while index < bytes.len() {
-        if bytes[index] == b'%' && index + 3 <= bytes.len() {
-            let hex = &input[index + 1..index + 3];
-            if let Ok(byte) = u8::from_str_radix(hex, 16) {
-                out.push(byte);
-                index += 3;
-                continue;
-            }
+        if bytes[index] == b'%'
+            && index + 3 <= bytes.len()
+            && let (Some(high), Some(low)) = (hex(bytes[index + 1]), hex(bytes[index + 2]))
+        {
+            out.push((high << 4) | low);
+            index += 3;
+            continue;
         }
         out.push(bytes[index]);
         index += 1;
@@ -1032,6 +1045,7 @@ fn audit_page_attempt(
         }
     }
 
+    let mut interact_error: Option<String> = None;
     if interact {
         let id = cdp.send(
             Some(&session),
@@ -1042,11 +1056,20 @@ fn audit_page_attempt(
                 "returnByValue": true,
             }),
         )?;
-        let _ = cdp.wait_for(id, deadline);
+        if let Err(error) = cdp.wait_for(id, deadline) {
+            interact_error = Some(error.to_string());
+        }
         std::thread::sleep(Duration::from_millis(400));
     }
 
     let mut violations: Vec<Value> = Vec::new();
+    if let Some(error) = interact_error {
+        violations.push(json!({
+            "kind": "interact",
+            "level": "error",
+            "text": format!("交互验收脚本执行失败：{error}"),
+        }));
+    }
 
     if no_js {
         let id = cdp.send(
@@ -1074,6 +1097,10 @@ fn audit_page_attempt(
         match method.as_str() {
             "Runtime.consoleAPICalled" => {
                 let level = params.get("type").and_then(Value::as_str).unwrap_or("");
+                // 门禁语义是“控制台零告警/零错误”；log/info/debug 不属于违规。
+                if !matches!(level, "error" | "warning" | "assert") {
+                    continue;
+                }
                 violations.push(json!({
                     "kind": "console",
                     "level": level,
@@ -1097,6 +1124,9 @@ fn audit_page_attempt(
                     .pointer("/entry/level")
                     .and_then(Value::as_str)
                     .unwrap_or("");
+                if !matches!(level, "error" | "warning") {
+                    continue;
+                }
                 let source = params
                     .pointer("/entry/source")
                     .and_then(Value::as_str)

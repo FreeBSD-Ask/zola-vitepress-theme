@@ -285,8 +285,13 @@ impl Resolver<'_> {
             // 解析，否则子路径部署的真实 404 会被漏报。
             let rest = if self.base_path == "/" {
                 rooted
+            } else if let Some(tail) = decoded.strip_prefix(self.base_path) {
+                tail
+            } else if decoded == self.base_path.trim_end_matches('/') {
+                // 不含尾斜杠的站点根 URL（真实托管会 301 到带斜杠形式）按站点根解析。
+                ""
             } else {
-                decoded.strip_prefix(self.base_path)?
+                return None;
             };
             components_of(rest)
         } else {

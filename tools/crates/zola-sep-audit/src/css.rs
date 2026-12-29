@@ -70,7 +70,13 @@ pub fn scan(css: &str) -> Vec<CssRef> {
 }
 
 fn matches_identifier(bytes: &[u8], index: usize, keyword: &[u8]) -> bool {
-    if !bytes[index..].starts_with(keyword) {
+    // CSS 函数名与 at-rule 名不区分 ASCII 大小写（URL()、@IMPORT 均合法）。
+    if index + keyword.len() > bytes.len()
+        || !bytes[index..index + keyword.len()]
+            .iter()
+            .zip(keyword)
+            .all(|(actual, expected)| actual.eq_ignore_ascii_case(expected))
+    {
         return false;
     }
     // 前面不能紧贴标识符字符，否则是 `myurl(` / `@media@import` 之类。
@@ -134,17 +140,28 @@ fn parse_url_function(bytes: &[u8], mut index: usize) -> Option<(String, usize)>
         }
         return None;
     }
-    // 未加引号：读到 `)` 为止（TS 的 `[^)'"]*` 语义），再去掉尾部空白。
-    let start = index;
+    // 未加引号：读到未转义的 `)` 为止；反斜杠转义（如 `url(a\)b.png)`）按
+    // CSS 规则去掉反斜杠、保留被转义字符本身。
     let mut cursor = index;
+    let mut value_bytes: Vec<u8> = Vec::new();
     while cursor < bytes.len() && bytes[cursor] != b')' {
+        if bytes[cursor] == b'\\' {
+            if cursor + 1 < bytes.len() {
+                value_bytes.push(bytes[cursor + 1]);
+                cursor += 2;
+                continue;
+            }
+            cursor += 1;
+            continue;
+        }
         if bytes[cursor] == b'"' || bytes[cursor] == b'\'' {
-            // 未加引号的 url 里出现引号不是合法 CSS，按 TS 的行为放弃这次匹配。
+            // 未加引号的 url 里出现未转义引号不是合法 CSS，放弃这次匹配。
             return None;
         }
+        value_bytes.push(bytes[cursor]);
         cursor += 1;
     }
-    let raw = String::from_utf8_lossy(&bytes[start..cursor]).into_owned();
+    let raw = String::from_utf8_lossy(&value_bytes).into_owned();
     let value = trim_ascii(&raw);
     let end = if cursor < bytes.len() {
         cursor + 1
@@ -282,16 +299,23 @@ impl<'a> CssAudit<'a> {
 
         let decoded = crate::refs::decode_uri_component(&parsed.pathname);
         let parts = if let Some(stripped) = decoded.strip_prefix('/') {
-            // 注意：这里镜像 TS 的 `p.slice(basePath.length - 1)` 写法（含那个 `- 1`），
-            // 两者在本仓库的 basePath 下等价，但保持逐字一致以防未来 basePath 变化。
             let base_path = self.base.path();
-            let mut rest = stripped;
-            if base_path != "/"
-                && let Some(tail) = decoded.get(base_path.len().saturating_sub(1)..)
-                && decoded.starts_with(base_path)
-            {
-                rest = tail.strip_prefix('/').unwrap_or(tail);
-            }
+            let rest = if base_path == "/" {
+                stripped
+            } else if let Some(tail) = decoded.strip_prefix(base_path) {
+                tail
+            } else if decoded == base_path.trim_end_matches('/') {
+                ""
+            } else {
+                // 子路径部署时根相对引用 `url(/fonts/x.woff2)` 会被浏览器请求到
+                // 域名根（部署前缀之外），不能回退按站点根解析，否则真实 404 被漏报。
+                self.report(
+                    rule::CSS_PATH_ESCAPE,
+                    reference.offset,
+                    format!("CSS 根相对引用不在部署子路径内：{}", parsed.pathname),
+                );
+                return;
+            };
             crate::refs::components_of(rest)
         } else {
             let dirname = page.get(..page.len().saturating_sub(1)).unwrap_or(&[]);
