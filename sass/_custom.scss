@@ -33,9 +33,10 @@
   --vp-font-family-mono: "LXGW WenKai Mono GB Screen";
   // 参考站页头 Logo 为 32×32（默认主题是 24×24）。
   --vp-nav-logo-height: 2rem;
-  // 右侧目录当前项：与 book.bsdcn.org 完全一致——#ffe0e7 底 + #ff0072 字。
+  // 右侧目录当前项：#ffe0e7 底上的文字从参考站 #ff0072（约 3.11:1）压到
+  // #c5005a（约 4.85:1），与左侧 #fff1f4 上的 #d0005c（4.99:1）一起过 WCAG AA。
   --book-outline-active-bg: #ffe0e7;
-  --book-outline-active-fg: #ff0072;
+  --book-outline-active-fg: #c5005a;
 }
 
 // zh-CN：霞鹜文楷屏幕阅读版打头。按页子集预加载（`font_preload`）负责首屏
@@ -432,6 +433,10 @@ html:not(.dark) .blog-search > .nav-search-btn-wait:hover {
 // 3.8:1、夜间 3.0:1，都低于 AA 的 4.5:1。改用 brand-1 配站点底色：
 // 浅色 #dc0062 对白 4.98:1，夜间 #3dd68c 对纯黑约 11:1。
 // 标题、摘要、高亮与 # 前缀统一继承，不再各自用品牌色。
+.algolia a[command-item] {
+  text-decoration: none;
+}
+
 .algolia [command-item][aria-selected="true"],
 .algolia [command-item]:hover {
   background: var(--vp-c-brand-1);

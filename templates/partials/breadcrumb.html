@@ -61,8 +61,11 @@
 {%- endif -%}
 {%- endfor -%}
 {%- if doc.title and doc.permalink is defined -%}
+{%- set ld_last = ld_steps | last -%}
+{%- if not (ld_last is defined and ld_last.item == doc.permalink) -%}
 {%- set ld_pos = (ld_steps | length) + 1 -%}
 {%- set_global ld_steps = [...ld_steps, {"@type": "ListItem", "position": ld_pos, "name": doc.title, "item": doc.permalink}] -%}
+{%- endif -%}
 {%- endif -%}
 {%- if ld_steps | length > 0 -%}
 {%- set ld_breadcrumb = {"@context": "https://schema.org", "@type": "BreadcrumbList", "itemListElement": ld_steps} -%}

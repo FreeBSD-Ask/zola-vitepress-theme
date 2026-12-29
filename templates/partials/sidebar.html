@@ -16,7 +16,7 @@
 {% set sidebar_logo_width = config.extra.logo_width | default(value=32) %}
 {% set sidebar_logo_height = config.extra.logo_height | default(value=32) %}
 {% set sidebar_logo_href %}{{<nav.href link={sidebar_logo_link} />}}{% endset %}
-{% if not sidebar_logo_href %}{% set sidebar_logo_href = get_url(path="/") %}{% endif %}
+{% if not sidebar_logo_href %}{% set sidebar_logo_href = get_url(path="/", trailing_slash=true) %}{% endif %}
 <aside class="VPSidebar" data-sidebar>
   <div class="curtain"></div>
   {% if sidebar_logo_light or sidebar_logo_dark or sidebar_show_title %}

@@ -15,6 +15,10 @@
     {%- endif %}
     {%- if last_updated is defined %}
     <updated>{{ last_updated | date(format="%Y-%m-%dT%H:%M:%S%:z") }}</updated>
+    {%- else %}
+    {# RFC 4287 §4.1.1：feed 级 <updated> 必填。没有任何带日期页面时给出确定性兜底，
+       不写入当前时间以保持产物可复现。 #}
+    <updated>1970-01-01T00:00:00+00:00</updated>
     {%- endif %}
     <id>{{ feed_url | escape_xml | safe }}</id>
     {%- for page in pages %}

@@ -603,6 +603,11 @@
         closeOutline();
       });
     }
+    // ≥80rem 时 `.VPLocalNav` 整体隐藏；若抽屉还开着就加宽窗口，关闭按钮、
+    // 遮罩与面板都不可见，正文会一直处于 inert + 滚动锁死。这里随断点复位。
+    mq(BREAKPOINT_XL).addEventListener('change', function (event) {
+      if (event.matches && outlineOpen) setOutline(false);
+    });
   }
 
   each(document.querySelectorAll('[data-return-top]'), function (el) {
@@ -665,6 +670,12 @@
     });
     menu.addEventListener('click', function (event) {
       if (event.target.closest('a')) close();
+    });
+    // 与上游 useFlyout({ onBlur: close }) 对齐：Tab/Shift+Tab 把焦点移出触发
+    // 按钮与面板后收起菜单，避免菜单悬浮在页面内容之上。
+    flyout.addEventListener('focusout', function (event) {
+      if (button.getAttribute('aria-expanded') !== 'true') return;
+      if (!flyout.contains(event.relatedTarget)) close();
     });
   });
 

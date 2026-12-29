@@ -75,15 +75,25 @@
    active. Callers capture the output and test `| trim`. This is the one place
    where the `activeMatch` regex and the exact-path fallback are implemented. #}
 {% component nav.active(item, current_path, @config, @lang) -%}
+{# Zola 的 `page.path` 对非默认语言会加 `/<lang>/` 前缀，而 activeMatch 通常按
+   语言无关的路径书写（如 `^/guide/`）；两套路径都参与匹配，避免英文等译文页
+   的导航分组与分类条失去高亮。 #}
+{%- set active_path = current_path | default(value="") -%}
+{%- if lang is defined and config.default_language is defined and lang != config.default_language and active_path -%}
+  {%- set lang_prefix = "/" ~ lang ~ "/" -%}
+  {%- if active_path is starting_with(pat=lang_prefix) -%}
+    {%- set active_path = "/" ~ active_path[lang_prefix | length:] -%}
+  {%- endif -%}
+{%- endif -%}
 {%- if item.items is defined and item.items | length > 0 -%}
   {%- if item.activeMatch is defined and item.activeMatch -%}
-    {%- if current_path and current_path is matching(pat=item.activeMatch) -%}1{%- endif -%}
+    {%- if current_path and (current_path is matching(pat=item.activeMatch) or active_path is matching(pat=item.activeMatch)) -%}1{%- endif -%}
   {%- else -%}
     {%- for child in item.items -%}{{<nav.active item={child} current_path={current_path} />}}{%- endfor -%}
   {%- endif -%}
 {%- else -%}
   {%- if item.activeMatch is defined and item.activeMatch -%}
-    {%- if current_path and current_path is matching(pat=item.activeMatch) -%}1{%- endif -%}
+    {%- if current_path and (current_path is matching(pat=item.activeMatch) or active_path is matching(pat=item.activeMatch)) -%}1{%- endif -%}
   {%- else -%}
     {%- set href %}{{<nav.href link={item.link} />}}{% endset -%}
     {%- set link_probe = item.link | default(value="") | regex_replace(pattern="[\\s\\x00-\\x1f]+", rep="") -%}
@@ -152,7 +162,7 @@
 {%- set marker %}{{<nav.active item={item} current_path={current_path} />}}{% endset -%}
 {%- set active = marker | trim != "" -%}
 <li data-nav-item="{{ index }}"><div class="VPFlyout VPNavMenuGroup VPNavBarMenuGroup{% if active %} active{% endif %}">
-  <button type="button" class="button" aria-expanded="false" aria-controls="vp-nav-menu-{{ index }}" data-nav-group-toggle><span class="text"><span dir="auto">{{<nav.label item={item} />}}</span><span class="vpi-chevron-down text-icon" aria-hidden="true"></span></span></button>
+  <button type="button" class="button" aria-expanded="false" aria-haspopup="true" aria-controls="vp-nav-menu-{{ index }}" data-nav-group-toggle><span class="text"><span dir="auto">{{<nav.label item={item} />}}</span><span class="vpi-chevron-down text-icon" aria-hidden="true"></span></span></button>
   <div class="menu" id="vp-nav-menu-{{ index }}">
     <div class="VPMenu"><ul class="items">{{<nav.children items={item.items} place="submenu" current_path={current_path} />}}</ul></div>
   </div>

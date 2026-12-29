@@ -59,8 +59,13 @@
   <link rel="alternate" type="{% if feed_path is ending_with(pat='.json') %}application/feed+json{% elif feed_path is ending_with(pat='atom.xml') or feed_path is ending_with(pat='.atom') %}application/atom+xml{% else %}application/rss+xml{% endif %}" title="{{ config.title }}" href="{{ feed_href }}">
   {% endif %}
   {% if config.generate_feeds %}
+  {% set feed_tail = public_feed | split(pat="?") | first | split(pat="#") | first %}
   {% for feed in config.feed_filenames %}
+  {# `feed_url` 已经是默认语言 feed 的别名（如 /feed.rss 是 feed.xml 的副本）时，不再为同一份内容输出第二条 alternate。 #}
+  {% set feed_is_duplicate = public_feed and page_lang == config.default_language and (feed_tail == feed or feed_tail is ending_with(pat="/" ~ feed) or (feed == "feed.xml" and feed_tail is ending_with(pat="/feed.rss"))) %}
+  {% if not feed_is_duplicate %}
   <link rel="alternate" type="{% if feed is ending_with(pat='.json') %}application/feed+json{% elif feed is ending_with(pat='atom.xml') or feed is ending_with(pat='.atom') %}application/atom+xml{% else %}application/rss+xml{% endif %}" title="{{ config.title }}" href="{{ get_url(path=feed, lang=page_lang) }}">
+  {% endif %}
   {% endfor %}
   {% endif %}
   {% endblock rss %}

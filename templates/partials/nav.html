@@ -69,7 +69,7 @@
             <div class="VPNavAppearance VPNavBarAppearance appearance" data-nav-cluster="appearance">{{<appearance.switch />}}</div>
             {% if social_links | length > 0 %}{{<nav.social_list links={social_links} extra_class="VPNavSocialLinks VPNavBarSocialLinks social-links" cluster={true} />}}{% endif %}
             <div class="VPFlyout VPNavBarExtra extra" data-nav-extra hidden>
-              <button type="button" class="button" aria-expanded="false" aria-controls="vp-nav-extra" aria-label="{{<t key="extra_menu_label" />}}" data-nav-extra-toggle><span class="vpi-ellipsis icon" aria-hidden="true"></span></button>
+              <button type="button" class="button" aria-expanded="false" aria-haspopup="true" aria-controls="vp-nav-extra" aria-label="{{<t key="extra_menu_label" />}}" data-nav-extra-toggle><span class="vpi-ellipsis icon" aria-hidden="true"></span></button>
               <div class="menu" id="vp-nav-extra" data-nav-extra-menu>
                 <div class="VPMenu">
                   {% if nav_items | length > 0 %}<ul class="group overflow-items" data-nav-overflow-items hidden>{% for item in nav_items %}{{<nav.item item={item} place="menu" index={loop.index0} current_path={current_path} />}}{% endfor %}</ul>{% endif %}

@@ -398,12 +398,17 @@ div [command-dialog-footer] {
   gap:8px;
   display:flex;
 }
-.dark .algolia .command-palette-logo svg {
+.dark .algolia .command-palette-logo svg,
+.dark .algolia .command-palette-logo img {
   filter:invert(100%) hue-rotate(180deg);
 }
-.algolia .command-palette-logo svg {
+.algolia .command-palette-logo svg,
+.algolia .command-palette-logo img {
   width:24px;
   height:24px;
+}
+.algolia .command-palette-logo img {
+  width:77px;
 }
 .algolia .command-palette-commands-key {
   background:var(--gray3);

@@ -27,7 +27,7 @@
     <div class="divider"></div>
     {% if nf.quote %}<blockquote class="quote"><bdi>{{ nf.quote }}</bdi></blockquote>{% endif %}
     <div class="action">
-      <a class="link" href="{% if nf_link %}{{ nf_link }}{% else %}{{ get_url(path='/') }}{% endif %}" aria-label="{{ nf_link_text }}{% if nf_link_label and nf_link_label != nf_link_text %} ({{ nf_link_label }}){% endif %}"><bdi>{{ nf_link_text }}</bdi></a>
+      <a class="link" href="{% if nf_link %}{{ nf_link }}{% else %}{{ get_url(path='/', trailing_slash=true) }}{% endif %}" aria-label="{{ nf_link_text }}{% if nf_link_label and nf_link_label != nf_link_text %} ({{ nf_link_label }}){% endif %}"><bdi>{{ nf_link_text }}</bdi></a>
     </div>
   </div>
 </main>

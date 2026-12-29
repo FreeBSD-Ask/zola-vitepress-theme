@@ -12,7 +12,7 @@
 
 - 项目：<https://github.com/ATQQ/vitepress-plugin-pagefind>
 - 许可：MIT
-- 使用范围：`sass/vendor/_search.scss` 取自 docs.bsdcn.org 构建产物中该插件的样式（部署版本早于最新 npm 发布）；`templates/partials/search-modal.html`、`static/js/search.js` 与 `templates/partials/pagefind-logo.html` 改编自 0.4.22 版；Pagefind 标志版权归 Pagefind 项目所有。
+- 使用范围：`sass/vendor/_search.scss` 取自 docs.bsdcn.org 构建产物中该插件的样式（部署版本早于最新 npm 发布）；`templates/partials/search-modal.html`、`static/js/search.js` 与 `templates/partials/pagefind-logo.html`、`static/pagefind-logo.svg` 改编自 0.4.22 版；Pagefind 标志版权归 Pagefind 项目所有。
 
 ## Inter
 

@@ -10,14 +10,21 @@
 {% set section_nav = config.extra.section_nav | default(value=[]) %}
 {% if section_nav is iterable and section_nav | length > 0 %}
 <div class="VPNavBarSections" data-section-nav>
-  <button type="button" class="section-scroll prev" data-section-scroll="prev" aria-label="{{<t key="section_scroll_prev" />}}" tabindex="-1"><span class="vpi-arrow-left" aria-hidden="true"></span></button>
-  <button type="button" class="section-scroll next" data-section-scroll="next" aria-label="{{<t key="section_scroll_next" />}}" tabindex="-1"><span class="vpi-arrow-right" aria-hidden="true"></span></button>
+  <button type="button" class="section-scroll prev" data-section-scroll="prev" aria-label="{{<t key="section_scroll_prev" />}}"><span class="vpi-arrow-left" aria-hidden="true"></span></button>
+  <button type="button" class="section-scroll next" data-section-scroll="next" aria-label="{{<t key="section_scroll_next" />}}"><span class="vpi-arrow-right" aria-hidden="true"></span></button>
   <nav class="section-nav" aria-label="{{<t key="section_nav_label" />}}">
     <ul class="list">
+      {% set section_active_path = current_path | default(value="") %}
+      {% if lang is defined and config.default_language is defined and lang != config.default_language and section_active_path %}
+        {% set section_lang_prefix = "/" ~ lang ~ "/" %}
+        {% if section_active_path is starting_with(pat=section_lang_prefix) %}
+          {% set section_active_path = "/" ~ section_active_path[section_lang_prefix | length:] %}
+        {% endif %}
+      {% endif %}
       {% for section in section_nav %}
       {% set section_active = false %}
       {% if section.activeMatch is defined and section.activeMatch %}
-      {% set section_active = current_path and (current_path is matching(pat=section.activeMatch)) %}
+      {% set section_active = current_path and ((current_path is matching(pat=section.activeMatch)) or (section_active_path is matching(pat=section.activeMatch))) %}
       {% endif %}
       {% if section.link is defined and section.link %}
       {% set section_href %}{{<nav.href link={section.link} />}}{% endset %}
@@ -34,7 +41,7 @@
       {% set section_items = section.items | default(value=[]) %}
       {% if section_items | length > 0 %}
       <li class="section-item VPFlyout">
-        <button type="button" class="button section-toggle{% if section_active %} active{% endif %}" aria-expanded="false" aria-haspopup="menu" aria-controls="section-menu-{{ loop.index }}"><bdi>{{ section.title }}</bdi><span class="vpi-chevron-down text-icon" aria-hidden="true"></span></button>
+        <button type="button" class="button section-toggle{% if section_active %} active{% endif %}" aria-expanded="false" aria-haspopup="true" aria-controls="section-menu-{{ loop.index }}"><bdi>{{ section.title }}</bdi><span class="vpi-chevron-down text-icon" aria-hidden="true"></span></button>
         <div class="menu" id="section-menu-{{ loop.index }}">
           <div class="VPMenu">
             <ul class="group">

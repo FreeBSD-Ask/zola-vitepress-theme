@@ -30,6 +30,7 @@
   var pagefind = null;
   var pagefindLoading = null;
   var results = [];
+  var totalMatches = 0;
   var active = -1;
   // Monotonic request generation: ignores stale async results even when the
   // user types back to an earlier string ("ab" -> "abc" -> "ab").
@@ -187,7 +188,13 @@
   function decodeBase64AndDeserialize(value) {
     if (!value) return {};
     try {
-      return JSON.parse(decodeURIComponent(atob(value)));
+      var binary = atob(value);
+      if (typeof TextDecoder === 'function') {
+        var bytes = new Uint8Array(binary.length);
+        for (var i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+        return JSON.parse(new TextDecoder('utf-8').decode(bytes));
+      }
+      return JSON.parse(decodeURIComponent(escape(binary)));
     } catch (e) {
       return {};
     }
@@ -215,7 +222,8 @@
     var title = filtered.length
       ? filtered.map(function (t) { return t.text.trim(); }).filter(Boolean).join(' > ')
       : result.meta.title;
-    var meta = result.meta || {};
+    // Copy before deleting: `result.meta` belongs to Pagefind's cached fragment.
+    var meta = Object.assign({}, result.meta || {});
     var extra = decodeBase64AndDeserialize(meta.base64);
     delete meta.base64;
     return {
@@ -259,9 +267,13 @@
     picked.sort(function (a, b) {
       var minA = (a.locations || [])[0];
       var minB = (b.locations || [])[0];
-      if (!minA || !minB) return 0;
+      if (minA == null || minB == null) return 0;
       return minA - minB;
     });
+    // A page can match while none of its weighted locations falls inside a
+    // sub-result range; keep it with the leading sub-results instead of
+    // dropping the hit.
+    if (!picked.length) picked = subResults.slice(0, count);
     var seenTitles = {};
     return picked.map(function (sub) { return parseSubResult(sub, anchors, result); }).filter(function (item) {
       if (seenTitles[item.meta.title]) return false;
@@ -369,21 +381,27 @@
     footer.hidden = false;
     if (list) list.setAttribute('role', 'listbox');
     input.setAttribute('aria-expanded', 'true');
-    headingBox.textContent = headingTemplate.replace('{{searchResult}}', String(results.length));
+    var shownTotal = Math.max(totalMatches, results.length);
+    headingBox.textContent = headingTemplate.replace('{{searchResult}}', String(shownTotal));
     var html = '';
     results.forEach(function (item, index) {
       var title = escapeHtml(item.meta.title || '');
       var description = sanitizeExcerpt(item.meta.description || '');
-      html += '<div command-item role="option" id="vp-search-option-' + index + '" aria-selected="' + (index === active) + '" aria-disabled="false" command-item-key="' + index + '" data-value="' + escapeHtml(item.route) + '" data-index="' + index + '">';
+      var href = safeRoute(item.route) || '#';
+      html += '<a command-item role="option" id="vp-search-option-' + index + '" aria-selected="' + (index === active) + '" aria-disabled="false" command-item-key="' + index + '" tabindex="-1" href="' + escapeHtml(href) + '" data-value="' + escapeHtml(item.route) + '" data-index="' + index + '">';
       html += '<div class="link"><div class="title"><span class="headings"><i class="prefix"># </i>' + title + '</span></div>';
       if (description) html += '<div class="des">' + description + '</div>';
-      html += '</div></div>';
+      html += '</div></a>';
     });
     itemsBox.innerHTML = html;
     if (list) list.scrollTop = 0;
     Array.prototype.forEach.call(itemsBox.querySelectorAll('[command-item]'), function (el) {
       el.addEventListener('mouseenter', function () { setActive(Number(el.getAttribute('data-index'))); });
-      el.addEventListener('click', function () {
+      el.addEventListener('click', function (event) {
+        // Keep Ctrl/Cmd/Shift/middle-click as native new-tab/new-window opens;
+        // a plain click closes the dialog and navigates in place.
+        if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return;
+        event.preventDefault();
         var target = safeRoute(el.getAttribute('data-value'));
         close();
         if (target && target !== location.pathname) location.href = target;
@@ -418,6 +436,7 @@
   function search(text) {
     var seq = ++searchSeq;
     if (!text.trim()) {
+      totalMatches = 0;
       setEmpty(emptyText);
       return;
     }
@@ -433,7 +452,11 @@
       return module.search(optimizeQuery(text));
     }).then(function (response) {
       if (seq !== searchSeq || !response) return null;
-      if (!response.results || !response.results.length) return [];
+      if (!response.results || !response.results.length) {
+        totalMatches = 0;
+        return [];
+      }
+      totalMatches = response.results.length;
       var limit = cjk ? CJK_CANDIDATE_LIMIT : RESULT_PAGE_LIMIT;
       return Promise.allSettled(response.results.slice(0, limit).map(function (item, index) {
         return item.data().then(function (data) {
@@ -498,6 +521,16 @@
     }
   }
 
+  function clearQueryParam() {
+    try {
+      if (!window.history || typeof history.replaceState !== 'function') return;
+      var url = new URL(location.href);
+      if (!url.searchParams.has('q')) return;
+      url.searchParams.delete('q');
+      history.replaceState(history.state, '', url.pathname + url.search + url.hash);
+    } catch (e) {}
+  }
+
   function open() {
     if (!modal.hidden) return;
     lastFocus = document.activeElement;
@@ -529,6 +562,7 @@
     input.blur();
     input.setAttribute('aria-expanded', 'false');
     input.removeAttribute('aria-activedescendant');
+    clearQueryParam();
     if (lastFocus && typeof lastFocus.focus === 'function') lastFocus.focus();
   }
 
@@ -536,7 +570,7 @@
   // into the (now inert) page behind it.
   modal.addEventListener('keydown', function (event) {
     if (event.key !== 'Tab' || modal.hidden) return;
-    var focusable = modal.querySelectorAll('input, button:not([disabled]), a[href], [tabindex]:not([tabindex="-1"])');
+    var focusable = modal.querySelectorAll('input, button:not([disabled]), a[href]:not([tabindex="-1"]), [tabindex]:not([tabindex="-1"])');
     var visible = Array.prototype.filter.call(focusable, function (el) {
       return el.offsetParent !== null;
     });
@@ -646,8 +680,10 @@
   clearBtn.addEventListener('click', function () {
     clearTimeout(timer);
     searchSeq++;
+    totalMatches = 0;
     input.value = '';
     clearBtn.disabled = true;
+    clearQueryParam();
     input.focus();
     setEmpty(emptyText);
   });

@@ -50,7 +50,7 @@
 {%- endif -%}
 {%- set seo_image_w = "" -%}
 {%- set seo_image_h = "" -%}
-{%- if seo_image and not (seo_image_url is matching(pat=`(?i)^https?://`)) and not (seo_image_url is starting_with(pat="//")) -%}
+{%- if seo_image and not (seo_image is starting_with(pat="//")) and not (seo_image is matching(pat=`(?i)^https?://`)) and not (seo_image is ending_with(pat=".svg")) -%}
   {%- set seo_image_meta = get_image_metadata(path=seo_image, allow_missing=true) -%}
   {%- if seo_image_meta -%}
     {%- set seo_image_w = seo_image_meta.width -%}

@@ -28,7 +28,7 @@
 
 {# Inline flyout in the navbar (VPNavBarTranslations + VPFlyout). #}
 {% component lang.flyout(translations: array, @config, @lang) %}{% if config.languages | length > 0 %}<div class="VPFlyout VPNavTranslations VPNavBarTranslations translations" data-translations data-nav-cluster="translations">
-  <button type="button" class="button" aria-expanded="false" aria-controls="vp-langs-flyout" aria-label="{{<t key="lang_menu_label" />}}" data-translations-toggle><span class="text"><span class="vpi-languages option-icon" aria-hidden="true"></span><span class="vpi-chevron-down text-icon" aria-hidden="true"></span></span></button>
+  <button type="button" class="button" aria-expanded="false" aria-haspopup="true" aria-controls="vp-langs-flyout" aria-label="{{<t key="lang_menu_label" />}}" data-translations-toggle><span class="text"><span class="vpi-languages option-icon" aria-hidden="true"></span><span class="vpi-chevron-down text-icon" aria-hidden="true"></span></span></button>
   <div class="menu" id="vp-langs-flyout" data-translations-menu>
     <div class="VPMenu">
       <p class="title">{{<lang.label code={lang} />}}</p>
