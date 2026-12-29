@@ -75,7 +75,7 @@ src:url("data:font/woff2;base64,…") format("woff2");…}</style>
 ## 6. 决策与落地
 
 1. **下线内联方案**：模板不再输出 `@font-face`，字体栈去掉 `"LXGW WenKai Critical"`，页面 front matter 里的 `critical_font` 不再生效。按页子集预加载（`font_preload`）保留。
-2. **不改 parity 基线**：转换器仍然写入 `critical_text`（首屏文本），只是不再内联字体。这样 `tests/parity/manifest.sha256` 仍然与 1.x 实现逐字节一致，基线的证明力不受影响。
+2. **不改 parity 基线**：转换器仍然写入 `critical_text`（首屏文本），只是不再内联字体。这样 `tests/parity/manifest.sha256` 仍然与 1.x 实现逐字节一致，基线的证明力不受影响。（2026-12-30 审计 B45 复核后，模板从未读取该字段，已停止写出 `critical_text`；parity 基线同步改述为历史存档，其余实测结论不变。）
 3. **不写 Rust 子集器**：目标不存在，写它只会把一个无效方案搬进 Rust。
 
 ## 7. 如果以后还要减少字体请求，真正的杠杆

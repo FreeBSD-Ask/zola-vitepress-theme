@@ -106,7 +106,7 @@ edit_path = "reference/workflows.md"
 
 | 工作流 | 触发 | 内容 |
 | ---- | ---- | ---- |
-| `ci.yml` | push `main`、PR、手动 | `rust` 作业：fmt、clippy、test、rumdl、覆盖率（单元/集成测试与插桩运行的 `zola-sep-qa` 合并进同一份 lcov，含安装 Zola）、cargo-deny；`site` 作业：缓存、生成资源 `--check`、文案键集、`check-headers`、`check-gallery`、`check-min-version`、`guard`、fixture 验收、构建、产物审计（普通与 `--strict`）、本地源 e2e 交互验收、内链检查、Lighthouse CI（对本地静态服务器）、零 JS 验收 |
+| `ci.yml` | push `main`、PR、手动 | `rust` 作业：fmt、clippy、test、rumdl、覆盖率（单元/集成测试与插桩运行的 `zola-sep-qa` 合并进同一份 lcov，含安装 Zola）、cargo-deny；`site` 作业：缓存、生成资源 `--check`、文案键集、先下载固定提交的聚合站 `vercel.json` 再跑 `check-headers`（CI 缺失时报错而非跳过）、`check-gallery`、`check-min-version`、`guard`、fixture 验收、构建、产物审计（普通与 `--strict`）、本地源 e2e 交互验收、内链检查、Lighthouse CI（对本地静态服务器）、零 JS 验收 |
 | `quality.yml` | push `main`/PR（改文档与配置文件时）、每周定时、手动 | `crate-ci/typos` 拼写检查与 `lycheeverse/lychee-action` 外链检查（均固定到提交 SHA） |
 | `mutants.yml` | 手动（`package`、`timeout` 输入） | `cargo-mutants` 变异测试，固定 `cargo-mutants 27.1.0`，输入经环境变量校验后传入 |
 | `pages.yml` | push `main`、手动 | 构建本仓库的演示与文档站并部署到 GitHub Pages（需先在 Settings → Pages 将 Source 设为 GitHub Actions）；见[主题仓库自己的 Pages 站点](@/guide/deployment.md#theme-pages) |
