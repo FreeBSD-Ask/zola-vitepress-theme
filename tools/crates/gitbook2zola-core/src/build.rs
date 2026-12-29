@@ -461,7 +461,7 @@ pub fn materialize_with_git_dates(
         .iter()
         .map(|task| {
             (
-                format!("{}/{}", task.lang_key(), parent_dir(&task.physical_key)),
+                slug_namespace(&task.lang_key(), &task.physical_key),
                 task.key.clone(),
             )
         })
@@ -2184,15 +2184,9 @@ impl<'a, 'b> PageLinkRewriter<'a, 'b> {
 
     /// 解析原始 HTML `@/…` 目标时，查出含点文件名对应的显式 slug（若有）。
     fn lookup_page_slug(&self, logical_key: &str) -> Option<String> {
-        let parent = parent_dir(logical_key);
-        let lang_parent = if self.lang_key.is_empty() {
-            String::new()
-        } else if parent.is_empty() {
-            self.lang_key.clone()
-        } else {
-            format!("{}/{}", self.lang_key, parent)
-        };
-        let namespace = format!("{}/{}", self.lang_key, lang_parent);
+        // Must match the namespace used to build `slug_lookup` in
+        // `materialize`.
+        let namespace = slug_namespace(&self.lang_key, logical_key);
         self.slug_lookup
             .get(&(namespace, logical_key.to_string()))
             .cloned()
@@ -2591,6 +2585,13 @@ fn relative_page_url(
     relative_page_url_with_slug(source_rel, lang_dir, book, key, None)
 }
 
+/// Namespace used by `assign_dotted_slugs` and `slug_lookup`: the task's
+/// language key plus the directory of its physical key. Both the table build
+/// and the raw-HTML lookup (which has a logical key) must use the same rule.
+fn slug_namespace(lang_key: &str, key: &str) -> String {
+    format!("{}/{}", lang_key, parent_dir(key))
+}
+
 fn relative_page_url_with_slug(
     source_rel: &str,
     lang_dir: Option<&str>,
@@ -2964,6 +2965,21 @@ mod tests {
                 Some("foo-org")
             ),
             "../foo-org/"
+        );
+    }
+
+    #[test]
+    fn slug_namespace_matches_logical_and_physical_keys() {
+        // Default language (empty lang_key) with a nested dotted page: the old
+        // lookup dropped the parent directory and missed `config-txt`.
+        assert_eq!(
+            slug_namespace("", "shu-mei-pai/config.txt.md"),
+            "/shu-mei-pai"
+        );
+        assert_eq!(slug_namespace("", "config.txt.md"), "/");
+        assert_eq!(
+            slug_namespace("zh-CN", "shu-mei-pai/config.txt.zh-CN.md"),
+            "zh-CN/shu-mei-pai"
         );
     }
 
