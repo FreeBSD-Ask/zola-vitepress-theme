@@ -430,7 +430,14 @@ pub fn run(repo: &Repo, vercel: Option<&Path>) -> Result<i32> {
         }
         None if explicit => failures.push("--vercel 指定的文件不存在".to_string()),
         None => {
-            println!("check-headers: 未发现同级聚合站 vercel.json，跳过部署端比对");
+            if std::env::var_os("CI").is_some() {
+                failures.push(
+                    "CI 环境未找到同级聚合站 vercel.json（可用 --vercel 指定，或像 ci.yml 那样先下载固定提交）"
+                        .to_string(),
+                );
+            } else {
+                println!("check-headers: 未发现同级聚合站 vercel.json，跳过部署端比对");
+            }
         }
     }
 

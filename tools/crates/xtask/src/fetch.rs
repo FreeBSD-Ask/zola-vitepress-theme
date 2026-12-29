@@ -55,29 +55,48 @@ impl Fetcher {
             .with_context(|| format!("{}: integrity 声明无效", source.spec))?;
 
         if !tgz.is_file() {
-            println!("download {}", source.spec);
-            let bytes = download(source.tarball).with_context(|| {
-                format!(
-                    "{}: 无本地缓存且下载失败（缓存路径 {}）",
-                    source.tarball,
-                    tgz.display()
-                )
-            })?;
-            fs::write(&tgz, &bytes).with_context(|| format!("无法写入 {}", tgz.display()))?;
+            self.download_to(&tgz, source)?;
         }
 
         let data = fs::read(&tgz).with_context(|| format!("无法读取 {}", tgz.display()))?;
-        if let Err(err) = integrity.verify(&data) {
-            // 坏缓存不能留在磁盘上：下次运行应重新下载而不是反复失败。
+        if let Err(first_err) = integrity.verify(&data) {
+            // A stale/corrupted cache is deleted and re-downloaded once in the
+            // same run instead of forcing the user to run the command again.
             let _ = fs::remove_file(&tgz);
-            bail!(
-                "{}: {} — 已删除该缓存文件 {}；若上游确实换了版本，请同步更新 xtask 里的 integrity",
-                file_name(&tgz),
-                err,
-                tgz.display()
+            println!(
+                "{}: 缓存校验失败（{first_err}），已删除并重新下载",
+                source.spec
             );
+            if let Err(error) = self.download_to(&tgz, source) {
+                bail!(
+                    "{}: {first_err} — 已删除旧的缓存文件 {}，重新下载也失败：{error:#}",
+                    file_name(&tgz),
+                    tgz.display()
+                );
+            }
+            let data = fs::read(&tgz).with_context(|| format!("无法读取 {}", tgz.display()))?;
+            if let Err(second_err) = integrity.verify(&data) {
+                let _ = fs::remove_file(&tgz);
+                bail!(
+                    "{}: {second_err} — 重新下载后仍无法通过校验，已删除缓存文件 {}；若上游确实换了版本，请同步更新 xtask 里的 integrity",
+                    file_name(&tgz),
+                    tgz.display()
+                );
+            }
         }
         Ok(tgz)
+    }
+
+    fn download_to(&self, tgz: &Path, source: &Source) -> Result<()> {
+        println!("download {}", source.spec);
+        let bytes = download(source.tarball).with_context(|| {
+            format!(
+                "{}: 无本地缓存且下载失败（缓存路径 {}）",
+                source.tarball,
+                tgz.display()
+            )
+        })?;
+        fs::write(tgz, &bytes).with_context(|| format!("无法写入 {}", tgz.display()))
     }
 
     /// 把 `tgz` 中路径（含 `package/` 前缀）匹配 `prefixes` 的文件解到
@@ -98,6 +117,10 @@ impl Fetcher {
     }
 }
 
+/// Upper bound for a downloaded npm tarball (256 MiB); the font package is
+/// currently ~50 MB, so this leaves headroom without allowing unbounded reads.
+const MAX_TARBALL_BYTES: u64 = 256 * 1024 * 1024;
+
 /// 下载 URL 到内存。
 fn download(url: &str) -> Result<Vec<u8>> {
     let mut response = match ureq::get(url).call() {
@@ -113,9 +136,10 @@ fn download(url: &str) -> Result<Vec<u8>> {
         bail!("{url}: HTTP {}", status.as_u16());
     }
 
-    // 字体包有 50 MB 以上，必须放开 ureq 3 默认的响应体上限。
+    // 字体包有 50 MB 以上，必须放开 ureq 3 默认的响应体上限；同时设一个
+    // 硬上限，避免被异常上游或无限流拖垮内存。
     let body = response.body_mut().with_config();
-    body.limit(u64::MAX)
+    body.limit(MAX_TARBALL_BYTES)
         .read_to_vec()
         .map_err(|err| anyhow::anyhow!("{url}: 读取响应体失败: {err}"))
 }
@@ -270,6 +294,9 @@ mod tests {
 
     #[test]
     fn ensure_tarball_rejects_wrong_integrity_and_deletes_cache() {
+        // The retry path performs a real HTTPS request setup; ureq/rustls
+        // needs the process-level provider that `main` normally installs.
+        crate::install_crypto_provider();
         let temp = tempfile::tempdir().expect("tempdir");
         let dir = temp.path().join("vendor-css");
         fs::create_dir_all(&dir).expect("mkdir");
@@ -290,7 +317,7 @@ mod tests {
             .expect_err("integrity 不匹配必须失败");
         let message = err.to_string();
         assert!(message.contains("integrity mismatch"), "{message}");
-        assert!(message.contains("已删除该缓存文件"), "{message}");
+        assert!(message.contains("已删除旧的缓存文件"), "{message}");
         // 坏缓存必须被删掉，否则下次运行还会读到它。
         assert!(!tgz.exists(), "校验失败后应删除缓存 tarball");
     }
