@@ -1,13 +1,13 @@
-# Typos configuration. Only documentation-facing text is checked in CI
-# (see the `quality` workflow); this file also keeps the default `typos`
-# invocation consistent if someone runs it from the repository root.
+# Typos configuration. Checked in CI by the `quality` workflow for docs,
+# templates, theme.toml and the Rust tools source; this file also keeps the
+# default `typos` invocation consistent if someone runs it from the repo root.
 
 [files]
 extend-exclude = [
   "docs/performance/*.svg",
   "static/**",
   "sass/vendor/**",
-  "tools/**",
+  "tools/target/**",
   "tmp/**",
   "public/**",
   ".cache/**",
@@ -20,6 +20,9 @@ extend-exclude = [
 ]
 
 [default]
+# Hex-entity test fixture in markdown.rs intentionally spells `script` as
+# `&#x73;cript`; the spelling checker sees the decoded-looking fragment.
+extend-ignore-re = ["&#x73;cript"]
 # Technical terms and project names that are not English dictionary words.
 extend-ignore-identifiers-re = [
   "Zola",
@@ -37,6 +40,8 @@ extend-ignore-identifiers-re = [
   "JSONLD",
   "JSON-LD",
   "SRI",
+  "Splitted",
+  "SUMMARYs",
   "CSP",
   "HSTS",
   "XCTO",
