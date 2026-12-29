@@ -350,10 +350,11 @@ fn handle_connection(mut stream: TcpStream, site: &Path) {
     let mut parts = request_line.split_whitespace();
     let method = parts.next().unwrap_or("");
     let path = parts.next().unwrap_or("/").to_string();
-    if method != "GET" {
-        let _ = write_response(&mut stream, 405, "text/plain", b"method not allowed");
+    if method != "GET" && method != "HEAD" {
+        let _ = write_response(&mut stream, 405, "text/plain", b"method not allowed", false);
         return;
     }
+    let head_only = method == "HEAD";
     // 读完请求头再响应。
     let mut line = String::new();
     while reader.read_line(&mut line).is_ok() && line != "\r\n" && line != "\n" {
@@ -377,7 +378,7 @@ fn handle_connection(mut stream: TcpStream, site: &Path) {
         target.push(part);
     }
     if unsafe_path {
-        let _ = write_response(&mut stream, 400, "text/plain", b"bad path");
+        let _ = write_response(&mut stream, 400, "text/plain", b"bad path", head_only);
         return;
     }
     if decoded.ends_with('/') {
@@ -387,14 +388,13 @@ fn handle_connection(mut stream: TcpStream, site: &Path) {
         (Ok(site_real), Ok(real)) => real.starts_with(&site_real),
         _ => false,
     };
-    if !inside_site {
+    let mut status = 200u16;
+    if !inside_site || !target.exists() {
         target = site.join("404.html");
+        status = 404;
     }
     if !target.exists() {
-        target = site.join("404.html");
-    }
-    if !target.exists() {
-        let _ = write_response(&mut stream, 404, "text/plain", b"not found");
+        let _ = write_response(&mut stream, 404, "text/plain", b"not found", head_only);
         return;
     }
     let mime = match target.extension().and_then(|e| e.to_str()) {
@@ -416,10 +416,10 @@ fn handle_connection(mut stream: TcpStream, site: &Path) {
     };
     match std::fs::read(&target) {
         Ok(body) => {
-            let _ = write_response(&mut stream, 200, mime, &body);
+            let _ = write_response(&mut stream, status, mime, &body, head_only);
         }
         Err(_) => {
-            let _ = write_response(&mut stream, 500, "text/plain", b"read error");
+            let _ = write_response(&mut stream, 500, "text/plain", b"read error", head_only);
         }
     }
 }
@@ -429,11 +429,14 @@ fn write_response(
     status: u16,
     mime: &str,
     body: &[u8],
+    head_only: bool,
 ) -> std::io::Result<()> {
     let reason = match status {
         200 => "OK",
+        400 => "Bad Request",
         404 => "Not Found",
         405 => "Method Not Allowed",
+        500 => "Internal Server Error",
         _ => "Error",
     };
     stream.write_all(
@@ -443,7 +446,10 @@ fn write_response(
         )
         .as_bytes(),
     )?;
-    stream.write_all(body)
+    if !head_only {
+        stream.write_all(body)?;
+    }
+    Ok(())
 }
 
 fn url_decode(input: &str) -> String {
@@ -797,54 +803,88 @@ const INTERACT_SCRIPT: &str = r#"
 (async () => {
   const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
   const q = (selector) => document.querySelector(selector);
-  const openSearch = q('[data-search-open]');
-  if (openSearch) {
-    openSearch.click();
-    await wait(250);
-    const input = q('#VPSearchInput');
-    if (input) {
-      input.focus();
-      input.value = '部署';
-      input.dispatchEvent(new Event('input', { bubbles: true }));
-      await wait(1500);
+  const out = { search: null, appearance: null, menu: null, copy: null, zoom: null };
+  try {
+    const openSearch = q('[data-search-open]');
+    if (openSearch) {
+      const s = { opened: false, typed: false, settled: false, results: 0, emptyShown: false, closed: false };
+      out.search = s;
+      openSearch.click();
+      await wait(250);
+      s.opened = !!q('#VPSearchInput');
+      const input = q('#VPSearchInput');
+      if (input) {
+        s.typed = true;
+        input.focus();
+        input.value = '部署';
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+        await wait(1500);
+        s.results = document.querySelectorAll('#VPSearchList [command-item]').length;
+        const empty = q('[data-search-empty]');
+        s.emptyShown = !!empty && !empty.hidden;
+        s.settled = s.results > 0 || s.emptyShown;
+      }
+      const close = q('[data-search-close]');
+      if (close) close.click();
+      await wait(200);
+      const modal = q('#VPSearchModal');
+      s.closed = !modal || modal.hidden;
     }
-    const close = q('[data-search-close]');
-    if (close) close.click();
-    await wait(200);
+    const toggle = q('[data-appearance-toggle]');
+    if (toggle) {
+      const before = document.documentElement.classList.contains('dark');
+      const s = { opened: false, darkApplied: false, restored: false };
+      out.appearance = s;
+      toggle.click();
+      await wait(120);
+      s.opened = toggle.getAttribute('aria-expanded') === 'true';
+      const dark = q('[data-appearance-option="dark"]');
+      if (dark) {
+        dark.click();
+        await wait(80);
+        s.darkApplied = document.documentElement.classList.contains('dark');
+      }
+      toggle.click();
+      await wait(120);
+      const auto = q('[data-appearance-option="auto"]');
+      if (auto) auto.click();
+      await wait(80);
+      s.restored = document.documentElement.classList.contains('dark') === before;
+    }
+    const burger = q('[data-nav-toggle]');
+    if (burger && burger.offsetParent !== null) {
+      const s = { opened: false, closed: false };
+      out.menu = s;
+      burger.click();
+      await wait(200);
+      s.opened = burger.getAttribute('aria-expanded') === 'true';
+      burger.click();
+      await wait(200);
+      s.closed = burger.getAttribute('aria-expanded') !== 'true';
+    }
+    const copy = q('.vp-doc pre.giallo button.copy');
+    if (copy) {
+      const s = { feedback: false };
+      out.copy = s;
+      copy.click();
+      await wait(350);
+      s.feedback = copy.classList.contains('copied');
+    }
+    const image = q('.vp-doc img:not(a img):not([data-no-zoom])');
+    if (image) {
+      const s = { opened: false };
+      out.zoom = s;
+      image.click();
+      await wait(300);
+      s.opened = !!q('.medium-zoom-overlay') || !!q('.medium-zoom-image--opened');
+      const overlay = q('.medium-zoom-overlay');
+      if (overlay) overlay.click();
+      await wait(200);
+    }
+  } catch (error) {
+    return { error: String(error) };
   }
-  const toggle = q('[data-appearance-toggle]');
-  if (toggle) {
-    toggle.click();
-    await wait(120);
-    const dark = q('[data-appearance-option="dark"]');
-    if (dark) dark.click();
-    await wait(80);
-    toggle.click();
-    await wait(120);
-    const auto = q('[data-appearance-option="auto"]');
-    if (auto) auto.click();
-    await wait(80);
-  }
-  const burger = q('[data-nav-toggle]');
-  if (burger && burger.offsetParent !== null) {
-    burger.click();
-    await wait(200);
-    burger.click();
-    await wait(200);
-  }
-  const copy = q('.vp-doc pre.giallo button.copy');
-  if (copy) {
-    copy.click();
-    await wait(150);
-  }
-  const image = q('.vp-doc img:not(a img):not([data-no-zoom])');
-  if (image) {
-    image.click();
-    await wait(250);
-    const overlay = q('.medium-zoom-overlay');
-    if (overlay) overlay.click();
-    await wait(200);
-  }
+  return out;
 })()
 "#;
 
@@ -913,6 +953,15 @@ fn is_challenge_page(cdp: &Cdp, session: &str, deadline: Instant) -> bool {
         .unwrap_or(false)
 }
 
+fn url_origin(url: &str) -> String {
+    if let Some((scheme, rest)) = url.split_once("://") {
+        let host = rest.split('/').next().unwrap_or(rest);
+        format!("{scheme}://{host}")
+    } else {
+        url.to_string()
+    }
+}
+
 fn audit_page_attempt(
     cdp: &mut Cdp,
     url: &str,
@@ -955,6 +1004,25 @@ fn audit_page_attempt(
     ] {
         let id = cdp.send(Some(&session), method, json!({}))?;
         cdp.wait_for(id, deadline)?;
+    }
+    if interact {
+        // The copy-button check clicks a real button and waits for the
+        // "Copied" feedback; grant clipboard access for this origin and make
+        // sure the tab has focus so `execCommand('copy')` works headless too.
+        let origin = url_origin(url);
+        if let Ok(id) = cdp.send(
+            None,
+            "Browser.grantPermissions",
+            json!({
+                "origin": origin,
+                "permissions": ["clipboardReadWrite", "clipboardSanitizedWrite"],
+            }),
+        ) {
+            let _ = cdp.wait_for(id, deadline);
+        }
+        if let Ok(id) = cdp.send(Some(&session), "Page.bringToFront", json!({})) {
+            let _ = cdp.wait_for(id, deadline);
+        }
     }
     if let Some(ua) = user_agent {
         apply_user_agent(cdp, &session, ua, deadline)?;
@@ -1056,8 +1124,61 @@ fn audit_page_attempt(
                 "returnByValue": true,
             }),
         )?;
-        if let Err(error) = cdp.wait_for(id, deadline) {
-            interact_error = Some(error.to_string());
+        match cdp.wait_for(id, deadline) {
+            Err(error) => interact_error = Some(error.to_string()),
+            Ok(value) => {
+                let result = value
+                    .pointer("/result/value")
+                    .cloned()
+                    .unwrap_or(Value::Null);
+                if let Some(error) = result.get("error").and_then(Value::as_str) {
+                    interact_error = Some(format!("交互脚本抛出异常：{error}"));
+                } else if !result.is_object() {
+                    interact_error = Some("交互脚本没有返回结构化结果".to_string());
+                } else {
+                    let mut failed = Vec::new();
+                    if let Some(search) = result.get("search").filter(|v| !v.is_null()) {
+                        if search["opened"] != json!(true) {
+                            failed.push("搜索弹窗未打开".to_string());
+                        }
+                        if search["typed"] == json!(true) && search["settled"] != json!(true) {
+                            failed.push("搜索请求未在 1.5s 内给出结果或空态".to_string());
+                        }
+                        if search["closed"] != json!(true) {
+                            failed.push("搜索弹窗关闭后仍可见".to_string());
+                        }
+                    }
+                    if let Some(appearance) = result.get("appearance").filter(|v| !v.is_null()) {
+                        if appearance["opened"] != json!(true) {
+                            failed.push("外观菜单未展开".to_string());
+                        }
+                        if appearance["darkApplied"] != json!(true) {
+                            failed.push("选择深色后 html 未加 dark 类".to_string());
+                        }
+                        if appearance["restored"] != json!(true) {
+                            failed.push("恢复跟随系统后未还原初始明暗".to_string());
+                        }
+                    }
+                    if let Some(menu) = result.get("menu").filter(|v| !v.is_null())
+                        && (menu["opened"] != json!(true) || menu["closed"] != json!(true))
+                    {
+                        failed.push("移动端菜单未正常开合".to_string());
+                    }
+                    if let Some(copy) = result.get("copy").filter(|v| !v.is_null())
+                        && copy["feedback"] != json!(true)
+                    {
+                        failed.push("复制按钮点击后没有出现已复制反馈".to_string());
+                    }
+                    if let Some(zoom) = result.get("zoom").filter(|v| !v.is_null())
+                        && zoom["opened"] != json!(true)
+                    {
+                        failed.push("点击正文图片后未打开缩放遮罩".to_string());
+                    }
+                    if !failed.is_empty() {
+                        interact_error = Some(failed.join("；"));
+                    }
+                }
+            }
         }
         std::thread::sleep(Duration::from_millis(400));
     }
@@ -1076,20 +1197,22 @@ fn audit_page_attempt(
             Some(&session),
             "Runtime.evaluate",
             json!({
-                "expression": "document.body && document.body.innerText.trim().length > 0",
+                "expression": "(() => { const main = document.querySelector('main'); const text = main ? main.innerText.trim().length : 0; const links = document.querySelectorAll('a[href]').length; return { text, links }; })()",
                 "returnByValue": true,
             }),
         )?;
-        let has_content = cdp
+        let probe = cdp
             .wait_for(id, deadline)
             .ok()
-            .and_then(|value| value.pointer("/result/value").and_then(Value::as_bool))
-            .unwrap_or(false);
-        if !has_content {
+            .and_then(|value| value.pointer("/result/value").cloned())
+            .unwrap_or(Value::Null);
+        let main_text = probe.get("text").and_then(Value::as_u64).unwrap_or(0);
+        let link_count = probe.get("links").and_then(Value::as_u64).unwrap_or(0);
+        if main_text == 0 || link_count == 0 {
             violations.push(json!({
                 "kind": "no-content",
                 "level": "error",
-                "text": format!("无脚本模式下页面无可见正文：{url}"),
+                "text": format!("无脚本模式下页面缺少可见正文或导航链接（main 文字 {main_text}，链接 {link_count}）：{url}"),
             }));
         }
     }
