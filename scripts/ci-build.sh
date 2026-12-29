@@ -21,14 +21,40 @@ mkdir -p "$bin"
 
 INSTALL_DIR="$bin" bash "$theme/scripts/install-zola.sh"
 INSTALL_DIR="$bin" bash "$theme/scripts/install-pagefind.sh"
-if ! INSTALL_DIR="$bin" bash "$theme/scripts/install-gitbook2zola.sh"; then
-  if command -v cargo >/dev/null 2>&1; then
-    echo "release asset unavailable, building the converter from source" >&2
-    cargo build --release --locked --manifest-path "$theme/tools/Cargo.toml" -p gitbook2zola
-    cp "$theme/tools/target/release/gitbook2zola"* "$bin/"
+
+# Prefer building the converter from the checked-out theme source when a Rust
+# toolchain is available: the downloaded release asset can lag behind the
+# theme commit (C24), and the converter's output must match the theme and
+# workflow that are actually pinned. Consumers without Rust (the composite
+# Action promises "no Rust needed") still fall back to the pinned release.
+build_converter_from_source() {
+  cargo build --release --locked \
+    --manifest-path "$theme/tools/Cargo.toml" \
+    --target-dir "$theme/tools/target" \
+    -p gitbook2zola
+  if [ -f "$theme/tools/target/release/gitbook2zola.exe" ]; then
+    cp "$theme/tools/target/release/gitbook2zola.exe" "$bin/gitbook2zola.exe"
   else
-    echo "converter install failed (no usable release asset or extraction tool) and no Rust toolchain is available to build it" >&2
-    exit 1
+    cp "$theme/tools/target/release/gitbook2zola" "$bin/gitbook2zola"
+    chmod +x "$bin/gitbook2zola"
+  fi
+}
+
+converter_built=false
+if [ -f "$theme/tools/Cargo.toml" ] && command -v cargo >/dev/null 2>&1; then
+  echo "building gitbook2zola from theme source at $theme" >&2
+  build_converter_from_source
+  converter_built=true
+fi
+if [ "$converter_built" != "true" ]; then
+  if ! INSTALL_DIR="$bin" bash "$theme/scripts/install-gitbook2zola.sh"; then
+    if [ -f "$theme/tools/Cargo.toml" ] && command -v cargo >/dev/null 2>&1; then
+      echo "release asset unavailable, building the converter from source" >&2
+      build_converter_from_source
+    else
+      echo "converter install failed (no usable release asset or extraction tool) and no Rust toolchain is available to build it" >&2
+      exit 1
+    fi
   fi
 fi
 export PATH="$bin:$PATH"

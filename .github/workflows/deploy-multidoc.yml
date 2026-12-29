@@ -174,6 +174,9 @@ jobs:
           fetch-depth: 0 # page dates come from git history
           persist-credentials: false
           submodules: recursive
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
+        with:
+          toolchain: 1.101.0
       - name: Record source revisions
         shell: bash
         env:
@@ -208,10 +211,15 @@ jobs:
         run: |
           set -eu
           version="unknown"
+          sha=""
           if command -v gitbook2zola >/dev/null 2>&1; then
-            version="$(gitbook2zola --version)"
+            version="$(gitbook2zola --version | awk '{print $2}')"
+            binary="$(command -v gitbook2zola)"
+            if command -v sha256sum >/dev/null 2>&1; then
+              sha="$(sha256sum "$binary" | awk '{print $1}')"
+            fi
           fi
-          echo "gitbook2zola: ${version}" >> "$RUNNER_TEMP/source-revisions.txt"
+          echo "gitbook2zola: ${version}${sha:+ (sha256 $sha)}" >> "$RUNNER_TEMP/source-revisions.txt"
       - name: Remove the theme symlink and upload the generated sources
         shell: bash
         env:
