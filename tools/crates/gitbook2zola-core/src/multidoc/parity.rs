@@ -141,6 +141,8 @@ pub enum ParityError {
         #[source]
         source: io::Error,
     },
+    #[error("清单 {path} 无效：{reason}")]
+    InvalidManifest { path: String, reason: String },
 }
 
 /// Compare two generated trees.
@@ -311,11 +313,27 @@ fn walk_dir(root: &Path, dir: &Path, out: &mut BTreeSet<String>) -> Result<(), P
 /// This is the committed baseline format: a single file that pins the whole
 /// generated tree without shipping the tree itself.
 pub fn manifest(root: &Path) -> Result<String, ParityError> {
+    manifest_with_normalizers(root, false)
+}
+
+/// [`manifest`]，可选先统一换行为 LF 再哈希（配合 `parity check --normalize-eol`
+/// 跨 CRLF/LF 检出比较：清单与目录两侧必须用同一个归一规则生成/校验）。
+pub fn manifest_with_normalizers(root: &Path, normalize_eol: bool) -> Result<String, ParityError> {
     let files = walk(root)?;
     let mut out = String::new();
     for name in files {
         let bytes = read(root, &name)?;
-        out.push_str(&sha256_hex(&bytes));
+        let digest = if normalize_eol {
+            sha256_hex(&normalize(
+                &bytes,
+                &Normalizers {
+                    normalize_eol: true,
+                },
+            ))
+        } else {
+            sha256_hex(&bytes)
+        };
+        out.push_str(&digest);
         out.push_str("  ");
         out.push_str(&name);
         out.push('\n');
@@ -325,15 +343,33 @@ pub fn manifest(root: &Path) -> Result<String, ParityError> {
 
 /// Compare a generated tree against a committed manifest.
 pub fn check_manifest(manifest_path: &Path, root: &Path) -> Result<ParityReport, ParityError> {
+    check_manifest_with_normalizers(manifest_path, root, false)
+}
+
+/// [`check_manifest`]，可选先统一换行再比较（对应 `parity check --normalize-eol`）。
+pub fn check_manifest_with_normalizers(
+    manifest_path: &Path,
+    root: &Path,
+    normalize_eol: bool,
+) -> Result<ParityReport, ParityError> {
     let text = fs::read_to_string(manifest_path).map_err(|source| ParityError::Read {
         path: manifest_path.display().to_string(),
         source,
     })?;
-    compare_with_manifest(&text, root)
+    compare_with_manifest_with_normalizers(&text, root, manifest_path, normalize_eol)
 }
 
 /// Compare `root` against manifest text (see [`manifest`]).
 pub fn compare_with_manifest(text: &str, root: &Path) -> Result<ParityReport, ParityError> {
+    compare_with_manifest_with_normalizers(text, root, Path::new("<manifest>"), false)
+}
+
+fn compare_with_manifest_with_normalizers(
+    text: &str,
+    root: &Path,
+    manifest_path: &Path,
+    normalize_eol: bool,
+) -> Result<ParityReport, ParityError> {
     let mut expected: BTreeMap<String, String> = BTreeMap::new();
     for line in text.lines() {
         let line = line.trim_end();
@@ -344,6 +380,12 @@ pub fn compare_with_manifest(text: &str, root: &Path) -> Result<ParityReport, Pa
             continue;
         };
         expected.insert(name.to_string(), digest.to_string());
+    }
+    if expected.is_empty() {
+        return Err(ParityError::InvalidManifest {
+            path: manifest_path.display().to_string(),
+            reason: "清单没有任何 sha256 条目".to_string(),
+        });
     }
     let files = walk(root)?;
     let mut names: BTreeSet<&String> = files.iter().collect();
@@ -357,7 +399,16 @@ pub fn compare_with_manifest(text: &str, root: &Path) -> Result<ParityReport, Pa
             (Some(digest), true) => {
                 shared += 1;
                 let bytes = read(root, name)?;
-                let actual = sha256_hex(&bytes);
+                let actual = if normalize_eol {
+                    sha256_hex(&normalize(
+                        &bytes,
+                        &Normalizers {
+                            normalize_eol: true,
+                        },
+                    ))
+                } else {
+                    sha256_hex(&bytes)
+                };
                 if &actual != digest {
                     diffs.push(FileDiff {
                         path: name.clone(),
@@ -526,6 +577,29 @@ mod tests {
         );
         let report = compare_trees(a.path(), b.path(), &Normalizers::default()).expect("compare");
         assert!(!report.is_clean());
+    }
+
+    #[test]
+    fn normalized_manifest_matches_an_lf_tree() {
+        let crlf = tempfile::tempdir().expect("crlf");
+        let lf = tempfile::tempdir().expect("lf");
+        write(&crlf.path().join("x.md"), "a\r\nb\r\n");
+        write(&lf.path().join("x.md"), "a\nb\n");
+        let raw = manifest(crlf.path()).expect("raw manifest");
+        let raw_dir = tempfile::tempdir().expect("raw dir");
+        let raw_path = raw_dir.path().join("manifest.sha256");
+        fs::write(&raw_path, &raw).expect("write manifest");
+        let report =
+            check_manifest_with_normalizers(&raw_path, lf.path(), true).expect("check raw");
+        assert!(!report.is_clean(), "CRLF hash must not match LF bytes");
+
+        let normalized = manifest_with_normalizers(crlf.path(), true).expect("normalized");
+        let norm_dir = tempfile::tempdir().expect("norm dir");
+        let norm_path = norm_dir.path().join("manifest.sha256");
+        fs::write(&norm_path, &normalized).expect("write manifest");
+        let report =
+            check_manifest_with_normalizers(&norm_path, lf.path(), true).expect("check norm");
+        assert!(report.is_clean());
     }
 
     #[test]

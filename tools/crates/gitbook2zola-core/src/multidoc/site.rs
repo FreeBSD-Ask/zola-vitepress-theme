@@ -445,12 +445,7 @@ pub fn parse_site_config(text: &str, label: &str) -> Result<SiteConfig, SiteErro
     let outline_level = match lookup("outline_level") {
         None => None,
         Some(value @ TomlValue::Boolean(false)) => Some(value.clone()),
-        Some(value @ TomlValue::String(text))
-            if text == "deep"
-                || matches!(text.parse::<u8>(), Ok(level) if (2..=6).contains(&level)) =>
-        {
-            Some(value.clone())
-        }
+        Some(value @ TomlValue::String(text)) if text == "deep" => Some(value.clone()),
         Some(value @ TomlValue::Integer(level)) if (2..=6).contains(level) => Some(value.clone()),
         Some(value @ TomlValue::Array(items))
             if items.len() == 2
@@ -499,10 +494,7 @@ pub fn parse_site_config(text: &str, label: &str) -> Result<SiteConfig, SiteErro
     let last_updated_locale = opt_string("last_updated_locale")?;
     if let Some(value) = &last_updated_locale
         && !value.is_empty()
-        && (value.len() > 35
-            || !value
-                .chars()
-                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_')))
+        && !is_valid_bcp47_locale(value)
     {
         return Err(invalid(label, "last_updated_locale 不是合法的语言区域代码"));
     }
@@ -1225,12 +1217,44 @@ pub fn theme_name(theme_root: &Path) -> Result<String, SiteError> {
 }
 
 /// Render a number the way JavaScript's `String(number)` does.
+///
+/// TOML only accepts lowercase `nan`/`inf`, so non-finite values are rendered
+/// in TOML form instead of Rust's `NaN`/`inf` spelling.
 pub fn format_js_number(value: f64) -> String {
-    if value.is_finite() && value.fract() == 0.0 && value.abs() < 1e21 {
+    if value.is_nan() {
+        return "nan".to_string();
+    }
+    if value.is_infinite() {
+        return if value.is_sign_negative() {
+            "-inf".to_string()
+        } else {
+            "inf".to_string()
+        };
+    }
+    if value.fract() == 0.0 && value.abs() < 1e21 {
         format!("{}", value as i64)
     } else {
         format!("{value}")
     }
+}
+
+/// Structural BCP 47 check: `language[-subtag]*`, ASCII letters for the
+/// language (2–8) and 1–8 ASCII alphanumerics per trailing subtag. Underscores
+/// and digit-leading languages (`zh_CN`, `123`) are rejected.
+pub fn is_valid_bcp47_locale(value: &str) -> bool {
+    if value.is_empty() || value.len() > 35 {
+        return false;
+    }
+    let mut parts = value.split('-');
+    let Some(language) = parts.next() else {
+        return false;
+    };
+    if !(2..=8).contains(&language.len()) || !language.bytes().all(|b| b.is_ascii_alphabetic()) {
+        return false;
+    }
+    parts.all(|part| {
+        (1..=8).contains(&part.len()) && part.bytes().all(|b| b.is_ascii_alphanumeric())
+    })
 }
 
 /// Read `site_title` out of a converter preset (`--preset`).
@@ -1740,14 +1764,16 @@ index_format = "fuse_json"
 
     #[test]
     fn validates_outline_level_and_date_styles() {
-        for value in ["\"deep\"", "\"2\"", "\"6\"", "2", "6", "[2, 5]", "false"] {
+        for value in ["\"deep\"", "2", "6", "[2, 5]", "false"] {
             let text = format!("[extra]\noutline_level = {value}\n");
             assert!(
                 parse_site_config(&text, "theme.toml").is_ok(),
                 "expected acceptance for outline_level = {value}"
             );
         }
-        for value in ["\"1\"", "\"7\"", "1", "7", "[5, 2]", "[2]", "\"x\"", "true"] {
+        for value in [
+            "\"2\"", "\"6\"", "\"1\"", "\"7\"", "1", "7", "[5, 2]", "[2]", "\"x\"", "true",
+        ] {
             let text = format!("[extra]\noutline_level = {value}\n");
             assert!(
                 parse_site_config(&text, "theme.toml").is_err(),

@@ -24,7 +24,7 @@ use thiserror::Error;
 use crate::Diagnostic;
 use crate::font_preload::FontSubset;
 use crate::json::escape_json_string;
-use crate::parse::{self, RawNode, strip_inline_markdown};
+use crate::parse::{self, RawNode};
 use crate::resolve::{content_path_for_source, is_safe_page_key};
 use zola_toc::{TOC_VERSION, TocDocument, TocGroup as SchemaTocGroup, TocItem};
 
@@ -622,8 +622,6 @@ fn walk_markdown_dir(root: &Path, relative: &str, out: &mut Vec<String>) -> Resu
 }
 
 fn first_heading(root: &Path, source_rel: &str) -> String {
-    static RE: OnceLock<Regex> = OnceLock::new();
-    let regex = RE.get_or_init(|| Regex::new(r"(?m)^#\s+(.+?)\s*$").expect("first heading"));
     let path = root.join(source_rel.replace('/', std::path::MAIN_SEPARATOR_STR));
     // Do not follow symlinks or leave the canonical book root: a linked
     // README could otherwise pull a host file's heading into the site.
@@ -646,14 +644,17 @@ fn first_heading(root: &Path, source_rel: &str) -> String {
         return String::new();
     };
     let text = text.strip_prefix('\u{feff}').unwrap_or(&text);
-    match regex.captures(text) {
-        Some(captures) => strip_inline_markdown(captures.get(1).map_or("", |m| m.as_str())),
-        None => String::new(),
-    }
+    // Reuse the fence-aware implementation from markdown.rs instead of a raw
+    // regex that could pick a `# comment` from inside a fenced code block.
+    crate::markdown::first_heading(text)
 }
 
 fn is_summary_name(source_rel: &str) -> bool {
-    source_rel.rsplit('/').next().unwrap_or(source_rel) == "SUMMARY.md"
+    source_rel
+        .rsplit('/')
+        .next()
+        .unwrap_or(source_rel)
+        .eq_ignore_ascii_case("SUMMARY.md")
 }
 
 fn source_stem(value: &str) -> String {

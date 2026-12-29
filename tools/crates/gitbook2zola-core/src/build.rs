@@ -449,6 +449,12 @@ pub fn materialize(
         })
         .collect();
     let assigned_slugs = assign_dotted_slugs(&slug_inputs);
+    let mut slug_lookup: BTreeMap<(String, String), String> = BTreeMap::new();
+    for ((namespace, key), slug) in slug_inputs.iter().zip(assigned_slugs.iter()) {
+        if let Some(slug) = slug {
+            slug_lookup.insert((namespace.clone(), key.clone()), slug.clone());
+        }
+    }
     for (task_index, task) in tasks.iter().enumerate() {
         if task.listed {
             if task.is_index {
@@ -474,6 +480,8 @@ pub fn materialize(
             task.lang_dir.as_deref(),
             options.book,
             &asset_prefix,
+            task.lang_key(),
+            &slug_lookup,
         );
         let body_text = if options.html_mode == HtmlMode::Strict {
             sanitize_raw_html(body.text)
@@ -1593,9 +1601,39 @@ fn strip_front_matter(content: &str) -> Body<'_> {
         else {
             continue;
         };
+        // `---` 开头的 Markdown 也可能是主题分隔线（水平线）而非 YAML 前置元数据：
+        // 只有其后第一行形如 YAML 键值（`key:`）时才把 `---...---` 当作 front matter，
+        // 否则保留正文原样。`+++` 是 TOML front matter 的专用围栏，仍按配对剥离。
+        if delimiter == "---" {
+            let first_line = rest
+                .split_inclusive('\n')
+                .next()
+                .unwrap_or("")
+                .trim_end_matches(['\r', '\n']);
+            let looks_like_yaml = {
+                let mut chars = first_line.chars();
+                match chars.next() {
+                    Some(first) if first.is_ascii_alphabetic() || first == '_' => {
+                        let head = first_line
+                            .split_once(':')
+                            .map(|(key, _)| {
+                                key.chars().all(|c| {
+                                    c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.' | ' ')
+                                })
+                            })
+                            .unwrap_or(false);
+                        head && !first_line.trim_start().starts_with('#')
+                    }
+                    _ => false,
+                }
+            };
+            if !looks_like_yaml {
+                continue;
+            }
+        }
         let mut offset = 0usize;
         for line in rest.split_inclusive('\n') {
-            let trimmed = line.trim_end_matches(['\r', '\n']);
+            let trimmed = line.trim_end_matches(['\r', '\n']).trim_end();
             offset += line.len();
             if trimmed == delimiter {
                 let body = &rest[offset..];
@@ -2082,6 +2120,10 @@ struct PageLinkRewriter<'a, 'b> {
     book: Option<String>,
     /// Book slug plus `/` for static URLs, or an empty string.
     asset_prefix: String,
+    /// 当前语言键（与 `assign_dotted_slugs` 的命名空间一致）。
+    lang_key: String,
+    /// 含点文件名生成的显式 slug，键为 `(命名空间, 逻辑 key)`。
+    slug_lookup: &'a BTreeMap<(String, String), String>,
     diagnostics: Vec<Diagnostic>,
     error: Option<BuildError>,
 }
@@ -2103,6 +2145,8 @@ impl<'a, 'b> PageLinkRewriter<'a, 'b> {
         lang_dir: Option<&str>,
         book: Option<&str>,
         asset_prefix: &str,
+        lang_key: String,
+        slug_lookup: &'a BTreeMap<(String, String), String>,
     ) -> Self {
         Self {
             file_index,
@@ -2115,9 +2159,64 @@ impl<'a, 'b> PageLinkRewriter<'a, 'b> {
             lang_dir: lang_dir.map(str::to_string),
             book: book.map(str::to_string),
             asset_prefix: asset_prefix.to_string(),
+            lang_key,
+            slug_lookup,
             diagnostics: Vec::new(),
             error: None,
         }
+    }
+
+    /// 解析原始 HTML `@/…` 目标时，查出含点文件名对应的显式 slug（若有）。
+    fn lookup_page_slug(&self, logical_key: &str) -> Option<String> {
+        let parent = parent_dir(logical_key);
+        let lang_parent = if self.lang_key.is_empty() {
+            String::new()
+        } else if parent.is_empty() {
+            self.lang_key.clone()
+        } else {
+            format!("{}/{}", self.lang_key, parent)
+        };
+        let namespace = format!("{}/{}", self.lang_key, lang_parent);
+        self.slug_lookup
+            .get(&(namespace, logical_key.to_string()))
+            .cloned()
+    }
+
+    /// 把 `@/…md`（含可能的 `book/`、语言目录前缀与 `#fragment`）转成原始 HTML 可用的
+    /// 相对 URL，并把含点文件名替换为 `assign_dotted_slugs` 分配的 slug。
+    fn html_page_target(&self, key: &str) -> String {
+        let trimmed = key.trim();
+        let Some(rest) = trimmed.strip_prefix("@/") else {
+            return trimmed.to_string();
+        };
+        if rest.contains('?') {
+            return trimmed.to_string();
+        }
+        let (target, fragment) = match rest.find('#') {
+            Some(index) => (&rest[..index], &rest[index..]),
+            None => (rest, ""),
+        };
+        let mut logical = target;
+        if let Some(book) = self.book.as_deref() {
+            let prefix = format!("{book}/");
+            if let Some(stripped) = logical.strip_prefix(&prefix) {
+                logical = stripped;
+            }
+        }
+        if let Some(dir) = self.lang_dir.as_deref() {
+            let prefix = format!("{dir}/");
+            if let Some(stripped) = logical.strip_prefix(&prefix) {
+                logical = stripped;
+            }
+        }
+        let slug = self.lookup_page_slug(logical);
+        relative_page_url_with_slug(
+            &self.source_rel,
+            self.lang_dir.as_deref(),
+            self.book.as_deref(),
+            &format!("@/{logical}{fragment}"),
+            slug.as_deref(),
+        )
     }
 
     fn finish(self) -> (Vec<Diagnostic>, Option<BuildError>) {
@@ -2445,14 +2544,13 @@ impl TargetRewriter for PageLinkRewriter<'_, '_> {
         if self.error.is_some() {
             return Rewrite::Keep;
         }
+        let raw = raw_target.trim();
+        if raw.starts_with("@/") {
+            return Rewrite::Replace(self.html_page_target(raw));
+        }
         match self.rewrite_target(raw_target, false, line) {
             Ok(Rewrite::Replace(value)) if value.starts_with("@/") => {
-                Rewrite::Replace(relative_page_url(
-                    &self.source_rel,
-                    self.lang_dir.as_deref(),
-                    self.book.as_deref(),
-                    &value,
-                ))
+                Rewrite::Replace(self.html_page_target(&value))
             }
             Ok(result) => result,
             Err(error) => {
@@ -2467,11 +2565,22 @@ impl TargetRewriter for PageLinkRewriter<'_, '_> {
 /// HTML `href`. Zola leaves `@/…` untouched inside raw HTML, so the converter
 /// has to produce a URL the browser can follow. Both pages belong to the same
 /// book, and the site's URL depth mirrors the content path.
+#[cfg(test)]
 fn relative_page_url(
     source_rel: &str,
     lang_dir: Option<&str>,
     book: Option<&str>,
     key: &str,
+) -> String {
+    relative_page_url_with_slug(source_rel, lang_dir, book, key, None)
+}
+
+fn relative_page_url_with_slug(
+    source_rel: &str,
+    lang_dir: Option<&str>,
+    book: Option<&str>,
+    key: &str,
+    slug: Option<&str>,
 ) -> String {
     fn strip_lang<'a>(source: &'a str, lang_dir: Option<&str>) -> &'a str {
         lang_dir
@@ -2500,7 +2609,7 @@ fn relative_page_url(
     // The target key is relative to the book root; the current page's source
     // path also drops the language directory, so both are in the same space.
     let current = url_dir(source_rel, lang_dir);
-    let target_dir: Vec<String> = {
+    let mut target_dir: Vec<String> = {
         let stem = target.strip_suffix(".md").unwrap_or(target);
         let dir = stem.strip_suffix("/_index").unwrap_or(stem);
         let dir = if dir == "_index" { "" } else { dir };
@@ -2509,6 +2618,13 @@ fn relative_page_url(
             .map(str::to_string)
             .collect()
     };
+    if let Some(slug) = slug
+        && !target.ends_with("/_index.md")
+        && target != "_index.md"
+        && let Some(last) = target_dir.last_mut()
+    {
+        *last = slug.to_string();
+    }
     let common = current
         .iter()
         .zip(target_dir.iter())
@@ -2798,6 +2914,41 @@ mod tests {
             3
         );
         assert_eq!(strip_front_matter("# A\n").line_offset, 0);
+    }
+
+    #[test]
+    fn strip_front_matter_keeps_leading_horizontal_rules() {
+        let source = "---\n# Title\n\nParagraph.\n---\nAfter\n";
+        assert_eq!(strip_front_matter(source).text, source);
+        // Closing delimiter with trailing spaces still closes YAML front matter.
+        assert_eq!(
+            strip_front_matter("---\ntitle: A\n---  \n# A\n").text,
+            "# A\n"
+        );
+    }
+
+    #[test]
+    fn relative_page_url_applies_explicit_slug() {
+        assert_eq!(
+            relative_page_url_with_slug(
+                "mu-lu.md",
+                None,
+                None,
+                "@/shu-mei-pai/config.txt.md",
+                Some("config-txt")
+            ),
+            "../shu-mei-pai/config-txt/"
+        );
+        assert_eq!(
+            relative_page_url_with_slug(
+                "mu-lu.md",
+                None,
+                Some("book"),
+                "@/book/foo.org.md",
+                Some("foo-org")
+            ),
+            "../foo-org/"
+        );
     }
 
     #[test]

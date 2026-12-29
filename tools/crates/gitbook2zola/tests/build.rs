@@ -822,16 +822,26 @@ fn zola_binary() -> Option<PathBuf> {
             return Some(candidate);
         }
     }
-    let probe = Command::new("zola").arg("--version").output().ok()?;
-    probe.status.success().then(|| PathBuf::from("zola"))
+    match Command::new("zola").arg("--version").output() {
+        Ok(probe) if probe.status.success() => Some(PathBuf::from("zola")),
+        _ => {
+            if std::env::var("CI").as_deref() == Ok("true") {
+                panic!("zola binary not found in CI; install Zola before running the tests");
+            }
+            None
+        }
+    }
 }
 
 fn link_theme(site: &Path) {
     let themes = site.join("themes");
     fs::create_dir_all(&themes).expect("create themes dir");
     let link = themes.join("zola-vitepress-theme");
-    if link.exists() {
-        return;
+    // The converter defaults `--theme-path` to the process cwd (the crate
+    // directory under `cargo test`), so replace any pre-existing link with the
+    // actual repository theme before asking Zola to build the site.
+    if link.exists() || fs::symlink_metadata(&link).is_ok() {
+        let _ = fs::remove_dir(&link).or_else(|_| fs::remove_file(&link));
     }
     let target = repo_root();
 

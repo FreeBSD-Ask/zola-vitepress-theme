@@ -59,7 +59,10 @@ struct ParityArgs {
     input: PathBuf,
     /// `check` 模式为被比较的目录。
     directory: Option<PathBuf>,
-    /// `check` 模式：先统一换行再比较。
+    /// `manifest` 与 `check` 模式：先把换行统一为 LF 再哈希/比较。
+    ///
+    /// 跨 CRLF/LF 检出比较时，清单与目录两侧都要带这个开关（清单用归一后的
+    /// 摘要生成，校验时再归一实际字节）。
     #[arg(long)]
     normalize_eol: bool,
 }
@@ -807,6 +810,7 @@ fn run_build(args: BuildArgs) -> Result<i32> {
                             "提示: 无法把主题链接到 {}，请手动安装主题",
                             final_output.join("themes").display()
                         );
+                        status_code = 1;
                     }
                 }
                 Err(BuildError::OutputNotEmpty(_)) => {
@@ -907,6 +911,7 @@ fn run_build(args: BuildArgs) -> Result<i32> {
                     "提示: 无法把主题链接到 {}，请手动安装主题",
                     final_output.join("themes").display()
                 );
+                status_code = 1;
             }
         }
         Err(BuildError::OutputNotEmpty(_)) => {
@@ -948,20 +953,24 @@ fn run_build(args: BuildArgs) -> Result<i32> {
 fn run_parity(args: ParityArgs) -> Result<i32> {
     match args.mode {
         ParityMode::Manifest => {
-            print!("{}", multidoc::parity::manifest(&args.input)?);
+            print!(
+                "{}",
+                multidoc::parity::manifest_with_normalizers(&args.input, args.normalize_eol)?
+            );
             Ok(0)
         }
         ParityMode::Check => {
             let Some(directory) = args.directory else {
                 return usage("parity check 需要 <manifest> <dir>");
             };
-            let rules = multidoc::Normalizers {
-                normalize_eol: args.normalize_eol,
-            };
-            // A manifest comparison has no `base_url` masking; check it with the
-            // tree comparator only when a reference directory is given.
-            let _ = rules;
-            let report = multidoc::parity::check_manifest(&args.input, &directory)?;
+            // A manifest comparison has no `base_url` masking, but
+            // `--normalize-eol` is honored by normalizing file bytes before
+            // hashing (2026-12-30 审计 B33：此前该开关是空操作)。
+            let report = multidoc::parity::check_manifest_with_normalizers(
+                &args.input,
+                &directory,
+                args.normalize_eol,
+            )?;
             println!("{}", report.summary());
             let mut unexpected: Vec<_> = report.unexpected().collect();
             unexpected.sort_by(|left, right| left.path.cmp(&right.path));
@@ -1223,20 +1232,43 @@ fn link_theme(output: &Path, theme_root: &Path, theme_name: &str) -> bool {
     if !gitbook2zola_core::multidoc::site::is_safe_theme_name(theme_name) {
         return false;
     }
-    if !theme_root.join("theme.toml").is_file() {
-        // Not a theme checkout: linking it would break the generated site.
-        return false;
-    }
-    let dest = output.join("themes").join(theme_name);
-    if dest.exists() {
-        return true;
+    let dest = strip_verbatim_prefix(&output.join("themes").join(theme_name));
+    let theme_root = match fs::canonicalize(theme_root) {
+        Ok(resolved) => strip_verbatim_prefix(&resolved),
+        Err(_) => theme_root.to_path_buf(),
+    };
+    if let Ok(meta) = fs::symlink_metadata(&dest) {
+        // Existing link to the same theme checkout is fine; a link to another
+        // checkout (or a dangling link) is replaced so repeated `--force`
+        // builds never silently keep an older theme.
+        let same_target = match fs::canonicalize(&dest) {
+            Ok(existing) => strip_verbatim_prefix(&existing) == theme_root,
+            Err(_) => false,
+        };
+        if same_target {
+            return true;
+        }
+        #[cfg(windows)]
+        let link_like = {
+            use std::os::windows::fs::MetadataExt;
+            const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x400;
+            meta.file_type().is_symlink()
+                || (meta.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT) != 0
+        };
+        #[cfg(not(windows))]
+        let link_like = meta.file_type().is_symlink();
+        if link_like {
+            if fs::remove_dir(&dest).is_err() && fs::remove_file(&dest).is_err() {
+                return false;
+            }
+        } else {
+            // A real directory the converter did not create: refuse rather
+            // than delete or reuse someone else's copy of the theme.
+            return false;
+        }
     }
     // `mklink` is a Windows command and needs a native path; a POSIX-style
     // path would create a broken junction.
-    let theme_root = match fs::canonicalize(theme_root) {
-        Ok(resolved) => resolved,
-        Err(_) => theme_root.to_path_buf(),
-    };
     let theme_root = theme_root.as_path();
     if let Some(parent) = dest.parent()
         && fs::create_dir_all(parent).is_err()
@@ -1267,6 +1299,23 @@ fn link_theme(output: &Path, theme_root: &Path, theme_name: &str) -> bool {
     {
         std::os::unix::fs::symlink(theme_root, &dest).is_ok()
     }
+}
+
+/// Strip the Windows verbatim prefix (`\\?\`) that `canonicalize` adds.
+///
+/// `cmd /C mklink /J` and some symlink APIs reject verbatim paths, so links
+/// must be created from the ordinary drive-letter or UNC form.
+fn strip_verbatim_prefix(path: &Path) -> std::path::PathBuf {
+    #[cfg(windows)]
+    if let Some(text) = path.to_str() {
+        if let Some(rest) = text.strip_prefix(r"\\?\UNC\") {
+            return std::path::PathBuf::from(format!(r"\\{rest}"));
+        }
+        if let Some(rest) = text.strip_prefix(r"\\?\") {
+            return std::path::PathBuf::from(rest);
+        }
+    }
+    path.to_path_buf()
 }
 
 /// `cmd /C` 会重新解析命令行：含 cmd 元字符的路径不能安全地传给 `mklink`。

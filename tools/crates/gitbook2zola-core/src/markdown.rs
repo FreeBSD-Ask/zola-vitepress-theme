@@ -63,15 +63,33 @@ fn split_lines(text: &str) -> impl Iterator<Item = &str> {
         .map(|line| line.strip_suffix('\r').unwrap_or(line))
 }
 
-/// Return the fence character when `line` opens a fenced block.
-fn fence_marker(line: &str) -> Option<char> {
+/// Opening fence: returns `(character, run length)` when `line` opens a fence.
+///
+/// CommonMark: backtick fences whose info string itself contains a backtick are
+/// not fence openings (e.g. an inline code span line starting with ```).
+fn fence_opening(line: &str) -> Option<(char, usize)> {
     let trimmed = line.trim_start();
     let marker = trimmed.chars().next()?;
     if marker != '`' && marker != '~' {
         return None;
     }
     let count = trimmed.chars().take_while(|&c| c == marker).count();
-    (count >= 3).then_some(marker)
+    if count < 3 {
+        return None;
+    }
+    let info = &trimmed[count..];
+    if marker == '`' && info.contains('`') {
+        return None;
+    }
+    Some((marker, count))
+}
+
+/// Closing fence: same char, at least as long as the opener, and only whitespace
+/// after the run (CommonMark forbids an info string on a closing fence).
+fn fence_closes(line: &str, character: char, min_len: usize) -> bool {
+    let trimmed = line.trim_start();
+    let count = trimmed.chars().take_while(|&c| c == character).count();
+    count >= min_len && trimmed[count..].chars().all(char::is_whitespace)
 }
 
 /// Slugify a heading with the reference site's rules.
@@ -176,22 +194,22 @@ pub fn rewrite_headings(markdown: &str) -> String {
     let mut skip_numbering = false;
     let mut counters = [0usize; 7];
     let mut seen: BTreeMap<String, usize> = BTreeMap::new();
-    let mut in_fence = false;
     let mut fence_character = '\0';
+    let mut fence_len = 0usize;
     let mut out: Vec<String> = Vec::new();
 
     for line in split_lines(markdown) {
-        if let Some(marker) = fence_marker(line) {
-            if !in_fence {
-                in_fence = true;
-                fence_character = marker;
-            } else if marker == fence_character {
-                in_fence = false;
+        if fence_len > 0 {
+            if fence_closes(line, fence_character, fence_len) {
+                fence_len = 0;
+                fence_character = '\0';
             }
             out.push(line.to_string());
             continue;
         }
-        if in_fence {
+        if let Some((marker, len)) = fence_opening(line) {
+            fence_character = marker;
+            fence_len = len;
             out.push(line.to_string());
             continue;
         }
@@ -273,19 +291,19 @@ pub fn rewrite_headings(markdown: &str) -> String {
 ///
 /// Used for pages that SUMMARY.md does not list.
 pub fn first_heading(markdown: &str) -> String {
-    let mut in_fence = false;
     let mut fence_character = '\0';
+    let mut fence_len = 0usize;
     for line in split_lines(markdown) {
-        if let Some(marker) = fence_marker(line) {
-            if !in_fence {
-                in_fence = true;
-                fence_character = marker;
-            } else if marker == fence_character {
-                in_fence = false;
+        if fence_len > 0 {
+            if fence_closes(line, fence_character, fence_len) {
+                fence_len = 0;
+                fence_character = '\0';
             }
             continue;
         }
-        if in_fence {
+        if let Some((marker, len)) = fence_opening(line) {
+            fence_character = marker;
+            fence_len = len;
             continue;
         }
         let Some(captures) = heading_regex().captures(line) else {
@@ -339,33 +357,39 @@ pub fn annotate_fence_language(info: &str) -> String {
 /// four spaces under a `1. ` item is therefore content, not code.
 pub fn rewrite_markdown(markdown: &str, rewriter: &mut dyn TargetRewriter) -> String {
     let mut out: Vec<String> = Vec::new();
-    let mut in_fence = false;
     let mut fence_character = '\0';
+    let mut fence_len = 0usize;
     let mut in_math = false;
     let mut lists = ListContext::default();
 
     for (index, line) in split_lines(markdown).enumerate() {
         let line_number = index + 1;
-        if !in_fence {
-            if let Some(captures) = math_single_line_regex().captures(line) {
-                let inner = captures.get(1).map_or("", |m| m.as_str());
-                lists.block(line);
-                out.push(format!(
-                    "<div class=\"math math-display\">$$ {inner} $$</div>"
-                ));
-                continue;
+        if fence_len > 0 {
+            if fence_closes(line, fence_character, fence_len) {
+                fence_len = 0;
+                fence_character = '\0';
             }
-            if math_block_regex().is_match(line) {
-                lists.block(line);
-                if in_math {
-                    in_math = false;
-                    out.push("$$</div>".to_string());
-                } else {
-                    in_math = true;
-                    out.push("<div class=\"math math-display\">$$".to_string());
-                }
-                continue;
+            out.push(line.to_string());
+            continue;
+        }
+        if let Some(captures) = math_single_line_regex().captures(line) {
+            let inner = captures.get(1).map_or("", |m| m.as_str());
+            lists.block(line);
+            out.push(format!(
+                "<div class=\"math math-display\">$$ {inner} $$</div>"
+            ));
+            continue;
+        }
+        if math_block_regex().is_match(line) {
+            lists.block(line);
+            if in_math {
+                in_math = false;
+                out.push("$$</div>".to_string());
+            } else {
+                in_math = true;
+                out.push("<div class=\"math math-display\">$$".to_string());
             }
+            continue;
         }
         if in_math {
             out.push(line.to_string());
@@ -375,23 +399,14 @@ pub fn rewrite_markdown(markdown: &str, rewriter: &mut dyn TargetRewriter) -> St
         if let Some(captures) = fence_regex().captures(line) {
             let marker_text = captures.get(1).map_or("", |m| m.as_str());
             let marker = marker_text.chars().next().unwrap_or('\0');
-            if !in_fence {
+            let info = captures.get(2).map_or("", |m| m.as_str());
+            if !(marker == '`' && info.contains('`')) {
                 lists.block(line);
-                in_fence = true;
                 fence_character = marker;
-                let info = captures.get(2).map_or("", |m| m.as_str());
+                fence_len = marker_text.chars().count();
                 out.push(format!("{marker_text}{}", annotate_fence_language(info)));
-            } else if marker == fence_character {
-                in_fence = false;
-                out.push(line.to_string());
-            } else {
-                out.push(line.to_string());
+                continue;
             }
-            continue;
-        }
-        if in_fence {
-            out.push(line.to_string());
-            continue;
         }
 
         let in_list_item = lists.track(line);
@@ -583,7 +598,6 @@ fn rewrite_html_tag(tag: &str, line_number: usize, rewriter: &mut dyn TargetRewr
                 || target.starts_with("//")
                 || target.starts_with('#')
                 || target.starts_with("mailto:")
-                || target.starts_with("@/")
             {
                 return whole.to_string();
             }
@@ -2125,5 +2139,17 @@ mod tests {
         let unsafe_href = sanitize_raw_html("<a href=\"javascript&colon;alert(1)\">x</a>\n");
         assert!(!unsafe_href.contains("href"), "{unsafe_href}");
         assert!(unsafe_href.contains("<a>x</a>"), "{unsafe_href}");
+    }
+
+    #[test]
+    fn longer_fences_are_not_closed_by_shorter_or_infostring_lines() {
+        let source =
+            "````md\n```\n## [inside](x.md)\n```rust\n## still inside\n```\n````\n## After\n";
+        let rewritten = rewrite_headings(source);
+        assert!(rewritten.contains("## [inside](x.md)"), "{rewritten}");
+        assert!(rewritten.contains("## still inside"), "{rewritten}");
+        assert!(!rewritten.contains("inside {#"), "{rewritten}");
+        assert!(rewritten.contains("## After {#after}"), "{rewritten}");
+        assert_eq!(first_heading("````md\n```\n# fake\n````\n# real\n"), "real");
     }
 }
