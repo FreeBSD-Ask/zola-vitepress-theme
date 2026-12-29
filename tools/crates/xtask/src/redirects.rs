@@ -54,14 +54,10 @@ pub fn run(repo: &Repo, base: &str, content_dir: &str) -> Result<i32> {
 
     let mut failures = Vec::new();
     for deleted_path in &deleted {
-        let key = deleted_path
-            .trim_start_matches(&format!("{content_dir}/"))
-            .trim_end_matches(".md")
-            .replace('\\', "/");
-        // 允许整段路径或末段文件名作为匹配键（redirect_to 通常写完整路径）。
-        let found = redirect_markers
-            .iter()
-            .any(|marker| marker.contains(&key) || marker.contains(&format!("{key}/")));
+        let candidates = redirect_candidates(content_dir, deleted_path);
+        // 精确匹配规范化后的路径，不用子串匹配（旧实现会让 `guide/foo` 命中
+        // `guide/foobar`，也会把正文里的 `aliases = ...` 当入口）。
+        let found = candidates.iter().any(|key| redirect_markers.contains(key));
         if !found {
             failures.push(format!(
                 "{deleted_path}: 被删除但未找到 aliases/redirect_to 重定向入口"
@@ -104,23 +100,102 @@ fn collect_markers(dir: &Path, markers: &mut BTreeSet<String>) {
         let Ok(text) = fs::read_to_string(&path) else {
             continue;
         };
-        for line in text.lines() {
+        let mut lines = text.lines();
+        let first = lines.next().unwrap_or("").trim();
+        if first != "+++" && first != "---" {
+            continue;
+        }
+        for line in lines {
             let trimmed = line.trim();
-            if trimmed.starts_with("aliases") || trimmed.starts_with("redirect_to") {
-                markers.insert(trimmed.to_string());
+            if trimmed == "+++" || trimmed == "---" {
+                break;
+            }
+            if !(trimmed.starts_with("aliases") || trimmed.starts_with("redirect_to")) {
+                continue;
+            }
+            let Some((_, value)) = trimmed.split_once('=') else {
+                continue;
+            };
+            for quote in ['"', '\''] {
+                let mut rest = value;
+                while let Some(start) = rest.find(quote) {
+                    let after = &rest[start + 1..];
+                    let Some(end) = after.find(quote) else {
+                        break;
+                    };
+                    let target = normalize_redirect_path(&after[..end]);
+                    if !target.is_empty() {
+                        markers.insert(target);
+                    }
+                    rest = &after[end + 1..];
+                }
             }
         }
     }
 }
 
+fn normalize_redirect_path(value: &str) -> String {
+    let trimmed = value.trim().trim_matches(['"', '\'']);
+    let trimmed = trimmed.split(['?', '#']).next().unwrap_or(trimmed);
+    trimmed
+        .trim_matches('/')
+        .trim_end_matches(".md")
+        .replace('\\', "/")
+}
+
+fn redirect_candidates(content_dir: &str, deleted_path: &str) -> Vec<String> {
+    let key = deleted_path
+        .trim_start_matches(&format!("{content_dir}/"))
+        .trim_end_matches(".md")
+        .replace('\\', "/");
+    let mut out = vec![normalize_redirect_path(&key)];
+    if let Some(parent) = key.strip_suffix("/_index") {
+        out.push(normalize_redirect_path(parent));
+    } else if key == "_index" {
+        out.push(String::new());
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
+    use super::*;
+
     #[test]
     fn parse_deleted_list_filters_non_markdown() {
-        // 空基准不可用时由 run() 跳过；这里只验证路径键提取逻辑。
         let key = "content/guide/foo.md"
             .trim_start_matches("content/")
             .trim_end_matches(".md");
         assert_eq!(key, "guide/foo");
+    }
+
+    #[test]
+    fn redirect_entries_match_only_exact_paths() {
+        let temp = tempfile::tempdir().expect("tempdir");
+        let dir = temp.path().join("content");
+        std::fs::create_dir_all(&dir).expect("mkdir");
+        std::fs::write(
+            dir.join("moved.md"),
+            "+++\ntitle = \"x\"\naliases = [\"/guide/foo/\", \"/old/bar/\"]\n+++\nbody\n",
+        )
+        .expect("write");
+        // `aliases = ...` in body must not count as front matter.
+        std::fs::write(
+            dir.join("body.md"),
+            "+++\ntitle = \"y\"\n+++\naliases = [\"/guide/foobar/\"]\n",
+        )
+        .expect("write");
+        let mut markers = BTreeSet::new();
+        collect_markers(&dir, &mut markers);
+        assert!(markers.contains("guide/foo"));
+        assert!(!markers.contains("guide/foobar"));
+        assert_eq!(
+            redirect_candidates("content", "content/guide/foo.md"),
+            vec!["guide/foo".to_string()]
+        );
+        assert!(
+            redirect_candidates("content", "content/guide/_index.md")
+                .contains(&"guide".to_string())
+        );
     }
 }

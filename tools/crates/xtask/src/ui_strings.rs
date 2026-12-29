@@ -51,6 +51,7 @@ pub fn run(repo: &Repo) -> Result<i32> {
 
     let defaults = template_defaults(&i18n_html)?;
 
+    let theme_extra = table_keys(&theme, &["extra"], "theme.toml [extra]")?;
     let demo_toml = parse_toml(&zola_toml, "zola.toml")?;
     let demo = table_keys(&demo_toml, &["extra"], "zola.toml [extra]")?;
 
@@ -69,6 +70,12 @@ pub fn run(repo: &Repo) -> Result<i32> {
             label: "templates/components/i18n.html defaults".to_string(),
             keys: defaults.clone(),
             exact: true,
+        },
+        SourceSet {
+            label: "theme.toml [extra]".to_string(),
+            keys: theme_extra,
+            // 顶层 [extra] 还带非界面选项，只要求界面文案键都存在。
+            exact: false,
         },
         SourceSet {
             label: "zola.toml [extra]".to_string(),
@@ -181,7 +188,11 @@ rss_only_key = "x"
 [extra.i18n]
 "#;
 
-    const TOML_THEME: &str = r#"[extra.i18n.en]
+    const TOML_THEME: &str = r#"[extra]
+nav_menu_label = "Main Navigation"
+rss_only_key = "x"
+
+[extra.i18n.en]
 nav_menu_label = "Main Navigation"
 rss_only_key = "x"
 

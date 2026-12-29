@@ -1,12 +1,12 @@
 //! `cargo xtask guard` — 防止 Node/Bun/Python 回潮的仓库门。
 //!
 //! ```text
-//! cargo xtask guard --check            # 五项全查，任一失败退出 1
-//! cargo xtask guard --self-test        # 三条篡改负例，证明 --check 真的会失败
+//! cargo xtask guard --check            # 六项全查，任一失败退出 1
+//! cargo xtask guard --self-test        # 六条篡改负例（六项各一条），证明 --check 真的会失败
 //! cargo xtask guard --write-whitelist  # 按当前实际命中重写白名单（仅维护者）
 //! ```
 //!
-//! 五项检查：
+//! 六项检查：
 //!
 //! 1. **白名单精确到文件**：全仓扫描命中运行时词的文件，必须与
 //!    `scripts/no-node-whitelist.txt` **逐行相等**（排序后比较，多一条少一条都算漂移）。
@@ -20,6 +20,8 @@
 //!    两边必须同时存在或同时消失——S5 删除时按同一提交改这两处）。
 //! 5. **脚本清单**：`.ts/.mjs/.cjs/.py` 文件必须出现在白名单里；`static/js/` 是主题
 //!    运行时资源（MathJax 等第三方 bundle），显式豁免，不参与词扫描也不受本条约束。
+//! 6. **运行时调用（硬规则）**：Rust 源码不得通过 `Command::new` / `.arg` 调用
+//!    Node/npm/npx/bun/Python（含 shell 包装串首词与版本化 python3.x 名称）。
 //!
 //! ## 为什么白名单要"逐行相等"而不是"子集"
 //!
@@ -59,13 +61,15 @@ static RUNTIME_WORDS: LazyLock<Regex> = LazyLock::new(|| {
 
 /// 工作流里禁止出现的写法。
 static WORKFLOW_BANNED: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"(?i)(setup-node|setup-bun|bun install|bun run|npm |npx )")
-        .expect("静态正则必然有效")
+    Regex::new(
+        r"(?i)(setup-node|setup-bun|bun\s+(?:install|run)|(?:npm|npx|pnpm|yarn|corepack)\s+)",
+    )
+    .expect("静态正则必然有效")
 });
 
 /// 只在 `pages.yml` 额外禁止的写法。
 static PAGES_BANNED: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"python3? -m pip").expect("静态正则必然有效"));
+    LazyLock::new(|| Regex::new(r"python3?(?:\.\d+)?\s+-m\s+pip").expect("静态正则必然有效"));
 
 /// `build.sh` 模板里不允许出现的词。
 static BUILD_BANNED: LazyLock<Regex> = LazyLock::new(|| {
@@ -469,14 +473,24 @@ fn command_targets(code: &str) -> Vec<String> {
             .or_else(|| caps.get(2))
             .map(|matched| matched.as_str())
             .unwrap_or_default();
-        let base = value
-            .rsplit(['/', '\\'])
-            .next()
-            .unwrap_or(value)
-            .trim_end_matches(".exe")
-            .to_ascii_lowercase();
-        if FORBIDDEN_PROGRAMS.contains(&base.as_str()) {
-            found.push(base);
+        // Shell 包装串（`sh -c "npm ci"`、`cmd /c npm ci`）的首个词也要检查；
+        // 版本化解释器（`python3.12`）归一到受禁名前缀。
+        for token in value.split_whitespace() {
+            let raw = token
+                .rsplit(['/', '\\'])
+                .next()
+                .unwrap_or(token)
+                .trim_end_matches(".exe")
+                .to_ascii_lowercase();
+            let base = if raw.starts_with("python3.") {
+                "python3".to_string()
+            } else {
+                raw
+            };
+            if FORBIDDEN_PROGRAMS.contains(&base.as_str()) {
+                found.push(base.clone());
+                break;
+            }
         }
     }
     found
@@ -802,13 +816,13 @@ fn shell_commands(script: &str) -> Vec<String> {
     commands
 }
 
-/// 自测：三条篡改负例，每条都必须让对应检查项的失败条数**严格增加**，
-/// 且结束后逐字节复原。
+/// 自测：六条篡改负例（覆盖全部六项检查），每条都必须让对应检查项的失败条数
+/// **严格增加**，且结束后逐字节复原。
 ///
 /// 用"失败条数增加"而不是"--check 变红"来判定：仓库本身此刻就可能带着待办的红项
 /// （例如 S5 之前的 `工作流禁令`），那样"--check 变红"会被已经红着的项蒙混过关。
 fn self_test(repo: &Repo) -> Result<i32> {
-    let cases: [Tamper; 3] = [
+    let cases: [Tamper; 6] = [
         Tamper {
             label: "白名单外命中（sass/_custom.scss 追加一行 bun run test）",
             path: "sass/_custom.scss",
@@ -832,6 +846,29 @@ fn self_test(repo: &Repo) -> Result<i32> {
             create: false,
             append: "\n# tamper: run: bun install\n",
             expect: "工作流禁令",
+        },
+        Tamper {
+            label: "生成站点纯净（scripts/build-site.sh 追加一行 node build.js）",
+            path: "scripts/build-site.sh",
+            create: false,
+            append: "\nnode build.js\n",
+            expect: "生成站点纯净",
+        },
+        Tamper {
+            // A stray script that is not listed in the whitelist must trip the
+            // inventory check; the file is created and removed again.
+            label: "脚本清单（新增未登记的 tools/tamper-probe.ts）",
+            path: "tools/tamper-probe.ts",
+            create: true,
+            append: "// tamper\n",
+            expect: "脚本清单",
+        },
+        Tamper {
+            label: "运行时调用（xtask/src/lib.rs 追加 Command::new(\"npm\")）",
+            path: "tools/crates/xtask/src/lib.rs",
+            create: false,
+            append: "\nfn __tamper() { let _ = std::process::Command::new(\"npm\"); }\n",
+            expect: "运行时调用（硬规则）",
         },
     ];
 
@@ -894,7 +931,7 @@ fn self_test(repo: &Repo) -> Result<i32> {
     }
 
     if failed == 0 {
-        println!("guard --self-test: 3 条负例全部被拦住，工作区无残留");
+        println!("guard --self-test: 6 条负例全部被拦住，工作区无残留");
         Ok(0)
     } else {
         eprintln!("guard --self-test: {failed} 条不符合预期");
@@ -1185,6 +1222,15 @@ mod tests {
         assert_eq!(
             command_targets("Command::new(\"cmd.exe\").arg(\"bun\")"),
             vec!["bun".to_string()]
+        );
+        // Shell 包装串与版本化解释器同样要拦住。
+        assert_eq!(
+            command_targets("Command::new(\"sh\").arg(\"-c\").arg(\"npm ci\")"),
+            vec!["npm".to_string()]
+        );
+        assert_eq!(
+            command_targets("Command::new(\"python3.12\").arg(\"-m\")"),
+            vec!["python3".to_string()]
         );
         // 变量参数抓不到（已知边界，由白名单兜底）。
         assert_eq!(

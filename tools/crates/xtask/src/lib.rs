@@ -121,7 +121,7 @@ enum Command {
     },
     /// 防止 Node/Bun/Python 回潮的仓库门。
     Guard {
-        /// 跑全部五项检查；任一失败退出 1。
+        /// 跑全部六项检查；任一失败退出 1。
         #[arg(long)]
         check: bool,
         /// 三条篡改负例：证明 --check 真的会拦住回潮（结束后逐字节复原）。
