@@ -16,7 +16,9 @@ root_dir = "static"
 # Do not verify mailto: addresses (offline MX lookups are unreliable).
 include_mail = false
 
-# Status codes that count as "link is alive".
+# Status codes that count as "link is alive". 500/502/503 are accepted on
+# purpose: they are transient origin errors, not a statement that the link is
+# gone, so the link check stays tolerant of brief upstream hiccups.
 accept = [200, 201, 202, 206, 301, 302, 429, 500, 502, 503]
 
 # Be polite to small hosts.

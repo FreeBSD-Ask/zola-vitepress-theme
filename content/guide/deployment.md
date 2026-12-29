@@ -276,6 +276,7 @@ fi
 - **GitLab Pages**：产物目录必须名为 `public`，`.gitlab-ci.yml` 里用 `GIT_SUBMODULE_STRATEGY: recursive` 检出主题子模块；Zola 版本通过 `ZOLA_VERSION` 环境变量指定，CI 会下载对应 release 二进制。
 - **Codeberg Pages**：用 Woodpecker CI，产物推送到 `pages` 分支；自定义域名需要把 `.domains` 文件放在 `static/` 里，Zola 会把它复制到 `public/`。
 - **安全响应头**：GitLab/Codeberg 不能用 `_headers` 文件；需要在 CI 或托管平台配置里单独设置 HSTS、X-Content-Type-Options、X-Frame-Options 等，与主题 `static/_headers` 的指令集保持一致（`cargo xtask check-headers` 可作比对基准）。
+- **GitHub Pages**：GitHub Pages 同样不读取 `_headers`，反而会把它当普通静态文件原样发布（例如 `/_headers` 可以直接下载）。主题仓库自己的 `pages.yml` 在上传前删除 `public/_headers*`；自建流水线也应在部署前删掉这些模板，并在 Cloudflare（Transform Rules / Worker）或前置代理注入同名响应头。
 
 ## 常见问题 {#faq}
 

@@ -2,7 +2,7 @@
 
 本文件冻结 GitBook/HonKit 书稿导入 Zola 的数据契约与行为边界，供实现与测试逐条对照。契约不依赖实现语言。
 
-参考实现是 Rust CLI：[`tools/crates/gitbook2zola`](../../tools/crates/gitbook2zola)（单书 `build`/`nav`）与 [`gitbook2zola-core::multidoc`](../../tools/crates/gitbook2zola-core/src/multidoc)（多书模式 `build --config`）。1.x 的 TypeScript 实现已于 2026-12-13 删除，删除前的产物逐字节基线固化在 [`tests/parity/manifest.sha256`](../../tests/parity/manifest.sha256)（见 [no-node.md](no-node.md)）。下文“参考实现”一律指这套 Rust 实现。
+参考实现是 Rust CLI：[`tools/crates/gitbook2zola`](../../tools/crates/gitbook2zola)（单书 `build`/`nav`）与 [`gitbook2zola-core::multidoc`](../../tools/crates/gitbook2zola-core/src/multidoc)（多书模式 `build --config`）。1.x 的 TypeScript 实现已于 2026-12-13 删除，删除前的产物逐字节基线固化在 [`tests/parity/manifest.sha256`](../../tests/parity/manifest.sha256)（历史存档，不再作为当前实现的等价性断言；见 [no-node.md](no-node.md)）。下文“参考实现”一律指这套 Rust 实现。
 
 数据形状由两份 JSON Schema 定义：
 
@@ -196,7 +196,7 @@
 | 0 | 成功（允许存在 warning） | 正常构建 |
 | 1 | 内容或契约错误 | SUMMARY 缺失、条目全部失效、重复 key、生成物校验失败 |
 | 2 | 用法错误 | 缺少 `--source`/`--output`、未知选项、非法取值 |
-| 3 | 不安全输入被拒绝 | 路径越界、危险 scheme、符号链接外指、输出目录重叠 |
+| 3 | 不安全输入被拒绝 | 路径越界、符号链接外指、输出目录重叠；`nav` 遇到危险 scheme（`build` 会把 `GB002` 降级为 warning 并继续，退出码 0） |
 
 `gitbook2zola nav` 与 `build` 已实现 `GB001`–`GB009`、行式/JSON Lines（`nav --format json` 输出 JSON Lines）、按码摘要与退出码分层。
 
@@ -205,7 +205,7 @@
 | 码 | 级别 | 含义 |
 | -- | ---- | ---- |
 | `GB001` | error | 路径越界：源文件或输出路径逃出允许根，或符号链接指向书稿之外 |
-| `GB002` | error | 危险 scheme：`javascript:`、`data:`（非图片）、`vbscript:`、`file:` 等 |
+| `GB002` | error（`nav`）/ warning（`build`） | 危险 scheme：`javascript:`、`data:`（非图片）、`vbscript:`、`file:` 等；`build` 先将危险链接替换为 `#`/丢弃再把该诊断降级为 warning，`nav` 保持 error 并退出 3 |
 | `GB003` | warning | 缺失锚点：目标页面没有对应标题 ID，链接已降级 |
 | `GB004` | error | 重复 key：两个页面或两条条目映射到同一 `key` |
 | `GB005` | error | SUMMARY 引用了不存在的文件，或目标不是小写 `.md` |
@@ -314,7 +314,7 @@
 | 产物 | 唯一图片 URL | 855 |
 | 资产 | `.gitbook/assets` | 233 MB，全量复制 |
 
-口径说明：转换器统计的“页面”包含未列入 SUMMARY 的 Markdown，因此比 `zola build` 的页面数多；`zola build` 的 section 数不含根 section。两者不能混用。转换耗时受文件系统缓存影响，CI 只把它当相对回归指标，不作硬阈值。上表是 1.x 时代的基线，Rust 实现的等价性由 `tests/parity/manifest.sha256` 保证。
+口径说明：转换器统计的“页面”包含未列入 SUMMARY 的 Markdown，因此比 `zola build` 的页面数多；`zola build` 的 section 数不含根 section。两者不能混用。转换耗时受文件系统缓存影响，CI 只把它当相对回归指标，不作硬阈值。上表是 1.x 时代的基线，只作历史对照，不再保证与当前 Rust 输出逐字节一致；当前实现的正确性由 `zola-sep-qa` 的 136 条断言与 `parity check --normalize-eol` 对实际产物清单的比对校验。
 
 ## 相关
 

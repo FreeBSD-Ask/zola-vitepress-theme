@@ -150,7 +150,7 @@ data_attr_position = "pre"
 | 页面动作组 | 不做右上角编辑/更多/复制 Markdown/导出 PDF/MCP 等按钮 | 保留页脚的“在 GitHub 上编辑此页面” |
 | 搜索 | 用 Pagefind 扩展版而不是内建索引 | 中文、日文、泰文必须用 `pagefind_extended`；`static/js/search.js` 为 CJK 重排 |
 | 图表与统计 | 不内置评论与站点统计 | 需要时由站点自行配置（`analytics_google` 是唯一内置入口） |
-| 无障碍取舍 | 左右目录选中项沿用参考站的粉色底（约 3.1–3.5:1，不达 AA） | 有意保留，见[外观与无障碍](content/showcase/accessibility.md)的“例外” |
+| 无障碍配色 | 左右目录选中项保留参考站的浅粉底，文字压深到满足 WCAG AA（左 4.99:1、右 4.85:1） | 无需处理；见[外观与无障碍](content/showcase/accessibility.md) |
 | 主题切换存储 | 键为 `zola-theme-appearance` | 站点无需关心；不要读旧键 |
 
 更细的导入与行为差异见 [docs/contracts/gitbook.md](docs/contracts/gitbook.md) 的“实现状态”与“明确不做”，模板与配置约定见 [AGENTS.md](AGENTS.md)。
@@ -177,7 +177,7 @@ data_attr_position = "pre"
 
 ```sh
 cargo build --release --manifest-path tools/Cargo.toml
-PATH="/d/zola-vitepress-theme/tools:$PATH" cargo run --release --manifest-path tools/Cargo.toml -p xtask -- build
+PATH="$PWD/../tools:$PATH" cargo run --release --manifest-path tools/Cargo.toml -p xtask -- build
 cargo test --workspace --manifest-path tools/Cargo.toml --locked
 cargo run --release --manifest-path tools/Cargo.toml -p zola-sep-qa
 cargo run --release --manifest-path tools/Cargo.toml -p zola-sep-audit -- public --config=zola.toml

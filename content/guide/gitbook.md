@@ -96,10 +96,9 @@ GitBook 的多语言书用 `LANGS.md` 列出每种语言所在的目录：
 | `not_found` | 404 页面文案表 |
 | `edit_link_pattern`、`edit_link_text` | 文档页脚 |
 | `math`、`lightbox`、`pagefind` | 功能开关 |
-| `analytics_google`、`analytics_google_loader` | gtag 配置与加载脚本的 ID |
 | `language_names`、`i18n` | 语言切换器的显示名与逐语言文案 |
 
-多文档构建也读取预设里的 `analytics_google` 与 `analytics_google_loader`，写入聚合站根 `zola.toml`；不需要为每本书单独配置统计。
+预设只描述站点形态，不保存统计 ID：`analytics_google` 与 `analytics_google_loader` 由聚合站站点配置（多书模式，写到根 `zola.toml`）或单书输出的 `zola.toml` 提供，避免把某次部署的统计配置固化进仓库。
 
 ## 构建
 

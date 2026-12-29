@@ -43,7 +43,6 @@ extend-ignore-identifiers-re = [
   "XFO",
   "OG",
   "hreflang",
-  "Pagefind",
   "PagefindExtended",
   "Font Awesome",
 ]

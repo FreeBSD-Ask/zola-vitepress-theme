@@ -103,8 +103,8 @@ Zola 递归合并主题 `[extra]` 时不做联合类型。`site_title`、`logo`�
 ## 排查工具
 
 ```sh
-zola check --skip-external-links                         # 内链与锚点
-zola-sep-audit public --config=zola.toml --strict        # 产物审计
+zola check --skip-external-links                         # @/ 内部链接与锚点片段（不检查原始 HTML/普通相对链接）
+zola-sep-audit public --config=zola.toml --strict        # 产物审计（含相对链接、锚点、SRI、CSS 引用与 feed 结构）
 zola-sep-e2e --site public --settle-ms 800               # 本地浏览器验收
 zola-sep-e2e --url https://docs.bsdcn.org/zola-vitepress-theme --pages pages.txt  # 线上验收
 ```

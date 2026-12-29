@@ -48,9 +48,9 @@ edit_path = "showcase/accessibility.md"
 
 代码高亮使用 `github-light-high-contrast` / `github-dark-high-contrast`；焦点环覆盖链接、`role="button"` 的搜索按钮与侧栏箭头；`prefers-reduced-motion` 下停掉过渡动画。
 
-> **例外**
+> **目录选中项对比度**
 >
-> 左侧与右侧目录的选中项按参考站保留 `#fff1f4` / `#ffe0e7` 底配品牌色文字，14px 文字对比度约 3.1–3.5:1，不满足 WCAG AA。这是按视觉一致性要求保留的已知例外；正文、按钮、表单与搜索结果的对比度均达标。
+> 左侧目录选中项使用 `#d0005c` 文字配 `#fff1f4` 底色（约 4.99:1），右侧目录选中项使用 `#c5005a` 文字配 `#ffe0e7` 底色（约 4.85:1），两侧 14px 文字均满足 WCAG AA 的 4.5:1 要求。早期按参考站保留的 3.1–3.5:1 例外已取消。
 
 ## 语义与结构
 

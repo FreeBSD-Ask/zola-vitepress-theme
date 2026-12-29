@@ -38,7 +38,7 @@ edit_path = "reference/workflows.md"
 
 输出：`page_url`（部署后的站点地址）。
 
-主题修订默认取 `job.workflow_sha`（即被调用的工作流文件所在提交），因此调用方用 `uses: …@<40 位提交 SHA>` 固定后，总是使用该提交对应版本，而不是主题 `main` 的最新提交。构建使用复合 Action `build`，输出目录为 `.zola-site`，产物上传到 Pages。
+主题修订默认取 `job.workflow_sha`（即被调用的工作流文件所在提交），因此调用方用 `uses: …@<40 位提交 SHA>` 固定后，总是使用该提交对应版本，而不是主题 `main` 的最新提交。构建使用复合 Action `build`，输出目录缺省由复合 Action 落到 `RUNNER_TEMP/zola-site`（可用 `output` 输入覆盖，但不得与书稿源目录重叠），产物上传到 Pages。
 
 ### deploy-multidoc.yml
 
