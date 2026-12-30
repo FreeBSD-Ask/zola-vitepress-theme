@@ -27,7 +27,7 @@ edit_path = "guide/upgrade.md"
 ```yaml
 jobs:
   deploy:
-    uses: FreeBSD-Ask/zola-vitepress-theme/.github/workflows/deploy-pages.yml@e69edac9a354dded45f4cabcaef534b3f9ca9063 # v1.1.0
+    uses: FreeBSD-Ask/zola-vitepress-theme/.github/workflows/deploy-pages.yml@a820a0a44f784e85e650f1f88804732883cff4ac # v1.2.0
 ```
 
 不要写 `@v1` 或 `@v1.x.y`：标签可以被移动，工作流会在未经调用方评审的情况下改变；GitHub 代码扫描的 `actions/unpinned-tag` 规则只接受完整提交 SHA，写标签会产生告警。需要临时验证某个分支、标签或提交时，给调用加上 `theme-ref`：
@@ -35,7 +35,7 @@ jobs:
 ```yaml
 jobs:
   deploy:
-    uses: FreeBSD-Ask/zola-vitepress-theme/.github/workflows/deploy-pages.yml@e69edac9a354dded45f4cabcaef534b3f9ca9063 # v1.1.0
+    uses: FreeBSD-Ask/zola-vitepress-theme/.github/workflows/deploy-pages.yml@a820a0a44f784e85e650f1f88804732883cff4ac # v1.2.0
     with:
       theme-ref: main
 ```
@@ -49,11 +49,11 @@ jobs:
 2. 解析并核对发布标签的提交 SHA（`commits/<ref>` 对轻量标签与附注标签都适用）：
 
    ```sh
-   gh api repos/FreeBSD-Ask/zola-vitepress-theme/commits/v1.1.0 --jq .sha
-   # e69edac9a354dded45f4cabcaef534b3f9ca9063
+   gh api repos/FreeBSD-Ask/zola-vitepress-theme/commits/v1.2.0 --jq .sha
+   # a820a0a44f784e85e650f1f88804732883cff4ac
    ```
 
-   把 `v1.1.0` 换成目标版本，确认输出与仓库 Tags 页面一致；也可以用 `git ls-remote https://github.com/FreeBSD-Ask/zola-vitepress-theme.git refs/tags/<版本>` 复核。
+   把 `v1.2.0` 换成目标版本，确认输出与仓库 Tags 页面一致；也可以用 `git ls-remote https://github.com/FreeBSD-Ask/zola-vitepress-theme.git refs/tags/<版本>` 复核。
 
 3. 修改调用方工作流 `uses:` 的 40 位 SHA 与行尾 `# vX.Y.Z` 注释，提交并推送。
 
@@ -73,8 +73,8 @@ git commit -m "升级主题子模块"
 
 ```sh
 git -C themes/zola-vitepress-theme fetch --tags
-git -C themes/zola-vitepress-theme checkout v1.1.0
-git add themes/zola-vitepress-theme && git commit -m "固定主题 v1.1.0"
+git -C themes/zola-vitepress-theme checkout v1.2.0
+git add themes/zola-vitepress-theme && git commit -m "固定主题 v1.2.0"
 ```
 
 升级后建议在本地完整跑一遍：

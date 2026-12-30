@@ -121,7 +121,7 @@ jobs:
           # check-headers 比对；CI 里缺少它会被 check-headers 判为失败。
           mkdir -p ../FreeBSD-Ask.github.io
           curl -fsSL --retry 3 --retry-delay 2 \
-            https://raw.githubusercontent.com/FreeBSD-Ask/FreeBSD-Ask.github.io/965480fa7719d9160f3334388e5a6d6c75a42736/vercel.json \
+            https://raw.githubusercontent.com/FreeBSD-Ask/FreeBSD-Ask.github.io/fed671ff6c311888a45e84cac4cace18e0bb35a6/vercel.json \
             -o ../FreeBSD-Ask.github.io/vercel.json
       - name: Check theme security headers
         run: cargo run --locked -p xtask -- check-headers
