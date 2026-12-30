@@ -40,6 +40,11 @@ jobs:
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - name: Test
         run: cargo test --workspace --locked
+      - name: Check build cache budget
+        # tools/cache-budget.toml: target total 2048 MiB, debug/release 1024 MiB,
+        # llvm-cov 512 MiB, release binary 64 MiB. Runs before Coverage so the
+        # measured tree is the one the test build produced.
+        run: cargo run --release --locked -p xtask -- cache check
       - name: Install rumdl
         working-directory: .
         run: bash scripts/install-rumdl.sh
