@@ -2,6 +2,10 @@
 
 ## 未发布
 
+- 审计收尾与门禁加固（2026-12-30 深夜，报告第十三节与第十四节）：
+  - `quality.yml` 的 `typos` 检查面扩展到 `theme.toml`、`templates` 与 `tools` 源码（`tools/target` 除外），并为十六进制实体测试夹具与专名加入忽略规则；本地以 `typos 1.53.0` 实测通过。
+  - `deploy-multidoc.yml` 的构建产物审计由非阻断基线改为阻断式门禁：聚合站审计清零（运行 `52615542839` 通过：4375 页、6 个样式表、115741 个资源引用）后启用，后续回归会阻断发布。
+  - 外部上游书稿仓库修正 21 项标题结构与 2 项失效链接后，聚合站与目录站线上复核通过；相关细节见审计报告。
 - 审计补遗修复（2026-12-30 晚，处理报告第十一节未完成项）：
   - 样式与前端：侧栏 hover 规则改为通用 `.VPSidebarItem.is-link` 选择器（不再枚举 `level-0`–`level-5`），夜间当前分类的浅青绿提取为 `--site-section-active` 变量；`zola-sep-e2e` 的本地静态服务器支持 `HEAD` 并对缺失路径返回真实 404 状态，`--no-js` 同时断言 `<main>` 有可见文字且页面存在链接，`--interact` 改为返回结构化结果并断言搜索开合与结果落定、外观切换与还原、移动端菜单开合、复制反馈与图片缩放遮罩（headless 下为交互页授予剪贴板权限并前置标签页）。
   - 转换器与核心库：多书侧 `normalize_relative` 拒绝越出书稿根（与 `resolve` 一致）、SUMMARY 目标大小写不一致但唯一匹配时解析到真实文件、`scan_book` 收集解析/GB 诊断进入 `MultiDocReport.diagnostics`；多书每本只跑一次 `git log`（`materialize_with_git_dates` 与 `rewrite_book` 共享同一日期表）；`content_fixes` 的 front matter 识别要求首行像 YAML 键值、保护缩进代码块（四空格或 Tab 起始，列表续行除外）、保留指向 `<span id>`/HTML `name` 等非标题锚点的片段、保护区间判定改为二分查找；多书 `--force` 只删除生成的 `toc.json` 与 `toc.doc.<slug>.json`（保留手写 `toc.*.json`），`--site-assets` 增加与生成 `static/` 的重叠保护，`--auto-clone` 按 docs.json 的 `branch` 克隆；`site.toml [extra]` 覆盖值与 `theme.toml [extra]` 默认值做类型比对。

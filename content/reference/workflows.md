@@ -113,7 +113,7 @@ edit_path = "reference/workflows.md"
 | `release.yml` | 推送 `v*` 标签、手动（`version` 输入） | 构建各平台 `gitbook2zola`、`SHA256SUMS`、SLSA 来源证明、GitHub Release 与移动主版本标签 `v1`；工具链固定 1.101.0 |
 | `workflow-lint.yml` | 改动 `.github/**`、`scripts/**`、`tools/**`、`templates/**` | 用 `bash -n` / `sh -n` 检查全部脚本语法，并检查 Tera 1 反模式与主题自引用路径；用固定版本的 `shellcheck`（0.12.0）与 `actionlint`（1.7.12，自动对 `run:` 脚本跑 shellcheck）做静态检查；`.github/actionlint.yaml` 只忽略 actionlint 1.7.12 尚未收录的 `job.workflow_sha`/`job.workflow_repository` 官方上下文 |
 | `deploy-pages.yml` | `workflow_call` | 单书 GitHub Pages 部署 |
-| `deploy-multidoc.yml` | `workflow_call` | 多书同步、构建与部署分支发布 |
+| `deploy-multidoc.yml` | `workflow_call` | 多书同步、构建与部署分支发布；构建后运行 `zola-sep-audit`，审计不通过即阻断发布 |
 
 `release.yml` 的构建矩阵：Linux x86_64/aarch64（musl）、macOS x86_64、macOS aarch64（在 `macos-15-intel` 上交叉编译，`lipo` 校验 `arm64`）、Windows x86_64；FreeBSD x86_64 在 Linux 运行器启动的 FreeBSD 14.3 虚拟机中构建。发布作业用作业令牌推送标签，因为检出设置了 `persist-credentials: false`。
 

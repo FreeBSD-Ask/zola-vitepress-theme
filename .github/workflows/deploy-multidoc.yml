@@ -206,8 +206,7 @@ jobs:
         # where the theme's composite action does not exist; the aggregator
         # already carries the theme as a submodule at inputs.theme-path.
         run: bash "$THEME_PATH/scripts/ci-build.sh"
-      - name: Audit the generated site (non-blocking baseline)
-        continue-on-error: true
+      - name: Audit the generated site
         shell: bash
         env:
           SITE: ${{ steps.build.outputs.output }}
