@@ -111,6 +111,7 @@ outline_level = [2, 3]
 | 选项 | 作用 | 本站取值 |
 | ---- | ---- | ---- |
 | `sidebar_offset` | 左栏顶边跟随正文（`content`）或紧贴顶栏（`nav`） | `content` |
+| `sidebar_render` | 侧栏渲染完整导航树（`full`）或只展开当前章节（`active-chapter`） | `full` |
 | `nav_title_fit` | 站名区固定列宽省略（`column`）或按内容展开（`content`） | `column` |
 | `outline_level` | 大纲层级 | `deep`（本页覆盖为 `[2, 3]`） |
 | `outline_strip_numbering` | 大纲去掉章节编号 | `true` |

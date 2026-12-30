@@ -66,7 +66,7 @@ cargo run --release --manifest-path tools/Cargo.toml -p xtask -- check-headers  
 cargo run --release --manifest-path tools/Cargo.toml -p xtask -- check-gallery  # 画廊素材自查
 cargo run --release --manifest-path tools/Cargo.toml -p xtask -- check-min-version  # Zola 版本下限
 cargo run --release --manifest-path tools/Cargo.toml -p xtask -- check-redirects   # 可选：被删页面必须留重定向入口
-cargo run --release --manifest-path tools/Cargo.toml -p zola-sep-qa   # fixture 验收（136 条断言）
+cargo run --release --manifest-path tools/Cargo.toml -p zola-sep-qa   # fixture 验收（142 条断言）
 cargo run --release --manifest-path tools/Cargo.toml -p zola-sep-audit -- public --config=zola.toml
 cargo run --release --manifest-path tools/Cargo.toml -p xtask -- guard --check   # 防 Node/Bun/Python 回潮
 cargo run --release --manifest-path tools/Cargo.toml -p xtask -- cache check   # 构建缓存预算（超限退出 1）
@@ -151,7 +151,7 @@ Zola 的模板引擎就是 Tera，本仓库的 `.html` 模板全部由 Tera 2.4.
 - 导航条目支持 `items`（下拉/手风琴/溢出分组）、`activeMatch`、`target`、`rel`、`noIcon`；`nav.active` 是唯一实现 activeMatch 与精确路径回退的组件。新增导航形态时同时补 bar、screen、menu 三处标记与样式。
 - 顶栏第二行图书分类导航：`[extra] section_nav` 非空时 `partials/section-nav.html` 渲染分类行，`base.html` 同时给 `<html>` 加 `has-section-nav`。第一行的高度一律用 `--vp-nav-bar-height`（恒为 64px）；正文、侧栏与右侧目录的顶部偏移用 `--vp-nav-height`（有第二行时为 64 + 45 = 109px），不要把第一行的尺寸改回依赖 `--vp-nav-height`。带 `link` 的分类渲染为直接链接，其余是复用 `.VPFlyout` 的下拉，不另写脚本。
 - 文档布局选项：`outline_level = false` 关闭大纲；`toc.json` 的 `group.collapsed`/`item.collapsed` 控制初始折叠（当前页所在分组自动展开）；`[extra.footer]` 配置后在首页与文档页（含带侧栏的页面）都渲染，页面可用 `[extra] footer = false` 关闭，404 页不显示。
-- 布局选项 `sidebar_offset`（`content`/`nav`）与 `nav_title_fit`（`column`/`content`）在 `base.html` 写成 `<html data-sidebar-offset data-nav-title-fit>`，样式在 `sass/_sidebar.scss` 与 `sass/_custom.scss` 按属性选择器分支；站点需要这类布局差异时改主题选项，不要在 `custom_css` 覆盖主题内部类。
+- 布局选项 `sidebar_offset`（`content`/`nav`）与 `nav_title_fit`（`column`/`content`）在 `base.html` 写成 `<html data-sidebar-offset data-nav-title-fit>`，样式在 `sass/_sidebar.scss` 与 `sass/_custom.scss` 按属性选择器分支；站点需要这类布局差异时改主题选项，不要在 `custom_css` 覆盖主题内部类。`sidebar_render`（`full`/`active-chapter`）在 `sidebar.item`/`sidebar.group` 组件内决定是否渲染未激活分支的子项（根分组始终展开，折叠分组靠标题链接可达），给数千页大站裁剪静态侧栏；默认 `full` 与参考站一致。
 - TOC 数据用 `group.root: true` 表示 SUMMARY `#` 包装组（主题隐藏其标题行）、`group.link` 表示分组标题入口（`@/…md`，设置后 `items` 可省略）；转换器写这些字段，模板不按标题文字判断。
 - 生成站的 `build.sh` 是 `scripts/build-site.sh` 的逐字副本（转换器 `include_str!`、dbtool 从 `--theme` 读取）；部署方直接调用该脚本，不要另写构建流水线。`scripts/install-pagefind.sh` 与 `scripts/install-zola.sh` 支持 `INSTALL_DIR`，默认装到仓库根 `.local/bin`。
 - 首页布局：根 section 的 `[extra] layout = "home"` 或 `[extra.hero]` 启用 `partials/home.html`；支持 `hero.name/text/tagline/image/imageAlt/actions` 与 `features[].title/details/icon/link/linkText`。

@@ -51,7 +51,7 @@ cargo run --release --manifest-path tools/Cargo.toml -p xtask -- build-icons --c
 # 界面文案键集一致性
 cargo run --release --manifest-path tools/Cargo.toml -p xtask -- check-ui-strings
 
-# 主题 fixture 测试（生成临时站点并断言，136 条）
+# 主题 fixture 测试（生成临时站点并断言，142 条）
 cargo run --release --manifest-path tools/Cargo.toml -p zola-sep-qa
 
 # 产物审计：外联、缺失资源、alt、SRI、锚点、标题层级
@@ -109,7 +109,7 @@ cargo xtask build                     # zola build + rss.xml/feed.rss 别名 + p
 两个独立二进制负责验收与审计：
 
 ```sh
-cargo run --release -p zola-sep-qa                          # fixture 站点 + 136 条断言
+cargo run --release -p zola-sep-qa                          # fixture 站点 + 142 条断言
 cargo run --release -p zola-sep-audit -- public --config=zola.toml   # 产物审计
 ```
 

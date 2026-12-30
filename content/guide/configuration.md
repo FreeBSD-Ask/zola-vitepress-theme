@@ -63,6 +63,7 @@ feed_url = ""         # 显式清空
 | 选项 | 类型 | 默认值 | 说明 |
 | ---- | ---- | ------ | ---- |
 | `sidebar_offset` | 字符串 | `content` | 桌面端左栏顶边：`content` 跟随正文列顶边；`nav` 紧贴顶栏下沿并占满剩余高度 |
+| `sidebar_render` | 字符串 | `full` | 侧栏渲染范围：`full` 渲染完整导航树（与参考站一致）；`active-chapter` 只展开当前章节与根分组，裁剪非激活分支以缩小数千页大站的 HTML，折叠分组仍可通过标题链接进入 |
 | `nav_title_fit` | 字符串 | `column` | 顶栏站名区宽度：`column` 固定为侧栏列宽、超出省略；`content` 按站名内容展开、不截断 |
 | `outline_level` | 字符串/数字/数组/布尔 | `deep` | 页内目录层级：`deep`（H2–H6）、单个层级（2–6）、`[min, max]` 或 `false`（完全隐藏右侧大纲与移动端大纲按钮）；页面与分区可覆盖 |
 | `outline_strip_numbering` | 布尔 | `true` | 目录标签去掉开头的章节编号（完整标题保留在 `title` 属性）；`false` 原样显示 |

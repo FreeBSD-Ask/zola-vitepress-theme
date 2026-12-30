@@ -10,7 +10,7 @@
 | ---- | ---- | ---- |
 | P1 `gitbook2zola` Rust CLI（单书 + 多书） | 完成 | [`tools/crates/gitbook2zola`](../../tools/crates/gitbook2zola)；1.x 删除前的产物基线存档在 [`tests/parity/manifest.sha256`](../../tests/parity/manifest.sha256)（仅历史存档，当前正确性由 `zola-sep-qa` 断言校验） |
 | P2 `xtask` 资源子命令 | 完成 | [`tools/crates/xtask`](../../tools/crates/xtask)：`sync-vendor-css`、`build-fonts`、`build-icons`、`check-ui-strings`，另有 `guard`、`coverage-gate` 与演示站 `build` |
-| P3 `zola-sep-qa` / `zola-sep-audit` | 完成 | `zola-sep-qa`（136 条断言）、`zola-sep-audit`（40 个规则码：37 条默认规则 + 3 条 `--strict` 规则） |
+| P3 `zola-sep-qa` / `zola-sep-audit` | 完成 | `zola-sep-qa`（142 条断言）、`zola-sep-audit`（40 个规则码：37 条默认规则 + 3 条 `--strict` 规则） |
 | P4 CI 去 Bun | 完成 | `.github/workflows/ci.yml` 与 `pages.yml` 只用 Rust 工具链；聚合站 `sync_deploy.yml` 改用 Rust 构建器 |
 | P5 删除 TS/Bun 脚本 | 完成 | `bin/`、`package.json`、`bun.lock`、`build.ts` 已删除；`AGENTS.md`、`README.md`、`CONTRIBUTING.md` 全部改写为 Rust 命令 |
 | P6 浏览器验收 | 完成 | `zola-sep-e2e`（自建 CDP 客户端，替代 Playwright）在 CI 运行：控制台零告警/零错误、无失败请求，并支持 `--interact` 与性能采样 |

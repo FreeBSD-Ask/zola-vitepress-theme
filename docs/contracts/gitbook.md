@@ -314,7 +314,7 @@
 | 产物 | 唯一图片 URL | 855 |
 | 资产 | `.gitbook/assets` | 233 MB，全量复制 |
 
-口径说明：转换器统计的“页面”包含未列入 SUMMARY 的 Markdown，因此比 `zola build` 的页面数多；`zola build` 的 section 数不含根 section。两者不能混用。转换耗时受文件系统缓存影响，CI 只把它当相对回归指标，不作硬阈值。上表是 1.x 时代的基线，只作历史对照，不再保证与当前 Rust 输出逐字节一致；当前实现的正确性由 `zola-sep-qa` 的 136 条断言与 `parity check --normalize-eol` 对实际产物清单的比对校验。
+口径说明：转换器统计的“页面”包含未列入 SUMMARY 的 Markdown，因此比 `zola build` 的页面数多；`zola build` 的 section 数不含根 section。两者不能混用。转换耗时受文件系统缓存影响，CI 只把它当相对回归指标，不作硬阈值。上表是 1.x 时代的基线，只作历史对照，不再保证与当前 Rust 输出逐字节一致；当前实现的正确性由 `zola-sep-qa` 的 142 条断言与 `parity check --normalize-eol` 对实际产物清单的比对校验。
 
 ## 相关
 

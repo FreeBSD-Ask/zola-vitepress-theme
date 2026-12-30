@@ -27,6 +27,7 @@ pub fn run(harness: &mut Harness) {
     v1_multi_book(harness);
     doc_title(harness);
     chapter_toc(harness);
+    sidebar_render_scope(harness);
     multilingual(harness);
     seo_footer_nav_regressions(harness);
 }
@@ -1122,6 +1123,117 @@ template = "index.html"
         harness
             .page(site, "v1/中2/index.html")
             .contains("CJK Chapter Sidebar"),
+        "",
+    );
+}
+
+/// `sidebar_render = "active-chapter"` prunes inactive branches from the
+/// static sidebar; the default `full` keeps the complete tree.
+fn sidebar_render_scope(harness: &mut Harness) {
+    let active = "sidebar-render-active";
+    let full = "sidebar-render-full";
+    let write_site = |harness: &mut Harness, site: &str, sidebar_render: Option<&str>| {
+        let render_line = sidebar_render
+            .map(|value| format!("sidebar_render = \"{value}\"\n"))
+            .unwrap_or_default();
+        harness.write(
+            site,
+            "zola.toml",
+            &format!(
+                "base_url = \"http://example.com/\"\ntitle = \"Sidebar Render\"\ncompile_sass = false\ntheme = \"zola-vitepress-theme\"\ngenerate_feeds = false\n\n[extra]\nsite_title = \"\"\npagefind = false\n{render_line}"
+            ),
+        );
+        harness.write(
+            site,
+            "content/_index.md",
+            "+++\ntitle = \"Sidebar Render\"\ntemplate = \"index.html\"\n+++\n# Sidebar Render\n",
+        );
+        let page = |title: &str, nav_key: &str| {
+            format!(
+                "+++\ntitle = \"{title}\"\ntemplate = \"page.html\"\nweight = 1\n[extra]\nnav_key = \"{nav_key}\"\n+++\n# {title}\n"
+            )
+        };
+        harness.write(
+            site,
+            "content/guide/alpha.md",
+            &page("Alpha", "guide/alpha"),
+        );
+        harness.write(site, "content/guide/beta.md", &page("Beta", "guide/beta"));
+        harness.write(
+            site,
+            "content/guide/child.md",
+            &page("Alpha Child", "guide/alpha/child"),
+        );
+        harness.write(site, "content/other.md", &page("Other", "other"));
+        harness.write(
+            site,
+            "toc.json",
+            &json_text(&json!({
+                "groups": [
+                    {
+                        "title": "Guide Group",
+                        "keys": ["guide/alpha", "guide/beta"],
+                        "items": [
+                            {
+                                "title": "Alpha Entry",
+                                "path": "@/guide/alpha.md",
+                                "key": "guide/alpha",
+                                "keys": ["guide/alpha", "guide/alpha/child"],
+                                "children": [
+                                    { "title": "Alpha Child Entry", "path": "@/guide/child.md", "key": "guide/alpha/child" }
+                                ]
+                            },
+                            {
+                                "title": "Beta Entry",
+                                "path": "@/guide/beta.md",
+                                "key": "guide/beta",
+                                "keys": ["guide/beta"],
+                                "children": [
+                                    { "title": "Beta Child Entry", "path": "@/guide/child.md", "key": "guide/beta/child" }
+                                ]
+                            }
+                        ]
+                    },
+                    {
+                        "title": "Other Group",
+                        "keys": ["other"],
+                        "items": [
+                            { "title": "Other Entry", "path": "@/other.md", "key": "other" }
+                        ]
+                    }
+                ]
+            })),
+        );
+        harness.link_theme(site);
+        harness.build(site);
+    };
+
+    write_site(harness, active, Some("active-chapter"));
+    write_site(harness, full, None);
+
+    let active_sidebar = sidebar_nav(&harness.page(active, "guide/alpha/index.html"));
+    let full_sidebar = sidebar_nav(&harness.page(full, "guide/alpha/index.html"));
+
+    harness.check(
+        "active-chapter keeps the active chapter expanded",
+        active_sidebar.contains("Alpha Entry") && active_sidebar.contains("Alpha Child Entry"),
+        "",
+    );
+    harness.check(
+        "active-chapter prunes inactive sibling children but keeps the entry link",
+        active_sidebar.contains("Beta Entry") && !active_sidebar.contains("Beta Child Entry"),
+        "",
+    );
+    harness.check(
+        "active-chapter prunes inactive groups",
+        active_sidebar.contains("Other Group") && !active_sidebar.contains("Other Entry"),
+        "",
+    );
+    harness.check(
+        "full keeps the complete sidebar tree",
+        full_sidebar.contains("Alpha Child Entry")
+            && full_sidebar.contains("Beta Child Entry")
+            && full_sidebar.contains("Other Entry"),
         "",
     );
 }
