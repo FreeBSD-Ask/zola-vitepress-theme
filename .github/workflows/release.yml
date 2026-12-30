@@ -242,6 +242,10 @@ jobs:
           VERSION_INPUT: ${{ github.event.inputs.version }}
         run: |
           set -eu
+          # Annotated tags and release notes need a committer identity; packed
+          # runners have none configured by default.
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           # The checkout sets persist-credentials: false, so `origin` has no
           # credentials. Push tags through an authenticated URL built from the
           # job token; never rely on the ambient git credential helper.
