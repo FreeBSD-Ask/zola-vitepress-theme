@@ -16,7 +16,7 @@
   - `content/showcase/i18n.md`：feed 默认值更正为 `["rss.xml", "atom.xml"]` 并更新兼容别名描述；`content/showcase/performance.md` 按实测更新 JS 体积（theme.js 约 68 KB、search.js 约 30 KB、合计约 107 KB / gzip 约 33 KB）；`content/showcase/_index.md` 命令注释同步。
   - `scripts/gen-vercel-json.sh`：`--help` 不再打印实现代码；`header_value` 只解析 `_headers` 的 `/*` 根块。`scripts/install-gitbook2zola.sh` 的源码构建提示补 `--locked`。`xtask/src/ui_strings.rs` 注释来源数更正为 5。
   - `AGENTS.md`/`CONTRIBUTING.md`/`README.md`：新增“缓存与构建产物治理”（目标、适用范围、验收标准）与 `cache` 子命令说明；工具链说明同步。
-- 版本固定与聚合站：聚合站 `FreeBSD-Ask.github.io` 的 `sync_deploy.yml` 主题工作流 pin、注释与 README，以及 librebsd 部署工作流的主题固定提交、审计器版本与说明文档，统一到 `v1.3.0` 发布提交；主题仓库 README 与站内文档的固定示例 SHA/版本注释同步替换（此前 `sync_deploy.yml` 曾由 `44746e6…` 改回 `v1.2.0` 发布提交 `74dcb310…`，提交 `9b388928`）。
+- 版本固定与聚合站：聚合站 `FreeBSD-Ask.github.io` 的 `sync_deploy.yml` 主题工作流 pin、注释与 README，以及 librebsd 部署工作流的主题固定提交、审计器版本与说明文档，统一到 `v1.3.0` 发布提交 `51e50fd3a4eeb3229c6ea69874b4b32b78e1b00c`；主题仓库 README 与站内文档的固定示例 SHA/版本注释同步替换（此前 `sync_deploy.yml` 曾由 `44746e6…` 改回 `v1.2.0` 发布提交 `74dcb310…`，提交 `9b388928`）。
 
 ## 1.2.0（2026-12-30）
 
