@@ -1,5 +1,22 @@
 # 更新日志
 
+## 未发布（2026-12-31）
+
+- 工程治理与缓存/构建/清理（2026-12-31 全量审计）：
+  - `tools/rust-toolchain.toml` 的 `channel` 改为 `stable`：Windows gnullvm 镜像没有按版本发布的资产（实测 `1.101.0` 404），写死版本会让 `cd tools && cargo …` 在本机直接失败；CI 与发布工作流继续显式固定 `1.101.0`，`Cargo.toml` 的 `rust-version = "1.101"` 声明最低支持版本。
+  - `tools/Cargo.toml` 新增 `[profile.test]`（`debug = "line-tables-only"`、`incremental = false`）：此前 `cargo test` 仍会在 `tools/target/debug/incremental` 生成约 345 MiB；`tungstenite` 移入 `[workspace.dependencies]`；`zola-sep-e2e` 统一继承 workspace 的 `version`/`edition`/`rust-version`/`license`/`repository` 并补 `description`，`zola-toc`/`gitbook2zola-core`/`gitbook2zola` 补 `description`。
+  - `cargo xtask cache check`：预算判定改为按字节精确比较（消除 MiB 截断在边界处的漏判）；`max_binary_mb` 只检查 release 产物并识别 Unix 无扩展名可执行文件（此前非 Windows 上失效、且把 debug 二进制计入造成假阳性）；支持 `CARGO_TARGET_DIR`。`cache clean` 新增 `--scope target|work|all`：`work` 清理 `.cache/theme-tests`、`.cache/e2e-site`、`public`、`.local`、`node_modules` 与仓库内所有 `.mimosa` 状态目录；默认仍 dry-run，保护当前运行 exe。`cache-budget.toml` 注释同步。
+  - `zola-sep-qa` 全部断言通过后自动删除 `.cache/theme-tests`（单次约 400 MiB；失败时保留并打印路径）；`gitbook2zola-core` 的 `rendered_markdown_text` 改为预编译 14 个正则（原先每页重复编译）。
+  - `ci.yml` 的 `rust` 作业在 `cargo test` 之后运行 `cache check`（预算 2048/1024/1024/64 MiB）；本地彻底治理后实测 debug 674.5 MiB、release 326.0 MiB、总 1000.4 MiB（治理前 1890/1400/3290 MiB）。`ci/coverage-baseline.toml` 注释明确 `[workspace]` 是唯一硬门、逐文件仅报告；`tools/deny.toml` 的 `wildcards` 收紧为 `deny`。
+- 文档与 Vercel：
+  - `content/guide/deployment.md` 与 `deployment.en.md`：修正复合 Action 输出表（`site`/`public` 为 `public/` 绝对路径、`output` 为站点根）；新增 Vercel 专节（`vercel.json` 字段语义与官方文档核对、`cleanUrls`/`trailingSlash`、`headers` 的 `has` 与分级缓存、`Cache-Control` 与 Vercel 对 `s-maxage`/`stale-while-revalidate` 的剥离、预览 `base_url` 的 `VERCEL_ENV`/`VERCEL_BRANCH_URL`/`VERCEL_URL` 与自定义环境报告 `preview`、浅克隆与子模块、构建缓存说明、`check-headers --vercel` 校验）。
+  - `content/reference/faq.md`、`theme.toml`、`zola.toml`：修正 `favicon_version` 的过时说明（已废弃、模板改用 `get_url(..., cachebust=true)` 内容哈希）。
+  - `docs/contracts/no-node.md`：`zola-sep-audit` 规则码数更正为 40（37 条默认 + 3 条 `--strict`）。
+  - `content/showcase/i18n.md`：feed 默认值更正为 `["rss.xml", "atom.xml"]` 并更新兼容别名描述；`content/showcase/performance.md` 按实测更新 JS 体积（theme.js 约 68 KB、search.js 约 30 KB、合计约 107 KB / gzip 约 33 KB）；`content/showcase/_index.md` 命令注释同步。
+  - `scripts/gen-vercel-json.sh`：`--help` 不再打印实现代码；`header_value` 只解析 `_headers` 的 `/*` 根块。`scripts/install-gitbook2zola.sh` 的源码构建提示补 `--locked`。`xtask/src/ui_strings.rs` 注释来源数更正为 5。
+  - `AGENTS.md`/`CONTRIBUTING.md`/`README.md`：新增“缓存与构建产物治理”（目标、适用范围、验收标准）与 `cache` 子命令说明；工具链说明同步。
+- 聚合站 `FreeBSD-Ask.github.io`：`sync_deploy.yml` 的主题工作流 pin 从 `44746e6…`（main 最新）改回 `v1.2.0` 发布提交 `74dcb310…`，与聚合站 README 和“固定到发布提交”规范一致（提交 `9b388928`）。
+
 ## 1.2.0（2026-12-30）
 
 - 解析核心改用 `pulldown-cmark` 偏移事件统一收口（`syntax.rs`）：`protected_ranges`、围栏语言标注、标题/链接锚点与行内链接/图片改写共用一套 CommonMark 边界（消除 4 套手写围栏扫描器）；修复 4 空格缩进围栏误判与保护区间重叠；`rewrite_markdown` 按源文区间原位替换，未受影响页面逐字节不变；多书 `GB004` 重复条目改为 `DuplicateKey` 硬失败并修复诊断重复打印；`feed_filenames` 扩展名校验（仅 `.xml`）与 `extra`/`extra.zvt` 嵌套类型递归校验；单书/多书 CLI 互斥参数显式报错；默认写 `feed_filenames = ["rss.xml", "atom.xml"]` 与空 `feed_url`（`<head>` 自动发现原生 `rss.xml`/`atom.xml`）。

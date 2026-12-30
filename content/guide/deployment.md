@@ -129,8 +129,8 @@ gh api repos/FreeBSD-Ask/zola-vitepress-theme/commits/v1.2.0 --jq .sha
 
 | Action | 输入 | 输出 |
 | ------ | ---- | ---- |
-| `.github/actions/build` | `source`、`summary`、`output`、`base-url`、`theme-path`、`preset`、`site-assets`、`language` | `site`：构建产物 `public/` 的绝对路径 |
-| `.github/actions/build-multidoc` | `config`、`sources`、`output`、`base-url`、`site-config`、`site-assets`、`theme-path` | `site`：生成的站点源码根；`public`：构建产物 |
+| `.github/actions/build` | `source`、`summary`、`output`、`base-url`、`theme-path`、`preset`、`site-assets`、`language` | `site` 与 `public`：构建产物 `public/` 的绝对路径（两者相同）；`output`：生成站点根（`zola.toml`、`content/`、`public/` 所在目录） |
+| `.github/actions/build-multidoc` | `config`、`sources`、`output`、`base-url`、`site-config`、`site-assets`、`theme-path` | `site` 与 `public`：构建产物 `public/` 的绝对路径（两者相同）；`output`：生成的站点源码根 |
 
 `theme-path` 指向主题检出目录（默认 `themes/zola-vitepress-theme`，对应[子模块](#submodule-main)）。Vercel、Netlify 或任何 CI 都可以这样复用：
 
@@ -231,6 +231,49 @@ git add .gitmodules && git commit -m "子模块跟踪 main"
 本地构建产物的 Lighthouse CI（`ci.yml`，仅本仓库 CI 使用）在对 `.cache/e2e-site`（本地源构建）启动的本地静态服务器上运行，不会从生产域名拉取资源。
 
 自己维护 Zola 站点的读者可以把这份工作流当作模板，去掉 Rust 相关的审计步骤即可。
+
+## Vercel 部署 {#vercel}
+
+多书聚合站 `doc.bsdcn.org` 由 Vercel 构建部署分支 `zola-site`（`deploy-multidoc.yml` 的 publish 阶段推送）。主题不把 Vercel 配置写死在部署仓里，而是提供生成器与两个薄 shim：
+
+| 文件 | 作用 |
+| ---- | ---- |
+| `scripts/gen-vercel-json.sh` | 从 `static/_headers.pagefind.analytics` 派生安全响应头与 CSP，生成薄 `vercel.json`；`--redirects FILE` 把站点重定向数组注入 `redirects` |
+| `scripts/vercel-install.sh` | `installCommand`：从 `<site>/zola.toml` 的 `theme = "…"` 解析主题目录，安装固定版本 Zola 与 Pagefind 到 `.local/bin` |
+| `scripts/vercel-build.sh` | `buildCommand`：调用主题的 `scripts/build-site.sh`；预览部署按环境变量覆写 `base_url` |
+
+部署方生成配置：
+
+```sh
+bash scripts/gen-vercel-json.sh --theme-root . --site-dir demo \
+  --redirects vercel.redirects.json --out vercel.json
+```
+
+生成的 `vercel.json` 字段（与 Vercel 官方 Project Configuration 文档逐项核对）：
+
+| 字段 | 取值 | 说明 |
+| ---- | ---- | ---- |
+| `$schema` | `https://openapi.vercel.sh/vercel.json` | 官方 schema |
+| `framework` | `null` | 官方文档：`null` 即 “Other” preset。Vercel 虽内置 `zola` preset，但这里由 shim 自己安装固定版本工具链并调用 `build-site.sh`，用 `null` 避免框架预设再叠加一层默认构建 |
+| `installCommand` / `buildCommand` | `bash ./vercel-install.sh` / `bash ./vercel-build.sh` | 覆盖 Project Settings；`vercel.json` 的优先级高于 Dashboard |
+| `outputDirectory` | `demo/public` | 只有该目录内容被静态提供 |
+| `cleanUrls` / `trailingSlash` | `true` / `true` | `.html` 结尾 308 去扩展名；无扩展名路径 308 加尾斜杠；带文件扩展名的路径（`/rss.xml`、`/main.css`、`/pagefind/pagefind.js`）不加重定向 |
+| `redirects` | 由 `--redirects` 注入 | `permanent: true` 为 308（缺省也是 308），`permanent: false` 为 307；`statusCode` 不能与 `permanent` 同时写；最多 2048 条，`source`/`destination` 最多 4096 字符；`/.well-known` 路径保留，不能重定向 |
+| `headers` | 安全头 + 分级缓存 | 见下 |
+
+`headers` 的匹配规则与缓存策略：
+
+- `source` 只匹配 pathname（不含查询串），大小写敏感；`has` 只支持 `header`、`cookie`、`host`、`query`，省略 `value` 表示任意值（官方文档；`has` 在 `vercel dev` 本地不生效，部署后生效）。
+- 全站 `/(.*)` 输出 HSTS、X-Content-Type-Options、X-Frame-Options、Referrer-Policy、Permissions-Policy 与 CSP（与主题 `_headers.pagefind.analytics` 同源，`script-src` 不含 `'unsafe-inline'`）。
+- `/main.css`、`/css/(.*)`、`/js/(.*)` 用 `has: [{ "type": "query", "key": "h" }]` 匹配 Zola `get_url(cachebust=true)` 生成的 `?h=<哈希>`，命中时 `public, max-age=31536000, immutable`；`/fonts/(.*)` 30 天；`/logo.svg`、`/favicon.ico` 7 天。
+- `/pagefind/index|fragment|filter/(.*)` 的文件名带内容哈希（如 `zh-cn_1b599f3.pf_index`），长缓存 immutable；`/pagefind/wasm.(.*)` 7 天；`pagefind-entry.json` 与 `pagefind.js` 文件名固定，`max-age=0, must-revalidate`。
+- HTML 页面：`public, max-age=0, s-maxage=600, stale-while-revalidate=86400`。Vercel 在只看到 `Cache-Control` 一个缓存头时，会读取并剥离 `s-maxage`/`stale-while-revalidate`/`stale-if-error`（CDN 缓存 600 秒、浏览器每次回源校验）；这是官方文档描述的行为，不需要再加 `CDN-Cache-Control`。
+
+预览部署的 `base_url`：`vercel-build.sh` 在 `VERCEL_ENV` 非空且不等于 `production` 时，用 `VERCEL_BRANCH_URL`（分支稳定域名）回退 `VERCEL_URL`（本次部署域名）覆盖 `base_url`；两者都不含 scheme（官方 System Environment Variables 文档），脚本补 `https://`。生产部署保留生成站点 `zola.toml` 里的 `base_url`。自定义环境的 `VERCEL_ENV` 同样报告 `preview`，因此也走预览域名；需要区分时看 `VERCEL_TARGET_ENV`。
+
+部署分支与子模块：Vercel 对 Git 仓库做浅克隆（官方文档：`--depth=10`），并初始化 gitlink 子模块。`deploy-multidoc.yml` 推送到 `zola-site` 的树只含 `demo/`、`vercel.json`、两个 shim 与只记录主题 gitlink 的 `.gitmodules`；两个 shim 从 `demo/zola.toml` 的 `theme = "…"` 解析主题目录，不硬编码主题目录名。页面日期在 GitHub Actions 构建时已写入 front matter，Vercel 侧不需要完整 Git 历史。Vercel 不保证在构建之间保留 `.local/bin`，`vercel-install.sh` 每次按平台下载并校验 SHA-256（已安装且版本正确时直接复用）；构建不安装 Node、Bun 或 Rust。
+
+校验：`cargo xtask check-headers --vercel <vercel.json>` 比对 Vercel 配置与主题 `_headers.pagefind.analytics` 的关键安全头与 CSP 来源（可多不可少）。主题仓库的 `ci.yml` 下载聚合站固定提交的 `vercel.json` 供该检查使用，CI 环境缺失即失败；聚合站的 `vercel.json` 发生变化时同步更新 `ci.yml` 中固定的提交 SHA。
 
 ## Cloudflare Pages 的预览部署 {#cloudflare-preview}
 

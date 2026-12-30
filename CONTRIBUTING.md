@@ -13,7 +13,7 @@
 | 工具 | 版本 | 用途 | 备注 |
 | ---- | ---- | ---- | ---- |
 | Zola | 0.23.6 或更高 | 构建站点、`zola check`、`zola serve` | 下限由 `theme.toml` 的 `min_version` 固定 |
-| Rust | 见 `tools/rust-toolchain.toml`（固定 1.101.0，含 rustfmt/clippy/llvm-tools） | `tools/` workspace 的转换器与工具 | `rustup` 会按该文件自动选择；Windows 本机用 `x86_64-pc-windows-gnullvm`（LLVM 原生） |
+| Rust | 本地 `stable` 通道（`tools/rust-toolchain.toml`；CI 与发布工作流固定 1.101.0，含 rustfmt/clippy/llvm-tools） | `tools/` workspace 的转换器与工具 | `rustup` 会按该文件自动选择；Windows 本机用 `x86_64-pc-windows-gnullvm`（LLVM 原生） |
 | Pagefind | 1.6.0 `pagefind_extended` | 搜索索引 | 中文必须用扩展版，标准版不切分无空格文本 |
 
 `zola` 与 `pagefind_extended` 都是独立二进制，解压后放进 `PATH` 即可。Windows 上本机 `zola.exe` 常放在工作区根目录 `../tools/`，Git Bash 用法：
@@ -99,8 +99,12 @@ cargo xtask check-ui-strings          # 界面文案键集一致性
 cargo xtask guard --check             # 防 Node/Bun/Python 回潮
 cargo xtask guard --self-test         # 证明上面的门真的会拦住回潮
 cargo xtask coverage-gate --lcov lcov.info   # 覆盖率棘轮门
-cargo xtask build                     # zola build + feed.rss 别名 + pagefind
+cargo xtask cache check               # 构建缓存预算（tools/target；超限退出 1）
+cargo xtask cache clean               # 默认 dry-run；--apply 才删除，--scope work 清理工作区产物
+cargo xtask build                     # zola build + rss.xml/feed.rss 别名 + pagefind
 ```
+
+缓存治理（`AGENTS.md`“缓存与构建产物治理”一节有完整目标与验收标准）：`tools/cache-budget.toml` 是 `tools/target` 的预算；`cache clean` 默认只清理 dev/coverage 产物（不含 release），`--scope work` 清理 `.cache/theme-tests`、`.cache/e2e-site`、`public`、`.local`、`node_modules` 与 `.mimosa` 状态目录，`--scope all` 两者都清。任何包含当前运行中 `xtask` 的目录都不会被删除。CI 在 `cargo test` 之后运行 `cache check`。
 
 两个独立二进制负责验收与审计：
 

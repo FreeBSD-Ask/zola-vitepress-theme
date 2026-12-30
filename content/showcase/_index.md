@@ -38,7 +38,7 @@ edit_path = "showcase/_index.md"
 本仓库的 CI 与 Pages 工作流对这份站点运行同一套门禁，本地也可以复现：
 
 ```sh
-# 内链检查与构建（Zola → feed.rss → Pagefind 索引）
+# 内链检查与构建（Zola → rss.xml 与 feed.rss/feed.xml 兼容别名 → Pagefind 索引）
 zola check --skip-external-links
 cargo run --release --manifest-path tools/Cargo.toml -p xtask -- build
 

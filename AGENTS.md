@@ -22,7 +22,7 @@
 | `scripts/` | 统一构建与部署脚本：`build-site.sh`（生成站 `build.sh` 的唯一来源）、`ci-build.sh`（两个复合 Action 与可复用工作流的共同实现）、`install-zola.sh`、`install-pagefind.sh`、`install-gitbook2zola.sh`（`INSTALL_DIR` 可覆盖安装目录）、`install-rumdl.sh`、`no-node-whitelist.txt`（`guard --check` 的逐文件白名单，只减不增） |
 | `tools/crates/gitbook2zola` | GitBook → Zola 转换器（生成 `toc.json`、页面 front matter、配置与构建脚本；`--config` 为多书聚合） |
 | `tools/crates/gitbook2zola-core` | 转换核心：SUMMARY 解析、多书合并、链接与资源改写、旧书稿修复 |
-| `tools/crates/xtask` | 资源生成与校验（`sync-vendor-css`、`build-fonts`、`build-icons`、`check-ui-strings`）、`guard`、`coverage-gate` 与演示站 `build` |
+| `tools/crates/xtask` | 资源生成与校验（`sync-vendor-css`、`build-fonts`、`build-icons`、`check-ui-strings`）、`guard`、`coverage-gate`、`cache`（预算检查与清理）与演示站 `build` |
 | `tools/crates/zola-toc` | TOC v1 类型与校验 |
 | `tools/crates/zola-sep-qa` | 主题 fixture 验收 |
 | `tools/crates/zola-sep-audit` | 构建产物审计 |
@@ -69,7 +69,11 @@ cargo run --release --manifest-path tools/Cargo.toml -p xtask -- check-redirects
 cargo run --release --manifest-path tools/Cargo.toml -p zola-sep-qa   # fixture 验收（136 条断言）
 cargo run --release --manifest-path tools/Cargo.toml -p zola-sep-audit -- public --config=zola.toml
 cargo run --release --manifest-path tools/Cargo.toml -p xtask -- guard --check   # 防 Node/Bun/Python 回潮
+cargo run --release --manifest-path tools/Cargo.toml -p xtask -- cache check   # 构建缓存预算（超限退出 1）
+cargo run --release --manifest-path tools/Cargo.toml -p xtask -- cache clean   # dry-run；加 --apply 才删除
 ```
+
+`cargo xtask cache clean` 默认只清理 Cargo 产物（`--profile default` 不含 release）；`--scope work` 清理可重建的工作区产物，`--scope all` 两者都清。细节见下文“缓存与构建产物治理”。
 
 `zola-sep-qa` 会生成临时 fixture 站点（`.cache/theme-tests/`），覆盖导航下拉/activeMatch、`outline=false`、侧栏折叠、页脚、首页布局、Badge、SRI 以及转换器的路径/协议防护，并对 fixture 产物运行 `zola-sep-audit` 的同一套规则。
 
@@ -161,6 +165,16 @@ Zola 的模板引擎就是 Tera，本仓库的 `.html` 模板全部由 Tera 2.4.
 - MathJax 必须本地化：`static/js/mathjax/` 随主题分发，`loader.paths.fonts` 指向本地副本；不要引入 CDN。数学检测会先剔除 `<pre>`/`<code>`，避免 shell 提示符 `$` 误触发，这个逻辑不要简化。
 - 多语言使用 Zola 原生 `languages`：当前语言自己的 `[translations]` 不在模板上下文中，因此显示名放 `extra.language_names`，逐语言文案放 `extra.i18n.<lang>`；`hreflang` 只对真实译文输出，回退首页不算译文。`@/` 导航链接缺译文时回退默认语言，任何语言都不存在时隐藏。
 - 品牌中立：主题源码与注释不出现 VitePress、Vue 字样。例外仅限仓库/主题名 `zola-vitepress-theme`、npm 包坐标与 tarball URL、`theme.toml [original]`、README/CHANGELOG/content 文档、`docs/contracts/`、`licenses/` 与 `THIRD-PARTY-NOTICES.md`。提交前用 `rg -i "vitepress|vue"` 复核并说明剩余命中。
+
+## 缓存与构建产物治理
+
+目标：`tools/target` 与工作区产物可检查、可清理、可重建，不会无界增长。
+
+- **预算与验收**：`tools/cache-budget.toml` 定义 target 总量、dev/release/llvm-cov 单目录与 release 单产物上限；`cargo xtask cache check` 零违规退出 0，超出任一上限退出 1。判定按字节精确比较，`max_binary_mb` 只检查 release 产物；设置 `CARGO_TARGET_DIR` 时检查该目录。CI 的 `rust` 作业在 `cargo test` 之后运行该检查。
+- **清理**：`cargo xtask cache clean [--profile default|dev|coverage|release|all] [--scope target|work|all] [--apply]`，默认 dry-run。`--scope target` 只清理 Cargo 产物（默认 profile 不含 release）；`--scope work` 清理 `.cache/theme-tests`、`.cache/e2e-site`、`public`、`.local`、`node_modules` 与仓库内所有 `.mimosa` 状态目录；任何包含当前运行中 `xtask` 的目录都拒绝删除。
+- **编译产物**：`[profile.dev]` 与 `[profile.test]` 都关闭 incremental 且只保留行号表（`cargo test` 之后 `tools/target/debug/incremental` 不应出现）；`[profile.release]` 使用 thin LTO 并 strip debuginfo。修改 profile 后需重新实测 `cache check`。
+- **可重建目录**（均在 `.gitignore` 中，不得入库）：`tools/target/`；`.cache/`（`theme-tests` 与 `e2e-site` 为一次性产物，`fonts`/`icons`/`vendor-css` 为带 integrity 校验的下载缓存）；`public/`；`.local/`；`node_modules/`（TS 时代遗留，已无用途）；`.mimosa/`。`zola-sep-qa` 全部断言通过后会自行删除 `.cache/theme-tests`，失败时保留供排查。
+- **工具链**：`tools/rust-toolchain.toml` 本地使用 `stable` 通道（Windows gnullvm 没有按版本发布的资产，写死 `1.101.0` 会让 `cd tools && cargo …` 失败）；可复现的精确版本由 CI 与发布工作流的 `toolchain: 1.101.0` 以及 `tools/Cargo.toml` 的 `rust-version = "1.101"` 固定。
 
 ## 安全约定
 

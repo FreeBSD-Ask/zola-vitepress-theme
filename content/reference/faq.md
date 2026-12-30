@@ -46,7 +46,7 @@ Zola 递归合并主题 `[extra]` 时不做联合类型。`site_title`、`logo`�
 
 ### favicon 或字体 404
 
-主题只附带 `static/logo.svg`，默认 `favicon = "logo.svg"`。自定义图标请设 `[extra] favicon` 并把文件放到 `static/`；替换后递增 `favicon_version` 以刷新浏览器缓存。字体由 `static/css/fonts.css` 与 `static/fonts/` 提供，不要手工删除或改名。
+主题只附带 `static/logo.svg`，默认 `favicon = "logo.svg"`。自定义图标请设 `[extra] favicon` 并把文件放到 `static/`；图标 URL 带 Zola `get_url(..., cachebust=true)` 的内容哈希（`?h=`），替换文件会自动换 URL，无需再改 `favicon_version`（该键已废弃，仅为兼容旧配置保留，模板不再读取）。字体由 `static/css/fonts.css` 与 `static/fonts/` 提供，不要手工删除或改名。
 
 ### 编辑链接 / 最后更新于不显示
 

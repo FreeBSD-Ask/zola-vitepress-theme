@@ -100,8 +100,8 @@ To publish, run the **Release** workflow manually with a version (for example `1
 
 | Action | Inputs | Outputs |
 | ------ | ------ | ------ |
-| `.github/actions/build` | `source`, `summary`, `output`, `base-url`, `theme-path`, `preset`, `site-assets`, `language` | `site`: absolute path of the built `public/` directory |
-| `.github/actions/build-multidoc` | `config`, `sources`, `output`, `base-url`, `site-config`, `site-assets`, `theme-path` | `site`: generated site source root; `public`: built output |
+| `.github/actions/build` | `source`, `summary`, `output`, `base-url`, `theme-path`, `preset`, `site-assets`, `language` | `site` and `public`: absolute path of the built `public/` directory (both identical); `output`: generated site root (`zola.toml`, `content/`, `public/`) |
+| `.github/actions/build-multidoc` | `config`, `sources`, `output`, `base-url`, `site-config`, `site-assets`, `theme-path` | `site` and `public`: absolute path of the built `public/` directory (both identical); `output`: generated site source root |
 
 `theme-path` points at the theme checkout (default `themes/zola-vitepress-theme`, matching the submodule). Any CI can reuse them:
 
@@ -188,6 +188,49 @@ The sync stage only reads `submodule.<name>.branch`; without it the workflow fal
 ## This repository's Pages site {#theme-pages}
 
 `https://docs.bsdcn.org/zola-vitepress-theme/` is this repository: `.github/workflows/pages.yml` builds the root `content/`, `zola.toml`, `sass/` and `static/` directly, with no book checkout. It checks out the repo, installs Rust, Zola 0.23.6 and the extended Pagefind, resolves the Pages URL, runs `zola check --skip-external-links`, builds with `cargo run --release -p xtask -- build --base-url <url>` (Zola build, `feed.rss`, Pagefind index), runs `zola-sep-audit` (including `--strict`) and `zola-sep-e2e` (zero console warnings/errors, no failed requests), then uploads `public/` and deploys it. A site that owns its Zola configuration can use the same workflow without the Rust audit steps.
+
+## Vercel deployment {#vercel}
+
+The multi-book aggregator (`doc.bsdcn.org`) is built by Vercel from the `zola-site` deploy branch pushed by the publish stage of `deploy-multidoc.yml`. The theme keeps no Vercel configuration in the deploy repository; it ships a generator and two thin shims:
+
+| File | Role |
+| ---- | ---- |
+| `scripts/gen-vercel-json.sh` | Derives the security headers and CSP from `static/_headers.pagefind.analytics` and writes a thin `vercel.json`; `--redirects FILE` embeds a JSON array as the top-level `redirects` list |
+| `scripts/vercel-install.sh` | `installCommand`: resolves the theme directory from `theme = "…"` in `<site>/zola.toml` and installs pinned Zola and Pagefind into `.local/bin` |
+| `scripts/vercel-build.sh` | `buildCommand`: calls the theme's `scripts/build-site.sh`; preview deployments override `base_url` from Vercel system variables |
+
+Generate the configuration in the deploy repository:
+
+```sh
+bash scripts/gen-vercel-json.sh --theme-root . --site-dir demo \
+  --redirects vercel.redirects.json --out vercel.json
+```
+
+The generated `vercel.json` fields, checked against Vercel's official Project Configuration reference:
+
+| Field | Value | Notes |
+| ---- | ---- | ----- |
+| `$schema` | `https://openapi.vercel.sh/vercel.json` | Official schema |
+| `framework` | `null` | The official docs: `null` selects the “Other” preset. Vercel also ships a `zola` preset, but the shims install the pinned toolchain themselves and call `build-site.sh`, so `null` avoids stacking a second framework-provided build on top |
+| `installCommand` / `buildCommand` | `bash ./vercel-install.sh` / `bash ./vercel-build.sh` | Override Project Settings; `vercel.json` takes precedence over the dashboard |
+| `outputDirectory` | `demo/public` | Only this directory is served statically |
+| `cleanUrls` / `trailingSlash` | `true` / `true` | `.html` paths 308 to the extensionless form; extensionless paths 308 to a trailing slash; paths with a file extension (`/rss.xml`, `/main.css`, `/pagefind/pagefind.js`) are not redirected |
+| `redirects` | Injected by `--redirects` | `permanent: true` is 308 (the default is 308 as well), `permanent: false` is 307; `statusCode` cannot be combined with `permanent`; at most 2048 entries, `source`/`destination` up to 4096 characters; `/.well-known` is reserved and cannot be redirected |
+| `headers` | Security headers + tiered caching | See below |
+
+`headers` matching and caching:
+
+- `source` matches the pathname only (no query string) and is case-sensitive; `has` supports `header`, `cookie`, `host` and `query`; omitting `value` matches any value (official docs; `has` does not work locally under `vercel dev` but does once deployed).
+- The site-wide `/(.*)` rule sends HSTS, X-Content-Type-Options, X-Frame-Options, Referrer-Policy, Permissions-Policy and CSP (the same policy as `_headers.pagefind.analytics`; `script-src` has no `'unsafe-inline'`).
+- `/main.css`, `/css/(.*)` and `/js/(.*)` use `has: [{ "type": "query", "key": "h" }]` to match Zola's `get_url(cachebust=true)` output (`?h=<hash>`) and serve `public, max-age=31536000, immutable`; `/fonts/(.*)` 30 days; `/logo.svg` and `/favicon.ico` 7 days.
+- `/pagefind/index|fragment|filter/(.*)` files are content-hashed (for example `zh-cn_1b599f3.pf_index`) and cached immutable; `/pagefind/wasm.(.*)` 7 days; `pagefind-entry.json` and `pagefind.js` keep fixed names and are `max-age=0, must-revalidate`.
+- HTML pages: `public, max-age=0, s-maxage=600, stale-while-revalidate=86400`. When `Cache-Control` is the only cache header, Vercel reads and strips `s-maxage`/`stale-while-revalidate`/`stale-if-error` (the CDN caches for 600 seconds, browsers revalidate); this is the documented behavior, so no `CDN-Cache-Control` is needed.
+
+Preview `base_url`: when `VERCEL_ENV` is set and not `production`, `vercel-build.sh` overrides `base_url` with `VERCEL_BRANCH_URL` (the stable branch URL), falling back to `VERCEL_URL` (the deployment URL). Neither includes a scheme (official System Environment Variables docs); the shim prepends `https://`. Production keeps the `base_url` from the generated `zola.toml`. Custom environments report `VERCEL_ENV=preview` too and therefore also use the preview URL; use `VERCEL_TARGET_ENV` when you need to distinguish them.
+
+Deploy branch and submodules: Vercel shallow-clones the repository (`--depth=10` in the official docs) and initializes gitlink submodules. The `zola-site` tree pushed by `deploy-multidoc.yml` contains only `demo/`, `vercel.json`, the two shims and a `.gitmodules` that records the theme gitlink; the shims resolve the theme directory from `theme = "…"` in `demo/zola.toml` instead of hardcoding it. Page dates are already written to front matter by the GitHub Actions build, so Vercel needs no full Git history. Vercel does not guarantee `.local/bin` survives between builds; `vercel-install.sh` downloads and verifies SHA-256 on each run (reusing an already-correct binary). No Node, Bun or Rust is installed.
+
+Verification: `cargo xtask check-headers --vercel <vercel.json>` compares the Vercel configuration with the theme's `_headers.pagefind.analytics` security headers and CSP sources (the Vercel policy may be wider, never narrower). The theme's `ci.yml` downloads the aggregator's `vercel.json` at a pinned commit for that check and fails when the file is missing in CI; update the pinned commit SHA in `ci.yml` whenever the aggregator's `vercel.json` changes.
 
 ## FAQ {#faq}
 
