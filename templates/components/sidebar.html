@@ -38,7 +38,12 @@
     </a>
     {% if has_children %}<button type="button" class="caret" aria-label="{{<t key="toggle_section_label" />}}" aria-expanded="{% if is_collapsed %}false{% else %}true{% endif %}"><span class="vpi-chevron-right caret-icon"></span></button>{% endif %}
   </div>
-  {% if has_children %}<ul class="items"><li>{{<sidebar.items items={item.children} depth={depth + 1} nav_key={nav_key} nav_key_bare={nav_key_bare} />}}</li></ul>{% endif %}
+  {%- set sidebar_render = config.extra.sidebar_render | default(value="full") -%}
+{%- set render_children = has_children -%}
+{%- if sidebar_render == "active-chapter" and not is_active and not has_active -%}
+{%- set render_children = false -%}
+{%- endif -%}
+{% if render_children %}<ul class="items"><li>{{<sidebar.items items={item.children} depth={depth + 1} nav_key={nav_key} nav_key_bare={nav_key_bare} />}}</li></ul>{% endif %}
 </div>
 {% endif %}
 {% elif is_external %}
@@ -63,7 +68,12 @@
     <p class="text"><bdi>{{ title }}</bdi></p>
     {% if has_children %}<button type="button" class="caret" aria-label="{{<t key="toggle_section_label" />}}" aria-expanded="{% if is_collapsed %}false{% else %}true{% endif %}"><span class="vpi-chevron-right caret-icon"></span></button>{% endif %}
   </div>
-  {% if has_children %}<ul class="items"><li>{{<sidebar.items items={item.children} depth={depth + 1} nav_key={nav_key} nav_key_bare={nav_key_bare} />}}</li></ul>{% endif %}
+  {%- set sidebar_render = config.extra.sidebar_render | default(value="full") -%}
+{%- set render_children = has_children -%}
+{%- if sidebar_render == "active-chapter" and not is_active and not has_active -%}
+{%- set render_children = false -%}
+{%- endif -%}
+{% if render_children %}<ul class="items"><li>{{<sidebar.items items={item.children} depth={depth + 1} nav_key={nav_key} nav_key_bare={nav_key_bare} />}}</li></ul>{% endif %}
 </section>
 {% endif %}
 {% endcomponent %}
@@ -99,7 +109,12 @@
       {% if title %}{% if group_link %}<p class="text"><a class="VPSidebarGroupLink" href="{{ group_link }}"><bdi>{{ title }}</bdi></a></p>{% else %}<p class="text"><bdi>{{ title }}</bdi></p>{% endif %}{% endif %}
       {% if has_child_rows %}<button type="button" class="caret" aria-label="{{<t key="toggle_section_label" />}}" aria-expanded="{% if is_collapsed %}false{% else %}true{% endif %}"><span class="vpi-chevron-right caret-icon"></span></button>{% endif %}
     </div>
-    {% if has_child_rows %}<ul class="items"><li>{{<sidebar.items items={group.items} depth={1} nav_key={nav_key} nav_key_bare={nav_key_bare} />}}</li></ul>{% endif %}
+    {%- set sidebar_render = config.extra.sidebar_render | default(value="full") -%}
+{%- set render_group_children = has_child_rows -%}
+{%- if sidebar_render == "active-chapter" and not is_root and not has_active -%}
+{%- set render_group_children = false -%}
+{%- endif -%}
+{% if render_group_children %}<ul class="items"><li>{{<sidebar.items items={group.items} depth={1} nav_key={nav_key} nav_key_bare={nav_key_bare} />}}</li></ul>{% endif %}
   </section>
 </div>
 {% endcomponent %}

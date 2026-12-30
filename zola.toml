@@ -58,7 +58,8 @@ logo_link = "@/_index.md"
 logo_width = 24
 logo_height = 24
 favicon = "logo.svg"
-# 图标 URL 的缓存版本查询参数；替换图标后递增。
+# 已废弃（保留键以兼容旧配置，模板不再读取）：favicon 的 URL 由
+# get_url(..., cachebust=true) 的内容哈希 ?h= 生成，替换文件自动换 URL。
 favicon_version = "3"
 # 社交预览图（static/ 路径或绝对 URL）与 Open Graph locale。
 og_image = ""
@@ -82,7 +83,8 @@ apple_mobile_web_app_status_bar_style = "default"
 # 桌面端左栏顶边："content" 跟随正文列顶边（参考站默认）；"nav" 紧贴顶栏下沿
 # 并占满剩余高度。
 sidebar_offset = "content"
-# 顶栏站名区宽度："column" 固定为侧栏列宽、超出省略（默认）；"content" 按站名
+# 侧栏渲染范围："full"（默认）全量；"active-chapter" 只展开当前章节，缩小大站 HTML。
+sidebar_render = "full"
 # 内容展开、不截断。
 nav_title_fit = "column"
 # 目录标签去掉开头的章节编号（完整标题保留在 title 属性里）；false 原样显示。

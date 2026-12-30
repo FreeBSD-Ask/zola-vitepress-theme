@@ -25,7 +25,8 @@ logo_height = 32
 # 主题只附带 logo.svg；默认指向 favicon.ico 会让未显式配置图标的站点
 # 在每个页面请求 404。部署方可在自己的 theme/config 里覆盖。
 favicon = "logo.svg"
-# 图标 URL 会带上 ?v=<值>；替换图标后递增此值，浏览器才会重新拉取。
+# 已废弃（保留键以兼容旧配置，模板不再读取）：favicon 的 URL 改由
+# get_url(..., cachebust=true) 的内容哈希 ?h= 生成，替换文件自动换 URL。
 favicon_version = "3"
 # Social preview image (static/ path or absolute URL) and Open Graph locale.
 og_image = ""
@@ -52,6 +53,11 @@ apple_mobile_web_app_status_bar_style = "default"
 # (the reference layout); "nav" sits directly under the navigation bar and
 # fills the remaining viewport height.
 sidebar_offset = "content"
+# Sidebar rendering scope: "full" renders the complete navigation tree on
+# every page (default, matches the reference site); "active-chapter" prunes
+# inactive branches to shrink HTML on very large sites such as multi-thousand-
+# page books. Collapsed groups stay clickable through their title link.
+sidebar_render = "full"
 # Top-bar site title width: "column" keeps the fixed sidebar-width column and
 # truncates long titles; "content" lets the title expand to its natural width.
 nav_title_fit = "column"
