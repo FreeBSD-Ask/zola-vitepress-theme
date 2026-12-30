@@ -6,3 +6,4 @@ exclude_selectors:
   - ".VPLocalNav"
   - ".VPDocFooter"
   - ".VPNav"
+  - "pre"
