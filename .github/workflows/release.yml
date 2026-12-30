@@ -81,6 +81,10 @@ jobs:
         with:
           toolchain: 1.101.0
           targets: ${{ matrix.target }}
+      - uses: taiki-e/install-action@22bcfa50df7492e061fabef284e558f934ac863e # v2.91.9
+        if: matrix.target == 'x86_64-unknown-linux-musl'
+        with:
+          tool: zola@0.23.6
       - name: Test once on a native Linux runner
         if: matrix.target == 'x86_64-unknown-linux-musl'
         working-directory: tools

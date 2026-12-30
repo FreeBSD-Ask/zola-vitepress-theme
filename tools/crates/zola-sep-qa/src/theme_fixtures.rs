@@ -301,8 +301,11 @@ edit_link = "javascript:alert(1)"
         "",
     );
     harness.check(
-        "GA id cannot close the inline script",
-        !home.contains("</script><script>alert('ga')") && home.contains("\\u003c/script"),
+        "GA id is escaped in the meta tag and uses the external script",
+        !home.contains("</script><script>alert('ga')")
+            && home.contains("name=\"google-analytics-id\" content=\"&lt;/script&gt;")
+            && !home.contains("gtag('config'(")
+            && home.contains("js/analytics.js"),
         "",
     );
     // An HTML parser ends a script element at the first closing tag, even

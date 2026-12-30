@@ -6,6 +6,10 @@
 {% component image(src: string, alt: string = "", caption: string = "", class: string = "", lazy: bool = true, zoom: bool = true, @page = {}, @lang) %}
 {%- set image_url = src -%}
 {%- set image_meta = false -%}
+{# Only real http(s), protocol-relative and data:image URIs pass through
+   untouched; a filename such as `http-commands.png` is a local asset. #}
+{%- if src is matching(pat="(?i)^https?://") or src is starting_with(pat="//") or src is starting_with(pat="data:image/") -%}
+{%- else -%}
 {%- set src_unrooted = src -%}
 {%- if src_unrooted is starting_with(pat="/") -%}{%- set src_unrooted = src_unrooted[1:] -%}{%- endif -%}
 {%- if src is starting_with(pat="/") -%}
@@ -36,6 +40,7 @@
 {%- else -%}
 {%- set image_meta = get_image_metadata(path=src, allow_missing=true) -%}
 {%- set image_url = get_url(path=src, lang=lang) -%}
+{%- endif -%}
 {%- endif -%}
 {%- endif -%}
 {%- if caption -%}<figure{% if class %} class="{{ class }}"{% endif %}>{%- endif -%}

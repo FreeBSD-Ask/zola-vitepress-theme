@@ -461,20 +461,8 @@ fn run_build(args: BuildArgs) -> Result<i32> {
     if args.sources.is_some() {
         multi_only.push("--sources");
     }
-    if args.site_config.is_some() {
-        multi_only.push("--site-config");
-    }
-    if args.theme_path.is_some() {
-        multi_only.push("--theme-path");
-    }
     if args.auto_clone {
         multi_only.push("--auto-clone");
-    }
-    if args.no_critical_fonts {
-        multi_only.push("--no-critical-fonts");
-    }
-    if args.parity.is_some() {
-        multi_only.push("--parity");
     }
     if !multi_only.is_empty() {
         return usage(format!(

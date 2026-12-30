@@ -3,10 +3,11 @@
 //! 对应 `build.ts`。`zola` 与 `pagefind` 都按 `PATH` 查找，找不到时给出明确的安装
 //! 提示；子进程的退出码原样透传。
 //!
-//! 顺序（与原脚本一致）：`zola build` → 把 `public/` 下每一份 `feed.xml`
-//! 复制为同名的 `feed.rss`（Zola 只加载 `.xml` 扩展名的 feed 模板，站点却沿用
-//! 历史的 `/feed.rss` 地址；其他语言在 `public/<lang>/feed.xml`，同样需要别名）
-//! → 若 `pagefind.yml` 存在则执行 `pagefind --site public`。
+//! 顺序（与 `scripts/build-site.sh` 一致）：`zola build` → 为 `public/` 下
+//! 任意深度的每一份 `rss.xml` 生成同目录 `feed.rss` 与（尚不存在时）`feed.xml`
+//! 兼容别名，并为历史 `feed.xml` 补齐 `feed.rss` → 按产物 HTML 实际引用的
+//! `js/search.js` 与 GA 脚本（`pagefind.yml` 也可显式触发 Pagefind）选择
+//! `_headers` 变体 → 需要时执行 `pagefind --site public`。
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -66,8 +67,9 @@ pub fn run_with(
     }
 
     copy_feed_aliases(&repo.join("public"))?;
-    let pagefind_enabled = repo.join("pagefind.yml").is_file();
-    let analytics_enabled = site_analytics_enabled(repo);
+    let pagefind_enabled = repo.join("pagefind.yml").is_file()
+        || public_contains(&repo.join("public"), "js/search.js");
+    let analytics_enabled = public_contains(&repo.join("public"), "googletagmanager.com/gtag/js");
     select_theme_headers(&repo.join("public"), pagefind_enabled, analytics_enabled)?;
 
     if pagefind_enabled {
@@ -85,25 +87,33 @@ pub fn run_with(
 /// 构建脚本据此不再用 Pagefind 变体替换。
 const HEADERS_MARKER: &str = "# zola-vitepress-theme default headers";
 
-/// `zola.toml` 里是否配置了非空的 `analytics_google`。与 `build-site.sh` 的
-/// shell 判定保持一致：只看未注释的 `analytics_google = "..."` 行，空串不算。
-fn site_analytics_enabled(repo: &Repo) -> bool {
-    let Ok(text) = fs::read_to_string(repo.join("zola.toml")) else {
-        return false;
-    };
-    for line in text.lines() {
-        let line = line.trim();
-        if line.starts_with('#') {
-            continue;
-        }
-        let Some((key, value)) = line.split_once('=') else {
+/// Whether any built HTML page under `public` contains `needle`.
+///
+/// Reading the built HTML (instead of grepping `zola.toml` lines) is robust to
+/// every TOML spelling of the option (dotted keys, [extra] tables, comments)
+/// and matches `scripts/build-site.sh` exactly.
+fn public_contains(public: &Path, needle: &str) -> bool {
+    let mut stack = vec![public.to_path_buf()];
+    while let Some(dir) = stack.pop() {
+        let Ok(entries) = fs::read_dir(&dir) else {
             continue;
         };
-        if key.trim() != "analytics_google" {
-            continue;
+        for entry in entries.flatten() {
+            let path = entry.path();
+            let Ok(file_type) = entry.file_type() else {
+                continue;
+            };
+            if file_type.is_dir() {
+                stack.push(path);
+            } else if file_type.is_file()
+                && path
+                    .extension()
+                    .is_some_and(|ext| ext.eq_ignore_ascii_case("html"))
+                && fs::read_to_string(&path).is_ok_and(|text| text.contains(needle))
+            {
+                return true;
+            }
         }
-        let value = value.trim().trim_end_matches(',');
-        return !(value.is_empty() || value == "\"\"" || value == "''");
     }
     false
 }
@@ -163,33 +173,66 @@ fn select_theme_headers(
     Ok(())
 }
 
-/// 把 `public/` 下每一份 `feed.xml` 复制为同目录的 `feed.rss`。
+/// 为 `public/` 下任意深度的订阅文件生成历史兼容别名。
 ///
-/// 默认语言的 feed 在站点根，其他语言在 `<lang>/feed.xml`；Zola 只生成
-/// `.xml` 扩展名的 feed 模板，而历史地址 `/feed.rss` 与各语言的社交链接都
-/// 指向 `.rss` 别名。逐层递归，section feed 也一并覆盖。
+/// 主题与转换器默认 `feed_filenames = ["rss.xml", "atom.xml"]`：每份
+/// `rss.xml` 生成同目录的 `feed.rss`，并在同目录尚无 `feed.xml` 时再复制一份
+/// `feed.xml`；只产出历史 `feed.xml` 的旧站点则补齐 `feed.rss`。已有文件不被
+/// 覆盖（`rss.xml` 与 `feed.xml` 同时存在时各自保持原样）。
 fn copy_feed_aliases(public: &Path) -> Result<()> {
-    let entries = match fs::read_dir(public) {
+    let mut feeds = Vec::new();
+    collect_feed_files(public, &mut feeds)?;
+    for (dir, name, path) in &feeds {
+        let copy_to = |target_name: &str, overwrite: bool| -> Result<()> {
+            let target = dir.join(target_name);
+            if !overwrite && target.exists() {
+                return Ok(());
+            }
+            if &target == path {
+                return Ok(());
+            }
+            fs::copy(path, &target).with_context(|| {
+                format!("无法把 {} 复制为 {}", path.display(), target.display())
+            })?;
+            Ok(())
+        };
+        match name.as_str() {
+            "rss.xml" => {
+                copy_to("feed.rss", true)?;
+                copy_to("feed.xml", false)?;
+            }
+            "feed.xml" => {
+                copy_to("feed.rss", false)?;
+            }
+            _ => {}
+        }
+    }
+    Ok(())
+}
+
+fn collect_feed_files(dir: &Path, out: &mut Vec<(PathBuf, String, PathBuf)>) -> Result<()> {
+    let entries = match fs::read_dir(dir) {
         Ok(entries) => entries,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
         Err(error) => {
             return Err(
-                anyhow::Error::new(error).context(format!("无法读取站点目录 {}", public.display()))
+                anyhow::Error::new(error).context(format!("无法读取站点目录 {}", dir.display()))
             );
         }
     };
     for entry in entries {
-        let entry = entry.with_context(|| format!("无法读取 {}", public.display()))?;
+        let entry = entry.with_context(|| format!("无法读取 {}", dir.display()))?;
         let path = entry.path();
         let file_type = entry
             .file_type()
             .with_context(|| format!("无法读取文件类型 {}", path.display()))?;
         if file_type.is_dir() {
-            copy_feed_aliases(&path)?;
-        } else if file_type.is_file() && entry.file_name() == "feed.xml" {
-            let alias = path.with_extension("rss");
-            fs::copy(&path, &alias)
-                .with_context(|| format!("无法把 {} 复制为 {}", path.display(), alias.display()))?;
+            collect_feed_files(&path, out)?;
+        } else if file_type.is_file() {
+            let name = entry.file_name().to_string_lossy().into_owned();
+            if name == "rss.xml" || name == "feed.xml" {
+                out.push((dir.to_path_buf(), name, path));
+            }
         }
     }
     Ok(())
@@ -313,6 +356,37 @@ mod tests {
     }
 
     #[test]
+    fn rss_xml_creates_feed_rss_and_legacy_feed_xml() {
+        let temp = tempfile::tempdir().expect("tempdir");
+        let repo = Repo::at(temp.path());
+        fs::create_dir_all(repo.join("public/en/guide")).expect("mkdir");
+        fs::write(repo.join("public/rss.xml"), b"<rss>root</rss>").expect("write");
+        fs::write(repo.join("public/en/guide/rss.xml"), b"<rss>deep</rss>").expect("write");
+        fs::write(repo.join("public/en/guide/feed.xml"), b"<rss>legacy</rss>").expect("write");
+
+        let code =
+            run_with(&repo, None, |_| Some(PathBuf::from("zola")), noop_execute).expect("无错误");
+        assert_eq!(code, 0);
+        assert_eq!(
+            fs::read(repo.join("public/feed.rss")).unwrap(),
+            b"<rss>root</rss>"
+        );
+        assert_eq!(
+            fs::read(repo.join("public/feed.xml")).unwrap(),
+            b"<rss>root</rss>"
+        );
+        assert_eq!(
+            fs::read(repo.join("public/en/guide/feed.rss")).unwrap(),
+            b"<rss>deep</rss>"
+        );
+        // An existing legacy feed.xml is never overwritten by rss.xml.
+        assert_eq!(
+            fs::read(repo.join("public/en/guide/feed.xml")).unwrap(),
+            b"<rss>legacy</rss>"
+        );
+    }
+
+    #[test]
     fn feed_aliases_are_a_noop_without_a_site_directory() {
         let temp = tempfile::tempdir().expect("tempdir");
         let repo = Repo::at(temp.path());
@@ -386,11 +460,12 @@ mod tests {
         let temp = tempfile::tempdir().expect("tempdir");
         let repo = Repo::at(temp.path());
         write_headers_fixture(&repo, false);
+        fs::create_dir_all(repo.join("public")).expect("mkdir");
         fs::write(
-            repo.join("zola.toml"),
-            "[extra]\nanalytics_google = \"G-TEST123\"\n",
+            repo.join("public/index.html"),
+            "<script src=\"https://www.googletagmanager.com/gtag/js?id=G-TEST123\"></script>",
         )
-        .expect("write zola.toml");
+        .expect("write html");
         let code =
             run_with(&repo, None, |name| Some(PathBuf::from(name)), noop_execute).expect("无错误");
         assert_eq!(code, 0);
@@ -403,10 +478,10 @@ mod tests {
         // 同时启用 Pagefind：选合并变体。
         write_headers_fixture(&repo, true);
         fs::write(
-            repo.join("zola.toml"),
-            "[extra]\nanalytics_google = \"G-TEST123\"\n",
+            repo.join("public/index.html"),
+            "<script src=\"https://www.googletagmanager.com/gtag/js?id=G-TEST123\"></script>",
         )
-        .expect("write zola.toml");
+        .expect("write html");
         let code =
             run_with(&repo, None, |name| Some(PathBuf::from(name)), noop_execute).expect("无错误");
         assert_eq!(code, 0);
@@ -414,9 +489,9 @@ mod tests {
         assert!(headers.contains("'wasm-unsafe-eval'"), "{headers}");
         assert!(headers.contains("googletagmanager.com"), "{headers}");
 
-        // 空值不启用 analytics 变体。
+        // 未渲染 GA 脚本时不启用 analytics 变体。
         write_headers_fixture(&repo, true);
-        fs::write(repo.join("zola.toml"), "[extra]\nanalytics_google = \"\"\n").expect("write");
+        fs::write(repo.join("public/index.html"), "<html></html>").expect("write html");
         let code =
             run_with(&repo, None, |name| Some(PathBuf::from(name)), noop_execute).expect("无错误");
         assert_eq!(code, 0);
