@@ -118,12 +118,28 @@ download_and_install() {
   ) || return 1
   mkdir -p "$tmp/unpacked"
   if [ "$target" = "x86_64-pc-windows-msvc" ]; then
+    # Git Bash ships GNU tar (no zip support) and often lacks unzip; fall back
+    # to PowerShell Expand-Archive, then Windows' bundled bsdtar explicitly.
+    extracted=false
     if command -v unzip >/dev/null 2>&1; then
-      unzip -q -o "$tmp/$asset" -d "$tmp/unpacked"
-    elif tar -xf "$tmp/$asset" -C "$tmp/unpacked" 2>/dev/null; then
-      :
-    else
-      echo "unzip or a zip-capable tar is required to extract the Windows converter archive" >&2
+      if unzip -q -o "$tmp/$asset" -d "$tmp/unpacked"; then extracted=true; fi
+    fi
+    if [ "$extracted" != "true" ] && command -v powershell.exe >/dev/null 2>&1; then
+      wfile="$tmp/$asset"; wdest="$tmp/unpacked"
+      if command -v cygpath >/dev/null 2>&1; then
+        wfile="$(cygpath -w "$tmp/$asset")"; wdest="$(cygpath -w "$tmp/unpacked")"
+      fi
+      if powershell.exe -NoProfile -NonInteractive -Command "Expand-Archive -LiteralPath '$wfile' -DestinationPath '$wdest' -Force" >/dev/null 2>&1; then
+        extracted=true
+      fi
+    fi
+    if [ "$extracted" != "true" ] && [ -x /c/Windows/System32/tar.exe ]; then
+      if /c/Windows/System32/tar.exe -xf "$(cygpath -w "$tmp/$asset" 2>/dev/null || echo "$tmp/$asset")" -C "$(cygpath -w "$tmp/unpacked" 2>/dev/null || echo "$tmp/unpacked")"; then
+        extracted=true
+      fi
+    fi
+    if [ "$extracted" != "true" ]; then
+      echo "cannot extract the Windows converter archive: install unzip or use PowerShell Expand-Archive" >&2
       return 1
     fi
   else
@@ -132,7 +148,17 @@ download_and_install() {
   found="$(find "$tmp/unpacked" -type f \( -name gitbook2zola -o -name 'gitbook2zola.exe' \) | head -n 1)"
   [ -n "$found" ] || return 1
   install -m 0755 "$found" "$binary" 2>/dev/null || cp "$found" "$binary"
-  [ "$(version_of)" = "$version" ]
+  [ "$(version_of)" = "$version" ] || return 1
+  # zola-sep-audit ships alongside the converter since v1.2.0; older release
+  # archives do not contain it, and callers decide whether that is fatal.
+  audit_found="$(find "$tmp/unpacked" -type f \( -name zola-sep-audit -o -name 'zola-sep-audit.exe' \) | head -n 1)"
+  if [ -n "$audit_found" ]; then
+    audit_binary="$install_dir/zola-sep-audit"
+    [ "$target" = "x86_64-pc-windows-msvc" ] && audit_binary="$audit_binary.exe"
+    install -m 0755 "$audit_found" "$audit_binary" 2>/dev/null || cp "$audit_found" "$audit_binary"
+  else
+    echo "note: release archive ${asset} has no zola-sep-audit (pre-v1.2.0 asset)" >&2
+  fi
 }
 
 # Reuse an already-correct binary.

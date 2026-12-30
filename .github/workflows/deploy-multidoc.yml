@@ -177,6 +177,9 @@ jobs:
       - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
         with:
           toolchain: 1.101.0
+      - uses: Swatinem/rust-cache@e9d7b9f1e587218970671bac74e5511ed9506e6a # v2.9.3
+        with:
+          workspaces: "${{ inputs.theme-path }} -> target"
       - name: Record source revisions
         shell: bash
         env:
@@ -210,19 +213,19 @@ jobs:
         shell: bash
         env:
           SITE: ${{ steps.build.outputs.output }}
-          THEME_PATH: ${{ inputs.theme-path }}
         run: |
           set -eu
-          if [ -z "${SITE:-}" ] || [ ! -f "$SITE/zola.toml" ] || [ ! -f "$THEME_PATH/tools/Cargo.toml" ]; then
-            echo "skip audit: generated site or theme tools unavailable" >&2
-            exit 0
+          # Blocking gate: ci-build.sh installed zola-sep-audit into the job's
+          # PATH; a missing binary or missing site is a hard failure, never a skip.
+          if [ -z "${SITE:-}" ] || [ ! -f "$SITE/zola.toml" ]; then
+            echo "audit: generated site missing at '$SITE'" >&2
+            exit 1
           fi
-          cargo build --release --locked \
-            --manifest-path "$THEME_PATH/tools/Cargo.toml" \
-            --target-dir "$THEME_PATH/tools/target" \
-            -p zola-sep-audit
-          "$THEME_PATH/tools/target/release/zola-sep-audit" \
-            "$SITE/public" --config="$SITE/zola.toml"
+          if ! command -v zola-sep-audit >/dev/null 2>&1; then
+            echo "audit: zola-sep-audit not on PATH (ci-build.sh must install it)" >&2
+            exit 1
+          fi
+          zola-sep-audit "$SITE/public" --config="$SITE/zola.toml"
       - name: Record converter version
         shell: bash
         run: |
@@ -303,8 +306,25 @@ jobs:
           cp -R demo "$publish/demo"
           rm -rf "$publish/demo/public" "$publish/demo/.build" "$publish/demo/themes"
           mkdir -p "$publish/demo/themes"
-          # vercel.json 可选：消费仓库没有该文件（或改用其他托管）时不阻断发布。
-          if [ -f vercel.json ]; then cp vercel.json "$publish/vercel.json"; fi
+          # Vercel entrypoints come from the theme checkout on this commit: the
+          # generator derives CSP/security headers from the theme's own
+          # _headers.pagefind.analytics and writes vercel.json at the deploy
+          # branch root, so it cannot drift from the theme. The two shims
+          # resolve the theme folder from demo/zola.toml at build time.
+          git submodule update --init --depth 1 -- "$THEME_PATH" >/dev/null 2>&1 || true
+          if [ ! -f "$THEME_PATH/scripts/gen-vercel-json.sh" ]; then
+            echo "publish: theme vercel generator missing at $THEME_PATH/scripts/gen-vercel-json.sh" >&2
+            exit 1
+          fi
+          cp "$THEME_PATH/scripts/vercel-install.sh" "$publish/vercel-install.sh"
+          cp "$THEME_PATH/scripts/vercel-build.sh" "$publish/vercel-build.sh"
+          redirects_args=()
+          if [ -f vercel.redirects.json ]; then redirects_args=(--redirects vercel.redirects.json); fi
+          bash "$THEME_PATH/scripts/gen-vercel-json.sh" \
+            --theme-root "$THEME_PATH" \
+            --site-dir demo \
+            "${redirects_args[@]+"${redirects_args[@]}"}" \
+            --out "$publish/vercel.json"
           theme_dir="$(sed -n 's/^theme = "\([^"]*\)"[[:space:]]*$/\1/p' "$publish/demo/zola.toml" | head -n 1)"
           if [ -z "$theme_dir" ]; then
             theme_dir="${THEME_PATH##*/}"

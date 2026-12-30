@@ -99,12 +99,29 @@ fi
 
 mkdir -p "$tmp/unpacked"
 if [ "$archive" = "zip" ]; then
+  # Git Bash ships GNU tar (no zip support) and often lacks unzip, so try
+  # unzip, then PowerShell Expand-Archive (built into Windows), then Windows'
+  # bundled bsdtar explicitly instead of relying on PATH order.
+  extracted=false
   if command -v unzip >/dev/null 2>&1; then
-    unzip -q -o "$tmp/zola.zip" -d "$tmp/unpacked"
-  elif tar -xf "$tmp/zola.zip" -C "$tmp/unpacked" 2>/dev/null; then
-    :
-  else
-    echo "unzip or a zip-capable tar is required to extract the Windows Zola archive" >&2
+    if unzip -q -o "$tmp/zola.zip" -d "$tmp/unpacked"; then extracted=true; fi
+  fi
+  if [ "$extracted" != "true" ] && command -v powershell.exe >/dev/null 2>&1; then
+    wfile="$tmp/zola.zip"; wdest="$tmp/unpacked"
+    if command -v cygpath >/dev/null 2>&1; then
+      wfile="$(cygpath -w "$tmp/zola.zip")"; wdest="$(cygpath -w "$tmp/unpacked")"
+    fi
+    if powershell.exe -NoProfile -NonInteractive -Command "Expand-Archive -LiteralPath '$wfile' -DestinationPath '$wdest' -Force" >/dev/null 2>&1; then
+      extracted=true
+    fi
+  fi
+  if [ "$extracted" != "true" ] && [ -x /c/Windows/System32/tar.exe ]; then
+    if /c/Windows/System32/tar.exe -xf "$(cygpath -w "$tmp/zola.zip" 2>/dev/null || echo "$tmp/zola.zip")" -C "$(cygpath -w "$tmp/unpacked" 2>/dev/null || echo "$tmp/unpacked")"; then
+      extracted=true
+    fi
+  fi
+  if [ "$extracted" != "true" ]; then
+    echo "cannot extract the Windows Zola archive: install unzip or use PowerShell Expand-Archive" >&2
     exit 1
   fi
 else

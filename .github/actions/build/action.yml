@@ -49,6 +49,12 @@ outputs:
   site:
     description: Absolute path of the built site (the directory to publish).
     value: ${{ steps.build.outputs.site }}
+  public:
+    description: Alias of `site`: absolute path of the publishable public/ directory.
+    value: ${{ steps.build.outputs.site }}
+  output:
+    description: Absolute path of the generated Zola site root (zola.toml, content/, public/).
+    value: ${{ steps.build.outputs.output }}
 
 runs:
   using: composite

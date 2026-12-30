@@ -28,6 +28,9 @@ jobs:
         with:
           toolchain: 1.101.0
           components: rustfmt, clippy, llvm-tools
+      - uses: Swatinem/rust-cache@e9d7b9f1e587218970671bac74e5511ed9506e6a # v2.9.3
+        with:
+          workspaces: "tools -> target"
       - uses: taiki-e/install-action@22bcfa50df7492e061fabef284e558f934ac863e # v2.91.9
         with:
           tool: zola@${{ env.ZOLA_VERSION }}
@@ -57,7 +60,7 @@ jobs:
           cargo build --release --locked -p gitbook2zola -p zola-sep-audit
           GITBOOK2ZOLA="$PWD/target/release/gitbook2zola" ZOLA_SEP_AUDIT="$PWD/target/release/zola-sep-audit" cargo llvm-cov run --locked --no-clean -p zola-sep-qa --lcov --output-path qa.info
           cargo llvm-cov report --lcov --output-path lcov.info
-          cargo run --release -p xtask -- coverage-gate --lcov lcov.info
+          cargo run --release --locked -p xtask -- coverage-gate --lcov lcov.info
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         # 覆盖率门失败时也上传 lcov，便于用本次 Linux 实测值重建基线。
         if: always()
@@ -87,6 +90,9 @@ jobs:
         with:
           toolchain: 1.101.0
           components: rustfmt, clippy, llvm-tools
+      - uses: Swatinem/rust-cache@e9d7b9f1e587218970671bac74e5511ed9506e6a # v2.9.3
+        with:
+          workspaces: "tools -> target"
       - uses: taiki-e/install-action@22bcfa50df7492e061fabef284e558f934ac863e # v2.91.9
         with:
           tool: zola@${{ env.ZOLA_VERSION }}
@@ -103,11 +109,11 @@ jobs:
           key: vendored-${{ hashFiles('tools/crates/xtask/src/fonts.rs', 'tools/crates/xtask/src/icons.rs', 'tools/crates/xtask/src/vendor_css.rs') }}
       - name: Verify generated assets are current
         run: |
-          cargo run -p xtask -- sync-vendor-css --check
-          cargo run -p xtask -- build-icons --check
-          cargo run -p xtask -- build-fonts --check
+          cargo run --locked -p xtask -- sync-vendor-css --check
+          cargo run --locked -p xtask -- build-icons --check
+          cargo run --locked -p xtask -- build-fonts --check
       - name: Check UI string key sets
-        run: cargo run -p xtask -- check-ui-strings
+        run: cargo run --locked -p xtask -- check-ui-strings
       - name: Fetch aggregator vercel.json (pinned)
         working-directory: .
         run: |
@@ -115,27 +121,27 @@ jobs:
           # check-headers 比对；CI 里缺少它会被 check-headers 判为失败。
           mkdir -p ../FreeBSD-Ask.github.io
           curl -fsSL --retry 3 --retry-delay 2 \
-            https://raw.githubusercontent.com/FreeBSD-Ask/FreeBSD-Ask.github.io/9b63a38f7eea60db26c882a98c11f14e8516f9db/vercel.json \
+            https://raw.githubusercontent.com/FreeBSD-Ask/FreeBSD-Ask.github.io/965480fa7719d9160f3334388e5a6d6c75a42736/vercel.json \
             -o ../FreeBSD-Ask.github.io/vercel.json
       - name: Check theme security headers
-        run: cargo run -p xtask -- check-headers
+        run: cargo run --locked -p xtask -- check-headers
       - name: Check theme gallery assets
-        run: cargo run -p xtask -- check-gallery
+        run: cargo run --locked -p xtask -- check-gallery
       - name: Check Zola version floor
-        run: cargo run -p xtask -- check-min-version
+        run: cargo run --locked -p xtask -- check-min-version
       - name: Check the no-Node gate
-        run: cargo run -p xtask -- guard --check
+        run: cargo run --locked -p xtask -- guard --check
       - name: Test theme fixtures
         run: |
           # 审计 fixture 断言需要 zola-sep-audit 二进制；缺它时 QA 会跳过那两条断言。
-          cargo build --release -p gitbook2zola -p zola-sep-audit
-          cargo run --release -p zola-sep-qa
+          cargo build --release --locked -p gitbook2zola -p zola-sep-audit
+          cargo run --release --locked -p zola-sep-qa
       - name: Build the demo site
-        run: cargo run --release -p xtask -- build
+        run: cargo run --release --locked -p xtask -- build
       - name: Audit the built output
-        run: cargo run --release -p zola-sep-audit -- ../public --config=../zola.toml
+        run: cargo run --release --locked -p zola-sep-audit -- ../public --config=../zola.toml
       - name: Audit the built output (strict rules)
-        run: cargo run --release -p zola-sep-audit -- ../public --config=../zola.toml --strict
+        run: cargo run --release --locked -p zola-sep-audit -- ../public --config=../zola.toml --strict
       - name: Build a local-origin copy for browser acceptance
         working-directory: .
         run: |
@@ -146,8 +152,8 @@ jobs:
           cp -R public/pagefind .cache/e2e-site/pagefind
       - name: Browser acceptance (console + failed requests)
         run: |
-          cargo build --release -p zola-sep-e2e
-          cargo run --release -p zola-sep-e2e -- --site ../.cache/e2e-site --port 1130 --settle-ms 800 --interact
+          cargo build --release --locked -p zola-sep-e2e
+          cargo run --release --locked -p zola-sep-e2e -- --site ../.cache/e2e-site --port 1130 --settle-ms 800 --interact
       - name: Check internal links
         working-directory: .
         run: zola check --skip-external-links
@@ -181,7 +187,7 @@ jobs:
           fi
       - name: Browser acceptance (zero JavaScript)
         run: |
-          cargo run --release -p zola-sep-e2e -- --site ../.cache/e2e-site --port 1130 --settle-ms 800 --no-js
+          cargo run --release --locked -p zola-sep-e2e -- --site ../.cache/e2e-site --port 1130 --settle-ms 800 --no-js
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: site
