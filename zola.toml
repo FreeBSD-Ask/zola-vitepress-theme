@@ -85,6 +85,7 @@ apple_mobile_web_app_status_bar_style = "default"
 sidebar_offset = "content"
 # 侧栏渲染范围："full"（默认）全量；"active-chapter" 只展开当前章节，缩小大站 HTML。
 sidebar_render = "full"
+# 顶栏站名区宽度："column" 固定为侧栏列宽、超出省略（默认）；"content" 按站名
 # 内容展开、不截断。
 nav_title_fit = "column"
 # 目录标签去掉开头的章节编号（完整标题保留在 title 属性里）；false 原样显示。
