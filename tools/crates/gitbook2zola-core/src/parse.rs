@@ -81,27 +81,15 @@ pub fn parse(summary: &str, diagnostic_path: &str) -> (RawSummary, Vec<Diagnosti
     let mut current_group = 0usize;
     let mut stack: Vec<(usize, usize)> = Vec::new();
 
-    let mut in_fence = false;
-    let mut fence_marker = ' ';
-    let mut fence_len = 0usize;
     let mut depth_limit_warned = false;
 
+    let fenced_lines = crate::syntax::fenced_code_lines(summary);
     for (index, raw_line) in summary.lines().enumerate() {
         let line_no = index + 1;
+        if fenced_lines.contains(&line_no) {
+            continue;
+        }
         let line = raw_line.strip_suffix('\r').unwrap_or(raw_line);
-
-        if in_fence {
-            if is_closing_fence(line, fence_marker, fence_len) {
-                in_fence = false;
-            }
-            continue;
-        }
-        if let Some((marker, len)) = opening_fence(line) {
-            in_fence = true;
-            fence_marker = marker;
-            fence_len = len;
-            continue;
-        }
 
         if line.trim().is_empty() {
             continue;
@@ -209,7 +197,7 @@ pub fn parse(summary: &str, diagnostic_path: &str) -> (RawSummary, Vec<Diagnosti
         stack.push((indent, node_index));
     }
 
-    if in_fence {
+    if crate::syntax::unclosed_fence(summary) {
         diagnostics.push(Diagnostic::warning(
             "GB008",
             diagnostic_path,
@@ -254,22 +242,6 @@ fn build_node(index: usize, arena: &[ArenaNode]) -> RawNode {
 
 fn indent_width(indent: &str) -> usize {
     indent.chars().map(|c| if c == '\t' { 2 } else { 1 }).sum()
-}
-
-fn opening_fence(line: &str) -> Option<(char, usize)> {
-    let trimmed = line.trim_start();
-    let marker = trimmed.chars().next()?;
-    if marker != '`' && marker != '~' {
-        return None;
-    }
-    let len = trimmed.chars().take_while(|&c| c == marker).count();
-    (len >= 3).then_some((marker, len))
-}
-
-fn is_closing_fence(line: &str, marker: char, min_len: usize) -> bool {
-    let trimmed = line.trim_start();
-    let len = trimmed.chars().take_while(|&c| c == marker).count();
-    len >= min_len && trimmed.chars().skip(len).all(|c| c.is_whitespace())
 }
 
 fn heading_regex() -> &'static Regex {

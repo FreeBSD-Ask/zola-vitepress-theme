@@ -313,7 +313,40 @@ pub fn load_site_config_for_theme(
     let Some(defaults) = value.get("extra").and_then(TomlValue::as_table) else {
         return Ok(site);
     };
-    for (key, override_value) in &site.extra {
+    check_extra_types_against_defaults(
+        "extra",
+        &site.extra,
+        defaults,
+        &theme_path.display().to_string(),
+    )?;
+    if let Some(zvt) = site.extra.get("zvt") {
+        if let Some(zvt_table) = zvt.as_table() {
+            check_extra_types_against_defaults(
+                "extra.zvt",
+                zvt_table,
+                defaults,
+                &theme_path.display().to_string(),
+            )?;
+        } else {
+            return Err(invalid(
+                &theme_path.display().to_string(),
+                "extra.zvt 必须是表（[extra.zvt] 命名空间）",
+            ));
+        }
+    }
+    Ok(site)
+}
+
+fn check_extra_types_against_defaults(
+    prefix: &str,
+    overrides: &toml::value::Table,
+    defaults: &toml::value::Table,
+    label: &str,
+) -> Result<(), SiteError> {
+    for (key, override_value) in overrides {
+        if key == "zvt" {
+            continue;
+        }
         let Some(default_value) = defaults.get(key) else {
             continue;
         };
@@ -321,14 +354,24 @@ pub fn load_site_config_for_theme(
         let actual = toml_type_name(override_value);
         if expected != actual {
             return Err(invalid(
-                &theme_path.display().to_string(),
+                label,
                 format!(
-                    "extra.{key} 的类型与 theme.toml 默认值不一致：期望 {expected}，实际 {actual}"
+                    "{prefix}.{key} 的类型与 theme.toml 默认值不一致：期望 {expected}，实际 {actual}"
                 ),
             ));
         }
+        if let (Some(override_table), Some(default_table)) =
+            (override_value.as_table(), default_value.as_table())
+        {
+            check_extra_types_against_defaults(
+                &format!("{prefix}.{key}"),
+                override_table,
+                default_table,
+                label,
+            )?;
+        }
     }
-    Ok(site)
+    Ok(())
 }
 
 fn toml_type_name(value: &TomlValue) -> &'static str {
@@ -841,9 +884,14 @@ fn validate_passthrough_value(label: &str, path: &str, value: &TomlValue) -> Res
 fn is_safe_feed_file_name(text: &str) -> bool {
     !text.is_empty()
         && !text.starts_with('.')
-        && text
+        && text.ends_with(".xml")
+        && text[..text.len() - 4]
             .chars()
             .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.'))
+        && text[..text.len() - 4]
+            .chars()
+            .next()
+            .is_some_and(|c| c.is_ascii_alphanumeric())
 }
 
 fn is_safe_content_glob(text: &str) -> bool {
@@ -888,7 +936,7 @@ fn validate_zola_table(label: &str, table: &toml::Table) -> Result<toml::Table, 
                     if !is_safe_feed_file_name(text) {
                         return Err(invalid(
                             label,
-                            "zola.feed_filenames 只接受单段安全文件名（无路径分隔符、不以点开头）",
+                            "zola.feed_filenames 只接受单段 .xml 文件名（无路径分隔符、不以点开头、不以 .rss 等非 XML 扩展结尾）",
                         ));
                     }
                 }
@@ -1916,5 +1964,37 @@ index_format = "fuse_json"
         assert_eq!(preset_site_title(Some(&path)), "FreeBSD 中文社区");
         let missing = dir.path().join("missing.json");
         assert_eq!(preset_site_title(Some(&missing)), "");
+    }
+
+    #[test]
+    fn extra_nested_and_zvt_types_are_checked_against_theme_defaults() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        std::fs::write(
+            dir.path().join("theme.toml"),
+            "[extra]\nlogo = \"logo.svg\"\ncopy_code = true\n[extra.i18n]\nx = true\n",
+        )
+        .expect("theme.toml");
+        let bad_flat = dir.path().join("bad-flat.toml");
+        std::fs::write(&bad_flat, "[extra.i18n]\nx = \"not-bool\"\n").expect("write");
+        assert!(load_site_config_for_theme(Some(&bad_flat), dir.path()).is_err());
+
+        let bad_zvt = dir.path().join("bad-zvt.toml");
+        std::fs::write(&bad_zvt, "[extra.zvt]\nlogo = { text = \"x\" }\n").expect("write");
+        assert!(load_site_config_for_theme(Some(&bad_zvt), dir.path()).is_err());
+
+        let good_zvt = dir.path().join("good-zvt.toml");
+        std::fs::write(&good_zvt, "[extra.zvt]\ncopy_code = false\n").expect("write");
+        assert!(load_site_config_for_theme(Some(&good_zvt), dir.path()).is_ok());
+    }
+
+    #[test]
+    fn feed_filenames_reject_non_xml_extension() {
+        let err = parse_site_config("[zola]\nfeed_filenames = [\"feed.rss\"]\n", "site.toml");
+        assert!(err.is_err());
+        let ok = parse_site_config(
+            "[zola]\nfeed_filenames = [\"rss.xml\", \"atom.xml\"]\n",
+            "site.toml",
+        );
+        assert!(ok.is_ok());
     }
 }

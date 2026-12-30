@@ -43,26 +43,14 @@ pub fn parse_langs(markdown: &str, diagnostic_path: &str) -> (Vec<LangSpec>, Vec
     let mut diagnostics = Vec::new();
     let mut languages: Vec<LangSpec> = Vec::new();
     let mut seen: BTreeSet<String> = BTreeSet::new();
-    let mut in_fence = false;
-    let mut fence_marker = ' ';
-    let mut fence_len = 0usize;
 
+    let fenced_lines = crate::syntax::fenced_code_lines(markdown);
     for (index, raw_line) in markdown.lines().enumerate() {
         let line_no = index + 1;
+        if fenced_lines.contains(&line_no) {
+            continue;
+        }
         let line = raw_line.strip_suffix('\r').unwrap_or(raw_line);
-
-        if in_fence {
-            if is_closing_fence(line, fence_marker, fence_len) {
-                in_fence = false;
-            }
-            continue;
-        }
-        if let Some((marker, len)) = opening_fence(line) {
-            in_fence = true;
-            fence_marker = marker;
-            fence_len = len;
-            continue;
-        }
         if line.trim().is_empty() || line.trim_start().starts_with('#') {
             continue;
         }
@@ -113,7 +101,7 @@ pub fn parse_langs(markdown: &str, diagnostic_path: &str) -> (Vec<LangSpec>, Vec
         });
     }
 
-    if in_fence {
+    if crate::syntax::unclosed_fence(markdown) {
         diagnostics.push(Diagnostic::warning(
             "GB008",
             diagnostic_path,
@@ -147,28 +135,6 @@ fn item_regex() -> &'static Regex {
     RE.get_or_init(|| {
         Regex::new(r"^\s*[*+-]\s+\[(.*?)\]\((.+?)\)\s*$").expect("LANGS item regex is valid")
     })
-}
-
-fn opening_fence(line: &str) -> Option<(char, usize)> {
-    let trimmed = line.trim_start();
-    let marker = trimmed.chars().next()?;
-    if marker != '`' && marker != '~' {
-        return None;
-    }
-    let len = trimmed
-        .chars()
-        .take_while(|&character| character == marker)
-        .count();
-    (len >= 3).then_some((marker, len))
-}
-
-fn is_closing_fence(line: &str, marker: char, min_len: usize) -> bool {
-    let trimmed = line.trim_start();
-    let len = trimmed
-        .chars()
-        .take_while(|&character| character == marker)
-        .count();
-    len >= min_len && trimmed.chars().skip(len).all(char::is_whitespace)
 }
 
 #[cfg(test)]

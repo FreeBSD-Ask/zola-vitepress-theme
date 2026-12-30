@@ -24,6 +24,7 @@ pub mod multidoc;
 pub mod parse;
 pub mod preset;
 pub mod resolve;
+pub(crate) mod syntax;
 
 use std::collections::BTreeMap;
 use std::path::Path;

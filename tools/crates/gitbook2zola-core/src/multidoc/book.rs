@@ -58,6 +58,14 @@ pub enum BookError {
     },
     #[error("{title}: SUMMARY.md not found in {path}")]
     MissingSummary { title: String, path: String },
+    #[error(
+        "GB004 {path}:{line} SUMMARY 重复引用同一页面：{key}（多书模式与单书一致拒绝重复条目，请删除重复行）"
+    )]
+    DuplicateKey {
+        path: String,
+        line: usize,
+        key: String,
+    },
     #[error("{title}: 转换后的书稿缺少 _index.md")]
     MissingRoot { title: String },
     #[error("无法写入 {path}: {source}")]
@@ -254,9 +262,7 @@ pub fn scan_book(
     let (raw, parse_diagnostics) = parse::parse(&summary_text, &diag_path);
     let mut diagnostics: Vec<String> = Vec::new();
     for diagnostic in &parse_diagnostics {
-        let line = diagnostic.to_text_line();
-        eprintln!("{line}");
-        diagnostics.push(line);
+        diagnostics.push(diagnostic.to_text_line());
     }
     let mut dir_titles: BTreeMap<String, DirMeta> = BTreeMap::new();
     let mut listed: Vec<PageRecord> = Vec::new();
@@ -471,11 +477,12 @@ fn build_nodes(
                         record.weight = ordered.len() as i64;
                         if listed_sources.insert(source_rel.clone()) {
                             listed.push(record);
-                        } else if let Some(existing) =
-                            listed.iter_mut().find(|page| page.source_rel == source_rel)
-                        {
-                            existing.title = title.clone();
-                            existing.weight = record.weight;
+                        } else {
+                            return Err(BookError::DuplicateKey {
+                                path: diagnostic_path.to_string(),
+                                line,
+                                key: content_rel,
+                            });
                         }
                         let dir = parent_dir(&content_rel);
                         if !dir.is_empty() && !dir_titles.contains_key(&dir) {
@@ -716,7 +723,6 @@ fn non_empty_or(primary: &str, fallback: &str) -> String {
 
 fn warn_line(diagnostics: &mut Vec<String>, path: &str, line: usize, code: &str, message: String) {
     let text = Diagnostic::warning(code, path, Some(line), message).to_text_line();
-    eprintln!("{text}");
     diagnostics.push(text);
 }
 
@@ -1363,9 +1369,11 @@ mod tests {
             ("README.md", "# 书\n"),
             ("ch/a.md", "# A\n"),
             ("ch/b.md", "# B\n"),
+            ("ch/c.md", "# C\n"),
+            ("ch/d.md", "# D\n"),
             (
                 "SUMMARY.md",
-                "# 目录\n\n* [首页](README.md)\n* [A](ch/a.md)\n  * [B](ch/b.md)\n* [官网](https://example.com)\n  * [子页](ch/b.md)\n* 孤立标题\n* [](README.md)\n* [外链不安全](javascript:alert(1))\n* [协议相对](//cdn.example.com)\n",
+                "# 目录\n\n* [首页](README.md)\n* [A](ch/a.md)\n  * [B](ch/b.md)\n* [官网](https://example.com)\n  * [子页](ch/c.md)\n* 孤立标题\n* [](ch/d.md)\n* [外链不安全](javascript:alert(1))\n* [协议相对](//cdn.example.com)\n",
             ),
         ]);
         let model = scan_book(dir.path(), "书", "站点").expect("model");
@@ -1489,5 +1497,19 @@ mod tests {
             git_date(dir.path(), "章/中文 名.md").as_deref(),
             map.get("章/中文 名.md").map(String::as_str)
         );
+    }
+
+    #[test]
+    fn multidoc_duplicate_summary_entry_is_gb004_error() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        std::fs::write(dir.path().join("a.md"), "# A\n").expect("write a");
+        std::fs::write(
+            dir.path().join("SUMMARY.md"),
+            "# Summary\n\n- [A](a.md)\n- [A again](a.md)\n",
+        )
+        .expect("write summary");
+        let err = scan_book(dir.path(), "书", "站点").expect_err("duplicate must fail");
+        assert!(matches!(err, BookError::DuplicateKey { .. }), "{err}");
+        assert!(err.to_string().contains("GB004"), "{err}");
     }
 }

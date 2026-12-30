@@ -291,11 +291,7 @@ pub fn zola_toml(
     section_nav: &[SectionNavGroup],
     theme_name: &str,
 ) -> String {
-    let feed_url = match &site.feed_url {
-        Some(value) => value.clone(),
-        None if base_url.is_empty() => String::new(),
-        None => format!("{base_url}/feed.rss"),
-    };
+    let feed_url = site.feed_url.clone().unwrap_or_default();
     let analytics = [
         if site.analytics_google.is_empty() {
             String::new()
@@ -375,7 +371,7 @@ pub fn zola_toml(
         zola_bool(site, "generate_feeds", true)
     ));
     let feed_filenames = zola_array(site, "feed_filenames")
-        .unwrap_or_else(|| "[\"feed.xml\", \"atom.xml\"]".to_string());
+        .unwrap_or_else(|| "[\"rss.xml\", \"atom.xml\"]".to_string());
     out.push_str(&format!("feed_filenames = {feed_filenames}\n"));
     out.push_str(&format!(
         "feed_limit = {}\n",
@@ -672,7 +668,8 @@ mod tests {
         );
         assert!(toml.starts_with("# 由 gitbook2zola 生成，请勿手工修改。\nbase_url = \"https://example.com\"\ntitle = \"Multi-document site\"\n"));
         assert!(toml.contains("\n[link_checker]\ninternal_level = \"error\"\n"));
-        assert!(toml.contains("feed_url = \"https://example.com/feed.rss\"\n"));
+        assert!(toml.contains("feed_url = \"\"\n"));
+        assert!(toml.contains("feed_filenames = [\"rss.xml\", \"atom.xml\"]\n"));
         // Theme-owned keys come from the theme's `theme.toml` when the project
         // config does not override them.
         assert!(!toml.contains("logo = "));

@@ -430,7 +430,57 @@ fn run_nav(args: NavArgs) -> Result<i32> {
 
 fn run_build(args: BuildArgs) -> Result<i32> {
     if args.config.is_some() {
+        let mut single_only = Vec::new();
+        if args.source.is_some() {
+            single_only.push("--source");
+        }
+        if args.book.is_some() {
+            single_only.push("--book");
+        }
+        if args.title.is_some() {
+            single_only.push("--title");
+        }
+        if args.lang.is_some() {
+            single_only.push("--lang");
+        }
+        if args.summary != std::path::Path::new("SUMMARY.md") {
+            single_only.push("--summary");
+        }
+        if !matches!(args.assets, AssetModeArg::Referenced) {
+            single_only.push("--assets");
+        }
+        if !single_only.is_empty() {
+            return usage(format!(
+                "多书模式（--config）不接受单书参数 {}，请移除或改用单书 --source 模式",
+                single_only.join("、")
+            ));
+        }
         return run_multidoc(args);
+    }
+    let mut multi_only = Vec::new();
+    if args.sources.is_some() {
+        multi_only.push("--sources");
+    }
+    if args.site_config.is_some() {
+        multi_only.push("--site-config");
+    }
+    if args.theme_path.is_some() {
+        multi_only.push("--theme-path");
+    }
+    if args.auto_clone {
+        multi_only.push("--auto-clone");
+    }
+    if args.no_critical_fonts {
+        multi_only.push("--no-critical-fonts");
+    }
+    if args.parity.is_some() {
+        multi_only.push("--parity");
+    }
+    if !multi_only.is_empty() {
+        return usage(format!(
+            "单书模式（--source）不接受多书参数 {}，请改用 --config 模式或移除",
+            multi_only.join("、")
+        ));
     }
     if args.source.is_none() {
         return usage("单书模式必须给 --source，或多书模式给 --config");

@@ -18,12 +18,13 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::OnceLock;
 
-use pulldown_cmark::{Event, Options, Parser};
+use pulldown_cmark::{Event, LinkType, Options, Parser, Tag};
 use regex::{Captures, Regex};
 use unicode_normalization::UnicodeNormalization;
 
 use crate::parse::strip_inline_markdown;
 use crate::resolve::is_safe_url_target;
+use crate::syntax;
 
 /// Outcome of rewriting one link target.
 ///
@@ -61,35 +62,6 @@ pub trait TargetRewriter {
 fn split_lines(text: &str) -> impl Iterator<Item = &str> {
     text.split('\n')
         .map(|line| line.strip_suffix('\r').unwrap_or(line))
-}
-
-/// Opening fence: returns `(character, run length)` when `line` opens a fence.
-///
-/// CommonMark: backtick fences whose info string itself contains a backtick are
-/// not fence openings (e.g. an inline code span line starting with ```).
-fn fence_opening(line: &str) -> Option<(char, usize)> {
-    let trimmed = line.trim_start();
-    let marker = trimmed.chars().next()?;
-    if marker != '`' && marker != '~' {
-        return None;
-    }
-    let count = trimmed.chars().take_while(|&c| c == marker).count();
-    if count < 3 {
-        return None;
-    }
-    let info = &trimmed[count..];
-    if marker == '`' && info.contains('`') {
-        return None;
-    }
-    Some((marker, count))
-}
-
-/// Closing fence: same char, at least as long as the opener, and only whitespace
-/// after the run (CommonMark forbids an info string on a closing fence).
-fn fence_closes(line: &str, character: char, min_len: usize) -> bool {
-    let trimmed = line.trim_start();
-    let count = trimmed.chars().take_while(|&c| c == character).count();
-    count >= min_len && trimmed[count..].chars().all(char::is_whitespace)
 }
 
 /// Slugify a heading with the reference site's rules.
@@ -194,22 +166,11 @@ pub fn rewrite_headings(markdown: &str) -> String {
     let mut skip_numbering = false;
     let mut counters = [0usize; 7];
     let mut seen: BTreeMap<String, usize> = BTreeMap::new();
-    let mut fence_character = '\0';
-    let mut fence_len = 0usize;
     let mut out: Vec<String> = Vec::new();
+    let fenced_lines = syntax::fenced_code_lines(markdown);
 
-    for line in split_lines(markdown) {
-        if fence_len > 0 {
-            if fence_closes(line, fence_character, fence_len) {
-                fence_len = 0;
-                fence_character = '\0';
-            }
-            out.push(line.to_string());
-            continue;
-        }
-        if let Some((marker, len)) = fence_opening(line) {
-            fence_character = marker;
-            fence_len = len;
+    for (index, line) in split_lines(markdown).enumerate() {
+        if fenced_lines.contains(&(index + 1)) {
             out.push(line.to_string());
             continue;
         }
@@ -291,19 +252,9 @@ pub fn rewrite_headings(markdown: &str) -> String {
 ///
 /// Used for pages that SUMMARY.md does not list.
 pub fn first_heading(markdown: &str) -> String {
-    let mut fence_character = '\0';
-    let mut fence_len = 0usize;
-    for line in split_lines(markdown) {
-        if fence_len > 0 {
-            if fence_closes(line, fence_character, fence_len) {
-                fence_len = 0;
-                fence_character = '\0';
-            }
-            continue;
-        }
-        if let Some((marker, len)) = fence_opening(line) {
-            fence_character = marker;
-            fence_len = len;
+    let fenced_lines = syntax::fenced_code_lines(markdown);
+    for (index, line) in split_lines(markdown).enumerate() {
+        if fenced_lines.contains(&(index + 1)) {
             continue;
         }
         let Some(captures) = heading_regex().captures(line) else {
@@ -356,221 +307,393 @@ pub fn annotate_fence_language(info: &str) -> String {
 /// into that region belongs to the item however deep it is indented. An image
 /// four spaces under a `1. ` item is therefore content, not code.
 pub fn rewrite_markdown(markdown: &str, rewriter: &mut dyn TargetRewriter) -> String {
-    let mut out: Vec<String> = Vec::new();
-    let mut fence_character = '\0';
-    let mut fence_len = 0usize;
+    let code_ranges = syntax::code_ranges(markdown);
+    let line_starts = syntax::line_starts(markdown);
+    let mut edits: Vec<(std::ops::Range<usize>, String)> = Vec::new();
+
+    // 1. Fence language labels on real CommonMark fenced openings only; the
+    //    leading indentation and fence marker run stay byte-identical.
+    for (info_range, info) in syntax::fenced_info_spans(markdown) {
+        let annotated = annotate_fence_language(info);
+        if annotated != info {
+            edits.push((info_range, annotated));
+        }
+    }
+
+    // 2. Display math wrappers outside code, recording math spans so links
+    //    inside them are left literal just like before.
+    let mut math_ranges: Vec<(usize, usize)> = Vec::new();
     let mut in_math = false;
-    let mut lists = ListContext::default();
-
-    for (index, line) in split_lines(markdown).enumerate() {
-        let line_number = index + 1;
-        if fence_len > 0 {
-            if fence_closes(line, fence_character, fence_len) {
-                fence_len = 0;
-                fence_character = '\0';
-            }
-            out.push(line.to_string());
-            continue;
-        }
-        if let Some(captures) = math_single_line_regex().captures(line) {
-            let inner = captures.get(1).map_or("", |m| m.as_str());
-            lists.block(line);
-            out.push(format!(
-                "<div class=\"math math-display\">$$ {inner} $$</div>"
-            ));
-            continue;
-        }
-        if math_block_regex().is_match(line) {
-            lists.block(line);
-            if in_math {
-                in_math = false;
-                out.push("$$</div>".to_string());
-            } else {
-                in_math = true;
-                out.push("<div class=\"math math-display\">$$".to_string());
-            }
-            continue;
-        }
+    let mut math_start = 0usize;
+    let mut ls = 0usize;
+    for raw_line in markdown.split_inclusive('\n') {
+        let line = raw_line.strip_suffix('\n').unwrap_or(raw_line);
+        let line = line.strip_suffix('\r').unwrap_or(line);
+        let le = ls + line.len();
+        let next_ls = ls + raw_line.len();
+        let in_code = offset_in_ranges_disjoint(&code_ranges, ls);
         if in_math {
-            out.push(line.to_string());
-            continue;
-        }
-
-        if let Some(captures) = fence_regex().captures(line) {
-            let marker_text = captures.get(1).map_or("", |m| m.as_str());
-            let marker = marker_text.chars().next().unwrap_or('\0');
-            let info = captures.get(2).map_or("", |m| m.as_str());
-            if !(marker == '`' && info.contains('`')) {
-                lists.block(line);
-                fence_character = marker;
-                fence_len = marker_text.chars().count();
-                out.push(format!("{marker_text}{}", annotate_fence_language(info)));
-                continue;
+            if !in_code && math_block_regex().is_match(line) {
+                edits.push((ls..le, "$$</div>".to_string()));
+                math_ranges.push((math_start, le));
+                in_math = false;
+            }
+        } else if !in_code {
+            if let Some(captures) = math_single_line_regex().captures(line) {
+                let inner = captures.get(1).map_or("", |m| m.as_str());
+                edits.push((
+                    ls..le,
+                    format!("<div class=\"math math-display\">$$ {inner} $$</div>"),
+                ));
+            } else if math_block_regex().is_match(line) {
+                edits.push((ls..le, "<div class=\"math math-display\">$$".to_string()));
+                in_math = true;
+                math_start = ls;
             }
         }
-
-        let in_list_item = lists.track(line);
-        out.push(rewrite_line(line, line_number, rewriter, in_list_item));
+        ls = next_ls;
     }
-
-    out.join("\n")
-}
-
-fn rewrite_line(
-    line: &str,
-    line_number: usize,
-    rewriter: &mut dyn TargetRewriter,
-    in_list_item: bool,
-) -> String {
-    // Indented code blocks are not parsed for links. Content of a list item is
-    // not code however deep it is indented, and a four-space indent that still
-    // carries a list marker is an item rather than code, so both get rewritten.
-    if !in_list_item && is_indented_code(line) {
-        return line.to_string();
+    if in_math {
+        math_ranges.push((math_start, markdown.len()));
+        edits.push((markdown.len()..markdown.len(), "$$</div>".to_string()));
     }
+    let math_ranges = syntax::normalize_ranges(math_ranges);
 
-    // A reference definition block occupies its own line. Keep its target
-    // verbatim when the rewriter declines it, and run the inline scanner on
-    // any trailing text so mixed legacy lines behave as before.
-    if let Some(captures) = reference_definition_regex().captures(line) {
-        let whole = captures.get(0).map_or("", |m| m.as_str());
-        let prefix = captures.get(1).map_or("", |m| m.as_str());
-        let target = captures.get(2).map_or("", |m| m.as_str());
-        let rest = captures.get(3).map_or("", |m| m.as_str());
-        return match rewriter.rewrite(target, false, line_number) {
-            Rewrite::Replace(rewritten) => {
-                format!(
-                    "{prefix}{rewritten}{}",
-                    rewrite_inline_segment(rest, line_number, rewriter, true)
-                )
-            }
-            Rewrite::Keep | Rewrite::Degrade => whole.to_string(),
+    // 3. Inline links and images from pulldown-cmark source offsets.
+    let mut links: Vec<LinkSpan> = Vec::new();
+    for (event, range) in Parser::new_ext(markdown, syntax::markdown_options()).into_offset_iter() {
+        let (is_image, link_type) = match event {
+            Event::Start(Tag::Link { link_type, .. }) => (false, link_type),
+            Event::Start(Tag::Image { link_type, .. }) => (true, link_type),
+            _ => continue,
         };
+        if link_type != LinkType::Inline
+            || syntax::range_intersects(&code_ranges, range.start, range.end)
+            || syntax::range_intersects(&math_ranges, range.start, range.end)
+        {
+            continue;
+        }
+        if let Some(link) = link_span_from_source(markdown, range, is_image) {
+            links.push(link);
+        }
+    }
+    links.sort_by(|a, b| {
+        a.outer
+            .start
+            .cmp(&b.outer.start)
+            .then(b.outer.end.cmp(&a.outer.end))
+    });
+
+    let mut skip_until = 0usize;
+    let mut outer_spans: Vec<(usize, usize)> = Vec::new();
+    for link in &links {
+        if link.outer.start < skip_until {
+            continue;
+        }
+        skip_until = link.outer.end;
+        outer_spans.push((link.outer.start, link.outer.end));
+        let line_no = syntax::line_number_at(&line_starts, link.outer.start);
+        let label_abs = (link.outer.start + link.label.start)..(link.outer.start + link.label.end);
+        let label_text = &markdown[label_abs.clone()];
+        let rendered_label =
+            render_label_images(label_text, label_abs.start, &links, rewriter, &line_starts);
+        let outcome = rewriter.rewrite(link.target(markdown), link.is_image, line_no);
+        match outcome {
+            Rewrite::Keep => {
+                if let Some(rendered) = rendered_label {
+                    edits.push((label_abs, rendered));
+                }
+            }
+            Rewrite::Replace(target) => {
+                if let Some(rendered) = rendered_label {
+                    edits.push((label_abs, rendered));
+                }
+                let dest_abs =
+                    (link.outer.start + link.dest.start)..(link.outer.start + link.dest.end);
+                let mut rendered_target = String::new();
+                push_target(&mut rendered_target, &target, link.angle);
+                edits.push((dest_abs, rendered_target));
+            }
+            Rewrite::Degrade => {
+                let replacement = rendered_label.unwrap_or_else(|| label_text.to_string());
+                edits.push((link.outer.clone(), replacement));
+            }
+        }
     }
 
-    rewrite_inline_segment(line, line_number, rewriter, true)
+    // 4. Reference definition targets on non-code, non-link lines.
+    let mut ls = 0usize;
+    for raw_line in markdown.split_inclusive('\n') {
+        let next_ls = ls + raw_line.len();
+        if !syntax::range_intersects(&code_ranges, ls, next_ls)
+            && !syntax::range_intersects(&outer_spans, ls, next_ls)
+            && !syntax::offset_in_ranges(&math_ranges, ls)
+            && let Some(captures) =
+                reference_definition_regex().captures(raw_line.trim_end_matches(['\r', '\n']))
+            && let Some(target) = captures.get(2)
+        {
+            let absolute = (ls + target.start())..(ls + target.end());
+            if let Rewrite::Replace(rewritten) = rewriter.rewrite(
+                target.as_str(),
+                false,
+                syntax::line_number_at(&line_starts, ls),
+            ) {
+                edits.push((absolute, rewritten));
+            }
+        }
+        ls = next_ls;
+    }
+
+    // 5. Raw HTML tag attributes outside code and math.
+    for (event, range) in Parser::new_ext(markdown, syntax::markdown_options()).into_offset_iter() {
+        if !matches!(event, Event::Html(_) | Event::InlineHtml(_))
+            || syntax::range_intersects(&code_ranges, range.start, range.end)
+            || syntax::range_intersects(&math_ranges, range.start, range.end)
+        {
+            continue;
+        }
+        let fragment = &markdown[range.clone()];
+        let mut cursor = 0usize;
+        let fb = fragment.as_bytes();
+        while cursor < fb.len() {
+            if fb[cursor] == b'<' && fb.get(cursor + 1).is_some_and(u8::is_ascii_alphabetic) {
+                let end = find_tag_end(fb, cursor);
+                if end > cursor && end <= fragment.len() && fb.get(end - 1) == Some(&b'>') {
+                    let tag = &fragment[cursor..end];
+                    let line_no = syntax::line_number_at(&line_starts, range.start + cursor);
+                    let rewritten = rewrite_html_tag(tag, line_no, rewriter);
+                    if rewritten != tag {
+                        edits.push(((range.start + cursor)..(range.start + end), rewritten));
+                    }
+                    cursor = end;
+                    continue;
+                }
+            }
+            cursor += 1;
+        }
+    }
+
+    apply_edits(markdown, edits)
 }
 
-/// Left-to-right deterministic inline scanner for Markdown links, images and
-/// raw HTML `src=`/`href=` attributes.
-///
-/// Unlike the old two-pass regex pipeline (`protect_inline_code` placeholders +
-/// `inline_link_regex` + `badge_link_regex`), this never re-reads text it has
-/// already emitted and never matches an outer `[` with an inner image's `]`.
-/// Escaped ASCII punctuation and backtick code spans (with matched run length,
-/// so `` ``a`b`` `` works) pass through verbatim without NUL placeholders.
-///
-/// `links_allowed` is `false` when processing the label of an outer link: inner
-/// images inside the label are still rewritten (`![alt](img)`), while nested
-/// link syntax is left literal (CommonMark forbids nested links).
-fn rewrite_inline_segment(
-    line: &str,
-    line_number: usize,
-    rewriter: &mut dyn TargetRewriter,
-    links_allowed: bool,
-) -> String {
-    let bytes = line.as_bytes();
-    let mut out = String::with_capacity(line.len());
-    let mut i = 0usize;
-    while i < bytes.len() {
-        let b = bytes[i];
-        if b == b'\\' && i + 1 < bytes.len() && bytes[i + 1].is_ascii_punctuation() {
-            out.push_str(&line[i..i + 2]);
-            i += 2;
-            continue;
+fn offset_in_ranges_disjoint(ranges: &[(usize, usize)], offset: usize) -> bool {
+    syntax::offset_in_ranges(ranges, offset)
+}
+
+struct LinkSpan {
+    outer: std::ops::Range<usize>,
+    label: std::ops::Range<usize>,
+    dest: std::ops::Range<usize>,
+    is_image: bool,
+    angle: bool,
+}
+
+impl LinkSpan {
+    fn target<'a>(&self, markdown: &'a str) -> &'a str {
+        let raw =
+            &markdown[(self.outer.start + self.dest.start)..(self.outer.start + self.dest.end)];
+        if self.angle {
+            raw.strip_prefix('<')
+                .and_then(|s| s.strip_suffix('>'))
+                .unwrap_or(raw)
+        } else {
+            raw
         }
-        if b == b'`' {
-            let run = bytes[i..].iter().take_while(|&&c| c == b'`').count();
-            if let Some(end) = find_matching_backtick_run(bytes, i + run, run) {
-                out.push_str(&line[i..end]);
-                i = end;
-            } else {
-                out.push_str(&line[i..i + run]);
-                i += run;
-            }
-            continue;
+    }
+}
+
+/// Extract label and destination byte ranges (relative to `range`) from a
+/// pulldown-cmark-verified inline link/image span, preserving exact source
+/// spacing and title quoting.
+fn link_span_from_source(
+    markdown: &str,
+    range: std::ops::Range<usize>,
+    is_image: bool,
+) -> Option<LinkSpan> {
+    let slice = &markdown[range.clone()];
+    let bytes = slice.as_bytes();
+    let label_open = if is_image { 2 } else { 1 };
+    if bytes.len() < label_open + 3 {
+        return None;
+    }
+    let mut pos = label_open;
+    let mut depth = 1usize;
+    let label_close = loop {
+        if pos >= bytes.len() {
+            return None;
         }
-        if b == b'<' && bytes.get(i + 1).is_some_and(u8::is_ascii_alphabetic) {
-            let end = find_tag_end(bytes, i);
-            if end > i && bytes.get(end - 1) == Some(&b'>') {
-                out.push_str(&rewrite_html_tag(&line[i..end], line_number, rewriter));
-                i = end;
-                continue;
-            }
-        }
-        if b == b'!'
-            && bytes.get(i + 1) == Some(&b'[')
-            && let Some(link) = parse_inline_link(line, i)
-        {
-            match rewriter.rewrite(link.target, true, line_number) {
-                Rewrite::Replace(target) => {
-                    out.push_str("![");
-                    out.push_str(link.text);
-                    out.push_str("](");
-                    push_target(&mut out, &target, link.angle);
-                    out.push_str(link.title);
-                    out.push(')');
-                }
-                Rewrite::Keep => out.push_str(&line[link.start..link.end]),
-                // Images degrade to their alt text.
-                Rewrite::Degrade => out.push_str(link.text),
-            }
-            i = link.end;
-            continue;
-        }
-        if links_allowed
-            && b == b'['
-            && let Some(link) = parse_inline_link(line, i)
-        {
-            match rewriter.rewrite(link.target, false, line_number) {
-                Rewrite::Replace(target) => {
-                    out.push('[');
-                    push_link_label(&mut out, link.text, line_number, rewriter);
-                    out.push_str("](");
-                    push_target(&mut out, &target, link.angle);
-                    out.push_str(link.title);
-                    out.push(')');
-                }
-                Rewrite::Keep => {
-                    if link.text.contains("![") {
-                        out.push('[');
-                        push_link_label(&mut out, link.text, line_number, rewriter);
-                        out.push_str("](");
-                        push_target(&mut out, link.target, link.angle);
-                        out.push_str(link.title);
-                        out.push(')');
+        match bytes[pos] {
+            b'\\' if pos + 1 < bytes.len() => pos += 2,
+            b'`' => {
+                let run = bytes[pos..].iter().take_while(|&&b| b == b'`').count();
+                pos += run;
+                while pos < bytes.len() {
+                    if bytes[pos] == b'`' {
+                        let found = bytes[pos..].iter().take_while(|&&b| b == b'`').count();
+                        pos += found;
+                        if found == run {
+                            break;
+                        }
                     } else {
-                        out.push_str(&line[link.start..link.end]);
+                        pos += 1;
                     }
                 }
-                // Dropping an outer link must never corrupt inner images
-                // (old code turned `[![alt](img)](dead.md)` into
-                // `![alt](dead.md)`): keep the label content and images.
-                Rewrite::Degrade => {
-                    push_link_label(&mut out, link.text, line_number, rewriter);
-                }
             }
-            i = link.end;
-            continue;
+            b'[' => {
+                depth += 1;
+                pos += 1;
+            }
+            b']' => {
+                depth -= 1;
+                if depth == 0 {
+                    break pos;
+                }
+                pos += 1;
+            }
+            _ => pos += 1,
         }
-        let ch = line[i..].chars().next().unwrap_or('\u{fffd}');
-        out.push(ch);
-        i += ch.len_utf8();
+    };
+    let mut cursor = label_close + 1;
+    while cursor < bytes.len() && bytes[cursor].is_ascii_whitespace() {
+        cursor += 1;
     }
-    out
+    if bytes.get(cursor) != Some(&b'(') {
+        return None;
+    }
+    cursor += 1;
+    while cursor < bytes.len() && bytes[cursor].is_ascii_whitespace() {
+        cursor += 1;
+    }
+    let (dest_start, dest_end, angle) = if bytes.get(cursor) == Some(&b'<') {
+        let inner_start = cursor + 1;
+        let mut p = inner_start;
+        while p < bytes.len() {
+            if bytes[p] == b'\\' && p + 1 < bytes.len() {
+                p += 2;
+                continue;
+            }
+            if bytes[p] == b'>' {
+                break;
+            }
+            p += 1;
+        }
+        if p >= bytes.len() {
+            return None;
+        }
+        (cursor, p + 1, true)
+    } else {
+        let start = cursor;
+        let mut paren_depth = 0usize;
+        while cursor < bytes.len() {
+            match bytes[cursor] {
+                b'\\' if cursor + 1 < bytes.len() => cursor += 2,
+                b'(' => {
+                    paren_depth += 1;
+                    cursor += 1;
+                }
+                b')' => {
+                    if paren_depth == 0 {
+                        break;
+                    }
+                    paren_depth -= 1;
+                    cursor += 1;
+                }
+                b if b.is_ascii_whitespace() && paren_depth == 0 => break,
+                _ => cursor += 1,
+            }
+        }
+        (start, cursor, false)
+    };
+    Some(LinkSpan {
+        outer: range,
+        label: label_open..label_close,
+        dest: dest_start..dest_end,
+        is_image,
+        angle,
+    })
 }
 
-fn push_link_label(
-    out: &mut String,
-    text: &str,
-    line_number: usize,
+fn render_label_images(
+    label_text: &str,
+    label_abs_start: usize,
+    links: &[LinkSpan],
     rewriter: &mut dyn TargetRewriter,
-) {
-    if text.contains("![") {
-        out.push_str(&rewrite_inline_segment(text, line_number, rewriter, false));
-    } else {
-        out.push_str(text);
+    line_starts: &[usize],
+) -> Option<String> {
+    let label_abs_end = label_abs_start + label_text.len();
+    let mut inner: Vec<&LinkSpan> = links
+        .iter()
+        .filter(|link| {
+            link.is_image && link.outer.start >= label_abs_start && link.outer.end <= label_abs_end
+        })
+        .collect();
+    if inner.is_empty() {
+        return None;
     }
+    inner.sort_by_key(|link| link.outer.start);
+    let mut edits = Vec::new();
+    for image in inner {
+        let target = markdown_source_slice(label_text, label_abs_start, image);
+        let line_no = syntax::line_number_at(line_starts, image.outer.start);
+        match rewriter.rewrite(target, true, line_no) {
+            Rewrite::Keep => {}
+            Rewrite::Replace(next) => {
+                let mut rendered = String::new();
+                push_target(&mut rendered, &next, image.angle);
+                edits.push((
+                    (image.outer.start + image.dest.start - label_abs_start)
+                        ..(image.outer.start + image.dest.end - label_abs_start),
+                    rendered,
+                ));
+            }
+            Rewrite::Degrade => {
+                edits.push((
+                    (image.outer.start - label_abs_start)..(image.outer.end - label_abs_start),
+                    label_text[(image.outer.start + image.label.start - label_abs_start)
+                        ..(image.outer.start + image.label.end - label_abs_start)]
+                        .to_string(),
+                ));
+            }
+        }
+    }
+    Some(apply_edits(label_text, edits))
+}
+
+fn markdown_source_slice<'a>(
+    label_text: &'a str,
+    label_abs_start: usize,
+    image: &LinkSpan,
+) -> &'a str {
+    let rel_start = image.outer.start + image.dest.start - label_abs_start;
+    let rel_end = image.outer.start + image.dest.end - label_abs_start;
+    let raw = &label_text[rel_start..rel_end];
+    if image.angle {
+        raw.strip_prefix('<')
+            .and_then(|s| s.strip_suffix('>'))
+            .unwrap_or(raw)
+    } else {
+        raw
+    }
+}
+
+fn apply_edits(text: &str, mut edits: Vec<(std::ops::Range<usize>, String)>) -> String {
+    edits.sort_by_key(|(range, _)| range.start);
+    let mut out = String::with_capacity(text.len());
+    let mut cursor = 0usize;
+    for (range, replacement) in edits {
+        if range.start < cursor
+            || range.end > text.len()
+            || !text.is_char_boundary(range.start)
+            || !text.is_char_boundary(range.end)
+        {
+            continue;
+        }
+        out.push_str(&text[cursor..range.start]);
+        out.push_str(&replacement);
+        cursor = range.end;
+    }
+    out.push_str(&text[cursor..]);
+    out
 }
 
 fn push_target(out: &mut String, target: &str, angle: bool) {
@@ -622,426 +745,6 @@ fn rewrite_html_tag(tag: &str, line_number: usize, rewriter: &mut dyn TargetRewr
         .into_owned()
 }
 
-struct ParsedInlineLink<'a> {
-    text: &'a str,
-    target: &'a str,
-    angle: bool,
-    title: &'a str,
-    start: usize,
-    end: usize,
-}
-
-/// Byte index just past a closing backtick run of exactly `run` backticks.
-fn find_matching_backtick_run(bytes: &[u8], mut pos: usize, run: usize) -> Option<usize> {
-    while pos < bytes.len() {
-        if bytes[pos] != b'`' {
-            pos += 1;
-            continue;
-        }
-        let found = bytes[pos..].iter().take_while(|&&c| c == b'`').count();
-        if found == run {
-            return Some(pos + found);
-        }
-        pos += found;
-    }
-    None
-}
-
-/// Parse one inline link `[label](dest "title")` or image `![alt](dest)` at
-/// byte offset `start` (on a char boundary, pointing at `!` or `[`).
-///
-/// Handles balanced nested brackets (`[![alt](img)](page.md)`), escaped
-/// delimiters, code spans inside labels, angle-bracket destinations `<a b.md>`,
-/// balanced parentheses inside bare destinations (`Foo_(bar)`), and both
-/// double- and single-quoted titles. Returns `None` for reference links or
-/// malformed constructs so the caller leaves the literal source untouched.
-fn parse_inline_link(line: &str, start: usize) -> Option<ParsedInlineLink<'_>> {
-    let bytes = line.as_bytes();
-    let is_image = bytes.get(start) == Some(&b'!');
-    let bracket_open = if is_image { start + 1 } else { start };
-    if bytes.get(bracket_open) != Some(&b'[') {
-        return None;
-    }
-    let label_start = bracket_open + 1;
-    let mut pos = label_start;
-    let mut depth = 1usize;
-    let label_end;
-    loop {
-        if pos >= bytes.len() {
-            return None;
-        }
-        match bytes[pos] {
-            b'\\' if pos + 1 < bytes.len() && bytes[pos + 1].is_ascii_punctuation() => {
-                pos += 2;
-            }
-            b'`' => {
-                let run = bytes[pos..].iter().take_while(|&&c| c == b'`').count();
-                if let Some(end) = find_matching_backtick_run(bytes, pos + run, run) {
-                    pos = end;
-                } else {
-                    pos += run;
-                }
-            }
-            b'[' => {
-                depth += 1;
-                if depth > 64 {
-                    return None;
-                }
-                pos += 1;
-            }
-            b']' => {
-                depth -= 1;
-                if depth == 0 {
-                    label_end = pos;
-                    pos += 1;
-                    break;
-                }
-                pos += 1;
-            }
-            _ => pos += 1,
-        }
-    }
-
-    if bytes.get(pos) != Some(&b'(') {
-        return None;
-    }
-    pos += 1;
-    while pos < bytes.len() && (bytes[pos] == b' ' || bytes[pos] == b'\t') {
-        pos += 1;
-    }
-
-    let (target, angle, after_dest);
-    if bytes.get(pos) == Some(&b'<') {
-        let inner_start = pos + 1;
-        let mut p = inner_start;
-        loop {
-            if p >= bytes.len() {
-                return None;
-            }
-            if bytes[p] == b'\\' && p + 1 < bytes.len() && bytes[p + 1].is_ascii_punctuation() {
-                p += 2;
-                continue;
-            }
-            if bytes[p] == b'<' {
-                return None;
-            }
-            if bytes[p] == b'>' {
-                target = &line[inner_start..p];
-                after_dest = p + 1;
-                break;
-            }
-            p += 1;
-        }
-        angle = true;
-    } else {
-        let dest_start = pos;
-        let mut paren_depth = 0usize;
-        loop {
-            if pos >= bytes.len() {
-                return None;
-            }
-            match bytes[pos] {
-                b'\\' if pos + 1 < bytes.len() && bytes[pos + 1].is_ascii_punctuation() => {
-                    pos += 2;
-                }
-                b'(' => {
-                    paren_depth += 1;
-                    if paren_depth > 32 {
-                        return None;
-                    }
-                    pos += 1;
-                }
-                b')' => {
-                    if paren_depth == 0 {
-                        return Some(ParsedInlineLink {
-                            text: &line[label_start..label_end],
-                            target: &line[dest_start..pos],
-                            angle: false,
-                            title: "",
-                            start,
-                            end: pos + 1,
-                        });
-                    }
-                    paren_depth -= 1;
-                    pos += 1;
-                }
-                b' ' | b'\t' => {
-                    target = &line[dest_start..pos];
-                    after_dest = pos;
-                    angle = false;
-                    break;
-                }
-                _ => pos += 1,
-            }
-        }
-    }
-
-    pos = after_dest;
-    while pos < bytes.len() && (bytes[pos] == b' ' || bytes[pos] == b'\t') {
-        pos += 1;
-    }
-    if pos < bytes.len() && bytes[pos] == b')' {
-        return Some(ParsedInlineLink {
-            text: &line[label_start..label_end],
-            target,
-            angle,
-            title: "",
-            start,
-            end: pos + 1,
-        });
-    }
-    // Optional quoted title: `"…"` or `'…'`, followed only by whitespace and `)`.
-    if pos < bytes.len() && (bytes[pos] == b'"' || bytes[pos] == b'\'') {
-        let quote = bytes[pos];
-        let mut q = pos + 1;
-        let title_end;
-        loop {
-            if q >= bytes.len() {
-                return None;
-            }
-            if bytes[q] == b'\\' && q + 1 < bytes.len() && bytes[q + 1].is_ascii_punctuation() {
-                q += 2;
-                continue;
-            }
-            if bytes[q] == quote {
-                title_end = q + 1;
-                break;
-            }
-            q += 1;
-        }
-        let mut close = title_end;
-        while close < bytes.len() && (bytes[close] == b' ' || bytes[close] == b'\t') {
-            close += 1;
-        }
-        if bytes.get(close) != Some(&b')') {
-            return None;
-        }
-        return Some(ParsedInlineLink {
-            text: &line[label_start..label_end],
-            target,
-            angle,
-            title: &line[after_dest..title_end],
-            start,
-            end: close + 1,
-        });
-    }
-    None
-}
-
-/// `true` for a line that starts an indented code block (`    code`).
-///
-/// A four-space indent followed by a list marker (`    * item`) keeps the
-/// reading as a list item rather than code, so its links are rewritten too.
-fn is_indented_code(line: &str) -> bool {
-    let mut spaces = 0usize;
-    let mut rest = line;
-    while let Some(stripped) = rest.strip_prefix(' ') {
-        spaces += 1;
-        rest = stripped;
-    }
-    if spaces < 4 {
-        return false;
-    }
-    if list_item_content_indent(rest.trim_start_matches([' ', '\t'])).is_some() {
-        return false;
-    }
-    rest.chars().next().is_some_and(|c| !c.is_whitespace())
-}
-
-/// The list items that are open at the current line, outermost first.
-///
-/// Each item is known by its content indent, the column its text starts in.
-/// CommonMark reads a line indented at least that far, but less than four
-/// columns further, as content of the item rather than as indented code, so
-/// the links on such a line have to be rewritten. An image indented four
-/// spaces under a `1. ` item lies in that item's content region, columns
-/// three to six, and is content.
-#[derive(Default)]
-struct ListContext {
-    /// Content indent of each open item, ascending.
-    items: Vec<usize>,
-    /// A paragraph is still open in the innermost item, so a less indented
-    /// text line may continue it lazily.
-    paragraph_open: bool,
-}
-
-impl ListContext {
-    /// Record a line that starts another block, such as a fence, a heading or
-    /// a block quote. It never continues a paragraph, so it ends every item
-    /// whose content region does not reach it.
-    fn block(&mut self, line: &str) {
-        self.close_deeper_than(split_indent(line).0);
-        self.paragraph_open = false;
-    }
-
-    /// Record `line` and return whether it is content of an open list item,
-    /// in which case its links are rewritten however deep it is indented.
-    fn track(&mut self, line: &str) -> bool {
-        let (indent, rest) = split_indent(line);
-        if rest.is_empty() {
-            // Blank lines separate blocks, but a list item may contain any
-            // number of them.
-            self.paragraph_open = false;
-            return false;
-        }
-        if let Some(content_indent) = list_item_content_indent(line) {
-            self.close_deeper_than(indent);
-            // A marker four or more columns deep with no open item around it
-            // is an indented code block, not a list, so it opens no item. The
-            // marker line itself keeps the reading as an item either way.
-            if self.contains(indent) || (self.items.is_empty() && indent < 4) {
-                self.items.push(content_indent);
-                self.paragraph_open = true;
-            }
-            return true;
-        }
-        if starts_block(rest) {
-            self.block(line);
-            return self.contains(indent);
-        }
-        if indent == 0 {
-            // Back at the margin: whatever follows is not item content.
-            self.items.clear();
-            self.paragraph_open = false;
-            return false;
-        }
-
-        // Paragraph text. While a paragraph is open in the innermost item, a
-        // line outside its region continues that paragraph lazily. Any other
-        // such line closes the item, and the enclosing item, if any, is asked
-        // next.
-        let lazy = self.paragraph_open && self.items.last().is_some_and(|&c| indent < c);
-        if !lazy {
-            self.close_deeper_than(indent);
-        }
-        let inside = self.contains(indent);
-        self.paragraph_open = inside || lazy;
-        inside || lazy
-    }
-
-    /// Close every item whose content region starts deeper than `indent`.
-    fn close_deeper_than(&mut self, indent: usize) {
-        while self
-            .items
-            .last()
-            .is_some_and(|&content_indent| content_indent > indent)
-        {
-            self.items.pop();
-        }
-    }
-
-    /// Whether a line indented `indent` columns lies in the content region of
-    /// the innermost open item.
-    fn contains(&self, indent: usize) -> bool {
-        self.items
-            .last()
-            .is_some_and(|&content_indent| content_indent <= indent && indent < content_indent + 4)
-    }
-}
-
-/// Column of the first character of `line` that is neither a space nor a tab,
-/// and the rest of the line from that character on. A tab advances to the next
-/// multiple of four, as in CommonMark.
-fn split_indent(line: &str) -> (usize, &str) {
-    skip_indentation(0, line)
-}
-
-/// The same as [`split_indent`] for `text`, which begins in `column`.
-fn skip_indentation(mut column: usize, mut text: &str) -> (usize, &str) {
-    while let Some(character) = text.chars().next() {
-        match character {
-            ' ' => column += 1,
-            '\t' => column += 4 - column % 4,
-            _ => break,
-        }
-        text = &text[character.len_utf8()..];
-    }
-    (column, text)
-}
-
-/// Column the text of the list item that `line` starts begins in.
-///
-/// CommonMark gives an item the content indent `W + N`: the width `W` of its
-/// marker plus the `N` columns of whitespace after it, which is the column
-/// the text starts in. More than four columns after the marker mean an item
-/// that starts with a code block or a blank line, where only one column
-/// counts. A thematic break such as `* * *` and a marker with nothing after it
-/// are not list items.
-fn list_item_content_indent(line: &str) -> Option<usize> {
-    let (indent, rest) = split_indent(line);
-    let marker_width = list_marker_width(rest)?;
-    if is_thematic_break(rest) {
-        return None;
-    }
-    let marker_end = indent + marker_width;
-    let (text_column, text) = skip_indentation(marker_end, &rest[marker_width..]);
-    if text.is_empty() || text_column == marker_end {
-        return None;
-    }
-    Some(if text_column > marker_end + 4 {
-        marker_end + 1
-    } else {
-        text_column
-    })
-}
-
-/// Width of the CommonMark list marker at the start of `rest`: `*`, `+` or
-/// `-`, or digits followed by `.` or `)`.
-fn list_marker_width(rest: &str) -> Option<usize> {
-    match rest.as_bytes().first()? {
-        b'*' | b'+' | b'-' => Some(1),
-        first if first.is_ascii_digit() => {
-            let digits = rest.bytes().take_while(u8::is_ascii_digit).count();
-            matches!(rest.as_bytes().get(digits), Some(b'.') | Some(b')')).then_some(digits + 1)
-        }
-        _ => None,
-    }
-}
-
-/// `true` for `***`, `* * *`, `---` or `___`. A thematic break takes
-/// precedence over a list item.
-fn is_thematic_break(rest: &str) -> bool {
-    let mut count = 0usize;
-    let mut first = ' ';
-    for character in rest.chars().filter(|character| !character.is_whitespace()) {
-        if count == 0 {
-            if !matches!(character, '*' | '-' | '_') {
-                return false;
-            }
-            first = character;
-        } else if character != first {
-            return false;
-        }
-        count += 1;
-    }
-    count >= 3
-}
-
-/// `true` when `rest` starts a block that can interrupt a paragraph: a
-/// thematic break, an ATX heading, a block quote, raw HTML or a setext
-/// underline. Fences and `$$` math are consumed before lines get here.
-fn starts_block(rest: &str) -> bool {
-    if is_thematic_break(rest) {
-        return true;
-    }
-    let mut characters = rest.chars();
-    match characters.next() {
-        Some('>') => true,
-        Some('#') => {
-            let hashes = 1 + characters.by_ref().take_while(|&c| c == '#').count();
-            hashes <= 6 && characters.next().is_none_or(char::is_whitespace)
-        }
-        Some('<') => characters.next().is_some_and(|character| {
-            character.is_ascii_alphabetic() || matches!(character, '/' | '!' | '?')
-        }),
-        Some(underline @ ('=' | '-')) => rest
-            .trim_end()
-            .chars()
-            .all(|character| character == underline),
-        _ => false,
-    }
-}
-
 fn heading_regex() -> &'static Regex {
     static RE: OnceLock<Regex> = OnceLock::new();
     RE.get_or_init(|| Regex::new(r"^(#{1,6})\s+(.*)$").expect("heading regex is valid"))
@@ -1069,11 +772,6 @@ fn math_block_regex() -> &'static Regex {
     RE.get_or_init(|| Regex::new(r"^\s*\$\$\s*$").expect("math block regex is valid"))
 }
 
-fn fence_regex() -> &'static Regex {
-    static RE: OnceLock<Regex> = OnceLock::new();
-    RE.get_or_init(|| Regex::new(r"^\s*(```+|~~~+)(.*)$").expect("fence regex is valid"))
-}
-
 fn reference_definition_regex() -> &'static Regex {
     static RE: OnceLock<Regex> = OnceLock::new();
     RE.get_or_init(|| {
@@ -1095,26 +793,10 @@ fn html_attribute_regex() -> &'static Regex {
 /// (`GB003`) without re-parsing Markdown with a full AST.
 pub fn heading_ids(markdown: &str) -> BTreeSet<String> {
     let mut ids = BTreeSet::new();
-    let mut in_fence = false;
-    let mut fence_char = ' ';
-    let mut fence_len = 0usize;
+    let fenced_lines = syntax::fenced_code_lines(markdown);
 
-    for line in markdown.lines() {
-        if in_fence {
-            let trimmed = line.trim_start();
-            let len = trimmed.chars().take_while(|&c| c == fence_char).count();
-            if len >= fence_len && trimmed.chars().skip(len).all(char::is_whitespace) {
-                in_fence = false;
-            }
-            continue;
-        }
-        let trimmed = line.trim_start();
-        let marker = trimmed.chars().next().unwrap_or(' ');
-        let len = trimmed.chars().take_while(|&c| c == marker).count();
-        if (marker == '`' || marker == '~') && len >= 3 {
-            in_fence = true;
-            fence_char = marker;
-            fence_len = len;
+    for (index, line) in markdown.lines().enumerate() {
+        if fenced_lines.contains(&(index + 1)) {
             continue;
         }
         let Some(captures) = heading_regex().captures(line) else {
@@ -1137,26 +819,10 @@ pub fn heading_ids(markdown: &str) -> BTreeSet<String> {
 /// internal target, and links without an anchor are ignored.
 pub fn internal_link_anchors(markdown: &str) -> Vec<(Option<String>, String)> {
     let mut anchors = Vec::new();
-    let mut in_fence = false;
-    let mut fence_char = ' ';
-    let mut fence_len = 0usize;
+    let fenced_lines = syntax::fenced_code_lines(markdown);
 
-    for line in markdown.lines() {
-        if in_fence {
-            let trimmed = line.trim_start();
-            let len = trimmed.chars().take_while(|&c| c == fence_char).count();
-            if len >= fence_len && trimmed.chars().skip(len).all(char::is_whitespace) {
-                in_fence = false;
-            }
-            continue;
-        }
-        let trimmed = line.trim_start();
-        let marker = trimmed.chars().next().unwrap_or(' ');
-        let len = trimmed.chars().take_while(|&c| c == marker).count();
-        if (marker == '`' || marker == '~') && len >= 3 {
-            in_fence = true;
-            fence_char = marker;
-            fence_len = len;
+    for (index, line) in markdown.lines().enumerate() {
+        if fenced_lines.contains(&(index + 1)) {
             continue;
         }
 
@@ -1863,10 +1529,18 @@ mod tests {
                 Rewrite::Replace(format!("X{target}"))
             }
         }
+        // Per CommonMark, four-space-indented lines at the start of a document
+        // are an indented code block (not a list item), so neither line is a link.
         let source = "    * [nested](n.md)\n\n    [code](c.md)\n";
         assert_eq!(
             rewrite_markdown(source, &mut Prefix),
-            "    * [nested](Xn.md)\n\n    [code](c.md)\n"
+            "    * [nested](n.md)\n\n    [code](c.md)\n"
+        );
+        // Under an actual list marker, four spaces ARE item content and rewrite.
+        let in_list = "- top\n    * [nested](n.md)\n\n    [code](c.md)\n";
+        assert_eq!(
+            rewrite_markdown(in_list, &mut Prefix),
+            "- top\n    * [nested](Xn.md)\n\n    [code](Xc.md)\n"
         );
     }
 
@@ -1962,7 +1636,7 @@ mod tests {
         let source = "Paragraph.\n\n    * item [a](a.md)\n      continued [b](b.md)\n";
         assert_eq!(
             mark_targets(source),
-            "Paragraph.\n\n    * item [a](Xa.md)\n      continued [b](b.md)\n"
+            "Paragraph.\n\n    * item [a](a.md)\n      continued [b](b.md)\n"
         );
     }
 
