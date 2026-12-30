@@ -53,7 +53,7 @@ Zola 0.23 的模板引擎是 Tera 2.4：宏与 {% raw %}`{% import %}`{% endraw 
 | `zoom` | 布尔 | `true` | `false` 时输出 `data-no-zoom` 退出 medium-zoom |
 | `@page` | 隐式 | — | 用于把相对路径解析到页面同目录 |
 
-组件用 `get_image_metadata` 写入 `width`/`height`（取不到元数据时省略这两个属性），避免图片加载前的布局偏移。
+组件用 `get_image_metadata` 写入 `width`/`height`（取不到元数据时省略这两个属性），避免图片加载前的布局偏移。相对路径先按页面所在目录解析为站内资源；当该文件出现在 `page.assets`（同置资源，colocated assets）时改用 `get_url(path="@/…")` 解析，因此在 `index.md` 上设置自定义 `slug` 或多层嵌套页面也能得到正确 URL。只有真实 http(s)、协议相对与 `data:image/` 地址原样输出；根相对 `/…` 路径直接按静态资源解析。`lazy` 默认 `true`（`loading="lazy" decoding="async"`）；普通 Markdown 图片的懒加载由 Zola 的 `[markdown] lazy_async_image` 控制。
 
 ## 主题内部组件
 
@@ -62,7 +62,7 @@ Zola 0.23 的模板引擎是 Tera 2.4：宏与 {% raw %}`{% import %}`{% endraw 
 | 组件 | 签名 | 作用 |
 | ---- | ---- | ---- |
 | `i18n`（调用名 `t`） | `t(key: string, @config, @lang)` | 界面文案查找：`extra.i18n.<lang>.<key>` → `extra.<key>` → 内置默认表 |
-| `setting` | `setting(key: string, fallback: string = "", @config, @lang, @page = {}, @section = {})` | 解析页面 → 父 section → 站点 → 回退值的三级覆盖 |
+| `setting` | `setting(key: string, fallback, @config, @lang, @page = {}, @section = {})` | 解析 page/section 所在 `extra` → 逐级全部祖先 section（最近父节先查）→ `config.extra`（每层先 `zvt` 子表再扁平键）→ 调用方 `fallback`；`fallback` 无类型限制，可传布尔、数字或字符串 |
 | `seo` | `seo(@config, @lang, @page = {}, @section = {}, current_url = "", is_404 = false)` | Open Graph、Twitter Card、`hreflang`、JSON-LD 与 404 的 `noindex` |
 | `nav.href` | `nav.href(link: string, @config, @lang)` | 解析 `@/` 内部链接（按语言回退）、外链与站内路径，拒绝不安全协议 |
 | `nav.label` | `nav.label(item, @config, @lang)` | 导航条目的显示文案（`texts.<lang>` 回退 `text`） |

@@ -108,7 +108,7 @@ GitBook 的多语言书用 `LANGS.md` 列出每种语言所在的目录：
 sh build.sh
 ```
 
-`build.sh` 是主题仓库 `scripts/build-site.sh` 的逐字副本：依次执行 `zola build`、把输出树里每一份 `feed.xml` 复制为同目录的 `feed.rss`（Zola 的模板加载器只接受 `html/xml/md/txt/json/ics` 扩展名，无法直接输出 `feed.rss`；默认语言的 feed 在站点根，其他语言在 `<lang>/`），并优先用 `pagefind_extended`（缺失时回退标准版并告警）执行 `--site public` 生成搜索索引。脚本只依赖 `zola` 与 `pagefind` 两个可执行文件，不需要 Node.js 或 bun；中文搜索的 `pagefind_extended` 可用主题仓库的 `scripts/install-pagefind.sh` 安装。
+`build.sh` 是主题仓库 `scripts/build-site.sh` 的逐字副本：依次执行 `zola build`、用不限深度的 `find` 为输出树里每一份 `rss.xml` 生成同目录 `feed.rss` 与（尚不存在时）`feed.xml` 兼容副本、为每份历史 `feed.xml` 补齐 `feed.rss`（Zola 的模板加载器只接受 `html/xml/md/txt/json/ics` 扩展名，无法直接输出 `feed.rss`；默认语言的 feed 在站点根，其他语言在 `<lang>/`，任意分区的 feed 同样处理），并优先用 `pagefind_extended`（缺失时回退标准版并告警）执行 `--site public` 生成搜索索引。脚本只依赖 `zola` 与 `pagefind` 两个可执行文件，不需要 Node.js 或 bun；中文搜索的 `pagefind_extended` 可用主题仓库的 `scripts/install-pagefind.sh` 安装。
 
 ## 已知差异
 

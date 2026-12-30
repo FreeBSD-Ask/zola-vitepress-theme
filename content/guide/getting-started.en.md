@@ -87,7 +87,7 @@ zola build
 pagefind_extended --site public
 ```
 
-`scripts/build-site.sh` combines both steps with the `feed.xml` → `feed.rss` alias and Pagefind, taking the site directory as its first argument:
+`scripts/build-site.sh` combines both steps with depth-unlimited `feed.rss` compatibility aliases for every `rss.xml`/`feed.xml` (set `FEED_RSS_ALIAS=0` to disable) and Pagefind, taking the site directory as its first argument:
 
 ```sh
 sh themes/zola-vitepress-theme/scripts/build-site.sh .

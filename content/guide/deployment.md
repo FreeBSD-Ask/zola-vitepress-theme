@@ -18,7 +18,7 @@ edit_path = "guide/deployment.md"
 | GitBook 单书仓库（根目录有 `SUMMARY.md`） | 可复用工作流 `deploy-pages.yml`（固定到提交 SHA），或复合 Action `build` | GitHub Pages；Vercel、Netlify、脚本 |
 | 多书聚合仓库（`docs.json` + `sources/` + `site.toml`） | 可复用工作流 `deploy-multidoc.yml`（固定到提交 SHA），或复合 Action `build-multidoc` | Vercel（推送部署分支）或仅构建 |
 
-三种入口共用 `scripts/ci-build.sh` 的同一套逻辑：按固定版本安装 Zola、Pagefind 扩展版与 `gitbook2zola`（校验 SHA-256），执行转换、`zola check --skip-external-links`、`build.sh`（Zola 构建、`feed.rss` 别名与 Pagefind 索引）。
+三种入口共用 `scripts/ci-build.sh` 的同一套逻辑：安装固定版本的 Zola、Pagefind 扩展版与 `gitbook2zola`（默认下载校验 SHA-256 的 Release 资产，其中同时含 `zola-sep-audit`；`GITBOOK2ZOLA_FROM_SOURCE=1` 或资产不可用时用 Rust 从当前主题源码构建两个二进制），执行转换、`zola check --skip-external-links`、`build.sh`（Zola 构建、任意深度 `rss.xml`/`feed.xml` 的 `feed.rss` 兼容别名与 Pagefind 索引），最后对构建产物运行阻断式 `zola-sep-audit`（缺二进制直接失败，不再跳过）。
 
 ## 可复用工作流 deploy-pages.yml {#deploy-pages}
 
@@ -224,7 +224,7 @@ git add .gitmodules && git commit -m "子模块跟踪 main"
 
 1. 检出本仓库，安装 Rust 工具链、Zola 0.23.6 与 Pagefind 扩展版。
 2. 用 `actions/configure-pages` 解析站点 URL（需要仓库已把 Settings → Pages → Build and deployment → Source 设为 GitHub Actions；工作流不使用 `enablement`），`zola check --skip-external-links` 检查内链。
-3. `cargo run --release -p xtask -- build --base-url <url>`：Zola 构建、复制 `feed.rss`、生成 Pagefind 索引。
+3. `cargo run --release -p xtask -- build --base-url <url>`：Zola 构建、生成 `feed.rss`/`feed.xml` 兼容别名、生成 Pagefind 索引。
 4. `zola-sep-audit` 审计构建产物（含 `--strict`），`zola-sep-e2e` 做浏览器验收（控制台零告警/零错误、无失败请求）。
 5. 上传 `public/` 并由 `actions/deploy-pages` 发布。
 

@@ -174,7 +174,7 @@
 - **重复 key 报错**：同一站点内 `content/` 的页面路径（即 `key`）必须唯一；两本书的 slug 重复、SUMMARY 中同一文件重复出现、多条条目指向同一 key，都属于内容错误，按 `GB004` 失败而不是后者覆盖前者。
 - **多语言（`LANGS.md`）**：`* [简体中文](zh/)` 这类条目定义语言目录与显示名；语言码必须匹配 `^[A-Za-z0-9][A-Za-z0-9_-]*$` 且不是 `.`/`..`。默认语言取预设的 `default_language`（必须与某个目录一致），未配置时取第一条。默认语言落在无后缀路径，其余语言写成 Zola 译文文件（`page.<lang>.md`、`_index.<lang>.md`）。
 - 每种语言生成自己的侧栏：`toc.<lang>.json` 只含该语言 SUMMARY 里的条目，缺译文的条目不出现，避免链接到未翻译页面；全局 `toc.json` 的 `titles` 保留各语言标题并回退默认语言。
-- 每种语言生成自己的订阅文件：转换器启用 feed 时写出 `generate_feeds = true` 与 `feed_filenames = ["feed.xml", "atom.xml"]`（顶层与每个 `[languages.<code>]` 都写，Zola 不把这两项继承给语言表），因此同时产出 RSS 2.0 的 `feed.xml` 与 Atom 1.0 的 `atom.xml`（主题自带 `templates/atom.xml`）；构建脚本再把全树每一份 `feed.xml` 复制为同目录的 `feed.rss` 别名（默认语言在站点根，其他语言在 `<lang>/`）。
+- 每种语言生成自己的订阅文件：转换器启用 feed 时写出 `generate_feeds = true` 与 `feed_filenames = ["rss.xml", "atom.xml"]`（顶层与每个 `[languages.<code>]` 都写，Zola 不把这两项继承给语言表），原生产出 RSS 2.0 的 `rss.xml`（`templates/rss.xml`，`templates/feed.xml` 保留为兼容包装）与 Atom 1.0 的 `atom.xml`（`templates/atom.xml`，恒含 feed 级与 entry 级 `<author>`）；构建脚本再以不限深度的 `find` 为每份 `rss.xml` 生成同目录 `feed.rss` 与 `feed.xml` 兼容别名（`feed.rss` 仅在站点仍手写 `["feed.xml", …]` 时由 `feed.xml` 反向补齐），`FEED_RSS_ALIAS=0` 可关闭。
 
 ## 确定性与 `--check`
 

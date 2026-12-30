@@ -132,9 +132,9 @@ add_color_scheme = false
 data_attr_position = "pre"
 ```
 
-所有可调项在 `theme.toml` 的 `[extra]` 里都有默认值；站点只需覆盖想改的键（Zola 递归合并主题默认值）。完整选项、组件、多语言、无障碍与部署说明见站内文档的[站点配置](content/guide/configuration.md)、[部署](content/guide/deployment.md)、[组件](content/reference/components.md)与[从 GitBook 迁移](content/guide/gitbook.md)。
+所有可调项在 `theme.toml` 的 `[extra]` 里都有默认值；站点只需覆盖想改的键（Zola 递归合并主题默认值），也可把任意选项写进 `[extra.zvt]` 命名空间（`extra.zvt.<key>` 优先于同层 `extra.<key>`，保留 `false`/空字符串覆盖）。订阅默认原生产出 `rss.xml` 与 `atom.xml`，构建脚本同时生成旧 `/feed.rss`、`/feed.xml` 兼容副本。完整选项、组件、多语言、无障碍与部署说明见站内文档的[站点配置](content/guide/configuration.md)、[部署](content/guide/deployment.md)、[组件](content/reference/components.md)与[从 GitBook 迁移](content/guide/gitbook.md)。
 
-**安全响应头**：主题自带四份 `static/_headers` 变体（Cloudflare Pages / Netlify 识别）：严格默认、`_headers.pagefind`（含 WebAssembly 与 Web Worker 权限）、`_headers.analytics`（放行 Google Analytics 的脚本与上报域）与 `_headers.pagefind.analytics`（两者合并）。构建脚本按 `pagefind.yml` 与 `zola.toml` 里非空的 `analytics_google` 自动选择。站点若提供自己的 `static/_headers`，请删去首行 `# zola-vitepress-theme default headers` 标记，避免构建脚本覆盖。Vercel 部署请使用聚合站的 `vercel.json` 配置。
+**安全响应头**：主题自带四份 `static/_headers` 变体（Cloudflare Pages / Netlify 识别）：严格默认、`_headers.pagefind`（含 WebAssembly 与 Web Worker 权限）、`_headers.analytics`（放行 Google Analytics 的脚本与上报域）与 `_headers.pagefind.analytics`（两者合并）。`script-src` 一律不含 `'unsafe-inline'`（外观初始化、MathJax 配置与 GA 初始化均已外置为带 SRI 的静态脚本，只保留 `application/ld+json` 数据块），`img-src` 允许 `https:` 外部图片。构建脚本按构建产物 HTML 实际引用的 `js/search.js` 与 GA 脚本自动选择变体。站点若提供自己的 `static/_headers`，请删去首行 `# zola-vitepress-theme default headers` 标记，避免构建脚本覆盖。Vercel 部署用主题的 `scripts/gen-vercel-json.sh` 生成薄 `vercel.json`（CSP 从 `_headers.pagefind.analytics` 派生，`vercel-install.sh`/`vercel-build.sh` 从生成站点 `zola.toml` 解析主题目录，预览部署自动用 `VERCEL_BRANCH_URL`/`VERCEL_URL` 覆写 `base_url`），聚合站由 `deploy-multidoc.yml` 发布阶段重生成防漂移。
 
 **版本要求**：`theme.toml` 的 `min_version`（当前 `0.23.6`）是主题的最低支持版本，但 Zola 只把 `theme.toml` 的 `[extra]` 递归合并进站点配置，其余字段（包括 `min_version`）仅作元数据，Zola 不做运行时强制——旧版 Zola 不会给出“版本太低”的提示，只会报模板解析错误。请用 `zola --version` 确认版本后再构建；本主题的构建脚本与 CI 固定 Zola 0.23.6。
 

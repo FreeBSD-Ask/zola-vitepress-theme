@@ -24,24 +24,39 @@ edit_path = "guide/configuration.md"
 | ---- | ---- | ------ | ---- |
 | `site_title` | 字符串 | 空 | 导航栏左侧显示的名称；空则回退 `config.title` |
 | `show_site_title` | 布尔 | `true` | 设为 `false` 隐藏站名文字（Logo 仍显示） |
-| `logo` | 字符串 | 空 | 相对 `static/` 的 Logo 路径 |
+| `logo` | 字符串 | 空 | 相对 `static/` 的 Logo 路径，或 `https://`/`//`/`data:` 外链（外链不拼站点域名、不加内容哈希，需 CSP `img-src` 放行） |
 | `logo_dark` | 字符串 | 空 | 深色模式 Logo；与 `logo` 同时配置时按主题切换 |
 | `logo_alt` | 字符串 | 空 | Logo 的替代文字 |
 | `logo_link` | 字符串 | `/` | Logo 与站名的链接；支持 `@/` 内部链接 |
 | `logo_width` / `logo_height` | 整数 | `32` | Logo 显示尺寸（像素） |
 | `favicon` | 字符串 | `logo.svg` | 站点图标路径；主题只附带 `logo.svg`，默认值避免未配置图标的站点请求 `/favicon.ico` 得到 404 |
-| `favicon_version` | 字符串 | `3` | 图标 URL 的 `?v=` 缓存版本；替换图标后递增 |
+| `favicon_version` | 字符串 | `3` | 已废弃（保留键以兼容旧配置，模板不再读取）：favicon 改用 Zola `get_url(..., cachebust=true)` 的内容哈希 `?h=`，替换文件自动换 URL |
 | `og_image` | 字符串 | 空 | 社交预览图（`static/` 路径或绝对 URL）；页面可用 `[extra] og_image` 覆盖 |
 | `og_locale` | 字符串 | 空 | Open Graph locale，如 `zh_CN`；空则由语言代码把 `-` 换成 `_` |
 | `twitter_site` | 字符串 | 空 | Twitter 卡片站点署名（如 `@handle`）；空则不输出 `twitter:site` |
 | `twitter_creator` | 字符串 | 空 | Twitter 卡片作者署名；空则不输出 `twitter:creator` |
 | `custom_css` | 字符串 | 空 | 相对于 `static/` 的站点样式表，在 `main.css` 之后加载；启用 `integrity` 时同样输出 SRI |
 | `stylesheets` | 数组 | `[]` | 站点级附加样式表（`static/` 相对路径列表）；页面可用 `[extra] stylesheets` 覆盖。只接受站内静态路径，scheme 或 `//` 写法会被忽略 |
-| `feed_url` | 字符串 | 空 | 默认语言 RSS 自动发现地址（如 `/feed.rss` 别名）；站内路径随 `base_url` 解析，也接受 http(s) 绝对地址。其他语言与 Atom 订阅走 Zola 生成的 `feed_filenames`（非默认语言须在 `[languages.<code>]` 显式写 `generate_feeds = true` 与 `feed_filenames = ["feed.xml"]`，Zola 不会继承顶层设置） |
+| `feed_url` | 字符串 | 空 | 可选的外部或自定义订阅地址（站内路径随 `base_url` 解析，也接受 http(s) 绝对地址）；留空时 `<head>` 只按 `config.feed_filenames`（主题与转换器默认 `["rss.xml", "atom.xml"]`）自动发现原生 `/rss.xml` 与 `/atom.xml`。`feed_url` 指向的旧 `/feed.rss`、`/feed.xml` 地址由 `build-site.sh` 不限深度生成兼容副本（`FEED_RSS_ALIAS=0` 关闭）。非默认语言的 feed 由 `[languages.<code>]` 的 `generate_feeds` 控制（未配置时 Zola 对非默认语言不生成 feed，`<head>` 也不再误报） |
 | `apple_mobile_web_app_title` | 字符串 | 空 | iOS 主屏幕标题；空则回退站点标题 |
 | `apple_mobile_web_app_status_bar_style` | 字符串 | `default` | iOS 状态栏样式：`default`、`black` 或 `black-translucent` |
 
-`<head>` 中的 `description`、canonical、Open Graph、Twitter Card 与 `hreflang` 由 `templates/components/seo.html` 输出；`hreflang` 只对真实译文输出，回退到其他语言首页不算译文。同一组件还输出 JSON-LD 结构化数据（首页 `WebSite`、页面 `Article`、其他分节 `WebPage`），面包屑页面另由 `partials/breadcrumb.html` 输出 `BreadcrumbList`；`base.html` 输出 `<meta name="theme-color">`（明暗背景 `#ffffff`/`#000000`），并随外观切换由内联脚本与 `theme.js` 同步。站点可以覆写这些组件而不必复制整个 `base.html`。
+`<head>` 中的 `description`、canonical、Open Graph、Twitter Card 与 `hreflang` 由 `templates/components/seo.html` 输出；`hreflang` 只对真实译文输出，回退到其他语言首页不算译文。同一组件还输出 JSON-LD 结构化数据（首页 `WebSite`、页面 `Article`、其他分节 `WebPage`，发布者 `logo` 支持外链），面包屑页面另由 `partials/breadcrumb.html` 输出 `BreadcrumbList`（当前页自身不渲染成链接）；`base.html` 输出 `<meta name="theme-color">`（明暗背景 `#ffffff`/`#000000`），并随外观切换由外置 `js/theme-init.js`（`<head>` 同步加载防闪烁）与 `theme.js` 同步。站点可以覆写这些组件而不必复制整个 `base.html`。
+
+### `[extra.zvt]` 覆盖命名空间
+
+`theme.toml` 的 `[extra]` 保持扁平默认值；站点既可以在 `[extra]` 下覆盖键，也可以把任意选项写进 `[extra.zvt]` 命名空间（`extra.zvt.<key>` 优先于同层 `extra.<key>`，`false`、空字符串与空数组都会作为显式值覆盖默认值）：
+
+```toml
+[extra]
+math = true
+
+[extra.zvt]
+math = false          # 覆盖同层 [extra] 的 math
+feed_url = ""         # 显式清空
+```
+
+覆盖优先级（从高到低）：页面或分节所在 section 的 `extra.zvt[key]` → 该 section 的 `extra[key]` → 逐级向上全部祖先 section（最近父节先查，一直查到站点根）的 `extra.zvt[key]`/`extra[key]` → `config.extra.zvt[key]` → `config.extra[key]` → 组件调用方传入的 `fallback`。`setting` 组件（`copy_code`、`math`、`lightbox` 等）按这套多级规则解析，因此祖先分节上写的 `math = false` 对其所有后代页面生效。
 
 ## 布局
 
@@ -325,4 +340,8 @@ Pagefind 按 `<html lang>` 分别建索引，浏览器端也只搜索当前语�
 - 输出默认依赖 Tera 自动转义；`innerHTML` 只出现在 Pagefind 摘要渲染处，并先经过白名单清洗（只保留无属性的 `<mark>`）。
 - 可点击的配置 URL 只允许 `http(s):`、`mailto:`、`tel:`、协议相对路径与站内路径；转换器与多书构建器拒绝逃出源目录/输出目录的路径。
 - 转换器默认以严格模式清洗正文原始 HTML（`--html strict`，白名单标签与属性）；导入的书稿仍应视为可信内容（Zola 会渲染 Markdown 中的原始 HTML）。
-- 主题自带四份安全响应头变体：`static/_headers`（严格默认）、`static/_headers.pagefind`（放行 Pagefind 的 WebAssembly 与 Web Worker）、`static/_headers.analytics`（放行 Google Analytics 的脚本与上报域）与 `static/_headers.pagefind.analytics`（两者合并），覆盖 Cloudflare Pages / Netlify 识别的 HSTS、X-Content-Type-Options、X-Frame-Options、Referrer-Policy、Permissions-Policy 与 CSP。构建脚本按 `pagefind.yml` 与 `zola.toml` 中非空的 `analytics_google` 自动选择变体并删除其余模板，站点无需手工改写；`cargo xtask check-headers` 校验四份变体只各自多出声明的来源。默认 CSP 仍只允许站内资源与内联脚本/样式；**正文引用站外图片/媒体需自行在 `static/_headers` 放行对应来源**（复制一份默认头并删去首行主题标记即可覆盖）。
+- 主题自带四份安全响应头变体：`static/_headers`（严格默认）、`static/_headers.pagefind`（放行 Pagefind 的 WebAssembly 与 Web Worker）、`static/_headers.analytics`（放行 Google Analytics 的脚本与上报域）与 `static/_headers.pagefind.analytics`（两者合并），覆盖 Cloudflare Pages / Netlify 识别的 HSTS、X-Content-Type-Options、X-Frame-Options、Referrer-Policy、Permissions-Policy 与 CSP。`script-src` 一律不含 `'unsafe-inline'`：主题全部脚本（含外观初始化、MathJax 配置、GA 初始化）已外置为带 SRI 的静态文件，仅保留非执行的 `application/ld+json` 数据块；`img-src` 为 `'self' data: https:`，允许外部 https 图片（站点 Logo、hero、og:image 等）。构建脚本直接检查构建产物 HTML（是否引用 `js/search.js`、是否加载 `googletagmanager.com/gtag/js`）选择变体并删除其余模板，与 TOML 写法无关；`pagefind.yml` 仍可作为显式触发。`cargo xtask check-headers` 校验四份变体只各自多出声明的来源且禁止 `script-src` 出现 `'unsafe-inline'`。
+
+### Vercel 集成
+
+主题提供三个脚本供任意静态部署使用：`scripts/gen-vercel-json.sh` 从主题 `_headers.pagefind.analytics` 派生安全头与 CSP 生成 `vercel.json`（`--site-dir` 指定生成站点目录，`--redirects <json 数组文件>` 注入站点重定向）；`scripts/vercel-install.sh` 与 `scripts/vercel-build.sh` 从 `<site>/zola.toml` 的 `theme` 字段解析主题目录（不硬编码主题目录名），安装固定版本 Zola/Pagefind 并调用 `build-site.sh`。`vercel-build.sh` 在预览部署（`VERCEL_ENV != production`）时用官方变量 `VERCEL_BRANCH_URL`（回退 `VERCEL_URL`）拼 `https://` 覆写 `base_url`，生产部署保留 `zola.toml` 配置值。聚合站等消费仓库只需提交生成的薄 `vercel.json` 与 `vercel.redirects.json`；`deploy-multidoc.yml` 的 publish 阶段会重新运行生成器并把两个 shim 复制到部署分支根，防止配置漂移。

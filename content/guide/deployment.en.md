@@ -18,7 +18,7 @@ The theme offers three deployment entry points; pick one by repository shape:
 | A GitBook book repository (root `SUMMARY.md`) | Reusable workflow `deploy-pages.yml` (pinned to a commit SHA) or composite action `build` | GitHub Pages; Vercel, Netlify, scripts |
 | A multi-book repository (`docs.json` + `sources/` + `site.toml`) | Reusable workflow `deploy-multidoc.yml` (pinned to a commit SHA) or composite action `build-multidoc` | Vercel (deploy branch) or build only |
 
-All three share the same implementation in `scripts/ci-build.sh`: install pinned Zola, the extended Pagefind binary and `gitbook2zola` (SHA-256 verified), convert, run `zola check --skip-external-links`, then run the generated `build.sh` (Zola build, `feed.rss` alias and Pagefind index).
+All three share the same implementation in `scripts/ci-build.sh`: install pinned Zola, the extended Pagefind binary and `gitbook2zola` (release asset with SHA-256 verification, which also ships `zola-sep-audit`; `GITBOOK2ZOLA_FROM_SOURCE=1` or a missing asset builds both binaries from the checked-out theme source), convert, run `zola check --skip-external-links`, run the generated `build.sh` (Zola build, depth-unlimited `feed.rss`/`feed.xml` compatibility aliases for every `rss.xml` and Pagefind index), and finally run the blocking `zola-sep-audit` on the built output (a missing binary is a hard failure).
 
 ## Reusable workflow deploy-pages.yml {#deploy-pages}
 

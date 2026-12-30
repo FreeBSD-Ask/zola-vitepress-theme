@@ -1,6 +1,15 @@
 # 更新日志
 
-## 未发布
+## 1.2.0（2026-12-30）
+
+- 解析核心改用 `pulldown-cmark` 偏移事件统一收口（`syntax.rs`）：`protected_ranges`、围栏语言标注、标题/链接锚点与行内链接/图片改写共用一套 CommonMark 边界（消除 4 套手写围栏扫描器）；修复 4 空格缩进围栏误判与保护区间重叠；`rewrite_markdown` 按源文区间原位替换，未受影响页面逐字节不变；多书 `GB004` 重复条目改为 `DuplicateKey` 硬失败并修复诊断重复打印；`feed_filenames` 扩展名校验（仅 `.xml`）与 `extra`/`extra.zvt` 嵌套类型递归校验；单书/多书 CLI 互斥参数显式报错；默认写 `feed_filenames = ["rss.xml", "atom.xml"]` 与空 `feed_url`（`<head>` 自动发现原生 `rss.xml`/`atom.xml`）。
+- 主题模板与安全：`Atom` feed 恒输出 feed 级与 entry 级 `<author>`（RFC 4287）并给 entry `<updated>` 兜底；原生 `templates/rss.xml`（`feed.xml` 保留为兼容包装）；`[extra.zvt]` 命名空间对全部选项生效（`base.html` 顶部局部合并 `config.extra`，零启发式、保留 `false`/空值）；`setting` 组件支持无类型 `fallback` 并沿全部祖先 section 向上查找；`image` 组件用 `page.assets` 判定 colocated 后走 `@/`（修复自定义 slug 下 404）；logo/hero/JSON-LD 外链直通，hero 补宽高与 `fetchpriority="high"`；favicon 改用内容哈希（`favicon_version` 废弃但保留键）；`custom_css`/`stylesheets` 类型护栏；面包屑不再自链接；披露按钮移除误用的 `aria-haspopup`；`theme-init.js`/`mathjax-init.js`/`analytics.js` 三个外置脚本替代全部内联 JS（保留 JSON-LD），四份 `_headers` 的 `script-src` 去除 `'unsafe-inline'`、`img-src` 放宽 https，`check-headers` 新增禁令断言。
+- 构建与部署：`build-site.sh` 以 `find -print` 不限深度为每份 `rss.xml`/`feed.xml` 生成 `feed.rss` 与 `feed.xml` 兼容别名（`FEED_RSS_ALIAS=0` 关闭），并按构建产物 HTML 实际内容探测 Pagefind/analytics 选择 `_headers` 变体（不再逐行匹配 `zola.toml`）；`ci-build.sh` 改为 Release 资产优先（`GITBOOK2ZOLA_FROM_SOURCE=1` 可强制源码构建）、单书构建阻断运行 `zola-sep-audit`；`install-*.sh` 在 Windows 上以 PowerShell `Expand-Archive`/系统 bsdtar 兜底解压 ZIP，`install-gitbook2zola.sh` 同时安装 `zola-sep-audit`；`release.yml` 打包双二进制；两个复合 Action 输出统一为 `site`/`public`（可发布 `public/` 目录）与 `output`（生成站点根），多书 Action 的 `site` 语义由“源码根”改为 `public/`（完整说明见 `content/reference/workflows.md`）；`deploy-multidoc.yml` 去除非阻断审计跳过，发布阶段复制 `vercel-install.sh`/`vercel-build.sh` 并用主题生成器重生成 `vercel.json`。
+- Vercel 解耦：新增 `scripts/gen-vercel-json.sh`（CSP 从 `_headers.pagefind.analytics` 派生、`--redirects` 注入站点重定向）、`scripts/vercel-install.sh` 与 `scripts/vercel-build.sh`（从 `<site>/zola.toml` 解析主题目录；预览部署按 `VERCEL_ENV`/`VERCEL_BRANCH_URL`/`VERCEL_URL` 覆写 `base_url`，生产保留配置值）；聚合仓只保留生成的薄 `vercel.json` 与 `vercel.redirects.json`。
+- Rust 工程与缓存治理：`tools/Cargo.toml` 增加 `[profile.dev]`（`debug = "line-tables-only"`、关闭 incremental）与 `[profile.release]`（thin LTO、去调试符号）；新增 `tools/cache-budget.toml` 与 `cargo xtask cache check|clean`（默认 dry-run，含当前运行 exe 保护与 release 保护）；全部 CI 的 `cargo` 调用补 `--locked` 并接入固定 SHA 的 `Swatinem/rust-cache`；`gitbook2zola` 版本与 `.gitbook2zola-version` 升至 `1.2.0`；`zola-sep-audit` 新增 `feed/missing-author` 规则。
+- 文档：同步 `content/guide/configuration.md`（`[extra.zvt]`、feed 默认值、`favicon_version` 废弃、CSP 与 Vercel 生成器）、`deployment.md`、`getting-started.md`、`gitbook.md`、`content/reference/components.md`、`content/reference/workflows.md`、`docs/contracts/*`、`README.md` 与发布钉定示例。
+
+## 未发布（并入 1.2.0）
 
 - 审计收尾与门禁加固（2026-12-30 深夜，报告第十三节与第十四节）：
   - `quality.yml` 的 `typos` 检查面扩展到 `theme.toml`、`templates` 与 `tools` 源码（`tools/target` 除外），并为十六进制实体测试夹具与专名加入忽略规则；本地以 `typos 1.53.0` 实测通过。

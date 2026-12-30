@@ -84,7 +84,7 @@ edit_path = "reference/workflows.md"
 | `site-assets` | 空 | 站点资源目录 |
 | `language` | `auto` | 默认语言码或 `auto` |
 
-输出 `site`：构建产物 `public/` 的绝对路径。单步调用 `scripts/ci-build.sh`（`BUILD_MODE=book`）。
+输出：`site` 与 `public` 均为构建产物 `public/` 的绝对路径，`output` 为生成站点根（`zola.toml`、`content/`、`public/` 所在目录）。单步调用 `scripts/ci-build.sh`（`BUILD_MODE=book`）。
 
 ### `.github/actions/build-multidoc`
 
@@ -98,7 +98,7 @@ edit_path = "reference/workflows.md"
 | `site-assets` | `static` | 站点资源目录 |
 | `theme-path` | `themes/zola-vitepress-theme` | 主题检出目录 |
 
-输出：`site` 为生成的站点源码根，`public` 为构建产物 `public/`。单步调用 `scripts/ci-build.sh`（`BUILD_MODE=multidoc`）。
+输出：`site` 与 `public` 均为构建产物 `public/` 的绝对路径，`output` 为生成的站点源码根（v1.2.0 起 `site` 从“源码根”统一为可发布目录，旧用法请改用 `output`）。单步调用 `scripts/ci-build.sh`（`BUILD_MODE=multidoc`）。
 
 两个 Action 都会把工具安装到 `RUNNER_TEMP/zvt-bin` 并写入 `GITHUB_PATH`：固定版本 Zola 0.23.6、Pagefind 扩展版 1.6.0、`gitbook2zola`（来自 Release 资产并校验 SHA-256；资产不可用且有 Rust 时回退源码编译，否则失败）。随后执行转换、`zola check --skip-external-links` 与生成站点的 `build.sh`。
 
@@ -124,8 +124,8 @@ edit_path = "reference/workflows.md"
 | `install-zola.sh` | `INSTALL_DIR` | 下载固定版本 0.23.6 并校验平台 SHA-256；写入 `GITHUB_PATH`（若存在） |
 | `install-pagefind.sh` | `INSTALL_DIR` | 下载 `pagefind_extended` 1.6.0 并校验 SHA-256，安装为 `pagefind_extended`（同时提供 `pagefind` 别名） |
 | `install-gitbook2zola.sh` | `INSTALL_DIR`、`GITBOOK2ZOLA_VERSION` | 按 `.gitbook2zola-version`（或指定版本、或最新 Release）下载预编译包，校验 `SHA256SUMS` 并验证 `--version`；平台无资产时退出非零 |
-| `build-site.sh` | — | `sh build-site.sh [站点目录 [zola 参数…]]`：`zola build` → 输出树中每份 `feed.xml` 复制为 `feed.rss`（含各语言与分区）→ 按 `pagefind.yml` 与 `zola.toml` 的非空 `analytics_google` 选择 `_headers` 变体并删除额外模板 → `pagefind_extended`（回退 `pagefind` 并告警） |
-| `ci-build.sh` | `THEME_PATH`、`BUILD_MODE`、`SOURCE`、`SUMMARY`、`OUTPUT`、`BASE_URL`、`PRESET`、`SITE_ASSETS`、`LANGUAGE`、`CONFIG`、`SOURCES`、`SITE_CONFIG` | 两个复合 Action 的共同实现；写出 `GITHUB_OUTPUT` 的 `site` 与 `output` |
+| `build-site.sh` | — | `sh build-site.sh [站点目录 [zola 参数…]]`：`zola build` → 不限深度为每份 `rss.xml` 生成 `feed.rss`/`feed.xml` 兼容别名（`feed.rss`/`feed.xml` 反向补齐，`FEED_RSS_ALIAS=0` 关闭）→ 按构建产物 HTML 是否引用 `js/search.js`、是否加载 GA 脚本（`pagefind.yml` 可显式触发 Pagefind）选择 `_headers` 变体并删除额外模板 → `pagefind_extended`（回退 `pagefind` 并告警） |
+| `ci-build.sh` | `THEME_PATH`、`BUILD_MODE`、`SOURCE`、`SUMMARY`、`OUTPUT`、`BASE_URL`、`PRESET`、`SITE_ASSETS`、`LANGUAGE`、`CONFIG`、`SOURCES`、`SITE_CONFIG`、`GITBOOK2ZOLA_FROM_SOURCE` | 两个复合 Action 的共同实现；Release 资产优先（资产同含 `zola-sep-audit`），失败或 `GITBOOK2ZOLA_FROM_SOURCE=1` 时从主题源码构建；单书模式在 `build.sh` 后阻断运行 `zola-sep-audit`；写出 `GITHUB_OUTPUT` 的 `site`（`public/`）与 `output`（站点根） |
 | `install-rumdl.sh` | `INSTALL_DIR` | 安装固定版本的 Markdown 检查器 `rumdl`（当前 0.4.4，校验 SHA-256） |
 
 `INSTALL_DIR` 缺省为仓库根目录的 `.local/bin`；相对路径按当前工作目录解析。生成站点自带的 `build.sh` 是 `build-site.sh` 的逐字副本。

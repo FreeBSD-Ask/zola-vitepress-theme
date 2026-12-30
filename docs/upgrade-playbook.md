@@ -81,7 +81,7 @@ rg -n 'is defined|default\(|get\(' templates/ | wc -l
 ### 4.3 最小站点构建
 
 ```sh
-# 演示站是最小回归集（content/ 共 22 个 Markdown、构建后 25 个 HTML 页，含 404 与英文页）
+# 演示站是最小回归集（content/ 下的 Markdown 源码与构建出的 HTML 页，含 404 与英文页）
 .cache/upstream/zola-<version>/zola build
 
 # 内部链接与锚点

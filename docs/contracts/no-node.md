@@ -35,13 +35,13 @@
 
 **判定标准**：把 `node`、`npm`、`npx`、`bun`、`python` 从构建机的 `PATH` 中移除后，下列命令仍能全部成功：
 
-- 生成站点：`zola build`（把输出树中每份 `feed.xml` 复制为同名 `feed.rss` 别名，并执行 `pagefind_extended --site public`）；
+- 生成站点：`zola build`（对输出树任意深度的 `rss.xml`/`feed.xml` 生成 `feed.rss`/`feed.xml` 兼容别名，并执行 `pagefind_extended --site public`）；
 - 校验站点：`zola check --skip-external-links`；
 - 测试主题：`zola-sep-qa` 生成 fixture 站点并断言；
 - 审计产物：`zola-sep-audit` 检查外联、缺失资源、alt、SRI、锚点与规范规则；
 - 浏览器验收：`zola-sep-e2e` 经自建 CDP 客户端，不经过 Playwright。
 
-主题使用者与导入器生成的站点属于**运行时零依赖**范围：站点自带 POSIX `build.sh`，只调用 `zola` 与 `pagefind_extended`（缺失时回退 `pagefind` 并告警）。生成物本身不依赖 Node API；Pages 与 Vercel 的部署链路也都只安装官方独立二进制。
+主题使用者与导入器生成的站点属于**运行时零依赖**范围：站点自带 POSIX `build.sh`，只用 POSIX shell 工具（`cp`/`rm`/`find`/`grep`/`head` 等）、`zola` 与 `pagefind_extended`（缺失时回退 `pagefind` 并告警）。生成物本身不依赖 Node API；Pages 与 Vercel 的部署链路也都只安装官方独立二进制。
 
 ## 迁移映射（已完成）
 
