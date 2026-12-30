@@ -1,3 +1,5 @@
+{%- set zvt_extra_merged = { ...(config.extra | default(value={})), ...(config.extra.zvt | default(value={})) } -%}
+{%- set config = { ...config, "extra": zvt_extra_merged } -%}
 {# Sidebar fed by the toc data file resolved in `partials/document.html`
    (`toc`, `has_toc`, `root_section`, `has_auto`, `has_sidebar`, `nav_key`,
    `nav_key_bare` all come from the including page shell; this partial must not
@@ -12,6 +14,10 @@
 {% set sidebar_site_title = config.extra.site_title | default(value="") %}
 {% if not sidebar_site_title %}{% set sidebar_site_title = config.title %}{% endif %}
 {% set sidebar_show_title = config.extra.show_site_title is not defined or config.extra.show_site_title %}
+{% set sidebar_logo_light_url = sidebar_logo_light %}
+{% set sidebar_logo_dark_url = sidebar_logo_dark %}
+{% if sidebar_logo_light %}{% set slp = sidebar_logo_light | regex_replace(pattern="[\\s\\x00-\\x1f]+", rep="") %}{% if not (slp is starting_with(pat="//") or slp is matching(pat=`(?i)^https?://`) or slp is starting_with(pat="data:")) %}{% set sidebar_logo_light_url = get_url(path=sidebar_logo_light, cachebust=true) %}{% endif %}{% endif %}
+{% if sidebar_logo_dark %}{% set sdp = sidebar_logo_dark | regex_replace(pattern="[\\s\\x00-\\x1f]+", rep="") %}{% if not (sdp is starting_with(pat="//") or sdp is matching(pat=`(?i)^https?://`) or sdp is starting_with(pat="data:")) %}{% set sidebar_logo_dark_url = get_url(path=sidebar_logo_dark, cachebust=true) %}{% endif %}{% endif %}
 {% set sidebar_logo_link = config.extra.logo_link | default(value="/") %}
 {% set sidebar_logo_width = config.extra.logo_width | default(value=32) %}
 {% set sidebar_logo_height = config.extra.logo_height | default(value=32) %}
@@ -23,12 +29,12 @@
   <div class="VPSidebarHeader">
     <a class="title" href="{{ sidebar_logo_href | trim }}" style="--vp-sidebar-logo-width: {{ sidebar_logo_width }}px; --vp-sidebar-logo-height: {{ sidebar_logo_height }}px;">
       {% if sidebar_logo_light and sidebar_logo_dark %}
-      <img class="logo light" src="{{ get_url(path=sidebar_logo_light, cachebust=true) }}" width="{{ sidebar_logo_width }}" height="{{ sidebar_logo_height }}" alt="{{ sidebar_logo_alt }}">
-      <img class="logo dark" src="{{ get_url(path=sidebar_logo_dark, cachebust=true) }}" width="{{ sidebar_logo_width }}" height="{{ sidebar_logo_height }}" alt="{{ sidebar_logo_alt }}">
+      <img class="logo light" src="{{ sidebar_logo_light_url }}" width="{{ sidebar_logo_width }}" height="{{ sidebar_logo_height }}" alt="{{ sidebar_logo_alt }}">
+      <img class="logo dark" src="{{ sidebar_logo_dark_url }}" width="{{ sidebar_logo_width }}" height="{{ sidebar_logo_height }}" alt="{{ sidebar_logo_alt }}">
       {% elif sidebar_logo_light %}
-      <img class="logo" src="{{ get_url(path=sidebar_logo_light, cachebust=true) }}" width="{{ sidebar_logo_width }}" height="{{ sidebar_logo_height }}" alt="{{ sidebar_logo_alt }}">
+      <img class="logo" src="{{ sidebar_logo_light_url }}" width="{{ sidebar_logo_width }}" height="{{ sidebar_logo_height }}" alt="{{ sidebar_logo_alt }}">
       {% elif sidebar_logo_dark %}
-      <img class="logo" src="{{ get_url(path=sidebar_logo_dark, cachebust=true) }}" width="{{ sidebar_logo_width }}" height="{{ sidebar_logo_height }}" alt="{{ sidebar_logo_alt }}">
+      <img class="logo" src="{{ sidebar_logo_dark_url }}" width="{{ sidebar_logo_width }}" height="{{ sidebar_logo_height }}" alt="{{ sidebar_logo_alt }}">
       {% endif %}
       {% if sidebar_show_title %}<span>{{ sidebar_site_title }}</span>{% endif %}
     </a>

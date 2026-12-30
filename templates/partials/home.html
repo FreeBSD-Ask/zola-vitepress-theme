@@ -45,7 +45,20 @@
           {% endif %}
         </div>
         {% if hero_image %}
-        <div class="image"><div class="image-container"><div class="image-bg"></div><img class="image-src" src="{{ get_url(path=hero_image) }}" alt="{{ hero_image_alt }}"></div></div>
+        {% set hero_probe = hero_image | regex_replace(pattern="[\\s\\x00-\\x1f]+", rep="") %}
+        {% set hero_image_url = hero_image %}
+        {% set hero_meta = false %}
+        {% if not (hero_probe is starting_with(pat="//") or hero_probe is matching(pat=`(?i)^https?://`) or hero_probe is starting_with(pat="data:image/")) %}
+        {% set hero_local = hero_image %}
+        {% if hero_local is starting_with(pat="/") %}{% set hero_local = hero_local[1:] %}{% endif %}
+        {% set hero_meta = get_image_metadata(path=hero_local, allow_missing=true) %}
+        {% set hero_image_url = get_url(path=hero_local) %}
+        {% endif %}
+        {% set hero_width = hero | get(key="imageWidth", default=0) %}
+        {% set hero_height = hero | get(key="imageHeight", default=0) %}
+        {% if not hero_width and hero_meta %}{% set hero_width = hero_meta.width %}{% endif %}
+        {% if not hero_height and hero_meta %}{% set hero_height = hero_meta.height %}{% endif %}
+        <div class="image"><div class="image-container"><div class="image-bg"></div><img class="image-src" src="{{ hero_image_url }}" alt="{{ hero_image_alt }}"{% if hero_width %} width="{{ hero_width }}"{% endif %}{% if hero_height %} height="{{ hero_height }}"{% endif %} fetchpriority="high" decoding="async"></div></div>
         {% endif %}
       </div>
     </section>

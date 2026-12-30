@@ -1,3 +1,5 @@
+{%- set zvt_extra_merged = { ...(config.extra | default(value={})), ...(config.extra.zvt | default(value={})) } -%}
+{%- set config = { ...config, "extra": zvt_extra_merged } -%}
 {# Languages ---------------------------------------------------------------
    The reference site keeps a display name per locale. Prefer
    `extra.language_names.<code>`; otherwise use the other language's native

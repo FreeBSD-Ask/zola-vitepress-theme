@@ -162,7 +162,7 @@
 {%- set marker %}{{<nav.active item={item} current_path={current_path} />}}{% endset -%}
 {%- set active = marker | trim != "" -%}
 <li data-nav-item="{{ index }}"><div class="VPFlyout VPNavMenuGroup VPNavBarMenuGroup{% if active %} active{% endif %}">
-  <button type="button" class="button" aria-expanded="false" aria-haspopup="true" aria-controls="vp-nav-menu-{{ index }}" data-nav-group-toggle><span class="text"><span dir="auto">{{<nav.label item={item} />}}</span><span class="vpi-chevron-down text-icon" aria-hidden="true"></span></span></button>
+  <button type="button" class="button" aria-expanded="false" aria-controls="vp-nav-menu-{{ index }}" data-nav-group-toggle><span class="text"><span dir="auto">{{<nav.label item={item} />}}</span><span class="vpi-chevron-down text-icon" aria-hidden="true"></span></span></button>
   <div class="menu" id="vp-nav-menu-{{ index }}">
     <div class="VPMenu"><ul class="items">{{<nav.children items={item.items} place="submenu" current_path={current_path} />}}</ul></div>
   </div>

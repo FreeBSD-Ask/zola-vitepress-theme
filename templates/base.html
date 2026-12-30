@@ -1,3 +1,5 @@
+{%- set zvt_extra_merged = { ...(config.extra | default(value={})), ...(config.extra.zvt | default(value={})) } -%}
+{%- set config = { ...config, "extra": zvt_extra_merged } -%}
 <!DOCTYPE html>
 {% set setting_page = page | default(value={}) %}
 {% set setting_section = section | default(value={}) %}
@@ -26,15 +28,14 @@
   <meta name="description" content="{% block description %}{{ config.description }}{% endblock %}">
   {% if canonical is defined %}<link rel="canonical" href="{{ canonical }}">{% elif current_url is defined %}<link rel="canonical" href="{{ current_url }}">{% endif %}
   {{<seo page={setting_page} section={setting_section} current_url={current_url | default(value=config.base_url)} is_404={seo_is_404} />}}
-  {# Browsers cache /favicon.ico for a long time and often keep the old icon
-     after a redesign even when the file changes. A version query makes the
-     replacement a new URL; bump `favicon_version` when shipping a new icon.
-     Only http(s) URLs or site paths are accepted; other schemes fall back to
-     the local static path. #}
+  {# Browsers cache /favicon.ico for a long time; a content-hash query from
+     get_url(cachebust=true) replaces the old manual `favicon_version` bump (that
+     option is kept in theme.toml for compatibility but no longer read). Only
+     http(s) URLs or site paths are accepted; other schemes fall back to the
+     local static path. #}
   {% set favicon_path = config.extra.favicon | default(value='logo.svg') %}
-  {% set favicon_version = config.extra.favicon_version | default(value='3') %}
   {% set favicon_probe = favicon_path | regex_replace(pattern="[\\s\\x00-\\x1f]+", rep="") %}
-  <link rel="icon" href="{% if favicon_probe is starting_with(pat="//") or favicon_probe is matching(pat=`(?i)^https?://`) %}{{ favicon_path }}{% else %}{{ get_url(path=favicon_path) }}?v={{ favicon_version }}{% endif %}">
+  <link rel="icon" href="{% if favicon_probe is starting_with(pat="//") or favicon_probe is matching(pat=`(?i)^https?://`) %}{{ favicon_path }}{% else %}{{ get_url(path=favicon_path, cachebust=true) }}{% endif %}">
   {% block rss %}
   {% set page_lang = lang | default(value=config.default_language) %}
   {% set public_feed = config.extra.feed_url | default(value="") %}
@@ -58,7 +59,9 @@
      whether the value is rendered at all. #}
   <link rel="alternate" type="{% if feed_path is ending_with(pat='.json') %}application/feed+json{% elif feed_path is ending_with(pat='atom.xml') or feed_path is ending_with(pat='.atom') %}application/atom+xml{% else %}application/rss+xml{% endif %}" title="{{ config.title }}" href="{{ feed_href }}">
   {% endif %}
-  {% if config.generate_feeds %}
+  {% set lang_generate_feeds = config.generate_feeds %}
+  {% if config.languages is defined and config.languages[page_lang] is defined and config.languages[page_lang].generate_feeds is defined %}{% set lang_generate_feeds = config.languages[page_lang].generate_feeds %}{% endif %}
+  {% if lang_generate_feeds %}
   {% set feed_tail = public_feed | split(pat="?") | first | split(pat="#") | first %}
   {% for feed in config.feed_filenames %}
   {# `feed_url` 已经是默认语言 feed 的别名（如 /feed.rss 是 feed.xml 的副本）时，不再为同一份内容输出第二条 alternate。 #}
@@ -120,12 +123,14 @@
   {# custom_css / stylesheets 只接受 static/ 相对路径：绝对 URL 会绕过 get_hash 的
      SRI，也会让 get_url(cachebust=true) 直接构建失败，scheme 或协议相对写法跳过。 #}
   {% set custom_css = config.extra.custom_css | default(value="") %}
+  {% if not custom_css is string %}{% set custom_css = "" %}{% endif %}
   {% set custom_css_probe = custom_css | regex_replace(pattern="[\\s\\x00-\\x1f]+", rep="") %}
   {% if custom_css and not (custom_css_probe is matching(pat=`^[A-Za-z][A-Za-z0-9+.-]*:`) or custom_css_probe is starting_with(pat="//")) %}<link rel="stylesheet" href="{{ get_url(path=custom_css, cachebust=true) }}" {% if integrity_enabled %}integrity="sha384-{{ get_hash(path=custom_css, sha_type=384, base64=true) }}" crossorigin="anonymous"{% endif %}>{% endif %}
   {# Per-page stylesheets: page.extra.stylesheets (list of static/ paths) or
      config.extra.stylesheets for site-wide additions. #}
   {% set page_stylesheets = config.extra.stylesheets | default(value=[]) %}
   {% if page is defined and page.extra is defined and page.extra.stylesheets is defined %}{% set page_stylesheets = page.extra.stylesheets %}{% endif %}
+  {% if page_stylesheets is string or not page_stylesheets is iterable %}{% set page_stylesheets = [] %}{% endif %}
   {% for sheet in page_stylesheets %}
   {% set sheet_probe = sheet | regex_replace(pattern="[\\s\\x00-\\x1f]+", rep="") %}
   {% if sheet and not (sheet_probe is matching(pat=`^[A-Za-z][A-Za-z0-9+.-]*:`) or sheet_probe is starting_with(pat="//")) %}
@@ -133,22 +138,10 @@
   {% endif %}
   {% endfor %}
   <noscript><style>:root { color-scheme: light dark; } @media (prefers-color-scheme: dark) { html { background: #000407; color: #e6edf3; } }</style></noscript>
-  <script id="check-dark-mode" data-cfasync="false">
-    (function () {
-      var stored = null;
-      try { stored = localStorage.getItem('zola-theme-appearance'); } catch (e) {}
-      // 未知或缺失的值一律按“跟随系统”处理，避免旧值把页面锁在错误主题。
-      var value = stored === 'light' || stored === 'dark' ? stored : 'auto';
-      var prefersDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
-      var dark = value === 'dark' || (value === 'auto' && prefersDark);
-      if (dark) document.documentElement.classList.add('dark');
-      // Giallo 的内联代码颜色用 light-dark()，它在 CSS 加载前就按根元素的
-      // color-scheme 求值；只切换 .dark 类会晚一帧，代码块首屏配色与页面反相。
-      document.documentElement.style.colorScheme = dark ? 'dark' : 'light';
-      var themeColor = document.querySelector('meta[data-theme-color]');
-      if (themeColor) themeColor.setAttribute('content', dark ? '#000000' : '#ffffff');
-    })();
-  </script>
+  {# Externalized appearance bootstrap (static/js/theme-init.js) so CSP
+     script-src needs no 'unsafe-inline'; synchronous in <head> keeps the
+     anti-FOUC guarantee identical to the old inline block. #}
+  <script data-cfasync="false" src="{{ get_url(path='js/theme-init.js', cachebust=true) }}" {% if integrity_enabled %}integrity="sha384-{{ get_hash(path='js/theme-init.js', sha_type=384, base64=true) }}" crossorigin="anonymous"{% endif %}></script>
   {% block head %}{% endblock %}
 </head>
 <body>

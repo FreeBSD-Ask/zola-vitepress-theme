@@ -1,3 +1,5 @@
+{%- set zvt_extra_merged = { ...(config.extra | default(value={})), ...(config.extra.zvt | default(value={})) } -%}
+{%- set config = { ...config, "extra": zvt_extra_merged } -%}
 {# 顶栏第二行：图书分类导航（参考站 GitBook 的 “Sections” 行）。
 
    数据来自构建器写入的 `[extra] section_nav`：每个分类带 `title`、

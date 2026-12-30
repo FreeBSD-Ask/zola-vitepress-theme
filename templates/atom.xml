@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <feed xmlns="http://www.w3.org/2005/Atom" xml:lang="{{ lang }}">
+    {% set feed_author_name = config.author | default(value="") %}{% if not feed_author_name %}{% set feed_author_name = config.title %}{% endif %}
     <title>{% if config.title %}{{ config.title | escape_xml | safe }}{% endif %}{% if term is defined and term %} - {{ term.name | escape_xml | safe }}{% elif section is defined and section.title %} - {{ section.title | escape_xml | safe }}{% endif %}</title>
     {%- if config.description %}
     <subtitle>{{ config.description | escape_xml | safe }}</subtitle>
@@ -8,16 +9,14 @@
     {# 属性值里不得出现换行/缩进空白：RFC 3986 的 URI 不允许空白，W3C 校验会报错。 #}
     <link rel="alternate" type="text/html" href="{% if section is defined and section %}{{ section.permalink | escape_xml | safe }}{% else %}{{ config.base_url | escape_xml | safe }}{% if not config.base_url is ending_with(pat="/") %}/{% endif %}{% endif %}"/>
     <generator uri="https://www.getzola.org/">Zola</generator>
-    {%- if config.author %}
+    {# RFC 4287 §4.1.1：feed 必须含至少一个 <author>（除非每个 entry 自带作者）。
+       恒输出 feed 级作者，未配置 config.author 时回退站点标题，不写 “Unknown” 英文占位。 #}
     <author>
-      <name>{{ config.author | escape_xml | safe }}</name>
+      <name>{{ feed_author_name | escape_xml | safe }}</name>
     </author>
-    {%- endif %}
     {%- if last_updated is defined %}
     <updated>{{ last_updated | date(format="%Y-%m-%dT%H:%M:%S%:z") }}</updated>
     {%- else %}
-    {# RFC 4287 §4.1.1：feed 级 <updated> 必填。没有任何带日期页面时给出确定性兜底，
-       不写入当前时间以保持产物可复现。 #}
     <updated>1970-01-01T00:00:00+00:00</updated>
     {%- endif %}
     <id>{{ feed_url | escape_xml | safe }}</id>
@@ -27,25 +26,24 @@
         {%- if page.date %}
         <published>{{ page.date | date(format="%Y-%m-%dT%H:%M:%S%:z") }}</published>
         {%- endif %}
-        {# RFC 4287 §4.1.2：每个 entry 必须恰有一个 updated；无页面日期时回退 feed 的 last_updated。 #}
+        {# RFC 4287 §4.1.2：每个 entry 必须恰有一个 updated；无页面日期时回退 last_updated，再兜底固定纪元以保持可复现。 #}
         {%- if page.updated %}
         <updated>{{ page.updated | date(format="%Y-%m-%dT%H:%M:%S%:z") }}</updated>
         {%- elif page.date %}
         <updated>{{ page.date | date(format="%Y-%m-%dT%H:%M:%S%:z") }}</updated>
         {%- elif last_updated is defined %}
         <updated>{{ last_updated | date(format="%Y-%m-%dT%H:%M:%S%:z") }}</updated>
+        {%- else %}
+        <updated>1970-01-01T00:00:00+00:00</updated>
         {%- endif %}
-        {#- 与 feed.xml 一致：没有作者信息时不输出硬编码的 Unknown 占位名。 #}
         {%- for author in page.authors %}
         <author>
           <name>{{ author | escape_xml | safe }}</name>
         </author>
         {%- else %}
-        {%- if config.author %}
         <author>
-          <name>{{ config.author | escape_xml | safe }}</name>
+          <name>{{ feed_author_name | escape_xml | safe }}</name>
         </author>
-        {%- endif %}
         {%- endfor %}
         <link rel="alternate" type="text/html" href="{{ page.permalink | escape_xml | safe }}"/>
         <id>{{ page.permalink | escape_xml | safe }}</id>

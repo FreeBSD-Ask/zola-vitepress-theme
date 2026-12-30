@@ -1,15 +1,16 @@
 {# Prose image with metadata-derived dimensions. Relative sources are resolved
-   against the page's colocated directory first, then against static/. The
-   component is opt-in: plain Markdown images keep the reference site's eager
-   behaviour. #}
-{% component image(src: string, alt: string = "", caption: string = "", class: string = "", lazy: bool = true, zoom: bool = true, @page = {}) %}
+   against the page's colocated directory first (including pages with custom
+   slugs via Zola's `@/` colocated asset resolution), then against static/.
+   The component is opt-in: plain Markdown images follow Zola's own
+   `[markdown] lazy_async_image` setting. #}
+{% component image(src: string, alt: string = "", caption: string = "", class: string = "", lazy: bool = true, zoom: bool = true, @page = {}, @lang) %}
 {%- set image_url = src -%}
 {%- set image_meta = false -%}
-{# Only real http(s) URLs, protocol-relative URLs and image data URIs are
-   external; a relative filename such as `http-commands.png` is a local image.
-   Do not pass `cachebust=true` here: cachebust makes get_url fail the entire
-   build when the file is absent instead of rendering an ordinary <img>. #}
-{%- if src is matching(pat="(?i)^https?://") or src is starting_with(pat="//") or src is starting_with(pat="data:image/") -%}
+{%- set src_unrooted = src -%}
+{%- if src_unrooted is starting_with(pat="/") -%}{%- set src_unrooted = src_unrooted[1:] -%}{%- endif -%}
+{%- if src is starting_with(pat="/") -%}
+{%- set image_meta = get_image_metadata(path=src_unrooted, allow_missing=true) -%}
+{%- set image_url = get_url(path=src_unrooted, lang=lang) -%}
 {%- else -%}
 {%- set image_dir = "" -%}
 {%- if page and page.relative_path -%}
@@ -20,11 +21,21 @@
 {%- endif -%}
 {%- set relative_path = image_dir ~ src -%}
 {%- set image_meta = get_image_metadata(path=relative_path, allow_missing=true) -%}
-{%- if image_meta -%}
-{%- set image_url = get_url(path=relative_path) -%}
+{%- set_global colocated_asset = "" -%}
+{%- if page and page.assets is defined -%}
+  {%- for asset in page.assets -%}
+    {%- set norm_asset = asset | replace(from="\\", to="/") -%}
+    {%- if norm_asset is starting_with(pat="/") -%}{%- set norm_asset = norm_asset[1:] -%}{%- endif -%}
+    {%- if norm_asset == relative_path -%}{%- set_global colocated_asset = norm_asset -%}{%- endif -%}
+  {%- endfor -%}
+{%- endif -%}
+{%- if colocated_asset -%}
+{%- set image_url = get_url(path="@" ~ "/" ~ colocated_asset, lang=lang) -%}
+{%- elif image_meta -%}
+{%- set image_url = get_url(path=relative_path, lang=lang) -%}
 {%- else -%}
 {%- set image_meta = get_image_metadata(path=src, allow_missing=true) -%}
-{%- set image_url = get_url(path=src) -%}
+{%- set image_url = get_url(path=src, lang=lang) -%}
 {%- endif -%}
 {%- endif -%}
 {%- if caption -%}<figure{% if class %} class="{{ class }}"{% endif %}>{%- endif -%}

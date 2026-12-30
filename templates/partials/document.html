@@ -1,3 +1,5 @@
+{%- set zvt_extra_merged = { ...(config.extra | default(value={})), ...(config.extra.zvt | default(value={})) } -%}
+{%- set config = { ...config, "extra": zvt_extra_merged } -%}
 {# Document page shell: nav + local nav + sidebar + VPContent/VPDoc.
    `doc` is a Zola page or section (same fields). The caller sets it.
 

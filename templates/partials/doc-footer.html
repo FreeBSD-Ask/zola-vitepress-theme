@@ -1,3 +1,5 @@
+{%- set zvt_extra_merged = { ...(config.extra | default(value={})), ...(config.extra.zvt | default(value={})) } -%}
+{%- set config = { ...config, "extra": zvt_extra_merged } -%}
 {# Document footer: edit link, last-updated stamp and the previous/next pager.
    The converter records `extra.prev` / `extra.next` ({ title, path }) in
    SUMMARY.md order, the same flat order the reference site's pager uses. #}

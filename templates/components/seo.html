@@ -1,3 +1,5 @@
+{%- set zvt_extra_merged = { ...(config.extra | default(value={})), ...(config.extra.zvt | default(value={})) } -%}
+{%- set config = { ...config, "extra": zvt_extra_merged } -%}
 {# Social/search metadata. Kept separate from the title/description/canonical
    tags in base.html so a site can override this component without copying the
    whole shell. Hreflang links are emitted only for real translations; a
@@ -121,6 +123,11 @@
 {%- set seo_is_home = false -%}
 {%- if section and section.relative_path is defined and (section.relative_path == "_index.md" or section.relative_path is starting_with(pat="_index.")) -%}{%- set seo_is_home = true -%}{%- endif -%}
 {%- if page -%}
+{%- set seo_logo_url = "" -%}
+{%- if config.extra.logo -%}
+{%- set seo_logo_probe = config.extra.logo | regex_replace(pattern="[\\s\\x00-\\x1f]+", rep="") -%}
+{%- if seo_logo_probe is starting_with(pat="//") or seo_logo_probe is matching(pat=`(?i)^https?://`) -%}{%- set seo_logo_url = config.extra.logo -%}{%- else -%}{%- set seo_logo_url = get_url(path=config.extra.logo) -%}{%- endif -%}
+{%- endif -%}
 {%- set ld_entity = {"@context": "https://schema.org", "@type": "Article", "headline": seo_title, "url": seo_url, "mainEntityOfPage": {"@type": "WebPage", "@id": seo_url}, "inLanguage": lang} -%}
 {%- if seo_description -%}{%- set ld_entity = {...ld_entity, "description": seo_description} -%}{%- endif -%}
 {%- if page.date is defined and page.date -%}{%- set ld_entity = {...ld_entity, "datePublished": page.date} -%}{%- endif -%}
@@ -133,13 +140,13 @@
 {%- if ld_author_name -%}{%- set ld_entity = {...ld_entity, "author": {"@type": "Person", "name": ld_author_name}} -%}{%- endif -%}
 {%- set ld_publisher_name = config.title -%}
 {%- set ld_publisher = {"@type": "Organization", "name": ld_publisher_name} -%}
-{%- if config.extra.logo -%}{%- set ld_publisher = {...ld_publisher, "logo": get_url(path=config.extra.logo)} -%}{%- endif -%}
+{%- if config.extra.logo -%}{%- set ld_publisher = {...ld_publisher, "logo": seo_logo_url} -%}{%- endif -%}
 {%- set ld_entity = {...ld_entity, "publisher": ld_publisher} -%}
 {%- elif section and not seo_is_home -%}
 {%- set ld_entity = {"@context": "https://schema.org", "@type": "WebPage", "name": seo_title, "url": seo_url, "inLanguage": lang} -%}
 {%- if seo_description -%}{%- set ld_entity = {...ld_entity, "description": seo_description} -%}{%- endif -%}
 {%- set ld_publisher = {"@type": "Organization", "name": config.title} -%}
-{%- if config.extra.logo -%}{%- set ld_publisher = {...ld_publisher, "logo": get_url(path=config.extra.logo)} -%}{%- endif -%}
+{%- if config.extra.logo -%}{%- set ld_publisher = {...ld_publisher, "logo": seo_logo_url} -%}{%- endif -%}
 {%- set ld_entity = {...ld_entity, "publisher": ld_publisher} -%}
 {%- else -%}
 {%- set ld_entity = {"@context": "https://schema.org", "@type": "WebSite", "name": config.title, "url": config.base_url, "inLanguage": lang} -%}

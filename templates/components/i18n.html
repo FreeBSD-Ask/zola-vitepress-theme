@@ -1,3 +1,5 @@
+{%- set zvt_extra_merged = { ...(config.extra | default(value={})), ...(config.extra.zvt | default(value={})) } -%}
+{%- set config = { ...config, "extra": zvt_extra_merged } -%}
 {# UI strings ---------------------------------------------------------------
    Lookup order: `extra.i18n.<lang>.<key>` (per-language, matching the
    reference site's `locales.*.themeConfig`) → `extra.<key>` (site) → the

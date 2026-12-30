@@ -1,23 +1,50 @@
-{# Resolve a setting across scopes: page.extra -> nearest parent section.extra
-   -> config.extra -> caller fallback. The component is hermetic, so callers
-   pass the page/section maps explicitly. `get_section` has no metadata-only
-   mode in Zola 0.23.6 (the docs mention `metadata_only=true`, the function
-   ignores it), so the lookup returns the full section object; only `.extra`
-   is read here and the result is cached per build. #}
-{% component setting(key: string, fallback: string = "", @config, @lang, @page = {}, @section = {}) %}
+{# Resolve a setting across scopes: page.extra -> section.extra -> all ancestor
+   sections (nearest parent first, up to the root) -> config.extra -> caller
+   fallback. Both flat `[extra]` and `[extra.zvt]` namespaces are honored at
+   each scope (`zvt` wins on key presence, so false/empty values override
+   cleanly). `fallback` is intentionally untyped so booleans and numbers can be
+   passed. `get_section` has no metadata-only mode in Zola 0.23.6 and returns
+   the cached full section object; only `.extra` is read here. #}
+{% component setting(key: string, fallback, @config, @lang, @page = {}, @section = {}) %}
 {%- set setting_value = fallback -%}
-{%- set parent_section = section -%}
-{%- if not parent_section and page and page.ancestors is defined and page.ancestors | length > 0 -%}
-  {%- set ancestor_path = page.ancestors | last -%}
-  {%- set ancestor_path = ancestor_path | replace(from="." ~ lang ~ ".md", to=".md") -%}
-  {%- set parent_section = get_section(path=ancestor_path, lang=lang, allow_missing=true) -%}
-{%- endif -%}
-{%- if page and page.extra is defined and page.extra[key] is defined -%}
-  {%- set setting_value = page.extra[key] -%}
-{%- elif parent_section and parent_section.extra is defined and parent_section.extra[key] is defined -%}
-  {%- set setting_value = parent_section.extra[key] -%}
-{%- elif config.extra[key] is defined -%}
-  {%- set setting_value = config.extra[key] -%}
+{%- set found = false -%}
+{%- set scopes = [] -%}
+{%- if page and page.extra is defined -%}{%- set scopes = [page.extra] -%}{%- elif section and section.extra is defined -%}{%- set scopes = [section.extra] -%}{%- endif -%}
+{%- set raw_ancestors = [] -%}
+{%- if page and page.ancestors is defined -%}{%- set raw_ancestors = page.ancestors | reverse -%}{%- elif section and section.ancestors is defined -%}{%- set raw_ancestors = section.ancestors | reverse -%}{%- endif -%}
+{%- for scope_extra in scopes -%}
+  {%- if not found -%}
+    {%- set zvt_extra = scope_extra.zvt | default(value={}) -%}
+    {%- if zvt_extra is iterable and zvt_extra[key] is defined -%}
+      {%- set setting_value = zvt_extra[key] -%}{%- set found = true -%}
+    {%- elif scope_extra[key] is defined -%}
+      {%- set setting_value = scope_extra[key] -%}{%- set found = true -%}
+    {%- endif -%}
+  {%- endif -%}
+{%- endfor -%}
+{%- for raw_path in raw_ancestors -%}
+  {%- if not found -%}
+    {%- set section_path = raw_path | replace(from="." ~ lang ~ ".md", to=".md") | replace(from="\\", to="/") -%}
+    {%- set ancestor_section = get_section(path=section_path, lang=lang, allow_missing=true) -%}
+    {%- if ancestor_section and ancestor_section.extra is defined -%}
+      {%- set scope_extra = ancestor_section.extra -%}
+      {%- set zvt_extra = scope_extra.zvt | default(value={}) -%}
+      {%- if zvt_extra is iterable and zvt_extra[key] is defined -%}
+        {%- set setting_value = zvt_extra[key] -%}{%- set found = true -%}
+      {%- elif scope_extra[key] is defined -%}
+        {%- set setting_value = scope_extra[key] -%}{%- set found = true -%}
+      {%- endif -%}
+    {%- endif -%}
+  {%- endif -%}
+{%- endfor -%}
+{%- if not found -%}
+  {%- set cfg_extra = config.extra | default(value={}) -%}
+  {%- set zvt_extra = cfg_extra.zvt | default(value={}) -%}
+  {%- if zvt_extra is iterable and zvt_extra[key] is defined -%}
+    {%- set setting_value = zvt_extra[key] -%}
+  {%- elif cfg_extra[key] is defined -%}
+    {%- set setting_value = cfg_extra[key] -%}
+  {%- endif -%}
 {%- endif -%}
 {{- setting_value -}}
 {% endcomponent %}

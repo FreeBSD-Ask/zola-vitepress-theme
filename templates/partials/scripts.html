@@ -1,6 +1,8 @@
 {# Runtime scripts. theme.js covers everything the reference site hydrates:
    appearance, drawers, flyouts, the nav overflow engine, the outline scroll
    spy, the code copy buttons and image zoom. #}
+{%- set zvt_extra_merged = { ...(config.extra | default(value={})), ...(config.extra.zvt | default(value={})) } -%}
+{%- set config = { ...config, "extra": zvt_extra_merged } -%}
 {% set integrity_value = config.extra.integrity | default(value=true) %}
 {% set integrity_enabled = integrity_value != false and integrity_value != "false" %}
 {% set setting_page = page | default(value={}) %}
@@ -17,39 +19,12 @@
 {% if math_enabled and ("$" in doc_content or "\\(" in doc_content or "\\[" in doc_content) %}
   {% set prose = doc_content | regex_replace(pattern=`(?s)<pre[^>]*>.*?</pre>|<code[^>]*>.*?</code>`, rep="") | striptags %}
   {% if prose is matching(pat=`(?s)\\$\\$.+?\\$\\$`) or prose is matching(pat=`\\$[^$\\n\\s{](?:[^$\\n]*[^$\\n\\s])?\\$`) or prose is containing(pat="\\(") or prose is containing(pat="\\[") %}
-  <script data-cfasync="false">
-    window.MathJax = {
-      // MathJax 4 loads rarely used font ranges on demand; point them at the
-      // copy shipped with the theme instead of the default jsDelivr URL.
-      // json_encode() does not escape "<": an id containing a closing script
-      // tag would end the inline script. Escape it as a JS unicode sequence.
-      loader: {
-        // The semantic-enrichment extension lives in the same local bundle,
-        // so loading it costs no extra request; it gives every formula an
-        // accessible name (aria-label) on the rendered SVG.
-        load: ['a11y/semantic-enrich'],
-        paths: { fonts: {{ get_url(path='js/mathjax/fonts') | json_encode | replace(from="<", to="\\u003c") | safe }} }
-      },
-      tex: {
-        inlineMath: [['$', '$'], ['\\(', '\\)']],
-        displayMath: [['$$', '$$'], ['\\[', '\\]']],
-        processEscapes: true
-      },
-      options: {
-        skipHtmlTags: ['script', 'noscript', 'style', 'textarea', 'pre', 'code', 'annotation', 'annotation-xml'],
-        // Enrichment only adds ARIA attributes to the rendered SVG (no extra
-        // download, unlike speech and Braille), and it is what gives the
-        // formula an accessible name. The reference site keeps it off; the
-        // accessibility requirement wins here.
-        enableEnrichment: true,
-        enableSpeech: false,
-        enableBraille: false,
-        menuOptions: { settings: { enrich: false, speech: false, braille: false } }
-      },
-      svg: { fontCache: 'global' }
-    };
-  </script>
-  <script data-cfasync="false" defer src="{{ get_url(path='js/mathjax/tex-svg.js') }}" {% if integrity_enabled %}integrity="sha384-{{ get_hash(path='js/mathjax/tex-svg.js', sha_type=384, base64=true) }}" crossorigin="anonymous"{% endif %}></script>
+  {# MathJax configuration is externalized (js/mathjax-init.js reads this
+     meta) so CSP script-src needs no 'unsafe-inline'. Both scripts are defer
+     and preserve document order: init runs before tex-svg.js. #}
+  <meta name="mathjax-fonts-path" content="{{ get_url(path='js/mathjax/fonts') }}">
+  <script data-cfasync="false" defer src="{{ get_url(path='js/mathjax-init.js', cachebust=true) }}" {% if integrity_enabled %}integrity="sha384-{{ get_hash(path='js/mathjax-init.js', sha_type=384, base64=true) }}" crossorigin="anonymous"{% endif %}></script>
+  <script data-cfasync="false" defer src="{{ get_url(path='js/mathjax/tex-svg.js', cachebust=true) }}" {% if integrity_enabled %}integrity="sha384-{{ get_hash(path='js/mathjax/tex-svg.js', sha_type=384, base64=true) }}" crossorigin="anonymous"{% endif %}></script>
   {% endif %}
 {% endif %}
 {% if config.extra.analytics_google %}
@@ -60,13 +35,7 @@
    the same property we configure" and keeps the two ids in step. #}
 {% set analytics_loader = config.extra.analytics_google_loader | default(value="") %}
 {% if analytics_loader | trim == "" %}{% set analytics_loader = config.extra.analytics_google %}{% endif %}
+<meta name="google-analytics-id" content="{{ config.extra.analytics_google }}">
 <script data-cfasync="false" async src="https://www.googletagmanager.com/gtag/js?id={{ analytics_loader | urlencode }}"></script>
-<script data-cfasync="false">
-  window.dataLayer = window.dataLayer || [];
-  function gtag(){dataLayer.push(arguments);}
-  gtag('js', new Date());
-  // See the MathJax loader above: escape "<" so a value containing a closing
-  // script tag cannot end this inline script.
-  gtag('config', {{ config.extra.analytics_google | json_encode | replace(from="<", to="\\u003c") | safe }});
-</script>
+<script data-cfasync="false" defer src="{{ get_url(path='js/analytics.js', cachebust=true) }}" {% if integrity_enabled %}integrity="sha384-{{ get_hash(path='js/analytics.js', sha_type=384, base64=true) }}" crossorigin="anonymous"{% endif %}></script>
 {% endif %}

@@ -9,7 +9,7 @@ minify_html = false
 build_search_index = false
 generate_feeds = true
 # RSS 2.0 与 Atom 1.0 并存：模板 templates/feed.xml 与 templates/atom.xml。
-feed_filenames = ["feed.xml", "atom.xml"]
+feed_filenames = ["rss.xml", "atom.xml"]
 feed_limit = 20
 generate_sitemap = true
 generate_robots_txt = true
@@ -71,8 +71,8 @@ stylesheets = []
 # 额外的站点样式表（相对于 static/），在 main.css 之后加载；留空则不加载。
 custom_css = "css/demo.css"
 # RSS 自动发现地址；站内路径随 base_url 解析（预览构建不会指向生产），
-# 留空则使用 Zola 生成的 feed_filenames。
-feed_url = "/feed.rss"
+# 留空时 <head> 只自动发现原生 rss.xml / atom.xml；旧 /feed.rss 由 build-site.sh 兼容副本提供。
+feed_url = ""
 # iOS 主屏幕元数据。标题留空回退站点标题；状态栏样式为 default、black 或
 # black-translucent。
 apple_mobile_web_app_title = ""
@@ -316,7 +316,7 @@ description = "A Zola documentation theme with a VitePress-style layout, native 
 # [languages.*]；非默认语言要各自写 feed 设置才会生成 <lang>/feed.xml。演示站
 # 英文页的 RSS 社交链接指向 /en/feed.rss，缺了这两行就是死链。
 generate_feeds = true
-feed_filenames = ["feed.xml", "atom.xml"]
+feed_filenames = ["rss.xml", "atom.xml"]
 
 [languages.en.translations]
 language_name = "English"
