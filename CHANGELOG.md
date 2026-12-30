@@ -1,7 +1,8 @@
 # 更新日志
 
-## 未发布（2026-12-31）
+## 1.3.0（2026-12-31）
 
+- 主题布局：新增 `sidebar_render` 选项（`full` 默认、`active-chapter` 只展开当前章节与根分组并裁剪未激活分支，折叠分组保留标题链接），librebsd 目录站启用后本地构建 HTML 从约 860 MB 降到 677 MB；补充 `content/guide/configuration.md`、`content/showcase/layout.md`、`AGENTS.md` 的选项说明与 `zola-sep-qa` 的 4 条 fixture 断言（共 142 条），并修复 `zola.toml` 中 `nav_title_fit` 注释首行被覆盖的问题。
 - 工程治理与缓存/构建/清理（2026-12-31 全量审计）：
   - `tools/rust-toolchain.toml` 的 `channel` 改为 `stable`：Windows gnullvm 镜像没有按版本发布的资产（实测 `1.101.0` 404），写死版本会让 `cd tools && cargo …` 在本机直接失败；CI 与发布工作流继续显式固定 `1.101.0`，`Cargo.toml` 的 `rust-version = "1.101"` 声明最低支持版本。
   - `tools/Cargo.toml` 新增 `[profile.test]`（`debug = "line-tables-only"`、`incremental = false`）：此前 `cargo test` 仍会在 `tools/target/debug/incremental` 生成约 345 MiB；`tungstenite` 移入 `[workspace.dependencies]`；`zola-sep-e2e` 统一继承 workspace 的 `version`/`edition`/`rust-version`/`license`/`repository` 并补 `description`，`zola-toc`/`gitbook2zola-core`/`gitbook2zola` 补 `description`。
@@ -15,7 +16,7 @@
   - `content/showcase/i18n.md`：feed 默认值更正为 `["rss.xml", "atom.xml"]` 并更新兼容别名描述；`content/showcase/performance.md` 按实测更新 JS 体积（theme.js 约 68 KB、search.js 约 30 KB、合计约 107 KB / gzip 约 33 KB）；`content/showcase/_index.md` 命令注释同步。
   - `scripts/gen-vercel-json.sh`：`--help` 不再打印实现代码；`header_value` 只解析 `_headers` 的 `/*` 根块。`scripts/install-gitbook2zola.sh` 的源码构建提示补 `--locked`。`xtask/src/ui_strings.rs` 注释来源数更正为 5。
   - `AGENTS.md`/`CONTRIBUTING.md`/`README.md`：新增“缓存与构建产物治理”（目标、适用范围、验收标准）与 `cache` 子命令说明；工具链说明同步。
-- 聚合站 `FreeBSD-Ask.github.io`：`sync_deploy.yml` 的主题工作流 pin 从 `44746e6…`（main 最新）改回 `v1.2.0` 发布提交 `74dcb310…`，与聚合站 README 和“固定到发布提交”规范一致（提交 `9b388928`）。
+- 版本固定与聚合站：聚合站 `FreeBSD-Ask.github.io` 的 `sync_deploy.yml` 主题工作流 pin、注释与 README，以及 librebsd 部署工作流的主题固定提交、审计器版本与说明文档，统一到 `v1.3.0` 发布提交；主题仓库 README 与站内文档的固定示例 SHA/版本注释同步替换（此前 `sync_deploy.yml` 曾由 `44746e6…` 改回 `v1.2.0` 发布提交 `74dcb310…`，提交 `9b388928`）。
 
 ## 1.2.0（2026-12-30）
 
