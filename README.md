@@ -26,7 +26,7 @@ permissions:
   id-token: write
 jobs:
   deploy:
-    uses: FreeBSD-Ask/zola-vitepress-theme/.github/workflows/deploy-pages.yml@a820a0a44f784e85e650f1f88804732883cff4ac # v1.2.0
+    uses: FreeBSD-Ask/zola-vitepress-theme/.github/workflows/deploy-pages.yml@74dcb310c1943c0569c8e5fd714f81ffce2e2372 # v1.2.0
 ```
 
 ### 2. 推送
@@ -44,7 +44,7 @@ git add .github/workflows/deploy.yml && git commit -m "Deploy docs" && git push
 ```yaml
 jobs:
   deploy:
-    uses: FreeBSD-Ask/zola-vitepress-theme/.github/workflows/deploy-pages.yml@a820a0a44f784e85e650f1f88804732883cff4ac # v1.2.0
+    uses: FreeBSD-Ask/zola-vitepress-theme/.github/workflows/deploy-pages.yml@74dcb310c1943c0569c8e5fd714f81ffce2e2372 # v1.2.0
     with:
       preset: deploy/preset.json   # 站点标题、导航、社交链接、编辑链接
       site-assets: static          # 站点图标等，整目录复制到 static/
@@ -98,7 +98,7 @@ sh ../site/build.sh
 ```yaml
 jobs:
   deploy:
-    uses: FreeBSD-Ask/zola-vitepress-theme/.github/workflows/deploy-multidoc.yml@a820a0a44f784e85e650f1f88804732883cff4ac # v1.2.0
+    uses: FreeBSD-Ask/zola-vitepress-theme/.github/workflows/deploy-multidoc.yml@74dcb310c1943c0569c8e5fd714f81ffce2e2372 # v1.2.0
     with:
       base-url: https://doc.bsdcn.org   # deploy: false 只构建不推送
 ```

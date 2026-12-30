@@ -27,7 +27,7 @@ edit_path = "guide/upgrade.md"
 ```yaml
 jobs:
   deploy:
-    uses: FreeBSD-Ask/zola-vitepress-theme/.github/workflows/deploy-pages.yml@a820a0a44f784e85e650f1f88804732883cff4ac # v1.2.0
+    uses: FreeBSD-Ask/zola-vitepress-theme/.github/workflows/deploy-pages.yml@74dcb310c1943c0569c8e5fd714f81ffce2e2372 # v1.2.0
 ```
 
 不要写 `@v1` 或 `@v1.x.y`：标签可以被移动，工作流会在未经调用方评审的情况下改变；GitHub 代码扫描的 `actions/unpinned-tag` 规则只接受完整提交 SHA，写标签会产生告警。需要临时验证某个分支、标签或提交时，给调用加上 `theme-ref`：
@@ -35,7 +35,7 @@ jobs:
 ```yaml
 jobs:
   deploy:
-    uses: FreeBSD-Ask/zola-vitepress-theme/.github/workflows/deploy-pages.yml@a820a0a44f784e85e650f1f88804732883cff4ac # v1.2.0
+    uses: FreeBSD-Ask/zola-vitepress-theme/.github/workflows/deploy-pages.yml@74dcb310c1943c0569c8e5fd714f81ffce2e2372 # v1.2.0
     with:
       theme-ref: main
 ```
@@ -50,7 +50,7 @@ jobs:
 
    ```sh
    gh api repos/FreeBSD-Ask/zola-vitepress-theme/commits/v1.2.0 --jq .sha
-   # a820a0a44f784e85e650f1f88804732883cff4ac
+   # 74dcb310c1943c0569c8e5fd714f81ffce2e2372
    ```
 
    把 `v1.2.0` 换成目标版本，确认输出与仓库 Tags 页面一致；也可以用 `git ls-remote https://github.com/FreeBSD-Ask/zola-vitepress-theme.git refs/tags/<版本>` 复核。

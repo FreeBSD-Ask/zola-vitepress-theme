@@ -38,7 +38,7 @@ permissions:
   id-token: write
 jobs:
   deploy:
-    uses: FreeBSD-Ask/zola-vitepress-theme/.github/workflows/deploy-pages.yml@a820a0a44f784e85e650f1f88804732883cff4ac # v1.2.0
+    uses: FreeBSD-Ask/zola-vitepress-theme/.github/workflows/deploy-pages.yml@74dcb310c1943c0569c8e5fd714f81ffce2e2372 # v1.2.0
 ```
 
 `uses:` ends in the 40-character commit SHA of the `v1.2.0` release; the trailing comment records the version. A reusable workflow must be pinned to a full commit SHA rather than the moving `v1` tag: tags can be moved server-side, and an unpinned tag triggers GitHub code scanning's `actions/unpinned-tag` alert. See [Theme versions, tags and commit SHAs](#versions) for resolving and upgrading.
@@ -83,7 +83,7 @@ Resolve and verify the commit SHA of a release tag (`commits/<ref>` resolves bot
 
 ```sh
 gh api repos/FreeBSD-Ask/zola-vitepress-theme/commits/v1.2.0 --jq .sha
-# a820a0a44f784e85e650f1f88804732883cff4ac
+# 74dcb310c1943c0569c8e5fd714f81ffce2e2372
 ```
 
 When the output matches the theme repository's Tags page, put it into `uses:` and update the `# v1.x.y` comment; full steps are in [Upgrading](@/guide/upgrade.md#workflow-pinning). The examples in this page are pinned to the `v1.2.0` commit at the time of writing; refresh the SHA and comment when a new release is cut.
@@ -140,7 +140,7 @@ permissions:
   statuses: read
 jobs:
   deploy:
-    uses: FreeBSD-Ask/zola-vitepress-theme/.github/workflows/deploy-multidoc.yml@a820a0a44f784e85e650f1f88804732883cff4ac # v1.2.0
+    uses: FreeBSD-Ask/zola-vitepress-theme/.github/workflows/deploy-multidoc.yml@74dcb310c1943c0569c8e5fd714f81ffce2e2372 # v1.2.0
     with:
       base-url: https://doc.bsdcn.org
 ```

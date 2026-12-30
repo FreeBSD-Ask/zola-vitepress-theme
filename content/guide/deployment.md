@@ -38,7 +38,7 @@ permissions:
   id-token: write
 jobs:
   deploy:
-    uses: FreeBSD-Ask/zola-vitepress-theme/.github/workflows/deploy-pages.yml@a820a0a44f784e85e650f1f88804732883cff4ac # v1.2.0
+    uses: FreeBSD-Ask/zola-vitepress-theme/.github/workflows/deploy-pages.yml@74dcb310c1943c0569c8e5fd714f81ffce2e2372 # v1.2.0
 ```
 
 `uses:` 后的 40 位提交 SHA 是 `v1.2.0` 的发布提交，行尾注释记录对应版本。可复用工作流必须固定到完整提交 SHA，不能写可移动的 `v1` 标签：标签在服务端可以被移动，且会触发 GitHub 代码扫描的 `actions/unpinned-tag` 告警；解析与升级步骤见[主题版本、标签与提交 SHA](#versions)。
@@ -68,7 +68,7 @@ jobs:
 ```yaml
 jobs:
   deploy:
-    uses: FreeBSD-Ask/zola-vitepress-theme/.github/workflows/deploy-pages.yml@a820a0a44f784e85e650f1f88804732883cff4ac # v1.2.0
+    uses: FreeBSD-Ask/zola-vitepress-theme/.github/workflows/deploy-pages.yml@74dcb310c1943c0569c8e5fd714f81ffce2e2372 # v1.2.0
     with:
       preset: deploy/preset.json
       site-assets: static
@@ -110,7 +110,7 @@ jobs:
 
 ```sh
 gh api repos/FreeBSD-Ask/zola-vitepress-theme/commits/v1.2.0 --jq .sha
-# a820a0a44f784e85e650f1f88804732883cff4ac
+# 74dcb310c1943c0569c8e5fd714f81ffce2e2372
 ```
 
 确认输出与主题仓库 Tags 页面一致，把结果填入 `uses:` 并更新 `# v1.x.y` 注释即可升级；完整步骤见[升级](@/guide/upgrade.md#workflow-pinning)。本文档示例固定为编写时的 `v1.2.0` 提交，新版本发布后同步替换示例中的 SHA 与注释。
@@ -169,7 +169,7 @@ permissions:
   statuses: read
 jobs:
   deploy:
-    uses: FreeBSD-Ask/zola-vitepress-theme/.github/workflows/deploy-multidoc.yml@a820a0a44f784e85e650f1f88804732883cff4ac # v1.2.0
+    uses: FreeBSD-Ask/zola-vitepress-theme/.github/workflows/deploy-multidoc.yml@74dcb310c1943c0569c8e5fd714f81ffce2e2372 # v1.2.0
     with:
       base-url: https://doc.bsdcn.org
 ```
