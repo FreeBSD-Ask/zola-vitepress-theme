@@ -367,8 +367,10 @@ pub fn rewrite_markdown(markdown: &str, rewriter: &mut dyn TargetRewriter) -> St
             Event::Start(Tag::Image { link_type, .. }) => (true, link_type),
             _ => continue,
         };
+        // Parser events never emit a Link inside code, but a link or image
+        // label may legitimately contain inline code (`[`zfs`](./b.md)` or
+        // `![alt `x`](img.png)`): only math spans suppress link rewriting.
         if link_type != LinkType::Inline
-            || syntax::range_intersects(&code_ranges, range.start, range.end)
             || syntax::range_intersects(&math_ranges, range.start, range.end)
         {
             continue;
@@ -1388,6 +1390,15 @@ mod tests {
         assert_eq!(first_heading("intro\n\n# Title\n"), "Title");
         assert_eq!(first_heading("## Sub\n"), "");
         assert_eq!(first_heading("```\n# Not\n```\n# Yes\n"), "Yes");
+    }
+
+    #[test]
+    fn labels_with_inline_code_are_still_rewritten() {
+        let source = "Use [`zfs`](./b.md).\n\n![alt `code` img](../.gitbook/assets/x.png)\n\n[`x`](b.md#anchor)\n";
+        assert_eq!(
+            mark_targets(source),
+            "Use [`zfs`](X./b.md).\n\n![alt `code` img](X../.gitbook/assets/x.png)\n\n[`x`](Xb.md#anchor)\n"
+        );
     }
 
     #[test]
