@@ -576,10 +576,27 @@ mod tests {
         for dir in ["debug", "release", "llvm-cov-target"] {
             std::fs::create_dir_all(target.join(dir)).expect("mkdir");
         }
+        // release 产物的判定按平台：Windows 看 .exe，Unix 看“无扩展名 + 可执行位”。
+        let (big_name, huge_name) = if cfg!(windows) {
+            ("big.exe", "huge.exe")
+        } else {
+            ("big", "huge")
+        };
         std::fs::write(target.join("debug/small.o"), vec![0u8; 2048]).expect("write");
         // debug 下的大可执行文件不应计入 max_binary_mb（只约束 release）。
-        std::fs::write(target.join("debug/huge.exe"), vec![0u8; 9 * MIB as usize]).expect("write");
-        std::fs::write(target.join("release/big.exe"), vec![0u8; 9 * MIB as usize]).expect("write");
+        let debug_big = target.join("debug").join(huge_name);
+        std::fs::write(&debug_big, vec![0u8; 9 * MIB as usize]).expect("write");
+        let release_big = target.join("release").join(big_name);
+        std::fs::write(&release_big, vec![0u8; 9 * MIB as usize]).expect("write");
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            for path in [&debug_big, &release_big] {
+                let mut perms = std::fs::metadata(path).expect("meta").permissions();
+                perms.set_mode(0o755);
+                std::fs::set_permissions(path, perms).expect("chmod");
+            }
+        }
         std::fs::write(target.join("llvm-cov-target/prof.raw"), b"x").expect("write");
 
         let (dirs, big) = scan_target(target).expect("scan");
@@ -587,9 +604,12 @@ mod tests {
         assert!(names.contains(&"debug"));
         assert!(names.contains(&"release"));
         assert!(names.contains(&"llvm-cov-target"));
-        assert!(big.iter().any(|(path, _)| path.ends_with("big.exe")));
         assert!(
-            !big.iter().any(|(path, _)| path.ends_with("huge.exe")),
+            big.iter().any(|(path, _)| path.ends_with(big_name)),
+            "release 大二进制应被计入: {big:?}"
+        );
+        assert!(
+            !big.iter().any(|(path, _)| path.ends_with(huge_name)),
             "debug 二进制不应进入 release 单产物预算: {big:?}"
         );
     }
