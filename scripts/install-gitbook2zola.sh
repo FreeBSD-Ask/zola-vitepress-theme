@@ -43,7 +43,7 @@ case "$(uname -s)-$arch" in
     ;;
   *)
     echo "unsupported platform: $(uname -s) $(uname -m)" >&2
-    echo "build from source: cargo build --release --manifest-path tools/Cargo.toml -p gitbook2zola" >&2
+    echo "build from source: cargo build --release --locked --manifest-path tools/Cargo.toml -p gitbook2zola" >&2
     exit 1
     ;;
 esac
@@ -171,7 +171,7 @@ fi
 if ! download_and_install "$wanted"; then
   echo "no usable gitbook2zola ${wanted} release asset for ${target}" >&2
   echo "release: https://github.com/${repo}/releases/tag/v${wanted}" >&2
-  echo "or build from source: cargo build --release --manifest-path tools/Cargo.toml -p gitbook2zola" >&2
+  echo "or build from source: cargo build --release --locked --manifest-path tools/Cargo.toml -p gitbook2zola" >&2
   exit 1
 fi
 

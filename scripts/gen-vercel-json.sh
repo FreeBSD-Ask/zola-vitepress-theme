@@ -29,7 +29,7 @@ while [ "$#" -gt 0 ]; do
     --redirects) redirects_file="$2"; shift 2 ;;
     --out) out="$2"; shift 2 ;;
     -h | --help)
-      sed -n '2,18p' "$0"
+      sed -n '2,16p' "$0"
       exit 0
       ;;
     *)
@@ -46,7 +46,15 @@ if [ ! -f "$headers_src" ]; then
 fi
 
 header_value() {
-  sed -n "s/^[[:space:]]*$1:[[:space:]]*//p" "$headers_src" | head -n 1 | tr -d '\r'
+  # Only the root `/*` block of the _headers file feeds vercel.json: a header
+  # with the same name under another path block must not leak into the
+  # site-wide Vercel rule.
+  awk -v name="$1" '
+    /^[^[:space:]#]/ { in_root = ($0 == "/*"); next }
+    in_root && $0 ~ "^[[:space:]]*" name ":" {
+      sub("^[[:space:]]*" name ":[[:space:]]*", ""); sub(/\r$/, ""); print; exit
+    }
+  ' "$headers_src"
 }
 json_escape() {
   printf '%s' "$1" | sed 's/\\/\\\\/g; s/"/\\"/g'
