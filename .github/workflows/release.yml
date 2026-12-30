@@ -161,6 +161,9 @@ jobs:
           # dir lives under $HOME: only sources and the tarball come back.
           prepare: |
             set -eu
+            # Non-interactive FreeBSD ssh shells do not include /usr/local/bin;
+            # curl (installed by pkg) and rustup live there.
+            export PATH="/usr/local/bin:/usr/local/sbin:$PATH"
             echo "[prepare] install packages"
             pkg install -y bash curl pkgconf ca_root_nss
             # 固定 rustup-init 并校验官方 .sha256，再用固定的工具链版本安装。
