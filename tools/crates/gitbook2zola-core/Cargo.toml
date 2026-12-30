@@ -5,6 +5,7 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
+description = "GitBook → Zola 转换核心：SUMMARY 解析、链接与资源改写、多书合并"
 
 [dependencies]
 pulldown-cmark.workspace = true

@@ -1,13 +1,15 @@
 # 主题 Rust workspace 构建缓存预算（`cargo xtask cache check` 与 `cache clean` 读取）。
-# 适用目录：tools/target（由 CARGO_TARGET_DIR 重定向时请对实际目录执行检查）。
+# 适用目录：tools/target；设置 CARGO_TARGET_DIR 时以该目录为准（检查与清理都遵循）。
 # 验收标准：`cargo xtask cache check` 零违规退出 0；超出任一上限退出 1 并打印实测值。
+# 判定按字节精确比较（MiB 只用于展示与报错）；`max_binary_mb` 只检查 release 产物
+# （lto/strip 只作用于 release，debug 二进制带行号表、天然更大）。
 
 [budget]
-# tools/target 总占用上限（MiB）
+# target 总占用上限（MiB）
 total_mb = 2048
-# 单目录上限（tools/target 下的子目录名 → MiB）
+# 单目录上限（target 下的子目录名 → MiB）
 dev_mb = 1024
 release_mb = 1024
 llvm_cov_mb = 512
-# 单个产物文件净大小上限（MiB；防 lto/strip 失效后二进制异常膨胀）
+# 单个 release 产物文件净大小上限（MiB；防 lto/strip 失效后二进制异常膨胀）
 max_binary_mb = 64

@@ -132,7 +132,7 @@ enum Command {
         #[arg(long = "write-whitelist")]
         write_whitelist: bool,
     },
-    /// 构建缓存预算检查与 dry-run/apply 清理（tools/target）。
+    /// 构建缓存预算检查与 dry-run/apply 清理（Cargo target 与工作区产物）。
     Cache {
         #[command(subcommand)]
         action: CacheAction,
@@ -161,9 +161,14 @@ pub enum CacheAction {
     Check,
     /// 清理缓存目录；默认 dry-run，加 --apply 才删除。
     Clean {
-        /// 清理范围：default=dev+llvm-cov-target（不含 release）。
+        /// 清理范围（Cargo target）：default=dev+llvm-cov-target（不含 release）。
         #[arg(long, value_enum, default_value_t = cache::CacheProfile::Default)]
         profile: cache::CacheProfile,
+        /// 清理对象：target=Cargo 产物目录（默认）；work=可重建的工作区产物
+        /// （.cache/theme-tests、.cache/e2e-site、public、.local、node_modules 与
+        /// .mimosa 状态目录）；all=两者。
+        #[arg(long, value_enum, default_value_t = cache::CacheScope::Target)]
+        scope: cache::CacheScope,
         /// 真正删除；不加只打印将删除的目录与字节数。
         #[arg(long)]
         apply: bool,

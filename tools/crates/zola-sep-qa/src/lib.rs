@@ -8,8 +8,9 @@
 //! not change when the toolchain moves off Node and Bun.
 //!
 //! Every fixture lives in `.cache/theme-tests/` (git-ignored) and is rebuilt
-//! from scratch on each run. The Zola binary comes from `ZOLA`, the `PATH`, or
-//! `../tools/zola.exe` next to the repository.
+//! from scratch on each run; a fully passing run removes the directory again
+//! (a failing run keeps it for inspection). The Zola binary comes from
+//! `ZOLA`, the `PATH`, or `../tools/zola.exe` next to the repository.
 //!
 //! The harness and the two fixture suites live in this library so unit tests
 //! can cover them; `main.rs` is only the command-line entry point.
@@ -254,6 +255,14 @@ pub fn run(arguments: Arguments) -> anyhow::Result<ExitCode> {
     converter_fixtures::run(&mut harness);
 
     if harness.failures.is_empty() {
+        // 全部断言通过后清理 fixture 目录（单次运行约 400 MiB）：下次运行本来就会
+        // 整体重建；失败时保留现场以便排查（目录位置会打印在失败摘要之前）。
+        let work = harness.work.clone();
+        match std::fs::remove_dir_all(&work) {
+            Ok(()) => {}
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Err(error) => eprintln!("warning: 无法清理 fixture 目录 {}: {error}", work.display()),
+        }
         println!("\nAll theme tests passed ({} assertions)", harness.passed);
         return Ok(ExitCode::SUCCESS);
     }
@@ -265,6 +274,7 @@ pub fn run(arguments: Arguments) -> anyhow::Result<ExitCode> {
     for failure in &harness.failures {
         println!("  - {failure}");
     }
+    println!("fixture 目录保留供排查：{}", harness.work.display());
     Ok(ExitCode::from(1))
 }
 

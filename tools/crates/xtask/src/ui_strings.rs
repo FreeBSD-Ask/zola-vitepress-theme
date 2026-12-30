@@ -5,6 +5,7 @@
 //! * `theme.toml [extra.i18n.en]`
 //! * `theme.toml [extra.i18n.zh-CN]`
 //! * `templates/components/i18n.html` 的 `defaults` 表（键集基准）
+//! * `theme.toml [extra]`（顶层默认值，只要求覆盖全部界面键）
 //! * `zola.toml [extra]`（演示站点，只要求覆盖全部界面键）
 //!
 //! TS 版还把 `bin/gitbook2zola.ts` 的 `uiStrings` 表当作第五处来源。`bin/*.ts` 已随

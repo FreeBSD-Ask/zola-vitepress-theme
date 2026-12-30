@@ -22,7 +22,9 @@ anyhow = "1"
 base64 = "0.23"
 clap = { version = "4", features = ["derive"] }
 flate2 = "1.1"
-gitbook2zola-core = { path = "crates/gitbook2zola-core" }
+# 内部 path 依赖同时写 version：cargo-deny 的 `wildcards = "deny"` 把没有
+# version 的 path 依赖也视为通配要求，显式版本让供应链门可以保持严格。
+gitbook2zola-core = { path = "crates/gitbook2zola-core", version = "0.1.0" }
 # Markdown 块/行内解析器：只用于定位原始 HTML 事件（代码块与行内代码由解析器
 # 识别，不能再用正则猜 CommonMark 边界）。与 Zola 使用的版本系列一致。
 pulldown-cmark = { version = "0.13", default-features = false }
@@ -39,12 +41,13 @@ tar = "0.4"
 tempfile = "3"
 thiserror = "2"
 toml = "1.2"
+tungstenite = "0.30.0"
 unicode-normalization = "0.1"
 ureq = { version = "3.6", default-features = false, features = ["gzip", "rustls-no-provider", "rustls-webpki-roots"] }
 # WHATWG URL 解析（同源判定、pathname 提取）。gitbook2zola-core 已经间接依赖它。
 url = "2"
 walkdir = "3"
-zola-toc = { path = "crates/zola-toc" }
+zola-toc = { path = "crates/zola-toc", version = "0.1.0" }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"
@@ -52,10 +55,18 @@ unsafe_code = "forbid"
 [workspace.lints.clippy]
 all = { level = "warn", priority = -1 }
 
-# 编译产物治理：dev 只保留行号表且关闭 incremental，避免 tools/target/debug
-# 膨胀到数 GB；release 去调试符号并启用 thin LTO。预算验收见
+# 编译产物治理：dev/test 只保留行号表且关闭 incremental，避免
+# tools/target/debug 膨胀到数 GB；release 去调试符号并启用 thin LTO。预算验收见
 # `cargo xtask cache check`（tools/cache-budget.toml）。
+#
+# 注意：[profile.test] 不会自动继承 dev 的 `incremental = false`（Cargo 对
+# test profile 的 incremental 默认值为 true），必须显式写出，否则每次
+# `cargo test` 都会在 tools/target/debug/incremental 留下数百 MiB。
 [profile.dev]
+debug = "line-tables-only"
+incremental = false
+
+[profile.test]
 debug = "line-tables-only"
 incremental = false
 

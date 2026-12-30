@@ -50,7 +50,9 @@ ignore = false
 # 同一 crate 出现多个版本只警告（windows-sys / getrandom 等必然重复）；
 # 具体要 deny 的重复项留空，等真的出现不安全重复再逐条加。
 multiple-versions = "warn"
-wildcards = "allow"
+# 禁止 crates.io 依赖写 `*` 这类通配版本要求：依赖必须能被 Cargo.lock 精确
+# 复现，版本范围由维护者显式选择（workspace 内部 path 依赖不受影响）。
+wildcards = "deny"
 highlight = "all"
 workspace-default-features = "allow"
 external-default-features = "allow"

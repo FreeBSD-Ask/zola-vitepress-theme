@@ -1,6 +1,9 @@
 # 行覆盖率基线（`cargo llvm-cov --workspace`）。
 # 键是相对 `tools/crates/` 的路径；由 `cargo xtask coverage-gate --update` 生成。
-# 只允许上调：覆盖率回退时门会失败，不要为了让门变绿而下调数值。
+# 判定规则（与 tools/crates/xtask/src/coverage.rs 一致）：
+#   * `[workspace].lines` 是唯一硬门：低于基线（减容差 0.5 pp）时门失败，只允许上调；
+#   * `[files.*].lines` 用于报告逐文件回退趋势，不单独判失败（跨平台测量有固有偏差）。
+# 调整基线请用 `--update` 按 Linux CI 实测重建，不要为了让门变绿而手工下调。
 
 [workspace]
 # 2026-12-28：由 CI 运行 52211558592 的 Linux 实测值修正（旧基线取自 12-26 的

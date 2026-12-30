@@ -199,35 +199,60 @@ pub fn subsets_for_text(text: &str, subsets: &[FontSubset]) -> Vec<u32> {
 /// harmless, under-inclusion would leave a visible fallback, so link text and
 /// headings are kept.
 pub fn rendered_markdown_text(markdown: &str) -> String {
-    let ws = JS_WS_CLASS;
     // The front-matter rule in the reference implementation has no `g` flag, so
     // only its *first* match is removed. That matters for books that use `---`
     // as a horizontal rule: the second rule pair is left in place, and the text
     // between it stays visible.
-    let front_matter =
-        Regex::new(&format!("(?ms)^---.*?---[{ws}]*")).expect("front matter text regex");
-    let patterns: [(&str, &str); 13] = [
-        (r"(?s)```.*?```", " "),
-        (r"(?s)~~~.*?~~~", " "),
-        (r"`[^`\n]*`", " "),
-        (r"(?s)<!--.*?-->", " "),
-        (r"<[^>]+>", " "),
-        (r"(?m)[ \t]*\{#[^}]*\}[ \t]*$", " "),
-        (r"!\[[^\]]*\]\([^)]*\)", " "),
-        (r"\[([^\]]*)\]\([^)]*\)", "$1"),
-        (r"\[([^\]]*)\]\[[^\]]*\]", "$1"),
-        (&format!("(?m)^[{ws}]*\\[[^\\]]+\\]:[{ws}]*\\S+.*$"), " "),
-        (r"https?://\S+", " "),
-        (&format!("(?m)^[{ws}]*\\|?[{ws}:|-]+\\|[{ws}:|-]*$"), " "),
-        (r"[|>*_~#-]+", " "),
-    ];
-
-    let mut text = front_matter.replace(markdown, "").into_owned();
-    for (pattern, replacement) in patterns {
-        let regex = Regex::new(pattern).expect("markdown text regex");
-        text = regex.replace_all(&text, replacement).into_owned();
+    let mut text = front_matter_text_regex().replace(markdown, "").into_owned();
+    for (regex, replacement) in markdown_text_patterns() {
+        text = regex.replace_all(&text, *replacement).into_owned();
     }
     text
+}
+
+/// The front-matter stripper used by [`rendered_markdown_text`].
+///
+/// Compiled once: the function runs per page (4000+ pages for the aggregate
+/// site), and compiling 14 regexes on every call was measurable overhead.
+fn front_matter_text_regex() -> &'static Regex {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    RE.get_or_init(|| {
+        let ws = JS_WS_CLASS;
+        Regex::new(&format!("(?ms)^---.*?---[{ws}]*")).expect("front matter text regex")
+    })
+}
+
+/// The ordered Markdown-to-text rewrite rules used by
+/// [`rendered_markdown_text`], compiled once.
+fn markdown_text_patterns() -> &'static [(Regex, &'static str)] {
+    static RE: OnceLock<Vec<(Regex, &'static str)>> = OnceLock::new();
+    RE.get_or_init(|| {
+        let ws = JS_WS_CLASS;
+        let patterns: Vec<(String, &'static str)> = vec![
+            (r"(?s)```.*?```".to_string(), " "),
+            (r"(?s)~~~.*?~~~".to_string(), " "),
+            (r"`[^`\n]*`".to_string(), " "),
+            (r"(?s)<!--.*?-->".to_string(), " "),
+            (r"<[^>]+>".to_string(), " "),
+            (r"(?m)[ \t]*\{#[^}]*\}[ \t]*$".to_string(), " "),
+            (r"!\[[^\]]*\]\([^)]*\)".to_string(), " "),
+            (r"\[([^\]]*)\]\([^)]*\)".to_string(), "$1"),
+            (r"\[([^\]]*)\]\[[^\]]*\]".to_string(), "$1"),
+            (format!("(?m)^[{ws}]*\\[[^\\]]+\\]:[{ws}]*\\S+.*$"), " "),
+            (r"https?://\S+".to_string(), " "),
+            (format!("(?m)^[{ws}]*\\|?[{ws}:|-]+\\|[{ws}:|-]*$"), " "),
+            (r"[|>*_~#-]+".to_string(), " "),
+        ];
+        patterns
+            .into_iter()
+            .map(|(pattern, replacement)| {
+                (
+                    Regex::new(&pattern).expect("markdown text regex"),
+                    replacement,
+                )
+            })
+            .collect()
+    })
 }
 
 /// Collapse JavaScript whitespace runs into single spaces and trim.
