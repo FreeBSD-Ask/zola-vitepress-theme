@@ -272,6 +272,37 @@ mod tests {
     }
 
     #[test]
+    fn front_matter_recognises_toml_yaml_and_skips_horizontal_rule() {
+        let toml = "+++\ntitle = \"x\"\n+++\nbody\n";
+        let (start, end) = front_matter_range(toml).expect("toml front matter");
+        assert_eq!(&toml[start..end], "+++\ntitle = \"x\"\n+++\n");
+        let yaml = "---\ntitle: x\n---\nbody\n";
+        let (s2, e2) = front_matter_range(yaml).expect("yaml front matter");
+        assert_eq!(&yaml[s2..e2], "---\ntitle: x\n---\n");
+        assert!(front_matter_range("---\n\nparagraph\n").is_none());
+        assert!(front_matter_range("no front matter").is_none());
+    }
+
+    #[test]
+    fn unclosed_fence_detects_open_blocks_and_accepts_closed_ones() {
+        assert!(unclosed_fence("```sh\necho hi\n"));
+        assert!(!unclosed_fence("```sh\necho hi\n```\n"));
+        assert!(!unclosed_fence("plain text"));
+        assert!(!unclosed_fence("````md\n```\n````\n"));
+        assert!(unclosed_fence("```\n"));
+    }
+
+    #[test]
+    fn fenced_code_lines_and_line_numbers_track_exact_offsets() {
+        let text = "intro\n```sh\nbody\n```\nafter\n";
+        let lines = fenced_code_lines(text);
+        assert_eq!(lines.into_iter().collect::<Vec<_>>(), vec![2, 3, 4]);
+        let starts = line_starts(text);
+        assert_eq!(line_number_at(&starts, 0), 1);
+        assert_eq!(line_number_at(&starts, text.find("body").unwrap()), 3);
+    }
+
+    #[test]
     fn fence_allows_up_to_three_spaces_and_longer_close_rule() {
         let text = "   ````rust\n```\n# inside\n````\n\n## After\n";
         let lines = fenced_code_lines(text);

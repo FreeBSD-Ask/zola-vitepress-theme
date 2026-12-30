@@ -374,6 +374,80 @@ mod tests {
     }
 
     #[test]
+    fn scan_target_reports_dirs_and_large_executables() {
+        let temp = tempfile::tempdir().expect("tempdir");
+        let target = temp.path();
+        for dir in ["debug", "release", "llvm-cov-target"] {
+            std::fs::create_dir_all(target.join(dir)).expect("mkdir");
+        }
+        std::fs::write(target.join("debug/small.o"), vec![0u8; 2048]).expect("write");
+        std::fs::write(target.join("release/big.exe"), vec![0u8; 9 * 1024 * 1024]).expect("write");
+        std::fs::write(target.join("llvm-cov-target/prof.raw"), b"x").expect("write");
+
+        let (dirs, big) = scan_target(target).expect("scan");
+        let names: Vec<&str> = dirs.iter().map(|d| d.name.as_str()).collect();
+        assert!(names.contains(&"debug"));
+        assert!(names.contains(&"release"));
+        assert!(names.contains(&"llvm-cov-target"));
+        assert!(big.iter().any(|(path, _)| path.ends_with("big.exe")));
+    }
+
+    #[test]
+    fn scan_target_of_missing_directory_is_empty() {
+        let temp = tempfile::tempdir().expect("tempdir");
+        let (dirs, big) = scan_target(&temp.path().join("nope")).expect("scan");
+        assert!(dirs.is_empty() && big.is_empty());
+    }
+
+    #[test]
+    fn run_check_fails_over_budget_and_run_clean_is_dry_run_by_default() {
+        let temp = tempfile::tempdir().expect("tempdir");
+        let repo = crate::paths::Repo::at(temp.path());
+        std::fs::create_dir_all(repo.root().join("tools/target/debug")).expect("mkdir");
+        std::fs::write(
+            repo.root().join("tools/cache-budget.toml"),
+            "[budget]\ntotal_mb = 1\ndev_mb = 1\nrelease_mb = 1\nllvm_cov_mb = 1\nmax_binary_mb = 1\n",
+        )
+        .expect("budget");
+        std::fs::write(
+            repo.root().join("tools/target/debug/blob.bin"),
+            vec![0u8; 2 * 1024 * 1024],
+        )
+        .expect("blob");
+
+        let code = run_check(&repo).expect("check");
+        assert_eq!(code, 1);
+
+        run_clean(&repo, CacheProfile::Dev, false).expect("dry-run");
+        assert!(repo.root().join("tools/target/debug/blob.bin").exists());
+
+        run_clean(&repo, CacheProfile::Release, false).expect("release dry-run");
+        assert!(repo.root().join("tools/target/debug/blob.bin").exists());
+
+        run_clean(&repo, CacheProfile::Coverage, false).expect("coverage dry-run");
+        assert!(repo.root().join("tools/target/debug/blob.bin").exists());
+    }
+
+    #[test]
+    fn run_clean_apply_removes_dev_directory() {
+        let temp = tempfile::tempdir().expect("tempdir");
+        let repo = crate::paths::Repo::at(temp.path());
+        std::fs::create_dir_all(repo.root().join("tools/target/debug")).expect("mkdir");
+        let blob = repo.root().join("tools/target/debug/blob.bin");
+        std::fs::write(&blob, vec![0u8; 1024]).expect("blob");
+        run_clean(&repo, CacheProfile::Dev, true).expect("clean");
+        assert!(!blob.exists());
+        // Cleaning again on an empty/missing target is a no-op.
+        run_clean(&repo, CacheProfile::Dev, true).expect("clean again");
+    }
+
+    #[test]
+    fn load_budget_reports_missing_file() {
+        let temp = tempfile::tempdir().expect("tempdir");
+        assert!(load_budget(&temp.path().join("missing.toml")).is_err());
+    }
+
+    #[test]
     fn budget_toml_parses() {
         let temp = tempfile::tempdir().expect("tempdir");
         let p = temp.path().join("b.toml");
