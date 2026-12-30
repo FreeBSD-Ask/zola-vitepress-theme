@@ -117,6 +117,13 @@ fn check_required(label: &str, headers: &BTreeMap<String, String>) -> Vec<String
     }
     if let Some(csp_value) = headers.get("content-security-policy") {
         let csp = parse_csp(csp_value);
+        if let Some(script) = csp.get("script-src")
+            && script.iter().any(|token| token == "'unsafe-inline'")
+        {
+            failures.push(format!(
+                "{label}: script-src 不得含 'unsafe-inline'（主题脚本已全部外置并带 SRI）"
+            ));
+        }
         for (directive, expected) in BASELINE_CSP {
             let ok = csp
                 .get(directive)
@@ -366,6 +373,13 @@ fn check_vercel(
         return failures;
     };
     let vercel_csp = parse_csp(vercel_csp_value);
+    if let Some(script) = vercel_csp.get("script-src")
+        && script.iter().any(|token| token == "'unsafe-inline'")
+    {
+        failures.push(format!(
+            "{label}: script-src 不得含 'unsafe-inline'（主题脚本已全部外置并带 SRI）"
+        ));
+    }
     let Some(theme_csp_value) = theme.get("content-security-policy") else {
         return failures;
     };
@@ -455,11 +469,11 @@ pub fn run(repo: &Repo, vercel: Option<&Path>) -> Result<i32> {
 mod tests {
     use super::*;
 
-    const STRICT: &str = "# zola-vitepress-theme default headers\n/*\n  Strict-Transport-Security: max-age=63072000; includeSubDomains; preload\n  X-Content-Type-Options: nosniff\n  X-Frame-Options: DENY\n  Referrer-Policy: strict-origin-when-cross-origin\n  Permissions-Policy: camera=()\n  Content-Security-Policy: default-src 'none'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'; form-action 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; manifest-src 'self'\n";
-    const PAGEFIND: &str = "# zola-vitepress-theme default headers\n/*\n  Strict-Transport-Security: max-age=63072000; includeSubDomains; preload\n  X-Content-Type-Options: nosniff\n  X-Frame-Options: DENY\n  Referrer-Policy: strict-origin-when-cross-origin\n  Permissions-Policy: camera=()\n  Content-Security-Policy: default-src 'none'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'; form-action 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; manifest-src 'self'; worker-src 'self' blob:\n";
+    const STRICT: &str = "# zola-vitepress-theme default headers\n/*\n  Strict-Transport-Security: max-age=63072000; includeSubDomains; preload\n  X-Content-Type-Options: nosniff\n  X-Frame-Options: DENY\n  Referrer-Policy: strict-origin-when-cross-origin\n  Permissions-Policy: camera=()\n  Content-Security-Policy: default-src 'none'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'; form-action 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; font-src 'self'; connect-src 'self'; manifest-src 'self'\n";
+    const PAGEFIND: &str = "# zola-vitepress-theme default headers\n/*\n  Strict-Transport-Security: max-age=63072000; includeSubDomains; preload\n  X-Content-Type-Options: nosniff\n  X-Frame-Options: DENY\n  Referrer-Policy: strict-origin-when-cross-origin\n  Permissions-Policy: camera=()\n  Content-Security-Policy: default-src 'none'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'; form-action 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; font-src 'self'; connect-src 'self'; manifest-src 'self'; worker-src 'self' blob:\n";
 
-    const ANALYTICS: &str = "# zola-vitepress-theme default headers\n/*\n  Strict-Transport-Security: max-age=63072000; includeSubDomains; preload\n  X-Content-Type-Options: nosniff\n  X-Frame-Options: DENY\n  Referrer-Policy: strict-origin-when-cross-origin\n  Permissions-Policy: camera=()\n  Content-Security-Policy: default-src 'none'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'; form-action 'self'; script-src 'self' 'unsafe-inline' https://www.googletagmanager.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://www.google-analytics.com; font-src 'self'; connect-src 'self' https://*.google-analytics.com https://*.analytics.google.com https://*.googletagmanager.com; manifest-src 'self'\n";
-    const PAGEFIND_ANALYTICS: &str = "# zola-vitepress-theme default headers\n/*\n  Strict-Transport-Security: max-age=63072000; includeSubDomains; preload\n  X-Content-Type-Options: nosniff\n  X-Frame-Options: DENY\n  Referrer-Policy: strict-origin-when-cross-origin\n  Permissions-Policy: camera=()\n  Content-Security-Policy: default-src 'none'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'; form-action 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' https://www.googletagmanager.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://www.google-analytics.com; font-src 'self'; connect-src 'self' https://*.google-analytics.com https://*.analytics.google.com https://*.googletagmanager.com; manifest-src 'self'; worker-src 'self' blob:\n";
+    const ANALYTICS: &str = "# zola-vitepress-theme default headers\n/*\n  Strict-Transport-Security: max-age=63072000; includeSubDomains; preload\n  X-Content-Type-Options: nosniff\n  X-Frame-Options: DENY\n  Referrer-Policy: strict-origin-when-cross-origin\n  Permissions-Policy: camera=()\n  Content-Security-Policy: default-src 'none'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'; form-action 'self'; script-src 'self' https://www.googletagmanager.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: https: https://www.google-analytics.com; font-src 'self'; connect-src 'self' https://*.google-analytics.com https://*.analytics.google.com https://*.googletagmanager.com; manifest-src 'self'\n";
+    const PAGEFIND_ANALYTICS: &str = "# zola-vitepress-theme default headers\n/*\n  Strict-Transport-Security: max-age=63072000; includeSubDomains; preload\n  X-Content-Type-Options: nosniff\n  X-Frame-Options: DENY\n  Referrer-Policy: strict-origin-when-cross-origin\n  Permissions-Policy: camera=()\n  Content-Security-Policy: default-src 'none'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'; form-action 'self'; script-src 'self' 'wasm-unsafe-eval' https://www.googletagmanager.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: https: https://www.google-analytics.com; font-src 'self'; connect-src 'self' https://*.google-analytics.com https://*.analytics.google.com https://*.googletagmanager.com; manifest-src 'self'; worker-src 'self' blob:\n";
 
     fn temp_repo() -> tempfile::TempDir {
         let temp = tempfile::tempdir().expect("tempdir");
@@ -485,7 +499,7 @@ mod tests {
     #[test]
     fn strict_header_with_wasm_is_rejected() {
         let temp = temp_repo();
-        let strict = STRICT.replace("'unsafe-inline'", "'unsafe-inline' 'wasm-unsafe-eval'");
+        let strict = STRICT.replace("script-src 'self'", "script-src 'self' 'wasm-unsafe-eval'");
         fs::write(temp.path().join("static/_headers"), strict).expect("write");
         let failures = check_theme_headers(temp.path()).expect("ok");
         assert!(
@@ -536,7 +550,7 @@ mod tests {
               { "key": "X-Frame-Options", "value": "DENY" },
               { "key": "Referrer-Policy", "value": "strict-origin-when-cross-origin" },
               { "key": "Permissions-Policy", "value": "camera=()" },
-              { "key": "Content-Security-Policy", "value": "default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'; form-action 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' https://www.googletagmanager.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; font-src 'self'; connect-src 'self' https://*.google-analytics.com https://*.analytics.google.com https://*.googletagmanager.com; worker-src 'self' blob:" }
+              { "key": "Content-Security-Policy", "value": "default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'; form-action 'self'; script-src 'self' 'wasm-unsafe-eval' https://www.googletagmanager.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; font-src 'self'; connect-src 'self' https://*.google-analytics.com https://*.analytics.google.com https://*.googletagmanager.com; worker-src 'self' blob:" }
             ]
           }]
         }"#;
@@ -570,10 +584,10 @@ mod tests {
 
     #[test]
     fn csp_parser_splits_directives() {
-        let csp = parse_csp("default-src 'none'; script-src 'self' 'unsafe-inline'");
+        let csp = parse_csp("default-src 'none'; script-src 'self'");
         assert_eq!(
             csp.get("script-src").map(Vec::as_slice),
-            Some(["'self'".to_string(), "'unsafe-inline'".to_string()].as_slice())
+            Some(["'self'".to_string()].as_slice())
         );
     }
 }

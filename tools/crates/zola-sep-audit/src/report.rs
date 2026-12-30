@@ -82,6 +82,8 @@ pub mod rule {
     pub const FEED_MISSING_DESCRIPTION: &str = "feed/missing-description";
     /// Atom 订阅文件缺少 `<updated>`。
     pub const FEED_MISSING_UPDATED: &str = "feed/missing-updated";
+    /// RFC 4287 §4.1.1/§4.2.1：Atom 必须有作者（feed 级或每个 entry）。
+    pub const FEED_MISSING_AUTHOR: &str = "feed/missing-author";
     /// RSS/Atom 订阅文件没有任何 `<item>`/`<entry>`。
     pub const FEED_EMPTY: &str = "feed/empty";
     /// 订阅文件无法读取。

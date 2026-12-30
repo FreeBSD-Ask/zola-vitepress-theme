@@ -51,3 +51,14 @@ unsafe_code = "forbid"
 
 [workspace.lints.clippy]
 all = { level = "warn", priority = -1 }
+
+# 编译产物治理：dev 只保留行号表且关闭 incremental，避免 tools/target/debug
+# 膨胀到数 GB；release 去调试符号并启用 thin LTO。预算验收见
+# `cargo xtask cache check`（tools/cache-budget.toml）。
+[profile.dev]
+debug = "line-tables-only"
+incremental = false
+
+[profile.release]
+lto = "thin"
+strip = "debuginfo"

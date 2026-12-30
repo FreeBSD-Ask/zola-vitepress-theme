@@ -388,6 +388,16 @@ fn check_feed(label: &str, text: &str, report: &mut Report) {
             "Atom 订阅文件缺少 <updated>".to_string(),
         ));
     }
+    // RFC 4287 §4.1.1/§4.2.1：Atom 必须有作者，feed 级或每个 entry 至少其一。
+    // 主题模板恒写 feed 级 author（缺省回退站点标题），缺 <author> 即不合规。
+    if is_atom && !(lower.contains("<author") && lower.contains("</author>")) {
+        report.issues.push(Issue::new(
+            rule::FEED_MISSING_AUTHOR,
+            label,
+            None,
+            "Atom 订阅文件缺少 <author>（RFC 4287 要求 feed 或 entry 提供作者）".to_string(),
+        ));
+    }
     // 空壳订阅（标题/链接齐全但 0 条 item/entry）仍然不可用；librebsd 曾以此
     // 通过全部门禁，见 2026-12-30 审计 E02/B26。
     let has_items = if is_rss {
@@ -440,7 +450,7 @@ mod tests {
         let mut report = base_report_for_test();
         check_feed(
             "atom.xml",
-            "<feed><title>T</title><link href=\"https://x/\"/><entry></entry></feed>",
+            "<feed><title>T</title><link href=\"https://x/\"/><author><name>T</name></author><entry></entry></feed>",
             &mut report,
         );
         assert_eq!(report.issues.len(), 1);
@@ -449,10 +459,26 @@ mod tests {
         let mut ok = base_report_for_test();
         check_feed(
             "atom.xml",
-            "<feed><title>T</title><link href=\"https://x/\"/><updated>2026-01-01T00:00:00Z</updated><entry></entry></feed>",
+            "<feed><title>T</title><link href=\"https://x/\"/><updated>2026-01-01T00:00:00Z</updated><author><name>T</name></author><entry></entry></feed>",
             &mut ok,
         );
         assert!(ok.issues.is_empty(), "{:?}", ok.issues);
+    }
+
+    #[test]
+    fn atom_feed_without_author_is_reported() {
+        let mut report = base_report_for_test();
+        check_feed(
+            "atom.xml",
+            "<feed><title>T</title><link href=\"https://x/\"/><updated>2026-01-01T00:00:00Z</updated><entry></entry></feed>",
+            &mut report,
+        );
+        assert!(
+            report
+                .issues
+                .iter()
+                .any(|i| i.rule == rule::FEED_MISSING_AUTHOR)
+        );
     }
 
     #[test]
@@ -469,7 +495,7 @@ mod tests {
         let mut atom = base_report_for_test();
         check_feed(
             "atom.xml",
-            "<feed><title>T</title><link href=\"https://x/\"/><updated>2026-01-01T00:00:00Z</updated></feed>",
+            "<feed><title>T</title><link href=\"https://x/\"/><updated>2026-01-01T00:00:00Z</updated><author><name>T</name></author></feed>",
             &mut atom,
         );
         assert_eq!(atom.issues.len(), 1);

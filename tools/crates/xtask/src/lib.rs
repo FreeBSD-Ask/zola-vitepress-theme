@@ -29,6 +29,7 @@
 //! [`run_cli`]。
 
 mod build_site;
+mod cache;
 mod check;
 mod coverage;
 mod fetch;
@@ -131,6 +132,11 @@ enum Command {
         #[arg(long = "write-whitelist")]
         write_whitelist: bool,
     },
+    /// 构建缓存预算检查与 dry-run/apply 清理（tools/target）。
+    Cache {
+        #[command(subcommand)]
+        action: CacheAction,
+    },
     /// 行覆盖率回退门（读 `cargo llvm-cov --lcov` 的产物）。
     CoverageGate {
         /// lcov 文件路径。
@@ -145,6 +151,22 @@ enum Command {
         /// 用当前实测值重写基线（仅维护者显式调用，CI 永不调用）。
         #[arg(long)]
         update: bool,
+    },
+}
+
+/// `cache` 子命令的动作。
+#[derive(Debug, Subcommand)]
+pub enum CacheAction {
+    /// 对照 tools/cache-budget.toml 检查 tools/target 各项占用，超限退出 1。
+    Check,
+    /// 清理缓存目录；默认 dry-run，加 --apply 才删除。
+    Clean {
+        /// 清理范围：default=dev+llvm-cov-target（不含 release）。
+        #[arg(long, value_enum, default_value_t = cache::CacheProfile::Default)]
+        profile: cache::CacheProfile,
+        /// 真正删除；不加只打印将删除的目录与字节数。
+        #[arg(long)]
+        apply: bool,
     },
 }
 
@@ -189,6 +211,7 @@ fn dispatch(cli: Cli) -> Result<i32> {
         Command::CheckMinVersion => version::run(&repo),
         Command::CheckRedirects { base, content_dir } => redirects::run(&repo, &base, &content_dir),
         Command::Build { base_url } => build_site::run(&repo, base_url.as_deref()),
+        Command::Cache { action } => cache::run(&repo, &action),
         Command::Guard {
             check,
             self_test,

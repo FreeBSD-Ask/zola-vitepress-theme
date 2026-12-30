@@ -311,7 +311,7 @@ fn check_build_script(repo: &Repo) -> Result<Item> {
                 ));
             }
         }
-        // 允许的命令白名单：除 shell 内建与 pagefind 系列外不该再有别的可执行名。
+        // 允许的命令白名单：除 shell 内建、少量 POSIX 文本工具（find/grep/head 等，见 SHELL_KEYWORDS）与 pagefind 系列外不该再有别的可执行名。
         for command in shell_commands(script) {
             if !matches!(command.as_str(), "zola" | "pagefind" | "pagefind_extended") {
                 item.failures.push(format!(
@@ -784,9 +784,10 @@ fn extract<'a>(text: &'a str, start: &str, end: &str) -> Option<&'a str> {
 /// `echo "…; the standard pagefind…"` 这种引号内的分号会被误当成新命令。
 /// 链式写法（`a && b`）由 [`BUILD_BANNED`] 的关键词兜底。
 fn shell_commands(script: &str) -> Vec<String> {
-    const SHELL_KEYWORDS: [&str; 21] = [
+    const SHELL_KEYWORDS: [&str; 27] = [
         "if", "then", "else", "elif", "fi", "for", "do", "done", "while", "case", "esac", "in",
-        "set", "cd", "echo", "exit", "cp", "mv", "rm", "command", "shift",
+        "set", "cd", "echo", "exit", "cp", "mv", "rm", "command", "shift", "find", "grep", "head",
+        "return", "break", "continue",
     ];
     let mut commands = Vec::new();
     for line in script.lines() {
