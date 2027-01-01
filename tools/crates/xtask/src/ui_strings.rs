@@ -33,6 +33,7 @@ struct SourceSet {
 }
 
 /// 执行任务，返回进程退出码。
+#[expect(clippy::print_stderr, clippy::print_stdout, reason = "CLI 正常输出")]
 pub(crate) fn run(repo: &Repo) -> Result<i32> {
     let theme_toml = read_text(&repo.join("theme.toml"))?;
     let zola_toml = read_text(&repo.join("zola.toml"))?;
@@ -152,15 +153,13 @@ fn table_keys(table: &toml::Table, path: &[&str], label: &str) -> Result<BTreeSe
 
 /// 从 `templates/components/i18n.html` 的 `{%- set defaults = { … } -%}` 里取键集。
 fn template_defaults(html: &str) -> Result<BTreeSet<String>> {
-    let start = html
-        .find("{%- set defaults = {")
+    let (_, defaults_body) = html
+        .split_once("{%- set defaults = {")
         .context("无法在 templates/components/i18n.html 里找到 defaults 表")?;
-    let end = html[start..]
-        .find("} -%}")
-        .map(|offset| start + offset)
+    let (block, _) = defaults_body
+        .split_once("} -%}")
         .context("无法确定 templates/components/i18n.html defaults 表的结束位置")?;
-    let block = &html[start..end];
-    let re = Regex::new(r#""([A-Za-z_]\w*)":"#).expect("静态正则必然有效");
+    let re = Regex::new(r#""([A-Za-z_]\w*)":"#).context("i18n.html 的键名正则无效")?;
     let keys: BTreeSet<String> = re
         .captures_iter(block)
         .map(|caps| caps[1].to_string())

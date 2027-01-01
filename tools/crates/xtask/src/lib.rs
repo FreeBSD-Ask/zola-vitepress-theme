@@ -1,4 +1,8 @@
 #![forbid(unsafe_code)]
+#![expect(
+    clippy::multiple_crate_versions,
+    reason = "重复版本来自上游传递依赖，已在 tools/deny.toml skip 登记"
+)]
 
 //! `xtask` — 主题构建链的 Rust 任务入口。
 //!
@@ -155,7 +159,7 @@ enum Command {
 }
 
 /// `cache` 子命令的动作。
-#[derive(Debug, Subcommand)]
+#[derive(Debug, Clone, Copy, Subcommand)]
 pub enum CacheAction {
     /// 对照 tools/cache-budget.toml 检查 tools/target 各项占用，超限退出 1。
     Check,
@@ -176,6 +180,7 @@ pub enum CacheAction {
 }
 
 /// 解析命令行参数并执行；`main.rs` 直接调用这个入口。
+#[expect(clippy::print_stderr, reason = "CLI 错误信息输出")]
 pub fn run_cli() -> ExitCode {
     install_crypto_provider();
     let cli = Cli::parse();
@@ -216,7 +221,7 @@ fn dispatch(cli: Cli) -> Result<i32> {
         Command::CheckMinVersion => version::run(&repo),
         Command::CheckRedirects { base, content_dir } => redirects::run(&repo, &base, &content_dir),
         Command::Build { base_url } => build_site::run(&repo, base_url.as_deref()),
-        Command::Cache { action } => cache::run(&repo, &action),
+        Command::Cache { action } => cache::run(&repo, action),
         Command::Guard {
             check,
             self_test,

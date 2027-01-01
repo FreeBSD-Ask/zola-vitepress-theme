@@ -14,12 +14,11 @@ use serde_json::json;
 /// Write a JSON file with the same layout `JSON.stringify(value, null, 2)`
 /// produces, so the fixture bytes match the Bun version.
 fn json_text(value: &serde_json::Value) -> String {
-    format!(
-        "{}\n",
-        serde_json::to_string_pretty(value).expect("serialize fixture json")
-    )
+    let text = serde_json::to_string_pretty(value).unwrap_or_default();
+    format!("{text}\n")
 }
 
+/// Run all template fixture scenarios against `harness`.
 pub fn run(harness: &mut Harness) {
     font_subsets(harness);
     main_site(harness);
@@ -35,7 +34,14 @@ pub fn run(harness: &mut Harness) {
 /// Font subset table checks; they need no site.
 fn font_subsets(harness: &mut Harness) {
     let css_path = harness.root.join("static").join("css").join("fonts.css");
-    let css = std::fs::read_to_string(&css_path).expect("read fonts.css");
+    let Ok(css) = std::fs::read_to_string(&css_path) else {
+        harness.check(
+            "font subsets: fonts.css readable",
+            false,
+            &css_path.to_string_lossy(),
+        );
+        return;
+    };
     let subsets = load_font_subsets(&css);
     harness.check(
         "font subsets: @font-face table parsed",
@@ -66,6 +72,10 @@ fn font_subsets(harness: &mut Harness) {
 
 /// Navigation groups, `outline = false`, collapsed sidebar, footer, home
 /// layout, badge and the template-level security guards.
+#[expect(
+    clippy::too_many_lines,
+    reason = "单个站点夹具从配置生成到逐项断言复核的完整线性流程，拆分会割裂上下文"
+)]
 fn main_site(harness: &mut Harness) {
     let site = "site";
     harness.write(
@@ -326,9 +336,7 @@ edit_link = "javascript:alert(1)"
     .unwrap_or_default();
     harness.check(
         "inline script comments do not embed a closing tag",
-        !regex::Regex::new(r"(?m)^\s*//[^\n]*</script>")
-            .unwrap()
-            .is_match(&scripts_template),
+        !crate::static_regex(r"(?m)^\s*//[^\n]*</script>").is_match(&scripts_template),
         "",
     );
     harness.check(
@@ -391,8 +399,7 @@ sidebar_toc = "../../secret"
 /// Remove every `<script>…</script>` element, so what is left is the text the
 /// browser would show outside a script.
 fn strip_scripts(html: &str) -> String {
-    regex::Regex::new(r"(?s)<script.*?</script>")
-        .unwrap()
+    crate::static_regex(r"(?s)<script.*?</script>")
         .replace_all(html, "")
         .into_owned()
 }
@@ -456,6 +463,10 @@ template = "index.html"
 }
 
 /// TOC v1 multi-book data (`toc.doc.<slug>.<lang>.json`) with `.md` keys.
+#[expect(
+    clippy::too_many_lines,
+    reason = "单个站点夹具从配置生成到逐项断言复核的完整线性流程，拆分会割裂上下文"
+)]
 fn v1_multi_book(harness: &mut Harness) {
     let site = "v1";
     harness.write(
@@ -655,6 +666,10 @@ nav_key = "other/page.md"
 }
 
 /// Sidebar title de-duplication and outline numbering.
+#[expect(
+    clippy::too_many_lines,
+    reason = "单个站点夹具从配置生成到逐项断言复核的完整线性流程，拆分会割裂上下文"
+)]
 fn doc_title(harness: &mut Harness) {
     let site = "doc-title";
     harness.write(
@@ -926,9 +941,9 @@ template = "index.html"
     // The outline is rendered once; the aside and the mobile dropdown share it.
     let aside_at = other.find("<div class=\"VPDocAside\">").unwrap_or(0);
     let local_at = other.find("id=\"vp-local-outline\"").unwrap_or(0);
-    let aside_outline = &other[aside_at..];
+    let aside_outline = other.get(aside_at..).unwrap_or_default();
     let local_outline = if local_at < aside_at {
-        &other[local_at..aside_at]
+        other.get(local_at..aside_at).unwrap_or_default()
     } else {
         ""
     };
@@ -963,6 +978,10 @@ template = "index.html"
 }
 
 /// Chapter-level sidebar data for very large books.
+#[expect(
+    clippy::too_many_lines,
+    reason = "单个站点夹具从配置生成到逐项断言复核的完整线性流程，拆分会割裂上下文"
+)]
 fn chapter_toc(harness: &mut Harness) {
     let site = "chapter-toc";
     harness.write(
@@ -1129,6 +1148,10 @@ template = "index.html"
 
 /// `sidebar_render = "active-chapter"` prunes inactive branches from the
 /// static sidebar; the default `full` keeps the complete tree.
+#[expect(
+    clippy::too_many_lines,
+    reason = "单个站点夹具从配置生成到逐项断言复核的完整线性流程，拆分会割裂上下文"
+)]
 fn sidebar_render_scope(harness: &mut Harness) {
     let active = "sidebar-render-active";
     let full = "sidebar-render-full";
@@ -1334,6 +1357,10 @@ pagefind = false
 
 /// SEO/hreflang, native `date`/`updated`, safe pager links, local nav URLs and
 /// the `image` component against Zola 0.23's serialization rules.
+#[expect(
+    clippy::too_many_lines,
+    reason = "单个站点夹具从配置生成到逐项断言复核的完整线性流程，拆分会割裂上下文"
+)]
 fn seo_footer_nav_regressions(harness: &mut Harness) {
     let site = "seo-reg";
     harness.write(

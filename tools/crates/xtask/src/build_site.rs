@@ -242,6 +242,7 @@ fn collect_feed_files(dir: &Path, out: &mut Vec<(PathBuf, String, PathBuf)>) -> 
 mod tests {
     use super::*;
 
+    #[expect(clippy::unnecessary_wraps, reason = "符合 run_with 注入点要求的 Result 返回类型")]
     fn noop_execute(_: &Path, _: &[&str]) -> Result<i32> {
         Ok(0)
     }

@@ -53,28 +53,38 @@ pub(crate) const WHITELIST_PATH: &str = "scripts/no-node-whitelist.txt";
 /// 冻结哈希文件（相对仓库根）。
 pub(crate) const FROZEN_PATH: &str = ".ci/no-node-frozen.sha256";
 
+/// 编译模块内的静态正则（字面量在测试里全部覆盖，编译失败属于编程错误）。
+#[expect(clippy::expect_used, reason = "静态正则字面量固定有效，编译期无法表达校验")]
+fn compile_regex(pattern: &str) -> Regex {
+    Regex::new(pattern).expect("静态正则必然有效")
+}
+
+/// 判断路径字符串的扩展名是否等于 `ext`（大小写不敏感）。
+fn has_extension(path: &str, ext: &str) -> bool {
+    Path::new(path)
+        .extension()
+        .is_some_and(|value| value.eq_ignore_ascii_case(ext))
+}
+
 /// 运行时词：命中任一个的文件就必须进白名单。
 static RUNTIME_WORDS: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"(?i)\b(?:bun|node|npm|npx|python3?|pip|fonttools|playwright)\b")
-        .expect("静态正则必然有效")
+    compile_regex(r"(?i)\b(?:bun|node|npm|npx|python3?|pip|fonttools|playwright)\b")
 });
 
 /// 工作流里禁止出现的写法。
 static WORKFLOW_BANNED: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(
+    compile_regex(
         r"(?i)(setup-node|setup-bun|bun\s+(?:install|run)|(?:npm|npx|pnpm|yarn|corepack)\s+)",
     )
-    .expect("静态正则必然有效")
 });
 
 /// 只在 `pages.yml` 额外禁止的写法。
 static PAGES_BANNED: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"python3?(?:\.\d+)?\s+-m\s+pip").expect("静态正则必然有效"));
+    LazyLock::new(|| compile_regex(r"python3?(?:\.\d+)?\s+-m\s+pip"));
 
 /// `build.sh` 模板里不允许出现的词。
 static BUILD_BANNED: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"(?i)\b(?:node|bun|npm|npx|yarn|pnpm|python3?)\b|node_modules")
-        .expect("静态正则必然有效")
+    compile_regex(r"(?i)\b(?:node|bun|npm|npx|yarn|pnpm|python3?)\b|node_modules")
 });
 
 /// 脚本类扩展名。
@@ -146,6 +156,7 @@ pub(crate) enum Mode {
 }
 
 /// 执行任务，返回进程退出码。
+#[expect(clippy::print_stderr, clippy::print_stdout, reason = "CLI 正常输出")]
 pub(crate) fn run(repo: &Repo, mode: Mode) -> Result<i32> {
     match mode {
         Mode::Check => {
@@ -166,17 +177,18 @@ pub(crate) fn run(repo: &Repo, mode: Mode) -> Result<i32> {
 
 /// 跑全部检查。
 pub(crate) fn check_all(repo: &Repo) -> Result<Vec<Item>> {
-    let hits = scan_hits(repo)?;
+    let hits = scan_hits(repo);
     Ok(vec![
-        check_whitelist(repo, &hits)?,
+        check_whitelist(repo, &hits),
         check_workflows(repo)?,
         check_build_script(repo)?,
-        check_frozen_hashes(repo)?,
-        check_script_inventory(repo)?,
-        check_runtime_invocations(repo)?,
+        check_frozen_hashes(repo),
+        check_script_inventory(repo),
+        check_runtime_invocations(repo),
     ])
 }
 
+#[expect(clippy::print_stdout, reason = "CLI 正常输出")]
 fn print_items(items: &[Item]) {
     for item in items {
         if item.is_ok() {
@@ -194,16 +206,14 @@ fn print_items(items: &[Item]) {
 }
 
 /// 1) 白名单与实际命中逐行相等。
-fn check_whitelist(repo: &Repo, hits: &BTreeSet<String>) -> Result<Item> {
+fn check_whitelist(repo: &Repo, hits: &BTreeSet<String>) -> Item {
     let path = repo.join(WHITELIST_PATH);
-    let text = if let Ok(text) = fs::read_to_string(&path) {
-        text
-    } else {
+    let Ok(text) = fs::read_to_string(&path) else {
         let mut item = Item::pass("白名单");
         item.failures.push(format!(
             "{WHITELIST_PATH}: 文件不存在；用 `cargo xtask guard --write-whitelist` 生成"
         ));
-        return Ok(item);
+        return item;
     };
     let listed: BTreeSet<String> = parse_whitelist(&text);
     let mut item = Item::pass("白名单");
@@ -217,7 +227,7 @@ fn check_whitelist(repo: &Repo, hits: &BTreeSet<String>) -> Result<Item> {
             "{extra}: 白名单里有、但已不再命中（删除该行以收缩白名单）"
         ));
     }
-    Ok(item)
+    item
 }
 
 /// 2) 工作流禁令。
@@ -232,7 +242,7 @@ fn check_workflows(repo: &Repo) -> Result<Item> {
         {
             let entry = entry?;
             let name = entry.file_name().to_string_lossy().into_owned();
-            if name.ends_with(".yml") || name.ends_with(".yaml") {
+            if has_extension(&name, "yml") || has_extension(&name, "yaml") {
                 files.push(entry.path());
             }
         }
@@ -252,13 +262,13 @@ fn check_workflows(repo: &Repo) -> Result<Item> {
             if WORKFLOW_BANNED.is_match(line) {
                 item.failures.push(format!(
                     "{label}:{}: 命中禁用写法（setup-node/setup-bun/bun install/bun run/npm/npx）",
-                    index + 1
+                    index.saturating_add(1)
                 ));
             }
             if is_pages && PAGES_BANNED.is_match(line) {
                 item.failures.push(format!(
                     "{label}:{}: pages.yml 不得用 python3 -m pip",
-                    index + 1
+                    index.saturating_add(1)
                 ));
             }
         }
@@ -298,7 +308,7 @@ fn check_build_script(repo: &Repo) -> Result<Item> {
             }
             _ => text.as_str(),
         };
-        checked += 1;
+        checked = checked.saturating_add(1);
         if !script.contains("zola build") {
             item.failures
                 .push(format!("{relative}: 构建脚本里没有 `zola build`"));
@@ -307,7 +317,7 @@ fn check_build_script(repo: &Repo) -> Result<Item> {
             if BUILD_BANNED.is_match(line) {
                 item.failures.push(format!(
                     "{relative}:{}: 构建脚本里出现禁用词（node/bun/npm/npx/yarn/pnpm/python/node_modules）",
-                    index + 1
+                    index.saturating_add(1)
                 ));
             }
         }
@@ -329,12 +339,10 @@ fn check_build_script(repo: &Repo) -> Result<Item> {
 }
 
 /// 4) `package.json` / `bun.lock` 的冻结哈希。
-fn check_frozen_hashes(repo: &Repo) -> Result<Item> {
+fn check_frozen_hashes(repo: &Repo) -> Item {
     let mut item = Item::pass("冻结哈希");
     let frozen = repo.join(FROZEN_PATH);
-    let text = if let Ok(text) = fs::read_to_string(&frozen) {
-        text
-    } else {
+    let Ok(text) = fs::read_to_string(&frozen) else {
         // Nothing to freeze: the repository no longer has a JavaScript
         // runtime dependency file. Any new one has to come back with a
         // frozen hash in the same commit.
@@ -342,7 +350,7 @@ fn check_frozen_hashes(repo: &Repo) -> Result<Item> {
             .iter()
             .any(|relative| repo.join(relative).is_file())
         {
-            return Ok(item);
+            return item;
         }
         let present = ["package.json", "bun.lock"]
             .into_iter()
@@ -352,7 +360,7 @@ fn check_frozen_hashes(repo: &Repo) -> Result<Item> {
         item.failures.push(format!(
             "{FROZEN_PATH}: 文件不存在；用 sha256sum 格式写入 `<hash>  <path>`{present}"
         ));
-        return Ok(item);
+        return item;
     };
     let expected = parse_frozen(&text);
     if expected.is_empty() {
@@ -363,14 +371,12 @@ fn check_frozen_hashes(repo: &Repo) -> Result<Item> {
             item.failures
                 .push(format!("{FROZEN_PATH}: 没有解析出任何哈希行"));
         }
-        return Ok(item);
+        return item;
     }
 
     for (relative, hash) in &expected {
         let path = repo.join(relative);
-        let bytes = if let Ok(bytes) = fs::read(&path) {
-            bytes
-        } else {
+        let Ok(bytes) = fs::read(&path) else {
             // 文件被删而哈希行还在：说明有人只删了一半。
             item.failures.push(format!(
                 "{relative}: 冻结文件里有它的哈希，但文件已不存在（两处要一起删）"
@@ -395,17 +401,17 @@ fn check_frozen_hashes(repo: &Repo) -> Result<Item> {
             ));
         }
     }
-    Ok(item)
+    item
 }
 
 /// 5) 脚本清单：白名单外的 `.ts/.mjs/.cjs/.py` 一律不允许。
-fn check_script_inventory(repo: &Repo) -> Result<Item> {
+fn check_script_inventory(repo: &Repo) -> Item {
     let mut item = Item::pass("脚本清单");
     let path = repo.join(WHITELIST_PATH);
     let listed: BTreeSet<String> =
         fs::read_to_string(&path).map_or_default(|text| parse_whitelist(&text));
 
-    for relative in repo_files(repo)? {
+    for relative in repo_files(repo) {
         if relative.starts_with(RUNTIME_ASSET_PREFIX) {
             continue;
         }
@@ -421,17 +427,17 @@ fn check_script_inventory(repo: &Repo) -> Result<Item> {
             ));
         }
     }
-    Ok(item)
+    item
 }
 
 /// 6) 硬规则：Rust 代码里真的去启动运行时进程。
 ///
 /// 这一项**不接受白名单豁免**：注释里写 "npm tarball" 不算问题（[`strip_rust_comments`]
 /// 已经把注释排除），但 `Command::new("node")` 这种真调用一旦出现，门就必须红。
-fn check_runtime_invocations(repo: &Repo) -> Result<Item> {
+fn check_runtime_invocations(repo: &Repo) -> Item {
     let mut item = Item::pass("运行时调用（硬规则）");
-    for relative in repo_files(repo)? {
-        if !relative.ends_with(".rs") {
+    for relative in repo_files(repo) {
+        if !has_extension(&relative, "rs") {
             continue;
         }
         // This file lists the forbidden program names by construction; scanning
@@ -448,7 +454,7 @@ fn check_runtime_invocations(repo: &Repo) -> Result<Item> {
             ));
         }
     }
-    Ok(item)
+    item
 }
 
 /// 允许在代码里被当作"外部命令"直接启动的名字——出现即失败。
@@ -460,8 +466,7 @@ const FORBIDDEN_PROGRAMS: [&str; 6] = ["node", "npm", "npx", "bun", "python", "p
 /// 由白名单 + 工作流禁令兜底。
 fn command_targets(code: &str) -> Vec<String> {
     static CALL_RE: LazyLock<Regex> = LazyLock::new(|| {
-        Regex::new(r#"Command::new\s*\(\s*"([^"]*)"|\.arg\s*\(\s*"([^"]*)""#)
-            .expect("静态正则必然有效")
+        compile_regex(r#"Command::new\s*\(\s*"([^"]*)"|\.arg\s*\(\s*"([^"]*)""#)
     });
     let mut found = Vec::new();
     for caps in CALL_RE.captures_iter(code) {
@@ -499,6 +504,10 @@ fn command_targets(code: &str) -> Vec<String> {
 ///
 /// 逐字节扫描（输出仍是合法 UTF-8）：行注释、可嵌套块注释、普通/原始/字节字符串、
 /// 字符字面量与生命周期。注释区间一定以 ASCII 分隔，因此删掉它们不会切断多字节字符。
+#[expect(
+    clippy::too_many_lines,
+    reason = "逐字节状态机需在同一循环维护注释、字符串与字符字面量状态，拆分反而遮蔽状态转移"
+)]
 pub(crate) fn strip_rust_comments(text: &str) -> String {
     let bytes = text.as_bytes();
     let mut out: Vec<u8> = Vec::with_capacity(bytes.len());
@@ -506,129 +515,144 @@ pub(crate) fn strip_rust_comments(text: &str) -> String {
 
     while i < bytes.len() {
         // 行注释
-        if bytes[i] == b'/' && bytes.get(i + 1) == Some(&b'/') {
-            while i < bytes.len() && bytes[i] != b'\n' {
-                i += 1;
+        if bytes.get(i) == Some(&b'/') && bytes.get(i.saturating_add(1)) == Some(&b'/') {
+            while i < bytes.len() && bytes.get(i) != Some(&b'\n') {
+                i = i.saturating_add(1);
             }
             continue;
         }
         // 块注释（Rust 允许嵌套）
-        if bytes[i] == b'/' && bytes.get(i + 1) == Some(&b'*') {
+        if bytes.get(i) == Some(&b'/') && bytes.get(i.saturating_add(1)) == Some(&b'*') {
             let mut depth = 1usize;
-            i += 2;
+            i = i.saturating_add(2);
             while i < bytes.len() && depth > 0 {
-                if bytes[i] == b'/' && bytes.get(i + 1) == Some(&b'*') {
-                    depth += 1;
-                    i += 2;
-                } else if bytes[i] == b'*' && bytes.get(i + 1) == Some(&b'/') {
-                    depth -= 1;
-                    i += 2;
+                if bytes.get(i) == Some(&b'/')
+                    && bytes.get(i.saturating_add(1)) == Some(&b'*')
+                {
+                    depth = depth.saturating_add(1);
+                    i = i.saturating_add(2);
+                } else if bytes.get(i) == Some(&b'*')
+                    && bytes.get(i.saturating_add(1)) == Some(&b'/')
+                {
+                    depth = depth.saturating_sub(1);
+                    i = i.saturating_add(2);
                 } else {
-                    i += 1;
+                    i = i.saturating_add(1);
                 }
             }
             continue;
         }
         // 原始字符串：r"…" / r#"…"# / br"…" / br#"…"#
-        let raw_prefix = if bytes[i] == b'r' {
+        let raw_prefix = if bytes.get(i) == Some(&b'r') {
             Some(i)
-        } else if bytes[i] == b'b' && bytes.get(i + 1) == Some(&b'r') {
-            Some(i + 1)
+        } else if bytes.get(i) == Some(&b'b') && bytes.get(i.saturating_add(1)) == Some(&b'r') {
+            Some(i.saturating_add(1))
         } else {
             None
         };
         if let Some(prefix) = raw_prefix {
-            let mut cursor = prefix + 1;
+            let mut cursor = prefix.saturating_add(1);
             let mut hashes = 0usize;
             while bytes.get(cursor) == Some(&b'#') {
-                hashes += 1;
-                cursor += 1;
+                hashes = hashes.saturating_add(1);
+                cursor = cursor.saturating_add(1);
             }
             if bytes.get(cursor) == Some(&b'"') {
                 let start = i;
-                cursor += 1;
+                cursor = cursor.saturating_add(1);
                 loop {
                     if cursor >= bytes.len() {
                         break;
                     }
-                    if bytes[cursor] == b'"' && hashes == 0 {
-                        cursor += 1;
+                    if bytes.get(cursor) == Some(&b'"') && hashes == 0 {
+                        cursor = cursor.saturating_add(1);
                         break;
                     }
-                    if bytes[cursor] == b'"' {
-                        let mut follow = cursor + 1;
+                    if bytes.get(cursor) == Some(&b'"') {
+                        let mut follow = cursor.saturating_add(1);
                         let mut seen = 0usize;
                         while seen < hashes && bytes.get(follow) == Some(&b'#') {
-                            seen += 1;
-                            follow += 1;
+                            seen = seen.saturating_add(1);
+                            follow = follow.saturating_add(1);
                         }
                         if seen == hashes {
                             cursor = follow;
                             break;
                         }
                     }
-                    cursor += 1;
+                    cursor = cursor.saturating_add(1);
                 }
-                out.extend_from_slice(&bytes[start..cursor.min(bytes.len())]);
+                let end = cursor.min(bytes.len());
+                if let Some(slice) = bytes.get(start..end) {
+                    out.extend_from_slice(slice);
+                }
                 i = cursor;
                 continue;
             }
         }
         // 普通字符串 / 字节字符串
-        let quote_at = if bytes[i] == b'"' {
+        let quote_at = if bytes.get(i) == Some(&b'"') {
             Some(i)
-        } else if bytes[i] == b'b' && bytes.get(i + 1) == Some(&b'"') {
-            Some(i + 1)
+        } else if bytes.get(i) == Some(&b'b') && bytes.get(i.saturating_add(1)) == Some(&b'"') {
+            Some(i.saturating_add(1))
         } else {
             None
         };
         if let Some(open) = quote_at {
             let start = i;
-            let mut cursor = open + 1;
+            let mut cursor = open.saturating_add(1);
             while cursor < bytes.len() {
-                match bytes[cursor] {
-                    b'\\' => cursor += 2,
-                    b'"' => {
-                        cursor += 1;
+                match bytes.get(cursor).copied() {
+                    Some(b'\\') => cursor = cursor.saturating_add(2),
+                    Some(b'"') => {
+                        cursor = cursor.saturating_add(1);
                         break;
                     }
-                    _ => cursor += 1,
+                    _ => cursor = cursor.saturating_add(1),
                 }
             }
-            out.extend_from_slice(&bytes[start..cursor.min(bytes.len())]);
+            let end = cursor.min(bytes.len());
+            if let Some(slice) = bytes.get(start..end) {
+                out.extend_from_slice(slice);
+            }
             i = cursor;
             continue;
         }
         // 字符字面量（`'a'`、`'\n'`）与生命周期（`'a`）区分：后者不消耗闭合引号
-        if bytes[i] == b'\'' {
-            let mut cursor = i + 1;
+        if bytes.get(i) == Some(&b'\'') {
+            let mut cursor = i.saturating_add(1);
             // 转义字符（'\n'）与单字符字面量（'a'）都跳过两个字节；
             // 生命周期（'a）没有闭合引号，落到 else 分支逐字符处理。
             let escaped = bytes.get(cursor) == Some(&b'\\');
-            let closes = bytes.get(cursor + 1) == Some(&b'\'');
+            let closes = bytes.get(cursor.saturating_add(1)) == Some(&b'\'');
             let is_literal = if escaped || closes {
-                cursor += 2;
+                cursor = cursor.saturating_add(2);
                 true
             } else {
                 false
             };
             if is_literal && bytes.get(cursor) == Some(&b'\'') {
-                cursor += 1;
-                out.extend_from_slice(&bytes[i..cursor]);
+                cursor = cursor.saturating_add(1);
+                if let Some(slice) = bytes.get(i..cursor) {
+                    out.extend_from_slice(slice);
+                }
                 i = cursor;
                 continue;
             }
         }
-        out.push(bytes[i]);
-        i += 1;
+        if let Some(&byte) = bytes.get(i) {
+            out.push(byte);
+        }
+        i = i.saturating_add(1);
     }
 
     String::from_utf8_lossy(&out).into_owned()
 }
 
 /// 生成白名单（维护者显式调用）。
+#[expect(clippy::print_stdout, reason = "CLI 正常输出")]
 fn write_whitelist(repo: &Repo) -> Result<i32> {
-    let hits = scan_hits(repo)?;
+    let hits = scan_hits(repo);
     let mut text = String::new();
     text.push_str(WHITELIST_HEADER);
     for hit in &hits {
@@ -665,9 +689,9 @@ const WHITELIST_HEADER: &str = "\
 ";
 
 /// 扫描仓库，返回命中运行时词的文件（相对路径，`/` 分隔，已排序）。
-pub(crate) fn scan_hits(repo: &Repo) -> Result<BTreeSet<String>> {
+pub(crate) fn scan_hits(repo: &Repo) -> BTreeSet<String> {
     let mut hits = BTreeSet::new();
-    for relative in repo_files(repo)? {
+    for relative in repo_files(repo) {
         if SCAN_SKIP_FILES.contains(&relative.as_str())
             || relative.starts_with(RUNTIME_ASSET_PREFIX)
         {
@@ -684,7 +708,7 @@ pub(crate) fn scan_hits(repo: &Repo) -> Result<BTreeSet<String>> {
             continue;
         };
         // `.rs` 只看代码：注释/文档注释里的 "npm tarball" 之类不该把文件拉进白名单。
-        let haystack = if relative.ends_with(".rs") {
+        let haystack = if has_extension(&relative, "rs") {
             strip_rust_comments(&text)
         } else {
             text
@@ -693,17 +717,16 @@ pub(crate) fn scan_hits(repo: &Repo) -> Result<BTreeSet<String>> {
             hits.insert(relative);
         }
     }
-    Ok(hits)
+    hits
 }
 
 /// 遍历仓库，返回所有普通文件的相对路径（`/` 分隔，已排序）。
-pub(crate) fn repo_files(repo: &Repo) -> Result<Vec<String>> {
+pub(crate) fn repo_files(repo: &Repo) -> Vec<String> {
     let mut out = Vec::new();
     let mut stack = vec![repo.root().to_path_buf()];
     while let Some(dir) = stack.pop() {
-        let entries = match fs::read_dir(&dir) {
-            Ok(entries) => entries,
-            Err(_) => continue,
+        let Ok(entries) = fs::read_dir(&dir) else {
+            continue;
         };
         for entry in entries.flatten() {
             let name = entry.file_name().to_string_lossy().into_owned();
@@ -731,7 +754,7 @@ pub(crate) fn repo_files(repo: &Repo) -> Result<Vec<String>> {
         }
     }
     out.sort();
-    Ok(out)
+    out
 }
 
 fn parse_whitelist(text: &str) -> BTreeSet<String> {
@@ -767,10 +790,9 @@ fn short(hash: &str) -> String {
 
 /// 取 `start` 与 `end` 之间的文本。
 fn extract<'a>(text: &'a str, start: &str, end: &str) -> Option<&'a str> {
-    let begin = text.find(start)? + start.len();
-    let rest = &text[begin..];
-    let finish = rest.find(end)?;
-    Some(&rest[..finish])
+    let (_, after_start) = text.split_once(start)?;
+    let (body, _) = after_start.split_once(end)?;
+    Some(body)
 }
 
 /// 抽取 shell 脚本里"行首可执行命令"的词。
@@ -818,6 +840,11 @@ fn shell_commands(script: &str) -> Vec<String> {
 ///
 /// 用"失败条数增加"而不是"--check 变红"来判定：仓库本身此刻就可能带着待办的红项
 /// （例如 S5 之前的 `工作流禁令`），那样"--check 变红"会被已经红着的项蒙混过关。
+#[expect(
+    clippy::too_many_lines,
+    reason = "自测用例表与篡改/复原断言写在同一函数，便于逐条对照六项检查"
+)]
+#[expect(clippy::print_stderr, clippy::print_stdout, reason = "CLI 正常输出")]
 fn self_test(repo: &Repo) -> Result<i32> {
     let cases: [Tamper; 6] = [
         Tamper {
@@ -875,7 +902,7 @@ fn self_test(repo: &Repo) -> Result<i32> {
     for case in cases {
         let path = repo.join(case.path);
         let guard = if case.create {
-            FileGuard::new_creating(&path)?
+            FileGuard::new_creating(&path)
         } else {
             FileGuard::new(&path)?
         };
@@ -891,7 +918,7 @@ fn self_test(repo: &Repo) -> Result<i32> {
                 "FAIL 自测 {}：复原失败（{} 内容与进入时不一致）",
                 case.label, case.path
             );
-            failed += 1;
+            failed = failed.saturating_add(1);
             continue;
         }
 
@@ -902,7 +929,7 @@ fn self_test(repo: &Repo) -> Result<i32> {
                 "FAIL 自测 {}：篡改后“{}”的失败条数没有增加（{} → {}）",
                 case.label, case.expect, was, now
             );
-            failed += 1;
+            failed = failed.saturating_add(1);
             continue;
         }
         println!(
@@ -924,7 +951,7 @@ fn self_test(repo: &Repo) -> Result<i32> {
         );
     } else {
         eprintln!("FAIL 复原后状态与自测前不同：{before:?} → {after:?}");
-        failed += 1;
+        failed = failed.saturating_add(1);
     }
 
     if failed == 0 {
@@ -983,12 +1010,12 @@ impl FileGuard {
 
     /// Guard for a file that must not exist: the tamper creates it and the
     /// guard deletes it again.
-    fn new_creating(path: &Path) -> Result<Self> {
-        Ok(Self {
+    fn new_creating(path: &Path) -> Self {
+        Self {
             path: path.to_path_buf(),
             original: Vec::new(),
             created: true,
-        })
+        }
     }
 
     fn append(&self, suffix: &str) -> Result<()> {
@@ -1021,7 +1048,7 @@ mod frozen_gate_tests {
     fn missing_frozen_file_passes_without_runtime_files() {
         let dir = tempfile::tempdir().expect("tempdir");
         let repo = Repo::at(dir.path());
-        let item = check_frozen_hashes(&repo).expect("check");
+        let item = check_frozen_hashes(&repo);
         assert!(item.failures.is_empty(), "{:?}", item.failures);
     }
 
@@ -1031,7 +1058,7 @@ mod frozen_gate_tests {
         let dir = tempfile::tempdir().expect("tempdir");
         fs::write(dir.path().join("package.json"), "{}\n").expect("write");
         let repo = Repo::at(dir.path());
-        let item = check_frozen_hashes(&repo).expect("check");
+        let item = check_frozen_hashes(&repo);
         assert!(
             item.failures.iter().any(|f| f.contains("package.json")),
             "{:?}",
@@ -1051,7 +1078,7 @@ mod frozen_gate_tests {
         )
         .expect("write");
         let repo = Repo::at(dir.path());
-        let item = check_frozen_hashes(&repo).expect("check");
+        let item = check_frozen_hashes(&repo);
         assert!(!item.failures.is_empty(), "{:?}", item.failures);
     }
 }
@@ -1131,12 +1158,15 @@ mod tests {
     fn frozen_parser_accepts_sha256sum_format() {
         let text = "# comment\nabc123  package.json\n";
         // 长度不是 64 的行会被忽略。
-        assert!(parse_frozen(text).is_empty());
+        assert_eq!(parse_frozen(text), Vec::new());
         let hash = "a".repeat(64);
         let parsed = parse_frozen(&format!("{hash}  package.json\n{hash} *bun.lock\n"));
         assert_eq!(parsed.len(), 2);
-        assert_eq!(parsed[0], ("package.json".to_string(), hash.clone()));
-        assert_eq!(parsed[1].0, "bun.lock");
+        assert_eq!(
+            parsed.first().expect("第一条"),
+            &("package.json".to_string(), hash.clone())
+        );
+        assert_eq!(parsed.get(1).expect("第二条").0, "bun.lock");
     }
 
     #[test]

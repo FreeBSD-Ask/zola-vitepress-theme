@@ -42,7 +42,7 @@ impl Repo {
 
     /// 用已知根目录构造（仅测试使用）。
     #[cfg(test)]
-    pub fn at(root: impl Into<PathBuf>) -> Self {
+    pub(crate) fn at(root: impl Into<PathBuf>) -> Self {
         Self { root: root.into() }
     }
 
@@ -143,6 +143,6 @@ mod tests {
 
     #[test]
     fn program_names_always_contains_bare_name() {
-        assert_eq!(program_names("zola")[0], "zola");
+        assert_eq!(program_names("zola").first().map(String::as_str), Some("zola"));
     }
 }

@@ -23,6 +23,7 @@ const REQUIRED_THEME_KEYS: [&str; 7] = [
 ];
 
 /// 执行任务，返回进程退出码。
+#[expect(clippy::print_stderr, clippy::print_stdout, reason = "CLI 正常输出")]
 pub(crate) fn run(repo: &Repo) -> Result<i32> {
     let mut failures = Vec::new();
 
@@ -86,12 +87,22 @@ pub(crate) fn run(repo: &Repo) -> Result<i32> {
 /// 读取 PNG 的宽高（PNG 头：字节 16-19 宽，20-23 高，大端）。
 fn png_dimensions(path: &Path) -> Result<(u32, u32)> {
     let bytes = fs::read(path).with_context(|| format!("无法读取 {}", path.display()))?;
-    if bytes.len() < 24 || &bytes[0..8] != b"\x89PNG\r\n\x1a\n" {
+    let signature = b"\x89PNG\r\n\x1a\n".as_slice();
+    if bytes.len() < 24 || bytes.get(..8) != Some(signature) {
         anyhow::bail!("不是 PNG 文件");
     }
-    let width = u32::from_be_bytes([bytes[16], bytes[17], bytes[18], bytes[19]]);
-    let height = u32::from_be_bytes([bytes[20], bytes[21], bytes[22], bytes[23]]);
-    Ok((width, height))
+    let width = bytes
+        .get(16..20)
+        .and_then(|slice| <[u8; 4]>::try_from(slice).ok())
+        .map(u32::from_be_bytes);
+    let height = bytes
+        .get(20..24)
+        .and_then(|slice| <[u8; 4]>::try_from(slice).ok())
+        .map(u32::from_be_bytes);
+    match (width, height) {
+        (Some(width), Some(height)) => Ok((width, height)),
+        _ => anyhow::bail!("PNG 头不完整"),
+    }
 }
 
 fn has_markdown(dir: &Path) -> bool {
@@ -125,9 +136,18 @@ mod tests {
     fn png_dimensions_reads_the_header() {
         // 一个最小合法 PNG 头（1×1），其余字节不重要。
         let mut bytes = vec![0u8; 24];
-        bytes[0..8].copy_from_slice(b"\x89PNG\r\n\x1a\n");
-        bytes[16..20].copy_from_slice(&1u32.to_be_bytes());
-        bytes[20..24].copy_from_slice(&1u32.to_be_bytes());
+        bytes
+            .get_mut(0..8)
+            .expect("签名区段存在")
+            .copy_from_slice(b"\x89PNG\r\n\x1a\n");
+        bytes
+            .get_mut(16..20)
+            .expect("宽度区段存在")
+            .copy_from_slice(&1u32.to_be_bytes());
+        bytes
+            .get_mut(20..24)
+            .expect("高度区段存在")
+            .copy_from_slice(&1u32.to_be_bytes());
         let temp = tempfile::tempdir().expect("tempdir");
         let path = temp.path().join("t.png");
         fs::write(&path, &bytes).expect("write");
