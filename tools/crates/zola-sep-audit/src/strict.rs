@@ -12,9 +12,8 @@ use crate::lines::LineIndex;
 use crate::report::{Issue, rule};
 
 /// `<html … class="" …>`（大小写不敏感；`class` 前必须有空白，避免命中 `data-class`）。
-static EMPTY_CLASS_RE: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r#"(?i)<html[^>]*?\sclass\s*=\s*(?:""|'')"#).expect("静态正则必然有效")
-});
+static EMPTY_CLASS_RE: LazyLock<Option<Regex>> =
+    LazyLock::new(|| Regex::new(r#"(?i)<html[^>]*?\sclass\s*=\s*(?:""|'')"#).ok());
 
 /// 对单个页面执行 strict 规则，返回命中的问题。
 pub(crate) fn check(label: &str, html: &str) -> Vec<Issue> {
@@ -47,7 +46,7 @@ fn check_doctype_first(label: &str, html: &str) -> Option<Issue> {
     if index == 0 {
         return None;
     }
-    let prefix = &html[..index];
+    let prefix = html.get(..index).unwrap_or("");
     let escaped = escape_prefix(prefix);
     Some(Issue::new(
         rule::STRICT_DOCTYPE_FIRST,
@@ -62,7 +61,7 @@ fn check_doctype_first(label: &str, html: &str) -> Option<Issue> {
 
 /// `<html class="">` 是空属性，不利于样式钩子与校验。
 fn check_empty_class(label: &str, html: &str, lines: &LineIndex) -> Option<Issue> {
-    let found = EMPTY_CLASS_RE.find(html)?;
+    let found = EMPTY_CLASS_RE.as_ref()?.find(html)?;
     Some(Issue::new(
         rule::STRICT_EMPTY_CLASS,
         label,
@@ -114,7 +113,10 @@ mod tests {
 
     #[test]
     fn clean_page_passes_all_strict_rules() {
-        assert!(check("index.html", CLEAN).is_empty());
+        assert!(
+            check("index.html", CLEAN).is_empty(),
+            "干净夹具不应命中 strict 规则"
+        );
     }
 
     #[test]

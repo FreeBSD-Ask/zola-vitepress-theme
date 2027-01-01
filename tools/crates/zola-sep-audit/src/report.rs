@@ -200,7 +200,8 @@ impl Report {
 pub(crate) fn count_by_rule(issues: &[Issue]) -> BTreeMap<String, usize> {
     let mut counts: BTreeMap<String, usize> = BTreeMap::new();
     for issue in issues {
-        *counts.entry(issue.rule.to_string()).or_insert(0) += 1;
+        let count = counts.entry(issue.rule.to_string()).or_insert(0);
+        *count = count.saturating_add(1);
     }
     counts
 }
@@ -231,7 +232,7 @@ mod tests {
         let counts = count_by_rule(&issues);
         let keys: Vec<&String> = counts.keys().collect();
         assert_eq!(keys, vec!["css/missing-file", "html/duplicate-id"]);
-        assert_eq!(counts["css/missing-file"], 2);
+        assert_eq!(counts.get("css/missing-file"), Some(&2));
     }
 
     #[test]

@@ -61,14 +61,14 @@ fn visit(dir: &Path, parts: &mut Vec<String>, files: &mut SiteFiles) -> Result<(
         if !file_type.is_file() {
             continue;
         }
-        if name.ends_with(".html") {
+        if Path::new(&name).extension().and_then(|ext| ext.to_str()) == Some("html") {
             let mut child = parts.clone();
             child.push(name);
             files.html.push(Page {
                 path: entry.path(),
                 parts: child,
             });
-        } else if name.ends_with(".css") {
+        } else if Path::new(&name).extension().and_then(|ext| ext.to_str()) == Some("css") {
             let mut child = parts.clone();
             child.push(name);
             files.css.push(Page {
@@ -105,14 +105,17 @@ mod tests {
         // 目录项按名字排序：`a`(目录) < `a.html` < `b`(目录) < `z.html`。
         assert_eq!(labels, vec!["a.html", "b/index.html", "z.html"]);
         assert_eq!(files.css.len(), 1);
-        assert_eq!(files.css[0].label(), "a/style.css");
+        assert_eq!(
+            files.css.first().expect("css fixture").label(),
+            "a/style.css"
+        );
     }
 
     #[test]
     fn collect_returns_empty_for_empty_directory() {
         let temp = tempfile::tempdir().expect("tempdir");
         let files = collect(temp.path()).expect("遍历成功");
-        assert!(files.html.is_empty());
-        assert!(files.css.is_empty());
+        assert!(files.html.is_empty(), "空目录不应发现 HTML");
+        assert!(files.css.is_empty(), "空目录不应发现 CSS");
     }
 }

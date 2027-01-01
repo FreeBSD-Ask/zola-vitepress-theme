@@ -328,14 +328,14 @@ pub struct TocItem {
 /// Structural errors that JSON Schema would report but serde does not.
 #[derive(Debug, Error, PartialEq, Eq)]
 pub enum ValidationError {
-/// Unsupported TOC version; v1 must be this value.
-#[error("不支持的 TOC 版本 {version}，v1 必须是 {expected}")]
-Version {
-    /// The version actually found in the document.
-    version: u32,
-    /// The only version v1 accepts.
-    expected: u32,
-},
+    /// Unsupported TOC version; v1 must be this value.
+    #[error("不支持的 TOC 版本 {version}，v1 必须是 {expected}")]
+    Version {
+        /// The version actually found in the document.
+        version: u32,
+        /// The only version v1 accepts.
+        expected: u32,
+    },
     /// The TOC must contain at least one group.
     #[error("TOC 必须至少包含一个分组")]
     EmptyGroups,
@@ -357,12 +357,12 @@ Version {
     /// Invalid localized language code.
     #[error("非法的本地化语言码：{0}")]
     InvalidLang(String),
-/// A group must contain at least one item or link.
-#[error("分组“{title}”没有条目或 link，v1 不允许空分组")]
-EmptyGroupItems {
-    /// The offending group's title.
-    title: String,
-},
+    /// A group must contain at least one item or link.
+    #[error("分组“{title}”没有条目或 link，v1 不允许空分组")]
+    EmptyGroupItems {
+        /// The offending group's title.
+        title: String,
+    },
     /// An item's title must not be empty.
     #[error("条目标题不能为空")]
     EmptyItemTitle,
@@ -409,6 +409,17 @@ mod tests {
         }])
     }
 
+    fn first_group(doc: &mut TocDocument) -> &mut TocGroup {
+        doc.groups.first_mut().expect("fixture has a group")
+    }
+
+    fn first_item(doc: &mut TocDocument) -> &mut TocItem {
+        first_group(doc)
+            .items
+            .first_mut()
+            .expect("fixture has an item")
+    }
+
     #[test]
     fn serializes_v1_shape_and_omits_empty_optionals() {
         let json = sample_doc().to_json_pretty().expect("serialize");
@@ -426,8 +437,8 @@ mod tests {
     #[test]
     fn accepts_link_only_group_and_omits_empty_items() {
         let mut doc = sample_doc();
-        doc.groups[0].items.clear();
-        doc.groups[0].link = Some("@/book/_index.md".to_string());
+        first_group(&mut doc).items.clear();
+        first_group(&mut doc).link = Some("@/book/_index.md".to_string());
         doc.validate().expect("link-only group is valid");
         let json = doc.to_json_pretty().expect("serialize");
         assert!(json.contains("\"link\": \"@/book/_index.md\""));
@@ -444,7 +455,7 @@ mod tests {
             "@/book/a b.md",
         ] {
             let mut doc = sample_doc();
-            doc.groups[0].link = Some(bad.to_string());
+            first_group(&mut doc).link = Some(bad.to_string());
             assert_eq!(
                 doc.validate(),
                 Err(ValidationError::InvalidPath(bad.to_string()))
@@ -479,7 +490,10 @@ mod tests {
 
         let json = r#"{"version":1,"groups":[{"title":"x","collapsed":true,"items":[{"title":"a","href":"https://example.com"}]}]}"#;
         let doc = TocDocument::from_json_str(json).expect("parse");
-        assert_eq!(doc.groups[0].collapsed, Some(true));
+        assert_eq!(
+            doc.groups.first().and_then(|group| group.collapsed),
+            Some(true)
+        );
     }
 
     #[test]
@@ -516,7 +530,7 @@ mod tests {
     fn href_requires_lowercase_scheme_matching_json_schema() {
         let mut doc = sample_doc();
         {
-            let item = &mut doc.groups[0].items[0];
+            let item = first_item(&mut doc);
             item.path = None;
             item.key = None;
             item.href = Some("HTTPS://example.com/x".to_string());
@@ -527,21 +541,21 @@ mod tests {
                 "HTTPS://example.com/x".to_string()
             ))
         );
-        doc.groups[0].items[0].href = Some("https://example.com/x".to_string());
+        first_item(&mut doc).href = Some("https://example.com/x".to_string());
         assert!(doc.validate().is_ok());
     }
 
     #[test]
     fn rejects_path_and_href_together() {
         let mut doc = sample_doc();
-        doc.groups[0].items[0].href = Some("https://example.com".to_string());
+        first_item(&mut doc).href = Some("https://example.com".to_string());
         assert_eq!(doc.validate(), Err(ValidationError::PathAndHref));
     }
 
     #[test]
     fn rejects_href_with_children() {
         let mut doc = sample_doc();
-        let item = &mut doc.groups[0].items[0];
+        let item = first_item(&mut doc);
         item.path = None;
         item.key = None;
         item.keys = None;
@@ -553,7 +567,7 @@ mod tests {
     #[test]
     fn rejects_empty_item() {
         let mut doc = sample_doc();
-        let item = &mut doc.groups[0].items[0];
+        let item = first_item(&mut doc);
         item.path = None;
         item.key = None;
         item.keys = None;
@@ -563,7 +577,7 @@ mod tests {
     #[test]
     fn rejects_empty_title() {
         let mut doc = sample_doc();
-        doc.groups[0].items[0].title.clear();
+        first_item(&mut doc).title.clear();
         assert_eq!(doc.validate(), Err(ValidationError::EmptyItemTitle));
     }
 
@@ -607,7 +621,7 @@ mod tests {
     fn item_paths_reject_whitespace_and_double_slashes() {
         for bad in ["@/guide/a b.md", "@/guide//b.md", "@/guide/a#x.md"] {
             let mut doc = sample_doc();
-            let item = &mut doc.groups[0].items[0];
+            let item = first_item(&mut doc);
             item.path = Some(bad.to_string());
             item.key = None;
             assert_eq!(
@@ -621,14 +635,14 @@ mod tests {
     #[test]
     fn item_without_key_but_with_path_is_schema_valid() {
         let mut doc = sample_doc();
-        doc.groups[0].items[0].key = None;
+        first_item(&mut doc).key = None;
         doc.validate().expect("path-only item is allowed by schema");
     }
 
     #[test]
     fn keys_on_external_items_and_titles_langs_are_validated() {
         let mut doc = sample_doc();
-        let item = &mut doc.groups[0].items[0];
+        let item = first_item(&mut doc);
         item.path = None;
         item.key = Some("bad key.md".to_string());
         item.href = Some("https://example.com".to_string());
@@ -640,7 +654,7 @@ mod tests {
         let mut doc = sample_doc();
         let mut titles = LocalizedTitles::new();
         titles.insert("bad lang".to_string(), "标题".to_string());
-        doc.groups[0].titles = Some(titles);
+        first_group(&mut doc).titles = Some(titles);
         assert_eq!(
             doc.validate(),
             Err(ValidationError::InvalidLang("bad lang".to_string()))
