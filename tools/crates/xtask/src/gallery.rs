@@ -23,14 +23,12 @@ const REQUIRED_THEME_KEYS: [&str; 7] = [
 ];
 
 /// 执行任务，返回进程退出码。
-pub fn run(repo: &Repo) -> Result<i32> {
+pub(crate) fn run(repo: &Repo) -> Result<i32> {
     let mut failures = Vec::new();
 
     // 1) screenshot.png
     let screenshot = repo.join("screenshot.png");
-    if !screenshot.is_file() {
-        failures.push("缺少 screenshot.png（官方画廊要求约 2000×1000 的截图）".to_string());
-    } else {
+    if screenshot.is_file() {
         match png_dimensions(&screenshot) {
             Ok((width, height)) => {
                 if !(1500..=2600).contains(&width) || !(700..=1400).contains(&height) {
@@ -41,6 +39,8 @@ pub fn run(repo: &Repo) -> Result<i32> {
             }
             Err(error) => failures.push(format!("无法读取 screenshot.png 尺寸：{error}")),
         }
+    } else {
+        failures.push("缺少 screenshot.png（官方画廊要求约 2000×1000 的截图）".to_string());
     }
 
     // 2) theme.toml 必填键

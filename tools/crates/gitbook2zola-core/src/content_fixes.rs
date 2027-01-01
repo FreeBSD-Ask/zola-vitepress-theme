@@ -127,8 +127,7 @@ fn write(path: &Path, text: &str) -> Result<(), FixError> {
 fn link_target_regex() -> &'static Regex {
     static RE: OnceLock<Regex> = OnceLock::new();
     RE.get_or_init(|| {
-        Regex::new(&format!(r"\]\(([^){ws}]+)\)", ws = JS_WS_CLASS))
-            .expect("markdown link target regex")
+        Regex::new(&format!(r"\]\(([^){JS_WS_CLASS}]+)\)")).expect("markdown link target regex")
     })
 }
 
@@ -146,8 +145,7 @@ fn heading_number_regex() -> &'static Regex {
     static RE: OnceLock<Regex> = OnceLock::new();
     RE.get_or_init(|| {
         Regex::new(&format!(
-            r"^([A-Za-z0-9]+(?:\.[A-Za-z0-9]+)+)\.?[{ws}]",
-            ws = JS_WS_CLASS
+            r"^([A-Za-z0-9]+(?:\.[A-Za-z0-9]+)+)\.?[{JS_WS_CLASS}]"
         ))
         .expect("heading number regex")
     })
@@ -173,11 +171,8 @@ fn empty_link_regex() -> &'static Regex {
 fn summary_link_regex() -> &'static Regex {
     static RE: OnceLock<Regex> = OnceLock::new();
     RE.get_or_init(|| {
-        Regex::new(&format!(
-            r"\]\(@/([^){ws}]*?)SUMMARY\.md\)",
-            ws = JS_WS_CLASS
-        ))
-        .expect("summary link regex")
+        Regex::new(&format!(r"\]\(@/([^){JS_WS_CLASS}]*?)SUMMARY\.md\)"))
+            .expect("summary link regex")
     })
 }
 
@@ -207,6 +202,7 @@ pub(crate) fn is_protected(ranges: &[(usize, usize)], start: usize, end: usize) 
         .is_some_and(|(range_start, range_end)| start < *range_end && end > *range_start)
 }
 
+#[must_use]
 pub fn decode_component(value: &str) -> String {
     match percent_decode(value, false) {
         Some(decoded) => decoded,
@@ -215,6 +211,7 @@ pub fn decode_component(value: &str) -> String {
 }
 
 /// Decode a URI the way `decodeURI` does: reserved ASCII escapes stay encoded.
+#[must_use]
 pub fn decode_uri(value: &str) -> String {
     match percent_decode(value, true) {
         Some(decoded) => decoded,
@@ -272,7 +269,7 @@ fn hex_value(byte: u8) -> Option<u8> {
 
 /// Remove zero-width spaces and BOMs from every page.
 ///
-/// GitBook's HTML export leaves U+200B at the end of headings and paragraphs and
+/// `GitBook`'s HTML export leaves U+200B at the end of headings and paragraphs and
 /// sometimes a U+FEFF BOM. Both are invisible but end up in H1 text, breadcrumbs
 /// and the search index; a trailing zero-width character also breaks anchors.
 /// U+200C/U+200D are kept because the latter is part of emoji sequences.
@@ -291,7 +288,7 @@ pub struct PostProcessReport {
 
 /// Run every book fix-up in the order the reference converter uses.
 ///
-/// GitBook books carry constructs that make Zola's link checker fail:
+/// `GitBook` books carry constructs that make Zola's link checker fail:
 /// anchors like `#id-2.8.6.-...`, empty links, SUMMARY links in the body
 /// and fenced blocks inside nested list items. The order matters: the
 /// anchor rewrite runs after the fence and link fixes, because it looks
@@ -347,7 +344,7 @@ pub fn fix_fenced_code_blocks(root: &Path) -> Result<usize, FixError> {
         let mut fence_length = 0usize;
         let mut indent = 0usize;
         let mut changed = false;
-        for line in lines.iter_mut() {
+        for line in &mut lines {
             let Some(captures) = fence_regex().captures(line) else {
                 continue;
             };
@@ -454,11 +451,11 @@ pub fn soften_empty_links(root: &Path) -> Result<usize, FixError> {
 /// derive from automatically (`docs/contracts/gitbook.md` §锚点策略 例外登记).
 ///
 /// Each entry must document its source page when added:
-/// - `"diao-shi-pxe-wen-ti"` → `"35.10.3"`: FreeBSD 中文书稿 PXE 调试小节旧 GitBook
+/// - `"diao-shi-pxe-wen-ti"` → `"35.10.3"`: FreeBSD 中文书稿 PXE 调试小节旧 `GitBook`
 ///   锚点（见契约 `ANCHOR_ALIASES` 唯一例外项），旧链接不含数字编号无法按规则推导。
 const ANCHOR_ALIASES: &[(&str, &str)] = &[("diao-shi-pxe-wen-ti", "35.10.3")];
 
-/// Remap GitBook's numbered anchors onto the converter's explicit heading ids.
+/// Remap `GitBook`'s numbered anchors onto the converter's explicit heading ids.
 ///
 /// The book text links to `#id-23.3.16.-kuo-zhan-chi`, while the converter
 /// writes Chinese explicit ids derived from the heading; the heading numbering

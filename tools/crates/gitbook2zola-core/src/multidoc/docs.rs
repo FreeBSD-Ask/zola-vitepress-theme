@@ -52,6 +52,7 @@ impl AssetMode {
     }
 
     /// CLI spelling.
+    #[must_use]
     pub fn as_str(self) -> &'static str {
         match self {
             AssetMode::All => "all",
@@ -325,11 +326,13 @@ fn repo_regex() -> &'static Regex {
 }
 
 /// `^[A-Za-z0-9][A-Za-z0-9_-]*$`: a single path segment, no separators.
+#[must_use]
 pub fn is_safe_slug(value: &str) -> bool {
     slug_regex().is_match(value)
 }
 
 /// Segmented path with no `.`/`..`/empty segment.
+#[must_use]
 pub fn is_safe_dir(value: &str) -> bool {
     if !dir_regex().is_match(value) {
         return false;
@@ -340,6 +343,7 @@ pub fn is_safe_dir(value: &str) -> bool {
 }
 
 /// Safe git ref: letters/digits/`. _ / -`, no empty, `.` or `..` segment.
+#[must_use]
 pub fn is_safe_branch(value: &str) -> bool {
     if !branch_regex().is_match(value) {
         return false;
@@ -350,6 +354,7 @@ pub fn is_safe_branch(value: &str) -> bool {
 }
 
 /// `owner/repo`, both segments non-empty and free of URL separators.
+#[must_use]
 pub fn is_safe_repo(value: &str) -> bool {
     repo_regex().is_match(value) && !value.contains("..")
 }

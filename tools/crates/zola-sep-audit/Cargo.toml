@@ -5,11 +5,8 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
+publish.workspace = true
 description = "Zola 构建产物审计：自包含性、可解析性、锚点/alt/SRI 与规范规则"
-
-[[bin]]
-name = "zola-sep-audit"
-path = "src/main.rs"
 
 [dependencies]
 anyhow.workspace = true

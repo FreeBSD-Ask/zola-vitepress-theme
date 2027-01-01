@@ -20,7 +20,7 @@ const HEX: [u8; 16] = *b"0123456789ABCDEF";
 ///
 /// 非 ASCII 字符按 UTF-8 字节逐字节转义，与 ECMAScript 的行为一致；十六进制
 /// 字母大写（`%2F` 而不是 `%2f`）。
-pub fn encode_uri_component(input: &str) -> String {
+pub(crate) fn encode_uri_component(input: &str) -> String {
     let bytes = input.as_bytes();
     let mut out = String::with_capacity(bytes.len() * 2);
     for &byte in bytes {
@@ -37,7 +37,7 @@ pub fn encode_uri_component(input: &str) -> String {
 
 /// `build-icons.ts` 里的 SVG data URI 编码：
 /// `encodeURIComponent(svg)` 之后把 `%20 %2F %3D %3A` 还原为字面字符。
-pub fn svg_data_uri(svg: &str) -> String {
+pub(crate) fn svg_data_uri(svg: &str) -> String {
     encode_uri_component(svg)
         .replace("%20", " ")
         .replace("%2F", "/")
@@ -48,7 +48,7 @@ pub fn svg_data_uri(svg: &str) -> String {
 /// 字符串的 UTF-16 码元数量，对齐 JavaScript 的 `String.prototype.length`。
 ///
 /// 用于复现 `(css.length / 1024).toFixed(0)` 这类日志里的数字。
-pub fn utf16_len(input: &str) -> usize {
+pub(crate) fn utf16_len(input: &str) -> usize {
     input.chars().map(char::len_utf16).sum()
 }
 
@@ -56,7 +56,7 @@ pub fn utf16_len(input: &str) -> usize {
 ///
 /// Rust 的 `{:.0}` 用银行家舍入（半数取偶），与 JavaScript 不同，因此这里显式
 /// 实现，保证 `fonts.css` 的 KB 日志与 TS 版一致。
-pub fn to_fixed_0(value: f64) -> i64 {
+pub(crate) fn to_fixed_0(value: f64) -> i64 {
     let floor = value.floor();
     let fraction = value - floor;
     let rounded = if fraction >= 0.5 { floor + 1.0 } else { floor };

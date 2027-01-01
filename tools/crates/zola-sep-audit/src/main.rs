@@ -261,18 +261,17 @@ fn parse_base(config: &Config, report: &mut Report) -> Option<Url> {
     };
     report.integrity = config.integrity;
     report.allow_ga = config.allow_ga;
-    match Url::parse(&candidate) {
-        Ok(url) => Some(url),
-        Err(_) => {
-            report.issues.push(Issue::new(
-                rule::CONFIG_BASE_URL,
-                "zola.toml",
-                None,
-                format!("base_url 无法解析：{}", config.base_url),
-            ));
-            report.by_rule = count_by_rule(&report.issues);
-            None
-        }
+    if let Ok(url) = Url::parse(&candidate) {
+        Some(url)
+    } else {
+        report.issues.push(Issue::new(
+            rule::CONFIG_BASE_URL,
+            "zola.toml",
+            None,
+            format!("base_url 无法解析：{}", config.base_url),
+        ));
+        report.by_rule = count_by_rule(&report.issues);
+        None
     }
 }
 
@@ -312,7 +311,7 @@ fn collect_feed_files_into(dir: &Path, parts: &mut Vec<String>, files: &mut Vec<
         return;
     };
     let mut entries: Vec<std::fs::DirEntry> = entries.flatten().collect();
-    entries.sort_by_key(|entry| entry.file_name());
+    entries.sort_by_key(std::fs::DirEntry::file_name);
     for entry in entries {
         let Ok(file_type) = entry.file_type() else {
             continue;

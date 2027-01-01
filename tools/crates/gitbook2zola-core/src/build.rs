@@ -201,10 +201,7 @@ pub fn materialize_with_git_dates(
 ) -> Result<BuildReport, BuildError> {
     prepare_output(options.output_dir, options.force, options)?;
 
-    let prefix = options
-        .book
-        .map(|book| format!("{book}/"))
-        .unwrap_or_default();
+    let prefix = options.book.map_or_default(|book| format!("{book}/"));
     let content_dir = options.output_dir.join("content");
     fs::create_dir_all(&content_dir).map_err(|source| BuildError::Write {
         path: content_dir.display().to_string(),
@@ -277,13 +274,12 @@ pub fn materialize_with_git_dates(
 
             // Default-language order is authoritative: translated pages keep
             // the same weight even when their SUMMARY lists them differently.
-            let weight = match weights_by_logical.get(&key) {
-                Some(weight) => *weight,
-                None => {
-                    let next = weights_by_logical.len() + 1;
-                    weights_by_logical.insert(key.clone(), next);
-                    next
-                }
+            let weight = if let Some(weight) = weights_by_logical.get(&key) {
+                *weight
+            } else {
+                let next = weights_by_logical.len() + 1;
+                weights_by_logical.insert(key.clone(), next);
+                next
             };
 
             tasks.push(PageTask {
@@ -442,16 +438,15 @@ pub fn materialize_with_git_dates(
     // One batched `git log` per build (empty map when --no-git or no git repo),
     // unless the caller already scanned it once for the whole multi-book build.
     let computed_dates;
-    let git_dates: &BTreeMap<String, String> = match dates {
-        Some(map) => map,
-        None => {
-            computed_dates = if options.git_dates {
-                crate::multidoc::book::git_dates_map(options.source_root)
-            } else {
-                BTreeMap::new()
-            };
-            &computed_dates
-        }
+    let git_dates: &BTreeMap<String, String> = if let Some(map) = dates {
+        map
+    } else {
+        computed_dates = if options.git_dates {
+            crate::multidoc::book::git_dates_map(options.source_root)
+        } else {
+            BTreeMap::new()
+        };
+        &computed_dates
     };
     let mut pages = 0usize;
     let mut section_indexes = 0usize;
@@ -584,10 +579,10 @@ pub fn materialize_with_git_dates(
             }
             let target = content_path(&content_dir, &physical_key)?;
             create_parent(&target)?;
-            let title = dir_meta
-                .get(&dir)
-                .map(|meta| meta.title.clone())
-                .unwrap_or_else(|| dir.rsplit('/').next().unwrap_or(&dir).to_string());
+            let title = dir_meta.get(&dir).map_or_else(
+                || dir.rsplit('/').next().unwrap_or(&dir).to_string(),
+                |meta| meta.title.clone(),
+            );
             let weight = dir_meta.get(&dir).map_or(999, |meta| meta.weight);
             let front_matter = synthetic_section_front_matter(&title, &key, weight);
             write_generated(&target, &front_matter, "")?;
@@ -937,7 +932,7 @@ fn task_front_matter(
     }
 }
 
-#[allow(clippy::too_many_arguments)]
+#[expect(clippy::too_many_arguments)]
 fn page_front_matter(
     title: &str,
     key: &str,
@@ -973,7 +968,7 @@ fn page_front_matter(
     out
 }
 
-#[allow(clippy::too_many_arguments)]
+#[expect(clippy::too_many_arguments)]
 fn section_front_matter(
     title: &str,
     key: &str,
@@ -1027,7 +1022,7 @@ fn push_font_fields(out: &mut String, fonts: Option<&crate::multidoc::book::Page
         let list = fonts
             .preload
             .iter()
-            .map(|index| index.to_string())
+            .map(std::string::ToString::to_string)
             .collect::<Vec<_>>()
             .join(", ");
         out.push_str(&format!("font_preload = [{list}]\n"));
@@ -1112,7 +1107,7 @@ fn dotted_slug_base(content_rel: &str) -> Option<String> {
 /// `entries`, each entry being `(namespace_dir, stem_source_rel)`. Sections
 /// (`_index.md`) and dot-free stems stay `None` so output is unchanged for them.
 pub(crate) fn assign_dotted_slugs(entries: &[(String, String)]) -> Vec<Option<String>> {
-    let mut used: std::collections::BTreeSet<(String, String)> = std::collections::BTreeSet::new();
+    let mut used: BTreeSet<(String, String)> = BTreeSet::new();
     for (ns_dir, source) in entries {
         if let Some(stem) = natural_file_stem(source)
             && !stem.contains('.')
@@ -1602,7 +1597,7 @@ struct Body<'a> {
 
 /// Drop a leading TOML or YAML front matter block.
 ///
-/// GitBook books rarely have one, but a migrated page may; the converter
+/// `GitBook` books rarely have one, but a migrated page may; the converter
 /// writes its own front matter and must not nest the old block inside the
 /// body. `line_offset` keeps diagnostics pointed at the original file.
 fn strip_front_matter(content: &str) -> Body<'_> {
@@ -1630,14 +1625,11 @@ fn strip_front_matter(content: &str) -> Body<'_> {
                 let mut chars = first_line.chars();
                 match chars.next() {
                     Some(first) if first.is_ascii_alphabetic() || first == '_' => {
-                        let head = first_line
-                            .split_once(':')
-                            .map(|(key, _)| {
-                                key.chars().all(|c| {
-                                    c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.' | ' ')
-                                })
+                        let head = first_line.split_once(':').is_some_and(|(key, _)| {
+                            key.chars().all(|c| {
+                                c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.' | ' ')
                             })
-                            .unwrap_or(false);
+                        });
                         head && !first_line.trim_start().starts_with('#')
                     }
                     _ => false,
@@ -1819,6 +1811,7 @@ fn is_license_file(source_rel: &str) -> bool {
 
 /// Encode a TOML basic string. Book titles can contain quotes, backslashes and
 /// newlines, so this is not a `replace('"', "\\\"")` shortcut.
+#[must_use]
 pub fn toml_string(value: &str) -> String {
     let mut out = String::with_capacity(value.len() + 2);
     out.push('"');
@@ -2150,7 +2143,7 @@ impl<'a, 'b> PageLinkRewriter<'a, 'b> {
         matches!(self.file_index.lookup(path), CaseLookup::Exact(_))
     }
 
-    #[allow(clippy::too_many_arguments)]
+    #[expect(clippy::too_many_arguments)]
     fn new(
         file_index: &'a CaseIndex,
         page_index: &'a CaseIndex,
@@ -2326,12 +2319,11 @@ impl<'a, 'b> PageLinkRewriter<'a, 'b> {
             }
         }
 
-        let resolved = match resolved {
-            Some(resolved) => resolved,
-            None => {
-                self.error("GB001", line, format!("链接路径越界，已保留原样: {clean}"));
-                return Ok(unresolved(is_image));
-            }
+        let resolved = if let Some(resolved) = resolved {
+            resolved
+        } else {
+            self.error("GB001", line, format!("链接路径越界，已保留原样: {clean}"));
+            return Ok(unresolved(is_image));
         };
 
         if resolved.to_ascii_lowercase().ends_with(".md") {
@@ -2621,7 +2613,7 @@ fn relative_page_url_with_slug(
         None => (key, ""),
     };
     let target = target.strip_prefix("@/").unwrap_or(target);
-    let prefix = book.map(|book| format!("{book}/")).unwrap_or_default();
+    let prefix = book.map_or_default(|book| format!("{book}/"));
     let target = target.strip_prefix(&prefix).unwrap_or(target);
     // The target key is relative to the book root; the current page's source
     // path also drops the language directory, so both are in the same space.
@@ -2681,7 +2673,7 @@ fn page_url(
         .and_then(|dir| source_rel.strip_prefix(dir))
         .and_then(|rest| rest.strip_prefix('/'))
         .unwrap_or(source_rel);
-    let prefix = book.map(|book| format!("{book}/")).unwrap_or_default();
+    let prefix = book.map_or_default(|book| format!("{book}/"));
     format!("@/{prefix}{}{}", content_path_for_source(inner), fragment)
 }
 

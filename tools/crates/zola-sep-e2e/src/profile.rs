@@ -25,7 +25,7 @@ use serde_json::{Value, json};
 use super::{Args, Cdp, Chrome};
 
 /// 在文档开始解析前安装指标收集器：LCP、CLS、长任务、绘制与资源计时。
-const METRICS_SCRIPT: &str = r#"
+const METRICS_SCRIPT: &str = r"
 (() => {
   const data = { lcp: 0, cls: 0, longTasks: [] };
   try {
@@ -74,10 +74,10 @@ const METRICS_SCRIPT: &str = r#"
     };
   };
 })();
-"#;
+";
 
 /// 性能采样入口：由 `main` 在 `--profile-dir` / `--flamegraph` 给出时调用。
-pub fn run(args: &Args) -> Result<i32> {
+pub(crate) fn run(args: &Args) -> Result<i32> {
     if let Some(input) = &args.flamegraph {
         let out = args
             .flamegraph_out
@@ -318,13 +318,12 @@ fn profile_once(cdp: &mut Cdp, url: &str, mode: &str, args: &Args) -> Result<Out
         while super::is_challenge_page(cdp, &session, deadline) && Instant::now() < clear_by {
             std::thread::sleep(Duration::from_millis(500));
         }
-        if !super::is_challenge_page(cdp, &session, deadline) {
-            wait_quiet(cdp, Duration::from_millis(args.settle_ms), deadline)?;
-        } else {
+        if super::is_challenge_page(cdp, &session, deadline) {
             let close = cdp.send(None, "Target.closeTarget", json!({ "targetId": target_id }))?;
             let _ = cdp.wait_for(close, deadline);
             anyhow::bail!("代理返回了挑战页而不是目标页面：{url}");
         }
+        wait_quiet(cdp, Duration::from_millis(args.settle_ms), deadline)?;
     }
 
     match mode {
@@ -563,7 +562,7 @@ fn short_url(url: &str) -> String {
 }
 
 /// 从 CPU profile 生成可离线打开的 SVG 火焰图。
-pub fn flamegraph_svg(profile: &Value, title: &str) -> Result<String> {
+pub(crate) fn flamegraph_svg(profile: &Value, title: &str) -> Result<String> {
     let nodes = profile
         .get("nodes")
         .and_then(Value::as_array)
@@ -619,13 +618,12 @@ pub fn flamegraph_svg(profile: &Value, title: &str) -> Result<String> {
         let children: Vec<usize> = entry
             .get("children")
             .and_then(Value::as_array)
-            .map(|ids| {
+            .map_or_default(|ids| {
                 ids.iter()
                     .filter_map(Value::as_u64)
                     .filter_map(|id| index_by_id.get(&id).copied())
                     .collect()
-            })
-            .unwrap_or_default();
+            });
         let index = list.len();
         index_by_id.insert(id, index);
         list.push(Frame {
@@ -645,8 +643,7 @@ pub fn flamegraph_svg(profile: &Value, title: &str) -> Result<String> {
             .get(index)
             .and_then(|n| n.get("children"))
             .and_then(Value::as_array)
-            .map(|ids| ids.iter().filter_map(Value::as_u64).collect())
-            .unwrap_or_default();
+            .map_or_default(|ids| ids.iter().filter_map(Value::as_u64).collect());
         entry.children = ids
             .iter()
             .filter_map(|id| index_by_id.get(id).copied())
@@ -793,8 +790,7 @@ pub fn flamegraph_svg(profile: &Value, title: &str) -> Result<String> {
     );
     let _ = write!(
         svg,
-        "<text x=\"12\" y=\"40\" font-family=\"system-ui, -apple-system, 'Segoe UI', sans-serif\" font-size=\"11\" fill=\"#59636e\">主线程采样 {:.1} ms · 宽度 = 时间占比 · 悬停查看自身/总时间与源码位置</text>",
-        total_ms
+        "<text x=\"12\" y=\"40\" font-family=\"system-ui, -apple-system, 'Segoe UI', sans-serif\" font-size=\"11\" fill=\"#59636e\">主线程采样 {total_ms:.1} ms · 宽度 = 时间占比 · 悬停查看自身/总时间与源码位置</text>"
     );
     svg.push_str(&rects.join(""));
     let _ = write!(
@@ -837,7 +833,7 @@ fn color_for(name: &str) -> &'static str {
     ];
     let mut hash: u64 = 1469598103934665603;
     for byte in name.as_bytes() {
-        hash ^= *byte as u64;
+        hash ^= u64::from(*byte);
         hash = hash.wrapping_mul(1099511628211);
     }
     PALETTE[(hash % PALETTE.len() as u64) as usize]

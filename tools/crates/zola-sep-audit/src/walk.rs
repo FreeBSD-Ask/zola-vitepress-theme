@@ -10,7 +10,7 @@ use anyhow::{Context, Result};
 
 /// 一个被审计的文件。
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Page {
+pub(crate) struct Page {
     /// 磁盘上的绝对路径。
     pub path: PathBuf,
     /// 相对站点根的分量序列（用于存在性判断与日志标签）。
@@ -19,14 +19,14 @@ pub struct Page {
 
 impl Page {
     /// 相对站点根的标签，`/` 分隔。
-    pub fn label(&self) -> String {
+    pub(crate) fn label(&self) -> String {
         self.parts.join("/")
     }
 }
 
 /// 遍历结果。
 #[derive(Debug, Clone, Default)]
-pub struct SiteFiles {
+pub(crate) struct SiteFiles {
     /// 所有 `.html`，按路径排序。
     pub html: Vec<Page>,
     /// 所有 `.css`，按路径排序。
@@ -34,7 +34,7 @@ pub struct SiteFiles {
 }
 
 /// 递归收集 `.html` 与 `.css`，目录项按名字排序。
-pub fn collect(root: &Path) -> Result<SiteFiles> {
+pub(crate) fn collect(root: &Path) -> Result<SiteFiles> {
     let mut files = SiteFiles::default();
     let mut parts: Vec<String> = Vec::new();
     visit(root, &mut parts, &mut files)
@@ -47,7 +47,7 @@ fn visit(dir: &Path, parts: &mut Vec<String>, files: &mut SiteFiles) -> Result<(
     for entry in fs::read_dir(dir)? {
         entries.push(entry?);
     }
-    entries.sort_by_key(|entry| entry.file_name());
+    entries.sort_by_key(fs::DirEntry::file_name);
 
     for entry in entries {
         let name = entry.file_name().to_string_lossy().into_owned();

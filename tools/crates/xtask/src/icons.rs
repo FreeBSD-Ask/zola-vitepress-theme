@@ -39,14 +39,14 @@ const SOURCE: Source = Source {
 const OUTPUT: &str = "sass/vendor/_simple-icons.scss";
 
 /// 用户可能写成 `icon = "<name>"` 的图标名，顺序即产物顺序。
-pub const NAMES: [&str; 10] = [
+pub(crate) const NAMES: [&str; 10] = [
     "bilibili", "discord", "github", "gitlab", "gitee", "mastodon", "rss", "telegram", "x",
     "youtube",
 ];
 
 /// `icons.json` 里我们需要的部分。用 `BTreeMap` 保证遍历顺序与输入顺序无关。
 #[derive(Debug, Deserialize)]
-pub struct Collection {
+pub(crate) struct Collection {
     /// 图标名 → 字形。
     #[serde(default)]
     pub icons: BTreeMap<String, Glyph>,
@@ -54,7 +54,7 @@ pub struct Collection {
 
 /// 单个图标的 SVG 内容。
 #[derive(Debug, Deserialize)]
-pub struct Glyph {
+pub(crate) struct Glyph {
     /// SVG 元素内部片段；缺省表示该图标不完整。
     #[serde(default)]
     pub body: Option<String>,
@@ -62,7 +62,7 @@ pub struct Glyph {
 
 /// 一次生成的结果。
 #[derive(Debug, Clone)]
-pub struct Generated {
+pub(crate) struct Generated {
     /// 完整文件内容。
     pub css: String,
     /// 实际写出的图标数量。
@@ -72,7 +72,7 @@ pub struct Generated {
 }
 
 /// 生成 `_simple-icons.scss`（纯函数，不触碰文件系统）。
-pub fn render(collection: &Collection) -> Generated {
+pub(crate) fn render(collection: &Collection) -> Generated {
     let mut lines: Vec<String> = Vec::with_capacity(NAMES.len() + 1);
     lines.push(format!(
         "/* Simple Icons glyphs for `social_links[].icon = \"<name>\"` (CC0-1.0).\n \
@@ -114,7 +114,7 @@ pub fn render(collection: &Collection) -> Generated {
 }
 
 /// 执行任务，返回进程退出码。
-pub fn run(repo: &Repo, check: bool) -> Result<i32> {
+pub(crate) fn run(repo: &Repo, check: bool) -> Result<i32> {
     let fetcher = Fetcher::new(repo);
     let cache = fetcher.cache_dir(CACHE_DIR);
     let tgz = fetcher.ensure_tarball(&cache, &SOURCE)?;
@@ -137,16 +137,13 @@ pub fn run(repo: &Repo, check: bool) -> Result<i32> {
     let target = repo.join(OUTPUT);
     if check {
         let current = read_optional(&target)?;
-        match diff_if_stale(OUTPUT, generated.css.as_bytes(), current.as_deref()) {
-            Some(diff) => {
-                println!("{diff}");
-                eprintln!("{OUTPUT} is stale — run: cargo xtask build-icons");
-                return Ok(1);
-            }
-            None => {
-                println!("simple icons are up to date");
-                return Ok(0);
-            }
+        if let Some(diff) = diff_if_stale(OUTPUT, generated.css.as_bytes(), current.as_deref()) {
+            println!("{diff}");
+            eprintln!("{OUTPUT} is stale — run: cargo xtask build-icons");
+            return Ok(1);
+        } else {
+            println!("simple icons are up to date");
+            return Ok(0);
         }
     }
 

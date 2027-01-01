@@ -49,6 +49,7 @@ pub enum DiffCode {
 }
 
 impl DiffCode {
+    #[must_use]
     pub fn as_str(self) -> &'static str {
         match self {
             DiffCode::BaseUrl => "D3",
@@ -86,6 +87,7 @@ pub struct ParityReport {
 
 impl ParityReport {
     /// `true` when every difference is a documented one.
+    #[must_use]
     pub fn is_clean(&self) -> bool {
         self.diffs
             .iter()
@@ -100,6 +102,7 @@ impl ParityReport {
     }
 
     /// Counts keyed by classification, for the CI log.
+    #[must_use]
     pub fn counts(&self) -> (usize, usize, usize, usize) {
         let mut missing = 0usize;
         let mut extra = 0usize;
@@ -117,6 +120,7 @@ impl ParityReport {
     }
 
     /// Human-readable one-line summary.
+    #[must_use]
     pub fn summary(&self) -> String {
         let (missing, extra, changed, accepted) = self.counts();
         format!(
@@ -214,7 +218,7 @@ pub fn compare_trees(
                     kind: DiffKind::Changed,
                     reference_sha256: Some(sha256_hex(&reference_bytes)),
                     actual_sha256: Some(sha256_hex(&actual_bytes)),
-                })
+                });
             }
         }
     }
@@ -431,7 +435,7 @@ fn compare_with_manifest_with_normalizers(
                     kind: DiffKind::Extra,
                     reference_sha256: None,
                     actual_sha256: Some(sha256_hex(&bytes)),
-                })
+                });
             }
             (None, false) => {}
         }
@@ -445,6 +449,7 @@ fn compare_with_manifest_with_normalizers(
 }
 
 /// Lowercase sha256 hex digest.
+#[must_use]
 pub fn sha256_hex(data: &[u8]) -> String {
     let digest = Sha256::digest(data);
     let bytes: &[u8] = digest.as_ref();

@@ -40,11 +40,13 @@ impl Json {
     }
 
     /// Build an integer value.
+    #[must_use]
     pub fn number(value: i64) -> Self {
         Json::Number(value.to_string())
     }
 
     /// Build an object from ordered pairs.
+    #[must_use]
     pub fn object(entries: Vec<(&str, Json)>) -> Self {
         Json::Object(
             entries
@@ -55,6 +57,7 @@ impl Json {
     }
 
     /// Render `JSON.stringify(self, null, 2)` plus a trailing newline.
+    #[must_use]
     pub fn to_pretty(&self) -> String {
         let mut out = String::new();
         self.write_pretty(&mut out, 0);
@@ -63,6 +66,7 @@ impl Json {
     }
 
     /// Render `JSON.stringify(self)` without indentation.
+    #[must_use]
     pub fn to_compact(&self) -> String {
         let mut out = String::new();
         self.write_compact(&mut out);
@@ -154,6 +158,7 @@ fn indent(out: &mut String, depth: usize) {
 ///
 /// The result includes the surrounding double quotes, so callers can push it
 /// straight into JSON or a TOML basic string.
+#[must_use]
 pub fn escape_json_string(value: &str) -> String {
     let mut out = String::with_capacity(value.len() + 2);
     out.push('"');

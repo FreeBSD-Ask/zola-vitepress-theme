@@ -33,7 +33,7 @@ struct Args {
     /// 构建产物目录（public/）；与 --url 二选一。
     #[arg(long)]
     site: Option<PathBuf>,
-    /// 线上站点源（如 https://doc.bsdcn.org）；与 --site 二选一。
+    /// 线上站点源（如 <https://doc.bsdcn.org）；与> --site 二选一。
     #[arg(long)]
     url: Option<String>,
     /// 页面清单文件（每行一个路径，如 /book/…/）；本地模式缺省时爬取全部
@@ -66,7 +66,7 @@ struct Args {
     /// JSON 报告输出路径（可选）。
     #[arg(long)]
     out: Option<PathBuf>,
-    /// 本地模式监听的端口；0 表示随机端口。需要与构建时的 base_url 端口一致。
+    /// 本地模式监听的端口；0 表示随机端口。需要与构建时的 `base_url` 端口一致。
     #[arg(long, default_value_t = 0)]
     port: u16,
     /// 每页加载后的静默等待（毫秒）。
@@ -262,7 +262,7 @@ fn read_page_list(list: &Path) -> anyhow::Result<Vec<PageSpec>> {
     let text = std::fs::read_to_string(list)?;
     Ok(text
         .lines()
-        .map(|line| line.trim())
+        .map(str::trim)
         .filter(|line| !line.is_empty() && !line.starts_with('#'))
         .map(|line| PageSpec {
             url: line.to_string(),
@@ -400,12 +400,12 @@ fn handle_connection(mut stream: TcpStream, site: &Path) {
     let mime = match target.extension().and_then(|e| e.to_str()) {
         Some("html") => "text/html; charset=utf-8",
         Some("css") => "text/css; charset=utf-8",
-        Some("js") | Some("mjs") => "text/javascript; charset=utf-8",
+        Some("js" | "mjs") => "text/javascript; charset=utf-8",
         Some("json") => "application/json; charset=utf-8",
         Some("svg") => "image/svg+xml",
         Some("woff2") => "font/woff2",
         Some("png") => "image/png",
-        Some("jpg") | Some("jpeg") => "image/jpeg",
+        Some("jpg" | "jpeg") => "image/jpeg",
         Some("gif") => "image/gif",
         Some("webp") => "image/webp",
         Some("ico") => "image/x-icon",
@@ -481,10 +481,10 @@ fn url_decode(input: &str) -> String {
 
 /// 无头 Chrome 进程与它的调试端口。
 struct Chrome {
-    #[allow(dead_code)]
+    #[expect(dead_code)]
     child: Child,
     port: u16,
-    #[allow(dead_code)]
+    #[expect(dead_code)]
     user_data: PathBuf,
 }
 
@@ -610,7 +610,7 @@ struct Cdp {
     commands: mpsc::Sender<Command>,
     responses: mpsc::Receiver<Response>,
     events: mpsc::Receiver<(String, Value)>,
-    #[allow(dead_code)]
+    #[expect(dead_code)]
     pump: std::thread::JoinHandle<()>,
 }
 
@@ -1096,9 +1096,7 @@ fn audit_page_attempt(
         while is_challenge_page(cdp, &session, deadline) && Instant::now() < clear_by {
             std::thread::sleep(Duration::from_millis(500));
         }
-        if !is_challenge_page(cdp, &session, deadline) {
-            std::thread::sleep(Duration::from_millis(settle_ms));
-        } else {
+        if is_challenge_page(cdp, &session, deadline) {
             let id = cdp.send(None, "Target.closeTarget", json!({ "targetId": target_id }))?;
             let _ = cdp.wait_for(id, deadline);
             if attempt < 2 {
@@ -1111,6 +1109,7 @@ fn audit_page_attempt(
                 "text": format!("代理返回了挑战页而不是目标页面：{url}"),
             })]);
         }
+        std::thread::sleep(Duration::from_millis(settle_ms));
     }
 
     let mut interact_error: Option<String> = None;
@@ -1339,14 +1338,14 @@ fn console_text(params: &Value) -> String {
 }
 
 /// 去重辅助：报告里同一 URL 的失败只出现一次。
-#[allow(dead_code)]
+#[expect(dead_code)]
 fn dedup(urls: &[String]) -> Vec<String> {
     let seen: BTreeSet<String> = urls.iter().cloned().collect();
     seen.into_iter().collect()
 }
 
 /// 读取流到字符串（供服务器线程复用）。
-#[allow(dead_code)]
+#[expect(dead_code)]
 fn read_to_string(stream: &mut TcpStream) -> anyhow::Result<String> {
     let mut buffer = Vec::new();
     stream.read_to_end(&mut buffer)?;

@@ -10,7 +10,7 @@ use anyhow::{Context, Result, bail};
 
 /// 一个已定位的主题仓库根目录。
 #[derive(Debug, Clone)]
-pub struct Repo {
+pub(crate) struct Repo {
     root: PathBuf,
 }
 
@@ -18,7 +18,7 @@ impl Repo {
     /// 定位仓库根目录。
     ///
     /// 顺序：显式 `--root` → 自当前工作目录向上查找 → 自编译期清单目录向上查找。
-    pub fn discover(explicit: Option<&Path>) -> Result<Self> {
+    pub(crate) fn discover(explicit: Option<&Path>) -> Result<Self> {
         if let Some(path) = explicit {
             let root = path.to_path_buf();
             if !is_repo_root(&root) {
@@ -47,17 +47,17 @@ impl Repo {
     }
 
     /// 仓库根目录。
-    pub fn root(&self) -> &Path {
+    pub(crate) fn root(&self) -> &Path {
         &self.root
     }
 
     /// 相对仓库根目录解析路径。
-    pub fn join(&self, rel: impl AsRef<Path>) -> PathBuf {
+    pub(crate) fn join(&self, rel: impl AsRef<Path>) -> PathBuf {
         self.root.join(rel)
     }
 
     /// 以仓库根目录为基准的相对路径，统一使用 `/` 分隔符输出到日志。
-    pub fn relative(&self, path: &Path) -> String {
+    pub(crate) fn relative(&self, path: &Path) -> String {
         let rel = path.strip_prefix(&self.root).unwrap_or(path);
         rel.to_string_lossy().replace('\\', "/")
     }
@@ -77,7 +77,7 @@ fn walk_up(start: &Path) -> Option<PathBuf> {
 }
 
 /// 在 `PATH` 中查找外部命令（Windows 会按 `PATHEXT` 补充可执行扩展名）。
-pub fn find_program(name: &str) -> Option<PathBuf> {
+pub(crate) fn find_program(name: &str) -> Option<PathBuf> {
     let path = std::env::var_os("PATH")?;
     let candidates = program_names(name);
     for dir in std::env::split_paths(&path) {
@@ -105,13 +105,13 @@ fn program_names(name: &str) -> Vec<String> {
 }
 
 /// 读取文本文件，非法 UTF-8 序列按替换字符处理（对齐 `readFileSync(…, "utf8")`）。
-pub fn read_text(path: &Path) -> Result<String> {
+pub(crate) fn read_text(path: &Path) -> Result<String> {
     let bytes = std::fs::read(path).with_context(|| format!("无法读取 {}", path.display()))?;
     Ok(String::from_utf8_lossy(&bytes).into_owned())
 }
 
 /// 读取文件，不存在时返回 `None`。
-pub fn read_optional(path: &Path) -> Result<Option<Vec<u8>>> {
+pub(crate) fn read_optional(path: &Path) -> Result<Option<Vec<u8>>> {
     match std::fs::read(path) {
         Ok(bytes) => Ok(Some(bytes)),
         Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(None),

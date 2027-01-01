@@ -79,14 +79,12 @@ pub fn build_section_nav(
             .as_deref()
             .map(str::trim)
             .filter(|group| !group.is_empty())
-            .map(str::to_string)
-            .unwrap_or_else(|| fallback.clone());
-        match order.iter().position(|existing| existing == &title) {
-            Some(index) => members[index].push(doc),
-            None => {
-                order.push(title);
-                members.push(vec![doc]);
-            }
+            .map_or_else(|| fallback.clone(), str::to_string);
+        if let Some(index) = order.iter().position(|existing| existing == &title) {
+            members[index].push(doc)
+        } else {
+            order.push(title);
+            members.push(vec![doc]);
         }
     }
 
@@ -129,6 +127,7 @@ pub fn build_section_nav(
 ///
 /// Once the grouped row is enabled the books live in the second row, so the
 /// first row keeps only the flat `nav_extra` entries.
+#[must_use]
 pub fn nav_toml(
     docs: &[DocSpec],
     nav_extra: &[super::site::NavItem],
@@ -176,6 +175,7 @@ pub fn nav_toml(
 }
 
 /// `section_nav = [...]` block, empty when no book declares a group.
+#[must_use]
 pub fn section_nav_toml(groups: &[SectionNavGroup]) -> String {
     if groups.is_empty() {
         return String::new();
@@ -194,11 +194,9 @@ pub fn section_nav_toml(groups: &[SectionNavGroup]) -> String {
                 .items
                 .iter()
                 .map(|item| {
-                    let subtitle = item
-                        .subtitle
-                        .as_deref()
-                        .map(|subtitle| format!(", subtitle = {}", escape_json_string(subtitle)))
-                        .unwrap_or_default();
+                    let subtitle = item.subtitle.as_deref().map_or_default(|subtitle| {
+                        format!(", subtitle = {}", escape_json_string(subtitle))
+                    });
                     format!(
                         "      {{ text = {}, link = {}, activeMatch = {}{} }},",
                         escape_json_string(&item.text),

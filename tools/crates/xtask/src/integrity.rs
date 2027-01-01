@@ -11,7 +11,7 @@ use sha2::{Digest, Sha256, Sha512};
 
 /// 摘要算法。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Algorithm {
+pub(crate) enum Algorithm {
     /// SHA-512（npm 默认）。
     Sha512,
     /// SHA-256（较少使用，但受支持）。
@@ -20,7 +20,7 @@ pub enum Algorithm {
 
 impl Algorithm {
     /// 算法在 `dist.integrity` 里的名字。
-    pub fn name(self) -> &'static str {
+    pub(crate) fn name(self) -> &'static str {
         match self {
             Self::Sha512 => "sha512",
             Self::Sha256 => "sha256",
@@ -38,14 +38,14 @@ impl Algorithm {
 
 /// 一条 `algorithm-base64` 形式的期望摘要。
 #[derive(Debug, Clone)]
-pub struct Integrity {
+pub(crate) struct Integrity {
     algorithm: Algorithm,
     expected: String,
 }
 
 impl Integrity {
     /// 解析 `sha512-<base64>`。
-    pub fn parse(specified: &str) -> Result<Self> {
+    pub(crate) fn parse(specified: &str) -> Result<Self> {
         let (algorithm, expected) = specified
             .split_once('-')
             .with_context(|| format!("integrity 缺少 `-` 分隔符：{specified}"))?;
@@ -59,12 +59,12 @@ impl Integrity {
     }
 
     /// 重新拼回 `sha512-<base64>`（用于错误信息）。
-    pub fn as_spec(&self) -> String {
+    pub(crate) fn as_spec(&self) -> String {
         format!("{}-{}", self.algorithm.name(), self.expected)
     }
 
     /// 计算 `data` 的 base64 摘要。
-    pub fn digest(&self, data: &[u8]) -> String {
+    pub(crate) fn digest(&self, data: &[u8]) -> String {
         match self.algorithm {
             Algorithm::Sha512 => BASE64_STANDARD.encode(Sha512::digest(data)),
             Algorithm::Sha256 => BASE64_STANDARD.encode(Sha256::digest(data)),
@@ -72,7 +72,7 @@ impl Integrity {
     }
 
     /// 校验 `data`，不匹配时返回错误（调用方负责清理缓存）。
-    pub fn verify(&self, data: &[u8]) -> Result<()> {
+    pub(crate) fn verify(&self, data: &[u8]) -> Result<()> {
         let actual = self.digest(data);
         if actual != self.expected {
             bail!(
@@ -87,7 +87,7 @@ impl Integrity {
 }
 
 /// sha256 的十六进制表示（小写）。
-pub fn sha256_hex(data: &[u8]) -> String {
+pub(crate) fn sha256_hex(data: &[u8]) -> String {
     let digest = Sha256::digest(data);
     let bytes: &[u8] = digest.as_ref();
     let mut out = String::with_capacity(bytes.len() * 2);
@@ -99,7 +99,7 @@ pub fn sha256_hex(data: &[u8]) -> String {
 }
 
 /// sha256 十六进制的前 12 位，用于 `--check` 差异摘要。
-pub fn sha256_short(data: &[u8]) -> String {
+pub(crate) fn sha256_short(data: &[u8]) -> String {
     sha256_hex(data).chars().take(12).collect()
 }
 

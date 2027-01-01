@@ -1,6 +1,6 @@
 #![forbid(unsafe_code)]
 
-//! TOC v1 data types shared by the GitBook importer and the theme validator.
+//! TOC v1 data types shared by the `GitBook` importer and the theme validator.
 //!
 //! The shape is frozen by `schema/toc.schema.json`. Field order follows the
 //! schema, optional values are omitted instead of serialized as `null`, and
@@ -41,6 +41,7 @@ pub struct TocDocument {
 
 impl TocDocument {
     /// Build a v1 document with the fixed version and no book slug.
+    #[must_use]
     pub fn new(groups: Vec<TocGroup>) -> Self {
         Self {
             version: TOC_VERSION,
@@ -52,6 +53,7 @@ impl TocDocument {
     }
 
     /// Attach the multi-book slug.
+    #[must_use]
     pub fn with_book(mut self, book: impl Into<String>) -> Self {
         self.book = Some(book.into());
         self
@@ -59,6 +61,10 @@ impl TocDocument {
 
     /// Serialize as pretty JSON with two-space indentation and a trailing
     /// newline, matching the repository convention for committed `toc.json`.
+    ///
+    /// # Errors
+    ///
+    /// Returns the `serde_json` error if the document cannot be serialized.
     pub fn to_json_pretty(&self) -> Result<String, serde_json::Error> {
         let mut out = serde_json::to_string_pretty(self)?;
         out.push('\n');
@@ -66,12 +72,21 @@ impl TocDocument {
     }
 
     /// Parse a document. Unknown fields are rejected by serde.
+    ///
+    /// # Errors
+    ///
+    /// Returns the `serde_json` error if the input is not valid JSON or does
+    /// not match the schema.
     pub fn from_json_str(input: &str) -> Result<Self, serde_json::Error> {
         serde_json::from_str(input)
     }
 
     /// Validate the invariants that JSON Schema expresses but serde cannot:
     /// version, non-empty groups/items, and item shape exclusivity.
+    ///
+    /// # Errors
+    ///
+    /// Returns a [`ValidationError`] describing the first violated invariant.
     pub fn validate(&self) -> Result<(), ValidationError> {
         if self.version != TOC_VERSION {
             return Err(ValidationError::Version {
@@ -136,6 +151,10 @@ fn is_identifier(value: &str) -> bool {
     chars.all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
 }
 
+#[expect(
+    clippy::case_sensitive_file_extension_comparisons,
+    reason = "toc.schema.json 的 pattern 要求字面小写 .md，.MD 不合法"
+)]
 fn validate_key(key: &str) -> Result<(), ValidationError> {
     if key.is_empty()
         || key.contains('\\')
@@ -175,6 +194,10 @@ fn validate_href(href: &str) -> Result<(), ValidationError> {
     }
 }
 
+#[expect(
+    clippy::case_sensitive_file_extension_comparisons,
+    reason = "toc.schema.json 的 pattern 要求字面小写 .md，.MD 不合法"
+)]
 fn validate_group_link(link: &str) -> Result<(), ValidationError> {
     let Some(rest) = link.strip_prefix("@/") else {
         return Err(ValidationError::InvalidPath(link.to_string()));
@@ -305,32 +328,54 @@ pub struct TocItem {
 /// Structural errors that JSON Schema would report but serde does not.
 #[derive(Debug, Error, PartialEq, Eq)]
 pub enum ValidationError {
-    #[error("不支持的 TOC 版本 {version}，v1 必须是 {expected}")]
-    Version { version: u32, expected: u32 },
+/// Unsupported TOC version; v1 must be this value.
+#[error("不支持的 TOC 版本 {version}，v1 必须是 {expected}")]
+Version {
+    /// The version actually found in the document.
+    version: u32,
+    /// The only version v1 accepts.
+    expected: u32,
+},
+    /// The TOC must contain at least one group.
     #[error("TOC 必须至少包含一个分组")]
     EmptyGroups,
+    /// Invalid book slug.
     #[error("非法的 book slug：{0}")]
     InvalidBook(String),
+    /// Invalid page key.
     #[error("非法的页面 key：{0}")]
     InvalidKey(String),
+    /// Invalid page path.
     #[error("非法的页面 path：{0}")]
     InvalidPath(String),
+    /// Invalid external link href.
     #[error("非法的外链 href：{0}")]
     InvalidHref(String),
+    /// Localized title must not be empty.
     #[error("本地化标题不能为空")]
     EmptyLocalizedTitle,
+    /// Invalid localized language code.
     #[error("非法的本地化语言码：{0}")]
     InvalidLang(String),
-    #[error("分组“{title}”没有条目或 link，v1 不允许空分组")]
-    EmptyGroupItems { title: String },
+/// A group must contain at least one item or link.
+#[error("分组“{title}”没有条目或 link，v1 不允许空分组")]
+EmptyGroupItems {
+    /// The offending group's title.
+    title: String,
+},
+    /// An item's title must not be empty.
     #[error("条目标题不能为空")]
     EmptyItemTitle,
+    /// An item cannot set both path and href.
     #[error("条目不能同时设置 path 与 href")]
     PathAndHref,
+    /// An external-link item cannot have children.
     #[error("外链条目不能带 children")]
     HrefWithChildren,
+    /// An item needs at least one of path, href, or children.
     #[error("条目必须至少有 path、href 或 children 之一")]
     EmptyItem,
+    /// A children array must not be empty when present.
     #[error("children 出现时不能为空数组")]
     EmptyChildren,
 }

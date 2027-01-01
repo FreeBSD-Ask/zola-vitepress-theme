@@ -65,6 +65,7 @@ pub fn prefix_markdown_links(
 }
 
 /// Pure core of [`prefix_markdown_links`], for tests.
+#[must_use]
 pub fn prefix_links_in_text(text: &str, slug: &str, _all_slugs: &[String]) -> String {
     if !text.contains("@/") {
         return text.to_string();
@@ -129,11 +130,10 @@ fn front_matter_range(text: &str) -> Option<(usize, usize)> {
 }
 
 fn nav_key_regex() -> &'static Regex {
-    static RE: std::sync::OnceLock<Regex> = std::sync::OnceLock::new();
+    static RE: OnceLock<Regex> = OnceLock::new();
     RE.get_or_init(|| {
         Regex::new(&format!(
-            r#"(?m)^([{ws}]*nav_key[{ws}]*=[{ws}]*")([^"]*)(")"#,
-            ws = JS_WS_CLASS
+            r#"(?m)^([{JS_WS_CLASS}]*nav_key[{JS_WS_CLASS}]*=[{JS_WS_CLASS}]*")([^"]*)(")"#
         ))
         .expect("nav_key regex")
     })
@@ -191,22 +191,22 @@ pub fn prefix_nav_keys(root: &Path, slug: &str, _all_slugs: &[String]) -> Result
 }
 
 fn front_matter_regex() -> &'static Regex {
-    static RE: std::sync::OnceLock<Regex> = std::sync::OnceLock::new();
+    static RE: OnceLock<Regex> = OnceLock::new();
     RE.get_or_init(|| Regex::new(r"(?s)^\+\+\+\r?\n(.*?)\r?\n\+\+\+\r?\n").expect("front matter"))
 }
 
 fn edit_link_regex() -> &'static Regex {
-    static RE: std::sync::OnceLock<Regex> = std::sync::OnceLock::new();
+    static RE: OnceLock<Regex> = OnceLock::new();
     RE.get_or_init(|| Regex::new(r"(?m)^\s*edit_link\s*=").expect("edit_link"))
 }
 
 fn edit_path_regex() -> &'static Regex {
-    static RE: std::sync::OnceLock<Regex> = std::sync::OnceLock::new();
+    static RE: OnceLock<Regex> = OnceLock::new();
     RE.get_or_init(|| Regex::new(r#"(?m)^\s*edit_path\s*=\s*"([^"]*)""#).expect("edit_path"))
 }
 
 fn extra_table_regex() -> &'static Regex {
-    static RE: std::sync::OnceLock<Regex> = std::sync::OnceLock::new();
+    static RE: OnceLock<Regex> = OnceLock::new();
     RE.get_or_init(|| Regex::new(r"(?m)^\[extra\]\r?\n").expect("extra table"))
 }
 
@@ -309,14 +309,12 @@ pub struct CaseAudit {
 }
 
 fn link_target_case_regex() -> &'static Regex {
-    static RE: std::sync::OnceLock<Regex> = std::sync::OnceLock::new();
-    RE.get_or_init(|| {
-        Regex::new(&format!(r"\]\(([^){ws}]+)\)", ws = JS_WS_CLASS)).expect("case link regex")
-    })
+    static RE: OnceLock<Regex> = OnceLock::new();
+    RE.get_or_init(|| Regex::new(&format!(r"\]\(([^){JS_WS_CLASS}]+)\)")).expect("case link regex"))
 }
 
 fn external_prefix_regex() -> &'static Regex {
-    static RE: std::sync::OnceLock<Regex> = std::sync::OnceLock::new();
+    static RE: OnceLock<Regex> = OnceLock::new();
     RE.get_or_init(|| {
         Regex::new(r"^(?:[a-z][a-z0-9+.-]*:|//|#|@/)").expect("external prefix regex")
     })
@@ -324,7 +322,7 @@ fn external_prefix_regex() -> &'static Regex {
 
 /// Audit links whose case does not match the file names on disk.
 ///
-/// GitBook exports occasionally link `11-Why_UNIX.md` while the file is
+/// `GitBook` exports occasionally link `11-Why_UNIX.md` while the file is
 /// `11-Why_Unix.md`. Windows resolves that; Linux does not. The reference
 /// implementation rewrites the *book checkout in place*; this port only reports,
 /// because the multi-book pipeline must not mutate the caller's repositories —
@@ -383,6 +381,7 @@ pub fn normalize_source_case(source_dir: &Path) -> Result<CaseAudit, FixError> {
 /// Lower-cased path → on-disk spelling, plus the keys that exist in more than
 /// one case. A conflict is never "fixed": guessing which file a link meant would
 /// silently publish the wrong page.
+#[must_use]
 pub fn case_index(files: &[String]) -> (BTreeMap<String, String>, Vec<String>) {
     let mut by_lower: BTreeMap<String, String> = BTreeMap::new();
     let mut conflicts: Vec<String> = Vec::new();

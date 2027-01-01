@@ -97,9 +97,9 @@ enum Command {
     CheckUiStrings,
     /// 校验主题画廊提交要求（screenshot.png、theme.toml 必填键、默认站点）。
     CheckGallery,
-    /// 校验 Zola 版本不低于 theme.toml 的 min_version。
+    /// 校验 Zola 版本不低于 theme.toml 的 `min_version`。
     CheckMinVersion,
-    /// 可选：被删除的 Markdown 页面必须留下 aliases/redirect_to 重定向入口。
+    /// 可选：被删除的 Markdown 页面必须留下 `aliases/redirect_to` 重定向入口。
     CheckRedirects {
         /// 基准分支或提交。
         #[arg(long, value_name = "REF", default_value = "main")]
@@ -116,7 +116,7 @@ enum Command {
     },
     /// 构建演示站点：zola build → feed.rss → pagefind。
     Build {
-        /// 覆盖站点 base_url（等价于 zola build --base-url）；CI 用 Pages 报告的地址。
+        /// 覆盖站点 `base_url（等价于` zola build --base-url）；CI 用 Pages 报告的地址。
         #[arg(long, value_name = "URL")]
         base_url: Option<String>,
     },
@@ -198,7 +198,7 @@ pub fn run_cli() -> ExitCode {
 /// ring 后端没有后量子密钥交换算法。对本任务（从固定 integrity 的 npm 源下载公开
 /// tarball）这不构成风险，而 aws-lc-rs 会重新引入需要完整 C 工具链的构建依赖，所以
 /// 这里显式允许该 deprecation。
-#[allow(deprecated)]
+#[expect(deprecated)]
 fn install_crypto_provider() {
     // 已经装过（例如被嵌入为库时）就复用现有 provider，不算错误。
     let _ = rustls::crypto::ring::default_provider().install_default();

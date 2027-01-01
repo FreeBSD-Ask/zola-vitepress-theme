@@ -1,8 +1,8 @@
 #![forbid(unsafe_code)]
 
-//! `LANGS.md` parsing for multilingual GitBook books.
+//! `LANGS.md` parsing for multilingual `GitBook` books.
 //!
-//! GitBook lists one directory per language:
+//! `GitBook` lists one directory per language:
 //!
 //! ```md
 //! * [简体中文](zh/)
@@ -38,6 +38,7 @@ pub struct LangSpec {
 /// means the caller must stop with a usage error. The returned order is the
 /// file order, which also defines the default language when `--lang` is not
 /// given.
+#[must_use]
 pub fn parse_langs(markdown: &str, diagnostic_path: &str) -> (Vec<LangSpec>, Vec<Diagnostic>) {
     let markdown = markdown.strip_prefix('\u{feff}').unwrap_or(markdown);
     let mut diagnostics = Vec::new();
@@ -114,6 +115,7 @@ pub fn parse_langs(markdown: &str, diagnostic_path: &str) -> (Vec<LangSpec>, Vec
 }
 
 /// Whether a `LANGS.md` link target is a single safe directory name.
+#[must_use]
 pub fn is_safe_lang_code(code: &str) -> bool {
     if code.is_empty() || code.len() > 35 {
         return false;

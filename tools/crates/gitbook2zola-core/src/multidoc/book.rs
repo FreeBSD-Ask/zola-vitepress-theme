@@ -94,6 +94,7 @@ pub struct PageRecord {
 
 impl PageRecord {
     /// `@/` link target of the page.
+    #[must_use]
     pub fn toc_path(&self) -> String {
         format!("@/{}", self.content_rel)
     }
@@ -119,6 +120,7 @@ pub struct TocNode {
 
 impl TocNode {
     /// Sidebar keys of this node, followed by every descendant key.
+    #[must_use]
     pub fn keys(&self) -> Vec<String> {
         let mut keys = Vec::new();
         if let Some(key) = &self.key {
@@ -387,7 +389,7 @@ pub fn scan_book(
     })
 }
 
-#[allow(clippy::too_many_arguments)]
+#[expect(clippy::too_many_arguments)]
 fn build_nodes(
     nodes: &[RawNode],
     diagnostic_path: &str,
@@ -588,6 +590,7 @@ fn build_nodes(
 /// The reference site renders one level-0 group with level-1 chapter groups
 /// under it. The transform only fires when there is more than one group and the
 /// first one has a title, which is the normal `# Table of contents` shape.
+#[must_use]
 pub fn nest_toc_roots(groups: Vec<TocGroup>) -> Vec<TocGroup> {
     if groups.len() <= 1 || groups[0].title.is_empty() {
         return groups;
@@ -707,9 +710,10 @@ fn is_summary_name(source_rel: &str) -> bool {
 
 fn source_stem(value: &str) -> String {
     let file = value.rsplit('/').next().unwrap_or(value);
-    match file.to_lowercase().ends_with(".md") {
-        true => file[..file.len() - 3].to_string(),
-        false => file.to_string(),
+    if file.to_lowercase().ends_with(".md") {
+        file[..file.len() - 3].to_string()
+    } else {
+        file.to_string()
     }
 }
 
@@ -813,6 +817,7 @@ fn is_external(target: &str) -> bool {
 }
 
 /// Directory part of a content path (`"a/b.md"` → `"a"`).
+#[must_use]
 pub fn parent_dir(path: &str) -> String {
     match path.rsplit_once('/') {
         Some((parent, _)) => parent.to_string(),
@@ -946,6 +951,7 @@ pub fn front_matter(front: &FrontMatter<'_>) -> String {
 }
 
 /// Read the commit date of one page, like `git log -1 --format=%cI`.
+#[must_use]
 pub fn git_date(source_root: &Path, source_rel: &str) -> Option<String> {
     let output = Command::new("git")
         .arg("-C")
@@ -972,6 +978,7 @@ pub fn git_date(source_root: &Path, source_rel: &str) -> Option<String> {
 /// relative to `source_root` and `core.quotepath=false` keeps non-ASCII file
 /// names as UTF-8 instead of octal escapes. Returns an empty map when git
 /// history is unavailable (matching `git_date` returning `None`).
+#[must_use]
 pub fn git_dates_map(source_root: &Path) -> BTreeMap<String, String> {
     let mut map = BTreeMap::new();
     let Ok(output) = Command::new("git")
@@ -1056,6 +1063,7 @@ pub fn page_fonts(
 /// The converter writes `front matter` + `\n` + body, so the body of the
 /// reference implementation (front matter + `\n` + `trimStart(body)`) is the
 /// text after the second `+++` line with the extra newline removed.
+#[must_use]
 pub fn split_generated(text: &str) -> Option<(&str, &str)> {
     let start = text.find("+++\n")?;
     if start != 0 {
@@ -1069,6 +1077,7 @@ pub fn split_generated(text: &str) -> Option<(&str, &str)> {
 }
 
 /// Title of the book used in diagnostics.
+#[must_use]
 pub fn describe(doc: &DocSpec) -> String {
     format!("{} ({})", doc.title, doc.repo)
 }

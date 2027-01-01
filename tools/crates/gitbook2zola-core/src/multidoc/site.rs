@@ -50,6 +50,7 @@ pub struct NotFound {
 }
 
 impl NotFound {
+    #[must_use]
     pub fn is_empty(&self) -> bool {
         self.code.is_none()
             && self.title.is_none()
@@ -1276,6 +1277,7 @@ fn validate_zola_highlighting(label: &str, value: &TomlValue) -> Result<(), Site
 }
 
 /// 主题目录名必须是安全的单段名称，不能用于路径遍历。
+#[must_use]
 pub fn is_safe_theme_name(name: &str) -> bool {
     !name.is_empty()
         && name != "."
@@ -1316,6 +1318,7 @@ pub fn theme_name(theme_root: &Path) -> Result<String, SiteError> {
 ///
 /// TOML only accepts lowercase `nan`/`inf`, so non-finite values are rendered
 /// in TOML form instead of Rust's `NaN`/`inf` spelling.
+#[must_use]
 pub fn format_js_number(value: f64) -> String {
     if value.is_nan() {
         return "nan".to_string();
@@ -1337,6 +1340,7 @@ pub fn format_js_number(value: f64) -> String {
 /// Structural BCP 47 check: `language[-subtag]*`, ASCII letters for the
 /// language (2–8) and 1–8 ASCII alphanumerics per trailing subtag. Underscores
 /// and digit-leading languages (`zh_CN`, `123`) are rejected.
+#[must_use]
 pub fn is_valid_bcp47_locale(value: &str) -> bool {
     if value.is_empty() || value.len() > 35 {
         return false;

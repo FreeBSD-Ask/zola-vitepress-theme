@@ -33,7 +33,7 @@ struct SourceSet {
 }
 
 /// 执行任务，返回进程退出码。
-pub fn run(repo: &Repo) -> Result<i32> {
+pub(crate) fn run(repo: &Repo) -> Result<i32> {
     let theme_toml = read_text(&repo.join("theme.toml"))?;
     let zola_toml = read_text(&repo.join("zola.toml"))?;
     let i18n_html = read_text(&repo.join("templates/components/i18n.html"))?;

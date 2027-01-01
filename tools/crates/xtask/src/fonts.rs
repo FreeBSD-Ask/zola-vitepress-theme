@@ -54,7 +54,7 @@ const OUTPUT: &str = "static/css/fonts.css";
 
 /// 一个霞鹜文楷变体：源目录、字体家族名、落盘子目录。
 #[derive(Debug, Clone, Copy)]
-pub struct Wenkai {
+pub(crate) struct Wenkai {
     /// 包里包含 `result.css` 与 woff2 的目录名。
     pub dir: &'static str,
     /// `@font-face` 里的 `font-family`。
@@ -64,7 +64,7 @@ pub struct Wenkai {
 }
 
 /// 需要处理的霞鹜文楷变体，顺序即产物顺序。
-pub const WENKAI: [Wenkai; 2] = [
+pub(crate) const WENKAI: [Wenkai; 2] = [
     Wenkai {
         dir: "lxgwwenkaigbscreen",
         family: "LXGW WenKai GB Screen",
@@ -89,7 +89,7 @@ static RANGE_RE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"unicode-range:\s*([^;]+);").expect("静态正则必然有效"));
 
 /// 抽取 `css` 中所有 `@font-face` 块（保持出现顺序）。
-pub fn font_faces(css: &str) -> Vec<String> {
+pub(crate) fn font_faces(css: &str) -> Vec<String> {
     FACE_RE
         .find_iter(css)
         .map(|m| m.as_str().to_string())
@@ -97,17 +97,16 @@ pub fn font_faces(css: &str) -> Vec<String> {
 }
 
 /// 抽取字面里的 `font-family` 值；找不到时返回空串（对齐 `?? ""`）。
-pub fn family_of(face: &str) -> String {
+pub(crate) fn family_of(face: &str) -> String {
     FAMILY_RE
         .captures(face)
-        .map(|caps| caps[1].to_string())
-        .unwrap_or_default()
+        .map_or_default(|caps| caps[1].to_string())
 }
 
 /// 把 `url(…)` 里的相对字体路径改写成 `url("<prefix><name>")`。
 ///
 /// 返回改写后的字面，以及它引用到的文件名（按出现顺序，可能重复）。
-pub fn rewrite_urls(face: &str, prefix: &str) -> (String, Vec<String>) {
+pub(crate) fn rewrite_urls(face: &str, prefix: &str) -> (String, Vec<String>) {
     let mut out = String::with_capacity(face.len());
     let mut names = Vec::new();
     let mut last = 0usize;
@@ -129,7 +128,7 @@ pub fn rewrite_urls(face: &str, prefix: &str) -> (String, Vec<String>) {
 /// 解析 `unicode-range` 的码点列表（支持 `U+XXXX`、`U+XXXX-YYYY`、`U+XX??`）。
 ///
 /// 仅用于校验上游数据格式合法；不参与产物生成，因此不会改变逐字节结果。
-pub fn parse_unicode_ranges(text: &str) -> Result<Vec<(u32, u32)>> {
+pub(crate) fn parse_unicode_ranges(text: &str) -> Result<Vec<(u32, u32)>> {
     let mut ranges = Vec::new();
     for token in text.split(',') {
         let token = token.trim();
@@ -140,17 +139,16 @@ pub fn parse_unicode_ranges(text: &str) -> Result<Vec<(u32, u32)>> {
             .strip_prefix("U+")
             .or_else(|| token.strip_prefix("u+"))
             .with_context(|| format!("unicode-range 缺少 U+ 前缀：{token}"))?;
-        let (start, end) = match body.split_once('-') {
-            Some((start, end)) => (parse_codepoint(start, false)?, parse_codepoint(end, true)?),
-            None => {
-                let start = parse_codepoint(body, false)?;
-                let end = if body.contains('?') {
-                    parse_codepoint(body, true)?
-                } else {
-                    start
-                };
-                (start, end)
-            }
+        let (start, end) = if let Some((start, end)) = body.split_once('-') {
+            (parse_codepoint(start, false)?, parse_codepoint(end, true)?)
+        } else {
+            let start = parse_codepoint(body, false)?;
+            let end = if body.contains('?') {
+                parse_codepoint(body, true)?
+            } else {
+                start
+            };
+            (start, end)
         };
         if start > end {
             bail!("unicode-range 区间颠倒：{token}");
@@ -181,7 +179,7 @@ fn parse_codepoint(text: &str, wildcard_high: bool) -> Result<u32> {
 }
 
 /// 字面里声明的码点区间数；没有 `unicode-range` 时返回 `None`。
-pub fn unicode_range_of(face: &str) -> Result<Option<usize>> {
+pub(crate) fn unicode_range_of(face: &str) -> Result<Option<usize>> {
     let Some(caps) = RANGE_RE.captures(face) else {
         return Ok(None);
     };
@@ -191,7 +189,7 @@ pub fn unicode_range_of(face: &str) -> Result<Option<usize>> {
 
 /// 一组字面的搬移结果。
 #[derive(Debug, Clone, Default)]
-pub struct Relocated {
+pub(crate) struct Relocated {
     /// 改写后的字面。
     pub faces: Vec<String>,
     /// `(源文件, 目标文件)`，按首次出现顺序且目标不重复。
@@ -199,7 +197,12 @@ pub struct Relocated {
 }
 
 /// 改写字面里的字体引用，并记录需要复制的文件。
-pub fn relocate(faces: &[String], from_dir: &Path, to_dir: &Path, prefix: &str) -> Relocated {
+pub(crate) fn relocate(
+    faces: &[String],
+    from_dir: &Path,
+    to_dir: &Path,
+    prefix: &str,
+) -> Relocated {
     let mut relocated = Relocated::default();
     let mut seen: BTreeSet<PathBuf> = BTreeSet::new();
     for face in faces {
@@ -217,7 +220,11 @@ pub fn relocate(faces: &[String], from_dir: &Path, to_dir: &Path, prefix: &str) 
 }
 
 /// 组装 `fonts.css` 文本（纯函数，不触碰文件系统）。
-pub fn compose(lxgw_spec: &str, inter: &Relocated, wenkai: &[(Wenkai, Relocated)]) -> String {
+pub(crate) fn compose(
+    lxgw_spec: &str,
+    inter: &Relocated,
+    wenkai: &[(Wenkai, Relocated)],
+) -> String {
     let inter_faces = inter.faces.len();
     let families = inter
         .faces
@@ -254,7 +261,7 @@ pub fn compose(lxgw_spec: &str, inter: &Relocated, wenkai: &[(Wenkai, Relocated)
 }
 
 /// 执行任务，返回进程退出码。
-pub fn run(repo: &Repo, check: bool) -> Result<i32> {
+pub(crate) fn run(repo: &Repo, check: bool) -> Result<i32> {
     let fetcher = Fetcher::new(repo);
 
     let upstream_cache = fetcher.cache_dir("fonts/upstream");

@@ -211,13 +211,14 @@ fn check_csp_variant(
         .collect::<std::collections::BTreeSet<_>>()
     {
         let render = |tokens: Option<&Vec<String>>| {
-            tokens
-                .map(|tokens| {
+            tokens.map_or_else(
+                || "（无）".to_string(),
+                |tokens| {
                     let mut sorted = tokens.clone();
                     sorted.sort();
                     sorted.join(" ")
-                })
-                .unwrap_or_else(|| "（无）".to_string())
+                },
+            )
         };
         let want = render(expected.get(directive));
         let got = render(variant.get(directive));
@@ -424,7 +425,7 @@ fn resolve_vercel(repo: &Repo, explicit: Option<&Path>) -> (Option<PathBuf>, boo
 }
 
 /// 执行任务，返回进程退出码。
-pub fn run(repo: &Repo, vercel: Option<&Path>) -> Result<i32> {
+pub(crate) fn run(repo: &Repo, vercel: Option<&Path>) -> Result<i32> {
     let mut failures = check_theme_headers(repo.root())?;
 
     let theme_text = fs::read_to_string(repo.join("static/_headers.pagefind.analytics"))?;

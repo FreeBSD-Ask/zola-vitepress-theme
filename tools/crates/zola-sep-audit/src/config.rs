@@ -12,7 +12,7 @@ use anyhow::{Context, Result};
 
 /// 从 `zola.toml` 读出的审计开关。
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Config {
+pub(crate) struct Config {
     /// `base_url` 原文；缺省为 `http://localhost:1111`。
     pub base_url: String,
     /// 是否要求本地脚本/样式带 integrity（`[extra] integrity = false` 时关闭）。
@@ -36,7 +36,7 @@ impl Default for Config {
 }
 
 /// 读取并解析配置文件。
-pub fn load(path: &Path) -> Result<Config> {
+pub(crate) fn load(path: &Path) -> Result<Config> {
     let text = std::fs::read_to_string(path)
         .with_context(|| format!("无法读取配置文件 {}", path.display()))?;
     Ok(parse(&text))
@@ -44,7 +44,7 @@ pub fn load(path: &Path) -> Result<Config> {
 
 /// 解析 TOML，按 Zola 的真实取值路径读 `base_url`、`extra.integrity` 与
 /// `extra.analytics_google`。语法错误记入 [`Config::error`]，开关取默认值。
-pub fn parse(text: &str) -> Config {
+pub(crate) fn parse(text: &str) -> Config {
     let (table, error) = match toml::from_str::<toml::Table>(text) {
         Ok(table) => (table, None),
         Err(err) => (toml::Table::new(), Some(err.message().to_string())),

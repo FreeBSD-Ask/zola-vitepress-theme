@@ -1133,9 +1133,8 @@ fn sidebar_render_scope(harness: &mut Harness) {
     let active = "sidebar-render-active";
     let full = "sidebar-render-full";
     let write_site = |harness: &mut Harness, site: &str, sidebar_render: Option<&str>| {
-        let render_line = sidebar_render
-            .map(|value| format!("sidebar_render = \"{value}\"\n"))
-            .unwrap_or_default();
+        let render_line =
+            sidebar_render.map_or_default(|value| format!("sidebar_render = \"{value}\"\n"));
         harness.write(
             site,
             "zola.toml",
@@ -1506,8 +1505,7 @@ nav = [
     let og_image_meta = en
         .split("<meta")
         .find(|part| part.contains("property=\"og:image\""))
-        .map(|part| part.split('>').next().unwrap_or("").to_string())
-        .unwrap_or_default();
+        .map_or_default(|part| part.split('>').next().unwrap_or("").to_string());
     harness.check(
         "missing local og_image builds without cachebust failure and omits query",
         og_image_meta.contains("content=\"http://localhost:8080/sub/missing-og-card.png\""),

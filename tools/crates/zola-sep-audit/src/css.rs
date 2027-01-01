@@ -16,7 +16,7 @@ use url::Url;
 
 /// 一条 CSS 引用。
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct CssRef {
+pub(crate) struct CssRef {
     /// 引用值（去掉外层引号，保留内部转义原文，与 TS 的捕获结果一致）。
     pub value: String,
     /// 在文件里的字节偏移，用于行号。
@@ -26,7 +26,7 @@ pub struct CssRef {
 }
 
 /// 扫描 CSS，按出现顺序返回所有引用。
-pub fn scan(css: &str) -> Vec<CssRef> {
+pub(crate) fn scan(css: &str) -> Vec<CssRef> {
     let bytes = css.as_bytes();
     let mut refs = Vec::new();
     let mut index = 0usize;
@@ -215,10 +215,10 @@ fn trim_ascii(value: &str) -> String {
 }
 
 /// CSS 审计的累积状态。
-pub struct CssAudit<'a> {
+pub(crate) struct CssAudit<'a> {
     /// 站点目录。
     pub site: &'a crate::refs::SiteFs,
-    /// base_url（同源判定）。
+    /// `base_url（同源判定`）。
     pub base: &'a Url,
     /// 问题列表。
     pub issues: Vec<crate::report::Issue>,
@@ -230,7 +230,7 @@ pub struct CssAudit<'a> {
 
 impl<'a> CssAudit<'a> {
     /// 构造。
-    pub fn new(site: &'a crate::refs::SiteFs, base: &'a Url) -> Self {
+    pub(crate) fn new(site: &'a crate::refs::SiteFs, base: &'a Url) -> Self {
         Self {
             site,
             base,
@@ -241,7 +241,7 @@ impl<'a> CssAudit<'a> {
     }
 
     /// 审计一个样式表。
-    pub fn scan_file(&mut self, page: &crate::walk::Page, css: &str) {
+    pub(crate) fn scan_file(&mut self, page: &crate::walk::Page, css: &str) {
         self.label = page.label();
         self.lines = crate::lines::LineIndex::new(css);
         for reference in scan(css) {
@@ -319,16 +319,15 @@ impl<'a> CssAudit<'a> {
             crate::refs::components_of(rest)
         } else {
             let dirname = page.get(..page.len().saturating_sub(1)).unwrap_or(&[]);
-            match crate::refs::join_from(dirname, &decoded) {
-                Some(parts) => parts,
-                None => {
-                    self.report(
-                        rule::CSS_PATH_ESCAPE,
-                        reference.offset,
-                        format!("CSS 引用的路径越界：{}", parsed.pathname),
-                    );
-                    return;
-                }
+            if let Some(parts) = crate::refs::join_from(dirname, &decoded) {
+                parts
+            } else {
+                self.report(
+                    rule::CSS_PATH_ESCAPE,
+                    reference.offset,
+                    format!("CSS 引用的路径越界：{}", parsed.pathname),
+                );
+                return;
             }
         };
 

@@ -35,6 +35,7 @@ pub struct AssetCopier<'a> {
 
 impl<'a> AssetCopier<'a> {
     /// `source_root` must already be canonical; `static_dir` is created lazily.
+    #[must_use]
     pub fn new(source_root: &'a Path, static_dir: &'a Path) -> Self {
         let source_root_real =
             fs::canonicalize(source_root).unwrap_or_else(|_| source_root.to_path_buf());
@@ -48,6 +49,7 @@ impl<'a> AssetCopier<'a> {
     }
 
     /// Number of distinct files written to `static/`.
+    #[must_use]
     pub fn static_files(&self) -> usize {
         self.copied.len()
     }
@@ -212,16 +214,15 @@ impl<'a> AssetCopier<'a> {
         // The directory itself may be a symlink or junction; check the real
         // path before following it. Entries are never followed.
         let followed = if metadata.file_type().is_symlink() {
-            match fs::metadata(&source) {
-                Ok(metadata) => metadata,
-                Err(_) => {
-                    self.warn(
-                        "GB001",
-                        source_rel,
-                        format!("目录是失效的符号链接，已跳过: {source_rel}"),
-                    );
-                    return Ok(());
-                }
+            if let Ok(metadata) = fs::metadata(&source) {
+                metadata
+            } else {
+                self.warn(
+                    "GB001",
+                    source_rel,
+                    format!("目录是失效的符号链接，已跳过: {source_rel}"),
+                );
+                return Ok(());
             }
         } else {
             metadata
@@ -265,16 +266,15 @@ impl<'a> AssetCopier<'a> {
         });
 
         for entry in entries {
-            let name = match entry.file_name().to_str() {
-                Some(name) => name.to_string(),
-                None => {
-                    self.warn(
-                        "GB008",
-                        source_rel,
-                        format!("文件名不是 UTF-8，已跳过: {source_rel}"),
-                    );
-                    continue;
-                }
+            let name = if let Some(name) = entry.file_name().to_str() {
+                name.to_string()
+            } else {
+                self.warn(
+                    "GB008",
+                    source_rel,
+                    format!("文件名不是 UTF-8，已跳过: {source_rel}"),
+                );
+                continue;
             };
             let child_source_rel = if source_rel.is_empty() {
                 name.clone()
@@ -364,6 +364,7 @@ impl<'a> AssetCopier<'a> {
 }
 
 /// Join a POSIX relative path under `root`, rejecting escapes and separators.
+#[must_use]
 pub fn safe_join(root: &Path, relative: &str) -> Option<PathBuf> {
     if relative.is_empty() {
         return Some(root.to_path_buf());
@@ -389,9 +390,10 @@ pub fn safe_join(root: &Path, relative: &str) -> Option<PathBuf> {
 /// `_index.md` → 0, `guide/_index.md` → 1, `guide/a.md` → 2. This is the
 /// reference converter's `urlDepth`, which counts the page directory plus the
 /// trailing slash route.
+#[must_use]
 pub fn url_depth(content_rel: &str) -> usize {
     let parts: Vec<&str> = content_rel.split('/').collect();
-    let is_index = matches!(parts.last(), Some(&"_index.md") | Some(&"index.md"));
+    let is_index = matches!(parts.last(), Some(&"_index.md" | &"index.md"));
     if is_index {
         parts.len().saturating_sub(1)
     } else {
@@ -400,6 +402,7 @@ pub fn url_depth(content_rel: &str) -> usize {
 }
 
 /// `../` repeated `depth` times.
+#[must_use]
 pub fn relative_prefix(depth: usize) -> String {
     "../".repeat(depth)
 }

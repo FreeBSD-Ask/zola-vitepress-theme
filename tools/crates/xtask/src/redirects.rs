@@ -15,7 +15,7 @@ use anyhow::{Context, Result};
 use crate::paths::Repo;
 
 /// 执行任务，返回进程退出码。
-pub fn run(repo: &Repo, base: &str, content_dir: &str) -> Result<i32> {
+pub(crate) fn run(repo: &Repo, base: &str, content_dir: &str) -> Result<i32> {
     let root = repo.root();
     let output = Command::new("git")
         .args([

@@ -5,11 +5,8 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
+publish.workspace = true
 description = "主题构建链的 Rust 任务入口：资源生成脚本的移植 + zola/pagefind 构建"
-
-[[bin]]
-name = "xtask"
-path = "src/main.rs"
 
 [dependencies]
 anyhow.workspace = true

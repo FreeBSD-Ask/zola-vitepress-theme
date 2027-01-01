@@ -47,7 +47,7 @@ pub enum CacheScope {
     /// 只清理 Cargo target 目录（默认）
     Target,
     /// 只清理可重建的工作区产物（.cache/theme-tests、.cache/e2e-site、public、
-    /// .local、node_modules 与 .mimosa 状态目录）
+    /// .`local、node_modules` 与 .mimosa 状态目录）
     Work,
     /// 两者都清理
     All,
@@ -59,7 +59,7 @@ struct BudgetFile {
 }
 
 #[derive(Debug, Deserialize, Clone)]
-pub struct Budget {
+pub(crate) struct Budget {
     pub total_mb: u64,
     pub dev_mb: u64,
     pub release_mb: u64,
@@ -68,20 +68,20 @@ pub struct Budget {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct DirSize {
+pub(crate) struct DirSize {
     pub name: String,
     pub bytes: u64,
     pub files: u64,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Violation {
+pub(crate) struct Violation {
     pub subject: String,
     pub measured_mb: u64,
     pub limit_mb: u64,
 }
 
-pub fn load_budget(path: &Path) -> Result<Budget> {
+pub(crate) fn load_budget(path: &Path) -> Result<Budget> {
     let text = fs::read_to_string(path)
         .with_context(|| format!("无法读取缓存预算文件: {}", path.display()))?;
     let parsed: BudgetFile = toml::from_str(&text)
@@ -90,7 +90,7 @@ pub fn load_budget(path: &Path) -> Result<Budget> {
 }
 
 /// 递归统计目录占用（不跟随符号链接，避免把链接目标算进来或死循环）。
-pub fn dir_size(path: &Path) -> Result<(u64, u64)> {
+pub(crate) fn dir_size(path: &Path) -> Result<(u64, u64)> {
     let mut bytes = 0u64;
     let mut files = 0u64;
     let mut stack = vec![path.to_path_buf()];
@@ -127,7 +127,7 @@ fn exceeds(bytes: u64, limit_mb: u64) -> bool {
 type ScanResult = (Vec<DirSize>, Vec<(String, u64)>);
 
 /// 汇总 target 顶层目录与 release 下超过 `max_binary_mb` 的产物。
-pub fn scan_target(target: &Path) -> Result<ScanResult> {
+pub(crate) fn scan_target(target: &Path) -> Result<ScanResult> {
     let mut dirs = Vec::new();
     let mut big_binaries = Vec::new();
     if !target.is_dir() {
@@ -198,7 +198,7 @@ fn collect_large_binaries(dir: &Path, out: &mut Vec<(String, u64)>) -> Result<()
 }
 
 /// 按预算计算违规项（dirs 仅含 target 的子目录）。
-pub fn evaluate(
+pub(crate) fn evaluate(
     budget: &Budget,
     dirs: &[DirSize],
     big_binaries: &[(String, u64)],
@@ -242,7 +242,7 @@ pub fn evaluate(
 }
 
 /// 解析 profile 对应的待清理目录名（相对 target 根的顶层名）。
-pub fn profiles_for(profile: CacheProfile) -> Vec<&'static str> {
+pub(crate) fn profiles_for(profile: CacheProfile) -> Vec<&'static str> {
     match profile {
         CacheProfile::Default | CacheProfile::Dev => vec!["debug", "llvm-cov-target", "tmp"],
         CacheProfile::Coverage => vec!["llvm-cov-target"],
@@ -254,15 +254,13 @@ pub fn profiles_for(profile: CacheProfile) -> Vec<&'static str> {
 /// 解析实际使用的 target 目录：`CARGO_TARGET_DIR` 优先，其次 `tools/target`。
 ///
 /// 相对路径按 Cargo 的语义相对当前工作目录解析（绝对路径原样使用）。
-pub fn resolve_target(repo: &Repo, override_dir: Option<&Path>) -> PathBuf {
+pub(crate) fn resolve_target(repo: &Repo, override_dir: Option<&Path>) -> PathBuf {
     match override_dir {
         Some(dir) if !dir.as_os_str().is_empty() => {
             if dir.is_absolute() {
                 dir.to_path_buf()
             } else {
-                std::env::current_dir()
-                    .map(|cwd| cwd.join(dir))
-                    .unwrap_or_else(|_| dir.to_path_buf())
+                std::env::current_dir().map_or_else(|_| dir.to_path_buf(), |cwd| cwd.join(dir))
             }
         }
         _ => repo.join(TARGET_REL),
@@ -270,14 +268,14 @@ pub fn resolve_target(repo: &Repo, override_dir: Option<&Path>) -> PathBuf {
 }
 
 /// 读取 `CARGO_TARGET_DIR` 并解析 target 目录。
-pub fn target_dir(repo: &Repo) -> PathBuf {
+pub(crate) fn target_dir(repo: &Repo) -> PathBuf {
     let from_env = std::env::var_os("CARGO_TARGET_DIR").map(PathBuf::from);
     resolve_target(repo, from_env.as_deref())
 }
 
 /// 当前可执行文件是否位于待删除目录内（在 Windows 上删除正在运行的 exe 会失败，
 /// 在 Unix 上会留下已删除但仍占空间的 inode）。命中即拒绝删除。
-pub fn current_exe_inside(dir: &Path, current_exe: &Path) -> bool {
+pub(crate) fn current_exe_inside(dir: &Path, current_exe: &Path) -> bool {
     let dir = dir.canonicalize().unwrap_or_else(|_| dir.to_path_buf());
     let exe = current_exe
         .canonicalize()
@@ -296,7 +294,7 @@ const WORK_DIRS: [&str; 5] = [
 
 /// 递归查找仓库内所有 `.mimosa` 状态目录（工具/编辑器钩子留下的、已被忽略的
 /// 缓存），跳过 `.git`、依赖与构建产物目录。
-pub fn find_mimosa_dirs(root: &Path) -> Vec<PathBuf> {
+pub(crate) fn find_mimosa_dirs(root: &Path) -> Vec<PathBuf> {
     let skip = [
         ".git",
         "node_modules",
@@ -339,7 +337,7 @@ pub fn find_mimosa_dirs(root: &Path) -> Vec<PathBuf> {
 }
 
 /// `--scope work` 的全部清理目标（存在的固定目录 + 全部 `.mimosa` 目录）。
-pub fn work_targets(repo: &Repo) -> Vec<PathBuf> {
+pub(crate) fn work_targets(repo: &Repo) -> Vec<PathBuf> {
     let root = repo.root();
     let mut out: Vec<PathBuf> = WORK_DIRS
         .iter()
@@ -352,7 +350,7 @@ pub fn work_targets(repo: &Repo) -> Vec<PathBuf> {
     out
 }
 
-pub fn run(repo: &Repo, action: &super::CacheAction) -> Result<i32> {
+pub(crate) fn run(repo: &Repo, action: &super::CacheAction) -> Result<i32> {
     match action {
         super::CacheAction::Check => run_check(repo),
         super::CacheAction::Clean {
@@ -363,7 +361,7 @@ pub fn run(repo: &Repo, action: &super::CacheAction) -> Result<i32> {
     }
 }
 
-pub fn run_check(repo: &Repo) -> Result<i32> {
+pub(crate) fn run_check(repo: &Repo) -> Result<i32> {
     let budget = load_budget(&repo.root().join("tools").join(BUDGET_REL))?;
     let target = target_dir(repo);
     let (dirs, big) = scan_target(&target)?;
@@ -392,10 +390,10 @@ pub fn run_check(repo: &Repo) -> Result<i32> {
             v.subject, v.measured_mb, v.limit_mb
         );
     }
-    Ok(if violations.is_empty() { 0 } else { 1 })
+    Ok(i32::from(!violations.is_empty()))
 }
 
-pub fn run_clean(
+pub(crate) fn run_clean(
     repo: &Repo,
     profile: CacheProfile,
     scope: CacheScope,

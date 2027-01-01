@@ -118,8 +118,7 @@ pub(crate) fn fenced_info_spans(text: &str) -> Vec<(Range<usize>, &str)> {
         }
         let line_end = text[cursor..]
             .find('\n')
-            .map(|rel| cursor + rel)
-            .unwrap_or(text.len())
+            .map_or(text.len(), |rel| cursor + rel)
             .min(text.len());
         let trimmed_end = if line_end > cursor && bytes[line_end - 1] == b'\r' {
             line_end - 1
@@ -213,7 +212,7 @@ fn looks_like_yaml_key_line(line: &str) -> bool {
 /// CommonMark closing fence (same marker character, run length >= opener, only
 /// trailing whitespace).
 pub(crate) fn unclosed_fence(text: &str) -> bool {
-    let mut last_range: Option<std::ops::Range<usize>> = None;
+    let mut last_range: Option<Range<usize>> = None;
     for (event, range) in Parser::new_ext(text, markdown_options()).into_offset_iter() {
         if matches!(
             event,

@@ -71,6 +71,7 @@ fn footer_toml(footer: &super::site::Footer) -> String {
 ///
 /// `String.replace` with a string pattern replaces only the first occurrence,
 /// which is kept here.
+#[must_use]
 pub fn home_markdown(site: &SiteConfig, docs: &[DocSpec]) -> String {
     let doc_list = docs
         .iter()
@@ -98,6 +99,7 @@ pub fn home_markdown(site: &SiteConfig, docs: &[DocSpec]) -> String {
 }
 
 /// First-screen text of the home page, used to pick the subset preloads.
+#[must_use]
 pub fn home_critical_text(site: &SiteConfig, home: &str) -> String {
     first_screen_text(&site.title, home, &[], &[], &[], 600)
 }
@@ -339,7 +341,7 @@ pub fn zola_toml(
             }
         }
     };
-    let footer = site.footer.as_ref().map(footer_toml).unwrap_or_default();
+    let footer = site.footer.as_ref().map_or_default(footer_toml);
 
     let mut out = String::new();
     out.push_str("# 由 gitbook2zola 生成，请勿手工修改。\n");

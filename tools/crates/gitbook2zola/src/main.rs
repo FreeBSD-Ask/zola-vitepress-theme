@@ -1,6 +1,6 @@
 #![forbid(unsafe_code)]
 
-//! `gitbook2zola` — GitBook importer CLI.
+//! `gitbook2zola` — `GitBook` importer CLI.
 //!
 //! `nav` parses `SUMMARY.md`, validates link targets, and writes a TOC v1
 //! document. `build` materializes a stock-Zola site (content, section
@@ -112,7 +112,7 @@ struct BuildArgs {
     /// 站点输出目录；必须位于 --source 之外。
     #[arg(long)]
     output: PathBuf,
-    /// 站点 base_url，写入生成的 zola.toml。
+    /// 站点 `base_url，写入生成的` zola.toml。
     #[arg(long, default_value = "")]
     base_url: String,
     /// 多书 slug：写入 toc.json 的 book 字段，并给页面键、静态资源目录与导航键加 <slug>/ 前缀。
@@ -443,7 +443,7 @@ fn run_build(args: BuildArgs) -> Result<i32> {
         if args.lang.is_some() {
             single_only.push("--lang");
         }
-        if args.summary != std::path::Path::new("SUMMARY.md") {
+        if args.summary != Path::new("SUMMARY.md") {
             single_only.push("--summary");
         }
         if !matches!(args.assets, AssetModeArg::Referenced) {
@@ -551,24 +551,22 @@ fn run_build(args: BuildArgs) -> Result<i32> {
 
         for spec in specs {
             let language_root = source_abs.join(&spec.code);
-            let language_real = match fs::canonicalize(&language_root) {
-                Ok(path) => path,
-                Err(_) => {
-                    print_diagnostics(&language_diagnostics, OutputFormat::Text);
-                    return usage(format!("LANGS.md 中的语言目录不存在: {}", spec.code));
-                }
+            let language_real = if let Ok(path) = fs::canonicalize(&language_root) {
+                path
+            } else {
+                print_diagnostics(&language_diagnostics, OutputFormat::Text);
+                return usage(format!("LANGS.md 中的语言目录不存在: {}", spec.code));
             };
             if !language_real.starts_with(&source_abs) || !language_real.is_dir() {
                 print_diagnostics(&language_diagnostics, OutputFormat::Text);
                 return usage(format!("语言目录不在书稿内或不是目录: {}", spec.code));
             }
             let summary_path = language_root.join("SUMMARY.md");
-            let summary_real = match fs::canonicalize(&summary_path) {
-                Ok(path) => path,
-                Err(_) => {
-                    print_diagnostics(&language_diagnostics, OutputFormat::Text);
-                    return usage(format!("语言目录缺少 SUMMARY.md: {}", spec.code));
-                }
+            let summary_real = if let Ok(path) = fs::canonicalize(&summary_path) {
+                path
+            } else {
+                print_diagnostics(&language_diagnostics, OutputFormat::Text);
+                return usage(format!("语言目录缺少 SUMMARY.md: {}", spec.code));
             };
             if !summary_real.starts_with(&source_abs) {
                 print_diagnostics(&language_diagnostics, OutputFormat::Text);
@@ -800,7 +798,7 @@ fn run_build(args: BuildArgs) -> Result<i32> {
                 OutputSetup::Exit(code) => return Ok(code),
             };
 
-            let theme_name = gitbook2zola_core::multidoc::site::theme_name(&theme_root)?;
+            let theme_name = multidoc::site::theme_name(&theme_root)?;
             let language = args
                 .lang
                 .as_deref()
@@ -921,7 +919,7 @@ fn run_build(args: BuildArgs) -> Result<i32> {
         OutputSetup::Ready(path) => path,
         OutputSetup::Exit(code) => return Ok(code),
     };
-    let theme_name = gitbook2zola_core::multidoc::site::theme_name(&theme_root)?;
+    let theme_name = multidoc::site::theme_name(&theme_root)?;
     let options = build_options(
         &args,
         &source_abs,
@@ -1144,7 +1142,7 @@ struct ParsedLanguage {
     title: String,
 }
 
-#[allow(clippy::too_many_arguments)]
+#[expect(clippy::too_many_arguments)]
 fn build_options<'a>(
     args: &'a BuildArgs,
     source_abs: &'a Path,
@@ -1165,9 +1163,7 @@ fn build_options<'a>(
         output_dir: output_abs,
         base_url,
         title,
-        site_title: preset
-            .map(|preset| preset.site_title().to_string())
-            .unwrap_or_default(),
+        site_title: preset.map_or_default(|preset| preset.site_title().to_string()),
         preset,
         book: args.book.as_deref(),
         language,
@@ -1267,7 +1263,7 @@ fn check_theme_output(output: &Path, theme_root: &Path) -> Result<OutputSetup> {
 /// Zola only finds a theme under `themes/<name>`; the reference converter
 /// creates a link so the generated site builds straight away.
 fn link_theme(output: &Path, theme_root: &Path, theme_name: &str) -> bool {
-    if !gitbook2zola_core::multidoc::site::is_safe_theme_name(theme_name) {
+    if !multidoc::site::is_safe_theme_name(theme_name) {
         return false;
     }
     let dest = strip_verbatim_prefix(&output.join("themes").join(theme_name));
@@ -1330,8 +1326,7 @@ fn link_theme(output: &Path, theme_root: &Path, theme_name: &str) -> bool {
             .arg(&dest)
             .arg(theme_root)
             .output()
-            .map(|output| output.status.success())
-            .unwrap_or(false)
+            .is_ok_and(|output| output.status.success())
     }
     #[cfg(unix)]
     {
@@ -1343,14 +1338,14 @@ fn link_theme(output: &Path, theme_root: &Path, theme_name: &str) -> bool {
 ///
 /// `cmd /C mklink /J` and some symlink APIs reject verbatim paths, so links
 /// must be created from the ordinary drive-letter or UNC form.
-fn strip_verbatim_prefix(path: &Path) -> std::path::PathBuf {
+fn strip_verbatim_prefix(path: &Path) -> PathBuf {
     #[cfg(windows)]
     if let Some(text) = path.to_str() {
         if let Some(rest) = text.strip_prefix(r"\\?\UNC\") {
-            return std::path::PathBuf::from(format!(r"\\{rest}"));
+            return PathBuf::from(format!(r"\\{rest}"));
         }
         if let Some(rest) = text.strip_prefix(r"\\?\") {
-            return std::path::PathBuf::from(rest);
+            return PathBuf::from(rest);
         }
     }
     path.to_path_buf()
@@ -1426,8 +1421,7 @@ fn site_title(explicit: Option<&str>, source: &Path, parsed: &ParsedSummary) -> 
         .groups
         .iter()
         .find(|group| !group.title.is_empty())
-        .map(|group| group.title.clone())
-        .unwrap_or_else(|| "GitBook".to_string())
+        .map_or_else(|| "GitBook".to_string(), |group| group.title.clone())
 }
 
 fn print_diagnostics(diagnostics: &[Diagnostic], format: OutputFormat) {
@@ -1588,7 +1582,7 @@ mod tests {
     #[test]
     fn site_title_prioritizes_explicit_then_skips_fenced_fake_h1_then_group() {
         let dir = tempfile::tempdir().expect("tempdir");
-        std::fs::write(
+        fs::write(
             dir.path().join("README.md"),
             "```sh\n# Fake Heading In Fence\n```\n\n# **真实书标题**\n",
         )

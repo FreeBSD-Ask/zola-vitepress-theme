@@ -16,7 +16,7 @@ use crate::diagnostic::Diagnostic;
 ///
 /// The tree is walked recursively by resolution, validation, serialization
 /// and the theme templates, so an adversarial SUMMARY with tens of thousands
-/// of indentation levels would overflow the stack. Real GitBook navigation
+/// of indentation levels would overflow the stack. Real `GitBook` navigation
 /// stays far below this; deeper entries are dropped with one `GB008`.
 const MAX_DEPTH: usize = 64;
 
@@ -66,6 +66,7 @@ struct GroupBuilder {
 ///
 /// `diagnostic_path` is copied into diagnostics, normally the SUMMARY.md path
 /// as shown to the user.
+#[must_use]
 pub fn parse(summary: &str, diagnostic_path: &str) -> (RawSummary, Vec<Diagnostic>) {
     // A UTF-8 BOM would otherwise hide the leading `#` and turn the first
     // group into an unrecognized line.
@@ -394,6 +395,7 @@ fn is_link_title(value: &str) -> bool {
 /// literal text (including `*`/`` ` `` content), links keep their text, images
 /// keep their alt text, backslash escapes and HTML entities are decoded by the
 /// parser, and HTML tags without inner events vanish.
+#[must_use]
 pub fn strip_inline_markdown(text: &str) -> String {
     let mut options = Options::empty();
     options.insert(Options::ENABLE_STRIKETHROUGH);

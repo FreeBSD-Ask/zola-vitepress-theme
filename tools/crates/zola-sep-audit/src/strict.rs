@@ -17,7 +17,7 @@ static EMPTY_CLASS_RE: LazyLock<Regex> = LazyLock::new(|| {
 });
 
 /// 对单个页面执行 strict 规则，返回命中的问题。
-pub fn check(label: &str, html: &str) -> Vec<Issue> {
+pub(crate) fn check(label: &str, html: &str) -> Vec<Issue> {
     let mut issues = Vec::new();
     let lines = LineIndex::new(html);
 

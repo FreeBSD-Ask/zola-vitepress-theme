@@ -2,7 +2,7 @@
 
 //! First-screen font subset preloading, ported from `bin/lib/font-subsets.ts`.
 //!
-//! The theme vendors 259 `unicode-range` subsets of LXGW WenKai GB Screen and
+//! The theme vendors 259 `unicode-range` subsets of LXGW `WenKai` GB Screen and
 //! preloads five of them for every page. A page usually needs a few more (its
 //! heading, the first paragraph, the visible head of the sidebar), so the
 //! converter writes a per-page `font_preload` list. Preloading subsets the page
@@ -36,6 +36,7 @@ pub const JS_WS_CLASS: &str = "\\s\\u{feff}";
 
 /// Characters JavaScript's `\s` matches (and Rust's `char::is_whitespace`
 /// does not, and vice versa). Parity depends on this exact set.
+#[must_use]
 pub fn is_js_whitespace(character: char) -> bool {
     matches!(
         character,
@@ -69,6 +70,7 @@ fn range_regex() -> &'static Regex {
 /// Blocks without a subset URL or without a `unicode-range` are ignored, which
 /// mirrors the reference implementation and keeps a hand-edited `fonts.css`
 /// from producing bogus preloads.
+#[must_use]
 pub fn load_font_subsets(css: &str) -> Vec<FontSubset> {
     let mut subsets = Vec::new();
     for face in face_regex().captures_iter(css) {
@@ -154,10 +156,7 @@ fn parse_unicode_wildcard(value: &str) -> Option<(u32, u32)> {
 
 /// Leading hexadecimal digits of `value`, like `parseInt(value, 16)`.
 fn parse_js_hex(value: &str) -> Option<u32> {
-    let digits: String = value
-        .chars()
-        .take_while(|character| character.is_ascii_hexdigit())
-        .collect();
+    let digits: String = value.chars().take_while(char::is_ascii_hexdigit).collect();
     if digits.is_empty() {
         return None;
     }
@@ -168,6 +167,7 @@ fn parse_js_hex(value: &str) -> Option<u32> {
 ///
 /// Whitespace is ignored because it never renders glyphs, and the result is
 /// sorted so the emitted `font_preload` list is deterministic.
+#[must_use]
 pub fn subsets_for_text(text: &str, subsets: &[FontSubset]) -> Vec<u32> {
     let mut used: Vec<u32> = Vec::new();
     for character in text.chars() {
@@ -194,10 +194,11 @@ pub fn subsets_for_text(text: &str, subsets: &[FontSubset]) -> Vec<u32> {
 
 /// Approximate the rendered text of a Markdown page.
 ///
-/// Code is excluded because it renders in LXGW WenKai Mono GB Screen and would
+/// Code is excluded because it renders in LXGW `WenKai` Mono GB Screen and would
 /// only cause useless preloads of the proportional family. Over-inclusion is
 /// harmless, under-inclusion would leave a visible fallback, so link text and
 /// headings are kept.
+#[must_use]
 pub fn rendered_markdown_text(markdown: &str) -> String {
     // The front-matter rule in the reference implementation has no `g` flag, so
     // only its *first* match is removed. That matters for books that use `---`
@@ -256,6 +257,7 @@ fn markdown_text_patterns() -> &'static [(Regex, &'static str)] {
 }
 
 /// Collapse JavaScript whitespace runs into single spaces and trim.
+#[must_use]
 pub fn normalize_js_whitespace(value: &str) -> String {
     let mut out = String::with_capacity(value.len());
     let mut pending_space = false;
@@ -279,6 +281,7 @@ pub fn normalize_js_whitespace(value: &str) -> String {
 /// `body_limit` counts UTF-16 code units, not `char`s, because that is what
 /// `String.prototype.slice` does; a cut that would split a surrogate pair stops
 /// one unit earlier.
+#[must_use]
 pub fn first_screen_text(
     title: &str,
     body: &str,
@@ -299,6 +302,7 @@ pub fn first_screen_text(
 }
 
 /// `value.slice(0, units)` over UTF-16 code units, never splitting a pair.
+#[must_use]
 pub fn slice_utf16_units(value: &str, units: usize) -> String {
     let mut used = 0usize;
     let mut end = 0usize;
@@ -315,6 +319,7 @@ pub fn slice_utf16_units(value: &str, units: usize) -> String {
 
 /// Subset indices to add to a page-level preload list: first-screen subsets
 /// minus the ones `base.html` already preloads.
+#[must_use]
 pub fn page_preload_subsets(subsets: &[FontSubset], text: &str, already: &[u32]) -> Vec<u32> {
     if subsets.is_empty() {
         return Vec::new();

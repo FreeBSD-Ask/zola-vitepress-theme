@@ -55,7 +55,7 @@ const MEDIA_TAGS: [&str; 6] = ["img", "source", "iframe", "video", "audio", "emb
 
 /// 可以出现的属性名。每个对应一条 `\sNAME\s*=\s*(?:"…"|'…'|[^\s>]+)` 正则。
 #[derive(Debug, Clone, Copy)]
-pub enum AttrName {
+pub(crate) enum AttrName {
     /// `href`
     Href,
     /// `src`
@@ -113,7 +113,7 @@ impl AttrName {
 /// 取属性值；属性不存在时返回 `None`，存在但为空串时返回 `Some("")`。
 ///
 /// 这个区别是必需的：`alt=""` 合法（通过），`<img>` 没有 alt 才报错。
-pub fn attr(tag: &str, name: AttrName) -> Option<String> {
+pub(crate) fn attr(tag: &str, name: AttrName) -> Option<String> {
     attr_span(tag, name).map(|(value, _)| value)
 }
 
@@ -188,12 +188,12 @@ fn decode_html_entities(value: &str) -> String {
 }
 
 /// HTML 审计的累积状态。
-pub struct HtmlAudit<'a> {
+pub(crate) struct HtmlAudit<'a> {
     /// 站点目录（大小写精确的存在性判断）。
     pub site: &'a SiteFs,
     /// 引用解析器。
     pub resolver: Resolver<'a>,
-    /// base_url（用于同源判定）。
+    /// `base_url（用于同源判定`）。
     pub base: &'a Url,
     /// 审计开关。
     pub config: &'a Config,
@@ -215,7 +215,7 @@ pub struct HtmlAudit<'a> {
 
 impl<'a> HtmlAudit<'a> {
     /// 构造。
-    pub fn new(site: &'a SiteFs, base: &'a Url, config: &'a Config) -> Self {
+    pub(crate) fn new(site: &'a SiteFs, base: &'a Url, config: &'a Config) -> Self {
         Self {
             site,
             resolver: Resolver {
@@ -235,7 +235,7 @@ impl<'a> HtmlAudit<'a> {
     }
 
     /// 审计一个页面。
-    pub fn scan(&mut self, page: &Page, html: &str) {
+    pub(crate) fn scan(&mut self, page: &Page, html: &str) {
         self.label = page.label();
         self.lines = LineIndex::new(html);
         // 只扫描一次：标题、id 与链接/资源检查共用同一批开始标签。
@@ -273,7 +273,7 @@ impl<'a> HtmlAudit<'a> {
         if headings.is_empty() {
             // 完整文档一个标题都没有同样是缺陷；局部片段（测试夹具）维持豁免。
             if is_document {
-                let offset = tags.first().map(|(offset, _)| *offset).unwrap_or(0);
+                let offset = tags.first().map_or(0, |(offset, _)| *offset);
                 self.report(
                     rule::HEADING_COUNT,
                     offset,
@@ -412,7 +412,7 @@ impl<'a> HtmlAudit<'a> {
             })
             .collect();
         if titles.is_empty() {
-            let offset = tags.first().map(|tag| tag.0).unwrap_or(0);
+            let offset = tags.first().map_or(0, |tag| tag.0);
             self.report(rule::HTML_MISSING_TITLE, offset, "缺少 <title>".to_string());
         } else if titles.len() > 1 {
             self.report(
@@ -433,9 +433,7 @@ impl<'a> HtmlAudit<'a> {
         }) else {
             return;
         };
-        let ok = attr(tag, AttrName::Lang)
-            .map(|value| !value.trim().is_empty())
-            .unwrap_or(false);
+        let ok = attr(tag, AttrName::Lang).is_some_and(|value| !value.trim().is_empty());
         if !ok {
             self.report(
                 rule::HTML_MISSING_LANG,
@@ -511,10 +509,7 @@ impl<'a> HtmlAudit<'a> {
         if local_parsed.hash.is_empty() {
             return;
         }
-        let is_html = resolved
-            .last()
-            .map(|name| name.ends_with(".html"))
-            .unwrap_or(false);
+        let is_html = resolved.last().is_some_and(|name| name.ends_with(".html"));
         if !is_html {
             return;
         }
@@ -608,16 +603,15 @@ impl<'a> HtmlAudit<'a> {
 
         let mut external: Option<Url> = None;
         if value.starts_with("//") {
-            match Url::parse(&format!("https:{value}")) {
-                Ok(url) => external = Some(url),
-                Err(_) => {
-                    self.report(
-                        rule::ASSET_UNPARSABLE,
-                        offset,
-                        format!("<{name}> 无法解析的地址：{value}"),
-                    );
-                    return;
-                }
+            if let Ok(url) = Url::parse(&format!("https:{value}")) {
+                external = Some(url)
+            } else {
+                self.report(
+                    rule::ASSET_UNPARSABLE,
+                    offset,
+                    format!("<{name}> 无法解析的地址：{value}"),
+                );
+                return;
             }
         }
         if is_unsafe_scheme(&value) {
@@ -631,16 +625,15 @@ impl<'a> HtmlAudit<'a> {
 
         let mut parsed = split_ref(&value);
         if parsed.scheme == "http" || parsed.scheme == "https" {
-            match Url::parse(&value) {
-                Ok(url) => external = Some(url),
-                Err(_) => {
-                    self.report(
-                        rule::ASSET_UNPARSABLE,
-                        offset,
-                        format!("<{name}> 无法解析的地址：{value}"),
-                    );
-                    return;
-                }
+            if let Ok(url) = Url::parse(&value) {
+                external = Some(url)
+            } else {
+                self.report(
+                    rule::ASSET_UNPARSABLE,
+                    offset,
+                    format!("<{name}> 无法解析的地址：{value}"),
+                );
+                return;
             }
         }
         if let Some(url) = external {
@@ -712,21 +705,18 @@ impl<'a> HtmlAudit<'a> {
         if parsed.hash.is_empty() {
             return;
         }
-        if !target.exists() {
+        if target.exists() {
+            let is_html = resolved.last().is_some_and(|name| name.ends_with(".html"));
+            let id = crate::refs::decode_uri_component(&parsed.hash);
+            if is_html && !self.has_id(&resolved, &id) {
+                self.report(rule::ASSET_ANCHOR, offset, format!("锚点不存在：{value}"));
+            }
+        } else {
             self.report(
                 rule::ASSET_ANCHOR_TARGET,
                 offset,
                 format!("锚点目标不存在：{value}"),
             );
-        } else {
-            let is_html = resolved
-                .last()
-                .map(|name| name.ends_with(".html"))
-                .unwrap_or(false);
-            let id = crate::refs::decode_uri_component(&parsed.hash);
-            if is_html && !self.has_id(&resolved, &id) {
-                self.report(rule::ASSET_ANCHOR, offset, format!("锚点不存在：{value}"));
-            }
         }
     }
 
@@ -822,10 +812,7 @@ impl<'a> HtmlAudit<'a> {
         }
         self.ensure_ids(parts);
         let key = parts.join("/");
-        self.ids
-            .get(&key)
-            .map(|set| set.contains(id))
-            .unwrap_or(false)
+        self.ids.get(&key).is_some_and(|set| set.contains(id))
     }
 
     fn ensure_ids(&mut self, parts: &[String]) {
@@ -834,9 +821,8 @@ impl<'a> HtmlAudit<'a> {
             return;
         }
         let path = self.site.path_of(parts);
-        let text = fs::read(&path)
-            .map(|bytes| String::from_utf8_lossy(&bytes).into_owned())
-            .unwrap_or_default();
+        let text =
+            fs::read(&path).map_or_default(|bytes| String::from_utf8_lossy(&bytes).into_owned());
         let ids = ids_of(&element_tags(&text))
             .into_iter()
             .map(|(id, _)| id)

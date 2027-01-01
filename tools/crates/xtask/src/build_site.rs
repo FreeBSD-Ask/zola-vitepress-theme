@@ -30,7 +30,7 @@ const PAGEFIND_HINT: &str = "pagefind 不在 PATH 中 — 安装 pagefind 1.6+\
 ///
 /// `base_url` 非空时作为 `zola build --base-url <url>` 传入，供部署流水线
 /// 使用托管平台报告的实际地址（例如 GitHub Pages 的自定义域名或子路径）。
-pub fn run(repo: &Repo, base_url: Option<&str>) -> Result<i32> {
+pub(crate) fn run(repo: &Repo, base_url: Option<&str>) -> Result<i32> {
     let root = repo.root().to_path_buf();
     run_with(
         repo,
@@ -48,7 +48,7 @@ pub fn run(repo: &Repo, base_url: Option<&str>) -> Result<i32> {
 }
 
 /// 可注入"查找器"与"执行器"的实现，便于在没有 zola/pagefind 的环境里测试分支。
-pub fn run_with(
+pub(crate) fn run_with(
     repo: &Repo,
     base_url: Option<&str>,
     resolve: impl Fn(&str) -> Option<PathBuf>,

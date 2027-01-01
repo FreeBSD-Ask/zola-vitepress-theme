@@ -1,6 +1,6 @@
 #![forbid(unsafe_code)]
 
-//! Stable diagnostics for the GitBook importer.
+//! Stable diagnostics for the `GitBook` importer.
 //!
 //! Codes are frozen by `docs/contracts/gitbook.md`; the CLI turns `error`
 //! diagnostics into exit code 1 and path/scheme safety errors into exit
@@ -21,6 +21,7 @@ pub enum Severity {
 
 impl Severity {
     /// Lowercase name used in both text and JSON output.
+    #[must_use]
     pub const fn as_str(self) -> &'static str {
         match self {
             Self::Error => "error",
@@ -100,11 +101,13 @@ impl Diagnostic {
         }
     }
 
+    #[must_use]
     pub fn is_error(&self) -> bool {
         self.severity == Severity::Error
     }
 
     /// Default line-oriented form: `CODE severity path:line message`.
+    #[must_use]
     pub fn to_text_line(&self) -> String {
         match self.line {
             Some(line) => format!(
@@ -120,6 +123,7 @@ impl Diagnostic {
 
     /// JSON Lines form. Field order follows the contract example:
     /// `code`, `severity`, `path`, `line`, `message`.
+    #[must_use]
     pub fn to_json_line(&self) -> String {
         let mut out = String::from("{\"code\":");
         out.push_str(&quote(&self.code));

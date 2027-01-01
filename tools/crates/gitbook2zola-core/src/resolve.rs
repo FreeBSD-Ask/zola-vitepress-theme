@@ -130,8 +130,8 @@ impl Resolver<'_> {
     }
 
     fn resolve_node(&mut self, node: &RawNode) -> Option<TocItem> {
-        match &node.target {
-            Some(target) => match self.classify_target(target, node.line) {
+        if let Some(target) = &node.target {
+            match self.classify_target(target, node.line) {
                 TargetKind::Drop => None,
                 TargetKind::External(href) => {
                     if !node.children.is_empty() {
@@ -192,26 +192,25 @@ impl Resolver<'_> {
                         children: optional_children(children),
                     })
                 }
-            },
-            None => {
-                let children = self.resolve_children(&node.children);
-                if children.is_empty() {
-                    self.warn(node.line, "GB008", "无链接条目必须带子项，已丢弃");
-                    return None;
-                }
-                let title = self.non_empty_title(&node.title, "未命名", node.line);
-                let keys = collect_keys(&children);
-                Some(TocItem {
-                    title,
-                    titles: None,
-                    path: None,
-                    href: None,
-                    key: None,
-                    keys,
-                    collapsed: None,
-                    children: Some(children),
-                })
             }
+        } else {
+            let children = self.resolve_children(&node.children);
+            if children.is_empty() {
+                self.warn(node.line, "GB008", "无链接条目必须带子项，已丢弃");
+                return None;
+            }
+            let title = self.non_empty_title(&node.title, "未命名", node.line);
+            let keys = collect_keys(&children);
+            Some(TocItem {
+                title,
+                titles: None,
+                path: None,
+                href: None,
+                key: None,
+                keys,
+                collapsed: None,
+                children: Some(children),
+            })
         }
     }
 
@@ -331,12 +330,11 @@ impl Resolver<'_> {
     }
 
     fn lookup_case(&mut self, target: &str, line: usize) -> Option<String> {
-        let candidates = match self.case_index.get(&target.to_lowercase()) {
-            Some(candidates) => candidates.clone(),
-            None => {
-                self.error(line, "GB005", format!("SUMMARY 引用的文件不存在: {target}"));
-                return None;
-            }
+        let candidates = if let Some(candidates) = self.case_index.get(&target.to_lowercase()) {
+            candidates.clone()
+        } else {
+            self.error(line, "GB005", format!("SUMMARY 引用的文件不存在: {target}"));
+            return None;
         };
 
         let exact = candidates
@@ -493,6 +491,7 @@ fn push_unique(out: &mut Vec<String>, seen: &mut HashSet<String>, key: &str) {
 /// scheme is present) are accepted; a scheme must be on the content allowlist.
 /// `data:`, `blob:`, `javascript:`, `file:`, `intent:` and unknown schemes are
 /// rejected. Images handle `data:image/` separately where the contract allows.
+#[must_use]
 pub fn is_safe_url_target(target: &str) -> bool {
     let probe: String = target
         .chars()
@@ -528,6 +527,7 @@ pub fn is_safe_url_target(target: &str) -> bool {
 /// into Markdown `@/` targets (Zola resolves those by path, not percent
 /// encoding), so `)` or whitespace in a filename would otherwise break out of
 /// the link syntax after sanitization has already run.
+#[must_use]
 pub fn is_safe_path_segment(segment: &str) -> bool {
     if segment.is_empty() || segment == "." || segment == ".." {
         return false;
@@ -590,6 +590,7 @@ pub fn is_safe_page_key(key: &str) -> bool {
 }
 
 /// Map `README.md`/`index.md` to `_index.md` while keeping other paths.
+#[must_use]
 pub fn content_path_for_source(source_rel: &str) -> String {
     let (parent, file) = match source_rel.rsplit_once('/') {
         Some((parent, file)) => (Some(parent), file),
@@ -711,6 +712,7 @@ pub enum CaseResolution {
 }
 
 /// Pure helper used by tests and the resolver's conflict logic.
+#[must_use]
 pub fn resolve_case(candidates: &[String], target: &str) -> CaseResolution {
     match candidates.len() {
         0 => CaseResolution::Missing,

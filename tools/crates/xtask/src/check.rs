@@ -8,7 +8,7 @@ use crate::integrity::sha256_short;
 
 /// 一处产物的差异摘要。
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Diff {
+pub(crate) struct Diff {
     /// 相对仓库根目录的路径（`/` 分隔）。
     pub path: String,
     /// 期望内容的 sha256 前 12 位。
@@ -35,7 +35,7 @@ impl fmt::Display for Diff {
 }
 
 /// 内容不一致（或文件缺失）时返回差异摘要。
-pub fn diff_if_stale(path: &str, expected: &[u8], actual: Option<&[u8]>) -> Option<Diff> {
+pub(crate) fn diff_if_stale(path: &str, expected: &[u8], actual: Option<&[u8]>) -> Option<Diff> {
     match actual {
         Some(actual) if actual == expected => None,
         Some(actual) => Some(Diff {

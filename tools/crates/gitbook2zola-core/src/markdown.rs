@@ -71,6 +71,7 @@ fn split_lines(text: &str) -> impl Iterator<Item = &str> {
 /// single dashes. Leading/trailing dashes are trimmed, a leading ASCII digit is
 /// prefixed with `_`, and the result is lowercased. CJK characters survive
 /// unchanged.
+#[must_use]
 pub fn heading_slug(text: &str) -> String {
     let decomposed: String = text.nfkd().collect();
     let mut out = String::with_capacity(decomposed.len());
@@ -161,6 +162,7 @@ fn unique_slug(base: &str, seen: &mut BTreeMap<String, usize>) -> String {
 /// H2–H6 headings become `1.2.1`, `1.2.1.1`, and so on. An H1 without a numeric
 /// prefix disables numbering for the rest of the page, matching the reference
 /// site. Fenced code is never touched.
+#[must_use]
 pub fn rewrite_headings(markdown: &str) -> String {
     let mut h1_prefix = String::new();
     let mut skip_numbering = false;
@@ -251,6 +253,7 @@ pub fn rewrite_headings(markdown: &str) -> String {
 /// Return the text of the first level-1 heading outside fenced code.
 ///
 /// Used for pages that SUMMARY.md does not list.
+#[must_use]
 pub fn first_heading(markdown: &str) -> String {
     let fenced_lines = syntax::fenced_code_lines(markdown);
     for (index, line) in split_lines(markdown).enumerate() {
@@ -281,6 +284,7 @@ pub fn first_heading(markdown: &str) -> String {
 /// Zola passes unknown key=value pairs through as `data-*` attributes; the
 /// theme reads `data-label` and prints the original alias (`sh` instead of the
 /// canonical `shellscript` grammar name).
+#[must_use]
 pub fn annotate_fence_language(info: &str) -> String {
     let trimmed = info.trim();
     if trimmed.is_empty() || trimmed.contains("label=") {
@@ -793,6 +797,7 @@ fn html_attribute_regex() -> &'static Regex {
 ///
 /// Used by the build stage to validate cross-page `page.md#anchor` links
 /// (`GB003`) without re-parsing Markdown with a full AST.
+#[must_use]
 pub fn heading_ids(markdown: &str) -> BTreeSet<String> {
     let mut ids = BTreeSet::new();
     let fenced_lines = syntax::fenced_code_lines(markdown);
@@ -819,6 +824,7 @@ pub fn heading_ids(markdown: &str) -> BTreeSet<String> {
 ///
 /// Fenced blocks and inline code are skipped; external links, images without an
 /// internal target, and links without an anchor are ignored.
+#[must_use]
 pub fn internal_link_anchors(markdown: &str) -> Vec<(Option<String>, String)> {
     let mut anchors = Vec::new();
     let fenced_lines = syntax::fenced_code_lines(markdown);
@@ -867,6 +873,7 @@ fn link_anchor_regex() -> &'static Regex {
 /// are dropped while text is kept, URL attributes must pass the shared
 /// scheme allowlist, and HTML entities in attribute values are decoded before
 /// validation and escaped again on output (fail closed on unknown entities).
+#[must_use]
 pub fn sanitize_raw_html(markdown: &str) -> String {
     let mut options = Options::empty();
     options.insert(Options::ENABLE_TABLES);
@@ -1042,20 +1049,17 @@ fn decode_html_entities(value: &str) -> String {
                 _ => None,
             }
         };
-        match decoded {
-            Some(ch) => {
-                out.push(ch);
-                i += rel + 1;
-            }
-            None => {
-                // Unknown or invalid entity (`Tom & Jerry;`, `&bogus;`):
-                // keep the literal `&` rather than dropping the whole
-                // attribute. Callers re-escape it once via `escape_html_attr`,
-                // so browsers decode back to the exact literal text and never
-                // see a hidden scheme.
-                out.push('&');
-                i += 1;
-            }
+        if let Some(ch) = decoded {
+            out.push(ch);
+            i += rel + 1;
+        } else {
+            // Unknown or invalid entity (`Tom & Jerry;`, `&bogus;`):
+            // keep the literal `&` rather than dropping the whole
+            // attribute. Callers re-escape it once via `escape_html_attr`,
+            // so browsers decode back to the exact literal text and never
+            // see a hidden scheme.
+            out.push('&');
+            i += 1;
         }
     }
     out
@@ -1079,8 +1083,7 @@ fn sanitize_html_fragment(fragment: &str) -> String {
         if fragment[i..].starts_with("<!--") {
             let end = fragment[i + 4..]
                 .find("-->")
-                .map(|rel| i + 4 + rel + 3)
-                .unwrap_or(fragment.len());
+                .map_or(fragment.len(), |rel| i + 4 + rel + 3);
             append_newlines(fragment, i, end, &mut out);
             i = end;
             continue;
@@ -1088,8 +1091,7 @@ fn sanitize_html_fragment(fragment: &str) -> String {
         if fragment[i..].starts_with("<![CDATA[") {
             let end = fragment[i + 9..]
                 .find("]]>")
-                .map(|rel| i + 9 + rel + 3)
-                .unwrap_or(fragment.len());
+                .map_or(fragment.len(), |rel| i + 9 + rel + 3);
             append_newlines(fragment, i, end, &mut out);
             i = end;
             continue;
@@ -1097,8 +1099,7 @@ fn sanitize_html_fragment(fragment: &str) -> String {
         if fragment[i..].starts_with("<!") || fragment[i..].starts_with("<?") {
             let end = fragment[i..]
                 .find('>')
-                .map(|rel| i + rel + 1)
-                .unwrap_or(fragment.len());
+                .map_or(fragment.len(), |rel| i + rel + 1);
             append_newlines(fragment, i, end, &mut out);
             i = end;
             continue;
@@ -1158,7 +1159,7 @@ fn sanitize_tag_at(fragment: &str, start: usize) -> (TagOutcome, usize) {
     }
     let name = fragment[name_start..i].to_ascii_lowercase();
     if closing {
-        while bytes.get(i).is_some_and(|b| b.is_ascii_whitespace()) {
+        while bytes.get(i).is_some_and(u8::is_ascii_whitespace) {
             i += 1;
         }
         if bytes.get(i) == Some(&b'>') {
@@ -1176,7 +1177,7 @@ fn sanitize_tag_at(fragment: &str, start: usize) -> (TagOutcome, usize) {
     }
     let mut attrs: Vec<(String, String)> = Vec::new();
     loop {
-        while bytes.get(i).is_some_and(|b| b.is_ascii_whitespace()) {
+        while bytes.get(i).is_some_and(u8::is_ascii_whitespace) {
             i += 1;
         }
         match bytes.get(i) {
@@ -1184,7 +1185,7 @@ fn sanitize_tag_at(fragment: &str, start: usize) -> (TagOutcome, usize) {
             Some(b'/') if bytes.get(i + 1) == Some(&b'>') => {
                 return (render_open_tag(&name, &attrs), i + 2);
             }
-            Some(b'/') if bytes.get(i + 1).is_some_and(|b| b.is_ascii_whitespace()) => {
+            Some(b'/') if bytes.get(i + 1).is_some_and(u8::is_ascii_whitespace) => {
                 return (TagOutcome::Drop, find_tag_end(bytes, i));
             }
             Some(_) => {}
@@ -1207,13 +1208,13 @@ fn sanitize_tag_at(fragment: &str, start: usize) -> (TagOutcome, usize) {
         {
             return (TagOutcome::Drop, find_gt(bytes, i));
         }
-        while bytes.get(i).is_some_and(|b| b.is_ascii_whitespace()) {
+        while bytes.get(i).is_some_and(u8::is_ascii_whitespace) {
             i += 1;
         }
         let mut raw_value: Option<&str> = None;
         if bytes.get(i) == Some(&b'=') {
             i += 1;
-            while bytes.get(i).is_some_and(|b| b.is_ascii_whitespace()) {
+            while bytes.get(i).is_some_and(u8::is_ascii_whitespace) {
                 i += 1;
             }
             match bytes.get(i) {
@@ -1285,24 +1286,21 @@ fn find_tag_end(bytes: &[u8], start: usize) -> usize {
     let mut after_eq = false;
     while i < bytes.len() {
         let b = bytes[i];
-        match quote {
-            Some(q) => {
-                if b == q {
-                    quote = None;
-                }
+        if let Some(q) = quote {
+            if b == q {
+                quote = None;
             }
-            None => {
-                if b == b'>' {
-                    return i + 1;
-                }
-                if b == b'=' {
-                    after_eq = true;
-                } else if after_eq && (b == b'"' || b == b'\'') {
-                    quote = Some(b);
-                    after_eq = false;
-                } else if b != b' ' && b != b'\t' {
-                    after_eq = false;
-                }
+        } else {
+            if b == b'>' {
+                return i + 1;
+            }
+            if b == b'=' {
+                after_eq = true;
+            } else if after_eq && (b == b'"' || b == b'\'') {
+                quote = Some(b);
+                after_eq = false;
+            } else if b != b' ' && b != b'\t' {
+                after_eq = false;
             }
         }
         i += 1;

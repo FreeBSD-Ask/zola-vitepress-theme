@@ -49,9 +49,9 @@ use crate::integrity::sha256_hex;
 use crate::paths::Repo;
 
 /// 白名单文件（相对仓库根）。
-pub const WHITELIST_PATH: &str = "scripts/no-node-whitelist.txt";
+pub(crate) const WHITELIST_PATH: &str = "scripts/no-node-whitelist.txt";
 /// 冻结哈希文件（相对仓库根）。
-pub const FROZEN_PATH: &str = ".ci/no-node-frozen.sha256";
+pub(crate) const FROZEN_PATH: &str = ".ci/no-node-frozen.sha256";
 
 /// 运行时词：命中任一个的文件就必须进白名单。
 static RUNTIME_WORDS: LazyLock<Regex> = LazyLock::new(|| {
@@ -111,7 +111,7 @@ const SCAN_SKIP_FILES: [&str; 2] = [WHITELIST_PATH, FROZEN_PATH];
 
 /// 单个检查项的结果。
 #[derive(Debug)]
-pub struct Item {
+pub(crate) struct Item {
     /// 检查项名字（日志用）。
     pub name: &'static str,
     /// 明细；为空表示通过。
@@ -136,7 +136,7 @@ impl Item {
 
 /// 运行模式。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Mode {
+pub(crate) enum Mode {
     /// 只检查。
     Check,
     /// 跑三条篡改负例。
@@ -146,7 +146,7 @@ pub enum Mode {
 }
 
 /// 执行任务，返回进程退出码。
-pub fn run(repo: &Repo, mode: Mode) -> Result<i32> {
+pub(crate) fn run(repo: &Repo, mode: Mode) -> Result<i32> {
     match mode {
         Mode::Check => {
             let items = check_all(repo)?;
@@ -165,7 +165,7 @@ pub fn run(repo: &Repo, mode: Mode) -> Result<i32> {
 }
 
 /// 跑全部检查。
-pub fn check_all(repo: &Repo) -> Result<Vec<Item>> {
+pub(crate) fn check_all(repo: &Repo) -> Result<Vec<Item>> {
     let hits = scan_hits(repo)?;
     Ok(vec![
         check_whitelist(repo, &hits)?,
@@ -196,15 +196,14 @@ fn print_items(items: &[Item]) {
 /// 1) 白名单与实际命中逐行相等。
 fn check_whitelist(repo: &Repo, hits: &BTreeSet<String>) -> Result<Item> {
     let path = repo.join(WHITELIST_PATH);
-    let text = match fs::read_to_string(&path) {
-        Ok(text) => text,
-        Err(_) => {
-            let mut item = Item::pass("白名单");
-            item.failures.push(format!(
-                "{WHITELIST_PATH}: 文件不存在；用 `cargo xtask guard --write-whitelist` 生成"
-            ));
-            return Ok(item);
-        }
+    let text = if let Ok(text) = fs::read_to_string(&path) {
+        text
+    } else {
+        let mut item = Item::pass("白名单");
+        item.failures.push(format!(
+            "{WHITELIST_PATH}: 文件不存在；用 `cargo xtask guard --write-whitelist` 生成"
+        ));
+        return Ok(item);
     };
     let listed: BTreeSet<String> = parse_whitelist(&text);
     let mut item = Item::pass("白名单");
@@ -287,15 +286,16 @@ fn check_build_script(repo: &Repo) -> Result<Item> {
         }
         let text = fs::read_to_string(&path).with_context(|| format!("无法读取 {relative}"))?;
         let script = match (start, end) {
-            (Some(start), Some(end)) => match extract(&text, start, end) {
-                Some(script) => script,
-                None => {
+            (Some(start), Some(end)) => {
+                if let Some(script) = extract(&text, start, end) {
+                    script
+                } else {
                     item.failures.push(format!(
                         "{relative}: 找不到脚本模板标记 `{start}` … `{end}`（模板被移动？）"
                     ));
                     continue;
                 }
-            },
+            }
             _ => text.as_str(),
         };
         checked += 1;
@@ -332,28 +332,27 @@ fn check_build_script(repo: &Repo) -> Result<Item> {
 fn check_frozen_hashes(repo: &Repo) -> Result<Item> {
     let mut item = Item::pass("冻结哈希");
     let frozen = repo.join(FROZEN_PATH);
-    let text = match fs::read_to_string(&frozen) {
-        Ok(text) => text,
-        Err(_) => {
-            // Nothing to freeze: the repository no longer has a JavaScript
-            // runtime dependency file. Any new one has to come back with a
-            // frozen hash in the same commit.
-            if !["package.json", "bun.lock"]
-                .iter()
-                .any(|relative| repo.join(relative).is_file())
-            {
-                return Ok(item);
-            }
-            let present = ["package.json", "bun.lock"]
-                .into_iter()
-                .filter(|relative| repo.join(relative).is_file())
-                .collect::<Vec<_>>()
-                .join("、");
-            item.failures.push(format!(
-                "{FROZEN_PATH}: 文件不存在；用 sha256sum 格式写入 `<hash>  <path>`{present}"
-            ));
+    let text = if let Ok(text) = fs::read_to_string(&frozen) {
+        text
+    } else {
+        // Nothing to freeze: the repository no longer has a JavaScript
+        // runtime dependency file. Any new one has to come back with a
+        // frozen hash in the same commit.
+        if !["package.json", "bun.lock"]
+            .iter()
+            .any(|relative| repo.join(relative).is_file())
+        {
             return Ok(item);
         }
+        let present = ["package.json", "bun.lock"]
+            .into_iter()
+            .filter(|relative| repo.join(relative).is_file())
+            .collect::<Vec<_>>()
+            .join("、");
+        item.failures.push(format!(
+            "{FROZEN_PATH}: 文件不存在；用 sha256sum 格式写入 `<hash>  <path>`{present}"
+        ));
+        return Ok(item);
     };
     let expected = parse_frozen(&text);
     if expected.is_empty() {
@@ -369,15 +368,14 @@ fn check_frozen_hashes(repo: &Repo) -> Result<Item> {
 
     for (relative, hash) in &expected {
         let path = repo.join(relative);
-        let bytes = match fs::read(&path) {
-            Ok(bytes) => bytes,
-            Err(_) => {
-                // 文件被删而哈希行还在：说明有人只删了一半。
-                item.failures.push(format!(
-                    "{relative}: 冻结文件里有它的哈希，但文件已不存在（两处要一起删）"
-                ));
-                continue;
-            }
+        let bytes = if let Ok(bytes) = fs::read(&path) {
+            bytes
+        } else {
+            // 文件被删而哈希行还在：说明有人只删了一半。
+            item.failures.push(format!(
+                "{relative}: 冻结文件里有它的哈希，但文件已不存在（两处要一起删）"
+            ));
+            continue;
         };
         let actual = sha256_hex(&bytes);
         if &actual != hash {
@@ -404,9 +402,8 @@ fn check_frozen_hashes(repo: &Repo) -> Result<Item> {
 fn check_script_inventory(repo: &Repo) -> Result<Item> {
     let mut item = Item::pass("脚本清单");
     let path = repo.join(WHITELIST_PATH);
-    let listed: BTreeSet<String> = fs::read_to_string(&path)
-        .map(|text| parse_whitelist(&text))
-        .unwrap_or_default();
+    let listed: BTreeSet<String> =
+        fs::read_to_string(&path).map_or_default(|text| parse_whitelist(&text));
 
     for relative in repo_files(repo)? {
         if relative.starts_with(RUNTIME_ASSET_PREFIX) {
@@ -471,8 +468,7 @@ fn command_targets(code: &str) -> Vec<String> {
         let value = caps
             .get(1)
             .or_else(|| caps.get(2))
-            .map(|matched| matched.as_str())
-            .unwrap_or_default();
+            .map_or_default(|matched| matched.as_str());
         // Shell 包装串（`sh -c "npm ci"`、`cmd /c npm ci`）的首个词也要检查；
         // 版本化解释器（`python3.12`）归一到受禁名前缀。
         for token in value.split_whitespace() {
@@ -503,7 +499,7 @@ fn command_targets(code: &str) -> Vec<String> {
 ///
 /// 逐字节扫描（输出仍是合法 UTF-8）：行注释、可嵌套块注释、普通/原始/字节字符串、
 /// 字符字面量与生命周期。注释区间一定以 ASCII 分隔，因此删掉它们不会切断多字节字符。
-pub fn strip_rust_comments(text: &str) -> String {
+pub(crate) fn strip_rust_comments(text: &str) -> String {
     let bytes = text.as_bytes();
     let mut out: Vec<u8> = Vec::with_capacity(bytes.len());
     let mut i = 0usize;
@@ -669,7 +665,7 @@ const WHITELIST_HEADER: &str = "\
 ";
 
 /// 扫描仓库，返回命中运行时词的文件（相对路径，`/` 分隔，已排序）。
-pub fn scan_hits(repo: &Repo) -> Result<BTreeSet<String>> {
+pub(crate) fn scan_hits(repo: &Repo) -> Result<BTreeSet<String>> {
     let mut hits = BTreeSet::new();
     for relative in repo_files(repo)? {
         if SCAN_SKIP_FILES.contains(&relative.as_str())
@@ -701,7 +697,7 @@ pub fn scan_hits(repo: &Repo) -> Result<BTreeSet<String>> {
 }
 
 /// 遍历仓库，返回所有普通文件的相对路径（`/` 分隔，已排序）。
-pub fn repo_files(repo: &Repo) -> Result<Vec<String>> {
+pub(crate) fn repo_files(repo: &Repo) -> Result<Vec<String>> {
     let mut out = Vec::new();
     let mut stack = vec![repo.root().to_path_buf()];
     while let Some(dir) = stack.pop() {

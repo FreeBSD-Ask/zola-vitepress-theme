@@ -1,4 +1,4 @@
-//! Converter fixtures: the GitBook importer and the multi-book builder.
+//! Converter fixtures: the `GitBook` importer and the multi-book builder.
 //!
 //! Ported from `bin/test-theme.ts`. The importer itself is the Rust
 //! `gitbook2zola` CLI, so these fixtures now exercise the implementation that
@@ -31,9 +31,10 @@ fn binary(root: &std::path::Path, name: &str) -> Option<std::path::PathBuf> {
     } else {
         name.to_string()
     };
-    let target_dir = std::env::var_os("CARGO_TARGET_DIR")
-        .map(std::path::PathBuf::from)
-        .unwrap_or_else(|| root.join("tools").join("target"));
+    let target_dir = std::env::var_os("CARGO_TARGET_DIR").map_or_else(
+        || root.join("tools").join("target"),
+        std::path::PathBuf::from,
+    );
     let mut dirs = vec![target_dir];
     let default_target = root.join("tools").join("target");
     if !dirs.contains(&default_target) {
@@ -72,7 +73,7 @@ fn convert_book(harness: &Harness, source: &str, output: &str, extra: &[&str]) -
         "--no-git".to_string(),
         "--no-critical-fonts".to_string(),
     ];
-    args.extend(extra.iter().map(|value| value.to_string()));
+    args.extend(extra.iter().map(ToString::to_string));
     let borrowed: Vec<&str> = args.iter().map(String::as_str).collect();
     harness.run(cli.to_string_lossy().as_ref(), &borrowed, &harness.root)
 }
@@ -91,7 +92,7 @@ fn convert_multi(harness: &Harness, sources: &str, output: &str, extra: &[&str])
         "https://example.com".to_string(),
         "--no-critical-fonts".to_string(),
     ];
-    args.extend(extra.iter().map(|value| value.to_string()));
+    args.extend(extra.iter().map(ToString::to_string));
     let borrowed: Vec<&str> = args.iter().map(String::as_str).collect();
     harness.run(cli.to_string_lossy().as_ref(), &borrowed, &harness.root)
 }
@@ -369,8 +370,7 @@ fn section_nav(harness: &mut Harness) {
             && items.iter().all(|item| {
                 item.get("activeMatch")
                     .and_then(toml::Value::as_str)
-                    .map(|value| value == "^/alpha/" || value == "^/beta/")
-                    .unwrap_or(false)
+                    .is_some_and(|value| value == "^/alpha/" || value == "^/beta/")
             }),
         "",
         "expected one activeMatch per book",
@@ -619,9 +619,7 @@ fn nested_summary(harness: &mut Harness) {
         use serde::Deserialize;
         let mut deserializer = serde_json::Deserializer::from_str(&toc_text);
         deserializer.disable_recursion_limit();
-        serde_json::Value::deserialize(&mut deserializer)
-            .map(|toc| toc_depth(&toc))
-            .unwrap_or(0)
+        serde_json::Value::deserialize(&mut deserializer).map_or(0, |toc| toc_depth(&toc))
     };
     harness.check_with(
         "converter caps SUMMARY nesting instead of overflowing",
@@ -640,8 +638,7 @@ fn toc_depth(toc: &serde_json::Value) -> usize {
                 let children = item
                     .get("children")
                     .and_then(serde_json::Value::as_array)
-                    .map(|children| items_depth(children, depth + 1))
-                    .unwrap_or(0);
+                    .map_or(0, |children| items_depth(children, depth + 1));
                 depth.max(children)
             })
             .max()
@@ -649,20 +646,18 @@ fn toc_depth(toc: &serde_json::Value) -> usize {
     }
     toc.get("groups")
         .and_then(serde_json::Value::as_array)
-        .map(|groups| {
+        .map_or(0, |groups| {
             groups
                 .iter()
                 .map(|group| {
                     group
                         .get("items")
                         .and_then(serde_json::Value::as_array)
-                        .map(|items| items_depth(items, 1))
-                        .unwrap_or(0)
+                        .map_or(0, |items| items_depth(items, 1))
                 })
                 .max()
                 .unwrap_or(0)
         })
-        .unwrap_or(0)
 }
 
 /// The importer must refuse to write into its own source or into a theme.
@@ -763,11 +758,10 @@ fn path_guards(harness: &mut Harness) {
 /// report malformed URLs instead of crashing.
 fn audit_guards(harness: &mut Harness) {
     let Some(audit) = binary(&harness.root, "zola-sep-audit") else {
-        if std::env::var("CI").as_deref() == Ok("true") {
-            panic!(
-                "zola-sep-audit binary not built; audit fixture assertions must not be skipped in CI"
-            );
-        }
+        assert!(
+            std::env::var("CI").as_deref() != Ok("true"),
+            "zola-sep-audit binary not built; audit fixture assertions must not be skipped in CI"
+        );
         println!("skip audit fixtures (zola-sep-audit binary not built)");
         return;
     };

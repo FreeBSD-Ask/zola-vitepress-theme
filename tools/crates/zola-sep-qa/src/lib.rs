@@ -53,11 +53,13 @@ impl Harness {
     }
 
     /// Read a file below the fixture directory of `site`.
+    #[must_use]
     pub fn read(&self, site: &str, rel: &str) -> String {
         std::fs::read_to_string(self.work.join(site).join(rel)).unwrap_or_default()
     }
 
     /// `true` when the file exists below the fixture directory of `site`.
+    #[must_use]
     pub fn exists(&self, site: &str, rel: &str) -> bool {
         self.work.join(site).join(rel).exists()
     }
@@ -88,6 +90,7 @@ impl Harness {
     }
 
     /// Run a command inside `cwd`.
+    #[must_use]
     pub fn run(&self, program: &str, args: &[&str], cwd: &Path) -> Outcome {
         let output = Command::new(program)
             .args(args)
@@ -117,6 +120,7 @@ impl Harness {
     }
 
     /// Build a fixture site without recording the build as an assertion.
+    #[must_use]
     pub fn build_quiet(&self, site: &str) -> Outcome {
         let dir = self.work.join(site);
         self.run(
@@ -127,6 +131,7 @@ impl Harness {
     }
 
     /// Read a generated page; an empty string when it does not exist.
+    #[must_use]
     pub fn page(&self, site: &str, rel: &str) -> String {
         let file = self.work.join(site).join("public").join(rel);
         std::fs::read_to_string(file).unwrap_or_default()
@@ -161,6 +166,7 @@ impl Harness {
 
 /// Only the `<nav>` part of the sidebar: the pager, the navigation bar and the
 /// footer live outside it and would disturb the link counts.
+#[must_use]
 pub fn sidebar_nav(html: &str) -> String {
     let start = match html.find("id=\"VPSidebarNav\"") {
         Some(start) => start,
@@ -174,6 +180,7 @@ pub fn sidebar_nav(html: &str) -> String {
 }
 
 /// Number of non-overlapping occurrences of `needle` in `text`.
+#[must_use]
 pub fn count(text: &str, needle: &str) -> usize {
     if needle.is_empty() {
         return 0;
@@ -182,12 +189,14 @@ pub fn count(text: &str, needle: &str) -> usize {
 }
 
 /// Locate the Zola binary: `ZOLA`, the `PATH`, then `../tools/zola.exe`.
+#[must_use]
 pub fn find_zola(root: &Path) -> PathBuf {
     find_zola_with(root, std::env::var("ZOLA").ok())
 }
 
 /// [`find_zola`] with the environment value injected (testable without
 /// mutating process-wide state).
+#[must_use]
 pub fn find_zola_with(root: &Path, explicit: Option<String>) -> PathBuf {
     if let Some(explicit) = explicit {
         return PathBuf::from(explicit);
@@ -204,6 +213,7 @@ pub fn find_zola_with(root: &Path, explicit: Option<String>) -> PathBuf {
 }
 
 /// Repository root: the directory that holds `theme.toml` and `tools/`.
+#[must_use]
 pub fn find_root(explicit: Option<PathBuf>) -> PathBuf {
     if let Some(root) = explicit {
         return root;
@@ -213,6 +223,7 @@ pub fn find_root(explicit: Option<PathBuf>) -> PathBuf {
 
 /// Walk up from `start` to the nearest directory holding `theme.toml` and a
 /// `tools/` directory; returns `start` itself when none is found.
+#[must_use]
 pub fn discover_root(start: &Path) -> PathBuf {
     let mut current = start.to_path_buf();
     loop {

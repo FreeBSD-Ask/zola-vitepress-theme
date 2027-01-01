@@ -14,7 +14,7 @@ use crate::paths::Repo;
 
 /// 一个固定版本的 npm 源。
 #[derive(Debug, Clone, Copy)]
-pub struct Source {
+pub(crate) struct Source {
     /// 日志里打印的 `name@version`。
     pub spec: &'static str,
     /// tarball 的完整 URL。
@@ -25,20 +25,20 @@ pub struct Source {
 
 /// 缓存根目录（`<仓库>/.cache`）的句柄。
 #[derive(Debug)]
-pub struct Fetcher {
+pub(crate) struct Fetcher {
     cache_root: PathBuf,
 }
 
 impl Fetcher {
     /// 以 `<仓库>/.cache` 为缓存根。
-    pub fn new(repo: &Repo) -> Self {
+    pub(crate) fn new(repo: &Repo) -> Self {
         Self {
             cache_root: repo.join(".cache"),
         }
     }
 
     /// 缓存子目录（如 `vendor-css`、`fonts/upstream`）。
-    pub fn cache_dir(&self, rel: &str) -> PathBuf {
+    pub(crate) fn cache_dir(&self, rel: &str) -> PathBuf {
         self.cache_root
             .join(rel.replace('/', std::path::MAIN_SEPARATOR_STR))
     }
@@ -48,7 +48,7 @@ impl Fetcher {
     /// 两种失败情形都致命，但提示不同：
     /// * 无缓存且下载失败 → 报告 URL 与网络错误；
     /// * 有缓存但校验失败 → 删除缓存并提示原因（上游换版本或缓存被篡改）。
-    pub fn ensure_tarball(&self, dir: &Path, source: &Source) -> Result<PathBuf> {
+    pub(crate) fn ensure_tarball(&self, dir: &Path, source: &Source) -> Result<PathBuf> {
         fs::create_dir_all(dir).with_context(|| format!("无法创建缓存目录 {}", dir.display()))?;
         let tgz = dir.join("package.tgz");
         let integrity = Integrity::parse(source.integrity)
@@ -103,7 +103,7 @@ impl Fetcher {
     /// `<dir>/package/`，返回该目录。
     ///
     /// 解包前先删除旧目录，保证不会残留上一版本的过期文件。
-    pub fn extract(&self, tgz: &Path, dir: &Path, prefixes: &[&str]) -> Result<PathBuf> {
+    pub(crate) fn extract(&self, tgz: &Path, dir: &Path, prefixes: &[&str]) -> Result<PathBuf> {
         let package = dir.join("package");
         if package.exists() {
             fs::remove_dir_all(&package)
@@ -206,9 +206,10 @@ fn sanitise(path: &Path) -> Result<PathBuf> {
 }
 
 fn file_name(path: &Path) -> String {
-    path.file_name()
-        .map(|name| name.to_string_lossy().into_owned())
-        .unwrap_or_else(|| path.display().to_string())
+    path.file_name().map_or_else(
+        || path.display().to_string(),
+        |name| name.to_string_lossy().into_owned(),
+    )
 }
 
 #[cfg(test)]

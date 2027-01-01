@@ -1,6 +1,6 @@
 #![forbid(unsafe_code)]
 
-//! Multi-book aggregation: turn several GitBook checkouts into one Zola site.
+//! Multi-book aggregation: turn several `GitBook` checkouts into one Zola site.
 //!
 //! The pipeline mirrors `bin/build-multidoc-demo.ts` step by step:
 //!
@@ -597,7 +597,7 @@ fn rewrite_book(
         .filter_map(|(page, slug)| slug.map(|slug| (page.content_rel.clone(), slug)))
         .collect();
 
-    for page in model.listed.iter() {
+    for page in &model.listed {
         let date = dates.get(&page.source_rel).cloned();
         // The pager follows the SUMMARY entries, duplicates included: the page
         // is written with its last entry, so its neighbours are the entries
@@ -719,7 +719,7 @@ fn rewrite_book(
     Ok(())
 }
 
-#[allow(clippy::too_many_arguments)]
+#[expect(clippy::too_many_arguments)]
 fn write_page(
     model: &BookModel,
     page: &PageRecord,
@@ -808,7 +808,7 @@ pub fn absolute(path: &Path) -> Result<PathBuf, io::Error> {
             }
             return Ok(base);
         }
-        let Some(name) = current.file_name().map(|name| name.to_os_string()) else {
+        let Some(name) = current.file_name().map(std::ffi::OsStr::to_os_string) else {
             break;
         };
         suffix.push(name);
@@ -824,6 +824,7 @@ pub fn absolute(path: &Path) -> Result<PathBuf, io::Error> {
 }
 
 /// `true` when `child` is `parent` or lives under it (lexical check).
+#[must_use]
 pub fn is_same_or_inside(child: &Path, parent: &Path) -> bool {
     child == parent || child.starts_with(parent)
 }
@@ -1158,7 +1159,7 @@ fn link_theme(theme_root: &Path, destination: &Path) -> Result<(), MultiDocError
         }
         return Ok(());
     }
-    #[allow(unreachable_code)]
+    #[expect(unreachable_code)]
     Ok(())
 }
 
