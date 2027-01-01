@@ -1,4 +1,8 @@
 # zola-vitepress-theme default headers (Cloudflare Pages / Netlify `_headers`).
+# NOTE: GitHub Pages does NOT read this file and publishes it verbatim (it is
+# downloadable as text). Deploying to GitHub Pages? Delete `public/_headers*`
+# before upload and inject the same directives via Cloudflare Transform Rules
+# (rules: docs/guide/deployment.md#cloudflare-preview) or the host's proxy.
 # The theme's build script swaps this file for _headers.pagefind when Pagefind
 # is enabled. To customize, copy this file to your site's static/_headers and
 # remove this line so the build script leaves your file alone.

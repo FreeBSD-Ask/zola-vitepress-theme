@@ -20,6 +20,8 @@ edit_path = "guide/upgrade.md"
 
 发布由 `.github/workflows/release.yml` 完成：手动运行并填写版本号，或推送 `v*` 标签。流水线会构建各平台的 `gitbook2zola` 预编译包、生成 `SHA256SUMS` 与构建来源证明、创建 GitHub Release，并把主版本标签移到新版本提交。变更内容记录在 [CHANGELOG.md](https://github.com/FreeBSD-Ask/zola-vitepress-theme/blob/main/CHANGELOG.md)。
 
+<!-- more -->
+
 ## 工作流方式：固定到提交 SHA {#workflow-pinning}
 
 调用方工作流用完整提交 SHA 引用可复用工作流，行尾注释记录对应版本：

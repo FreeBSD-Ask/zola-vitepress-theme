@@ -1,8 +1,12 @@
 {# Prose image with metadata-derived dimensions. Relative sources are resolved
    against the page's colocated directory first (including pages with custom
    slugs via Zola's `@/` colocated asset resolution), then against static/.
-   The component is opt-in: plain Markdown images follow Zola's own
-   `[markdown] lazy_async_image` setting. #}
+   The component adds what Zola's `[markdown] lazy_async_image` cannot: the
+   intrinsic width and height that reserve the box before the file loads, an
+   optional caption and the zoom opt-out. Plain Markdown images (every image
+   in a converted GitBook book) rely on that setting alone, which is why the
+   theme and the converter keep it on; this component is for authors who want
+   the dimensions or a caption. #}
 {% component image(src: string, alt: string = "", caption: string = "", class: string = "", lazy: bool = true, zoom: bool = true, @page = {}, @lang) %}
 {%- set image_url = src -%}
 {%- set image_meta = false -%}

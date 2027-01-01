@@ -882,13 +882,18 @@ fn validate_passthrough_value(label: &str, path: &str, value: &TomlValue) -> Res
 }
 
 fn is_safe_feed_file_name(text: &str) -> bool {
-    !text.is_empty()
-        && !text.starts_with('.')
-        && text.ends_with(".xml")
-        && text[..text.len() - 4]
+    let Some(stem) = text
+        .strip_suffix(".xml")
+        .or_else(|| text.strip_suffix(".json"))
+    else {
+        return false;
+    };
+    !text.starts_with('.')
+        && !stem.is_empty()
+        && stem
             .chars()
             .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.'))
-        && text[..text.len() - 4]
+        && stem
             .chars()
             .next()
             .is_some_and(|c| c.is_ascii_alphanumeric())
@@ -922,6 +927,12 @@ fn validate_zola_table(label: &str, table: &toml::Table) -> Result<toml::Table, 
                     return Err(invalid(label, "zola.feed_limit 必须是非负整数"));
                 }
             }
+            "author" => match value.as_str() {
+                Some(text) if !text.is_empty() && !has_control(text, false) => {}
+                _ => {
+                    return Err(invalid(label, "zola.author 必须是非空且无控制字符的字符串"));
+                }
+            },
             "feed_filenames" => {
                 let Some(items) = value.as_array() else {
                     return Err(invalid(label, "zola.feed_filenames 必须是字符串数组"));
@@ -936,7 +947,7 @@ fn validate_zola_table(label: &str, table: &toml::Table) -> Result<toml::Table, 
                     if !is_safe_feed_file_name(text) {
                         return Err(invalid(
                             label,
-                            "zola.feed_filenames 只接受单段 .xml 文件名（无路径分隔符、不以点开头、不以 .rss 等非 XML 扩展结尾）",
+                            "zola.feed_filenames 只接受单段 .xml 或 .json 文件名（无路径分隔符、不以点开头、不以 .rss 等扩展结尾）",
                         ));
                     }
                 }
@@ -1596,6 +1607,8 @@ light_theme = "github-light-high-contrast"
             "[zola]\ndescription = \"x\"\n",
             "[zola]\ndefault_language = \"en\"\n",
             "[zola]\nextra = {}\n",
+            "[zola]\nauthor = \"\"\n",
+            "[zola]\nauthor = \"a\\u0001b\"\n",
             "[zola]\nminify_html = \"yes\"\n",
             "[zola]\nfeed_limit = -1\n",
             "[zola]\nfeed_filenames = [\"../x.xml\"]\n",
@@ -1992,9 +2005,19 @@ index_format = "fuse_json"
         let err = parse_site_config("[zola]\nfeed_filenames = [\"feed.rss\"]\n", "site.toml");
         assert!(err.is_err());
         let ok = parse_site_config(
-            "[zola]\nfeed_filenames = [\"rss.xml\", \"atom.xml\"]\n",
+            "[zola]\nfeed_filenames = [\"rss.xml\", \"atom.xml\", \"feed.json\"]\n",
             "site.toml",
         );
         assert!(ok.is_ok());
+    }
+
+    #[test]
+    fn zola_author_is_accepted_when_non_empty() {
+        let site = parse_site_config("[zola]\nauthor = \"FreeBSD 中文社区\"\n", "site.toml")
+            .expect("author accepted");
+        assert_eq!(
+            site.zola.get("author").and_then(TomlValue::as_str),
+            Some("FreeBSD 中文社区")
+        );
     }
 }

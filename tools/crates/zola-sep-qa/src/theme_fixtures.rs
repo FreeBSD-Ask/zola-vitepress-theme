@@ -1354,6 +1354,7 @@ title = "FR Site"
 
 [extra]
 pagefind = false
+logo = "logo.svg"
 logo_link = "/"
 og_image = "missing-og-card.png"
 nav = [
@@ -1550,6 +1551,23 @@ nav = [
             && en.contains("\"position\":1")
             && en.contains("\"name\":\"Pair EN\",\"item\":\"http://localhost:8080/sub/pair/\""),
         "",
+    );
+    // 发布者 logo 曾经只在 page 分支计算，section 页的 JSON-LD 渲染成 "logo":null。
+    // page 与 section 断言 URL 正确；首页的 WebSite 实体不带 publisher，只断言不出现 null。
+    let logo_url = "\"logo\":\"http://localhost:8080/sub/logo.svg\"";
+    let logo_context = format!(
+        "page={} section={}",
+        en.contains(logo_url),
+        guide.contains(logo_url)
+    );
+    harness.check(
+        "JSON-LD publisher logo resolves to the logo URL on pages and sections, never null",
+        en.contains(logo_url)
+            && guide.contains(logo_url)
+            && !home_en.contains("\"logo\":null")
+            && !en.contains("\"logo\":null")
+            && !guide.contains("\"logo\":null"),
+        &logo_context,
     );
     let ld_xss = harness.page(site, "ld-xss/index.html");
     harness.check(

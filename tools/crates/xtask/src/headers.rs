@@ -57,7 +57,7 @@ const BASELINE_CSP: [(&str, &str); 5] = [
 ///
 /// `_headers` 的语法是：未缩进的行为路径（`/*`、`/*.js` …），缩进的行为
 /// `Name: value`。这里只收集 `/*` 块，键统一小写。
-fn parse_headers(text: &str) -> Result<BTreeMap<String, String>> {
+pub(crate) fn parse_headers(text: &str) -> Result<BTreeMap<String, String>> {
     let mut headers = BTreeMap::new();
     let mut in_root = false;
     for (index, raw) in text.lines().enumerate() {
@@ -164,15 +164,16 @@ fn csp_directives_equal(
     })
 }
 
-/// 按严格版基线检查一个变体的 CSP 是否恰好等于预期（只允许该变体声明的增量）。
-fn check_csp_variant(
-    label: &str,
+/// 以严格版为基线，按变体开关叠加允许的增量，得到该变体的完整 CSP。
+///
+/// Pagefind：`script-src` 多 `'wasm-unsafe-eval'` 并加 `worker-src 'self' blob:`；
+/// analytics：`script-src` 多 gtag loader、`img-src` 多 GA 图片域、`connect-src` 多
+/// GA 上报域。`templates/components/csp.html` 的 meta 形式与这里的构造一一对应。
+fn expected_variant_csp(
     strict: &BTreeMap<String, Vec<String>>,
-    variant: &BTreeMap<String, Vec<String>>,
     want_pagefind: bool,
     want_analytics: bool,
-    failures: &mut Vec<String>,
-) {
+) -> BTreeMap<String, Vec<String>> {
     let mut expected = strict.clone();
     if want_pagefind {
         let script = expected.entry("script-src".to_string()).or_default();
@@ -202,6 +203,19 @@ fn check_csp_variant(
             }
         }
     }
+    expected
+}
+
+/// 按严格版基线检查一个变体的 CSP 是否恰好等于预期（只允许该变体声明的增量）。
+fn check_csp_variant(
+    label: &str,
+    strict: &BTreeMap<String, Vec<String>>,
+    variant: &BTreeMap<String, Vec<String>>,
+    want_pagefind: bool,
+    want_analytics: bool,
+    failures: &mut Vec<String>,
+) {
+    let expected = expected_variant_csp(strict, want_pagefind, want_analytics);
     if csp_directives_equal(&expected, variant) {
         return;
     }
@@ -316,7 +330,101 @@ fn check_theme_headers(root: &Path) -> Result<Vec<String>> {
             &mut failures,
         );
     }
+    failures.extend(check_meta_csp(root, &strict_csp));
     Ok(failures)
+}
+
+/// 从构建产物页面里取出 `components/csp.html` 输出的 meta CSP 的 `content`
+/// 原文（仍是 HTML 属性里的转义形式）。
+///
+/// 兼容带引号与 `minify_html` 去掉引号两种写法：`http-equiv="…"` 与
+/// `http-equiv=…`，`content="…"` 与 `content=…`（CSP 值含空格，无引号形式只在
+/// 值被整体转义后才可能出现，这里按属性边界 `>` 截断）。
+fn extract_meta_csp(html: &str) -> Option<String> {
+    // Minified HTML can reorder attributes (`content` before `http-equiv`),
+    // so try both orders.
+    let patterns = [
+        r#"(?is)<meta\b[^>]*?http-equiv\s*=\s*(?:"content-security-policy"|content-security-policy)[^>]*?content\s*=\s*(?:"([^"]*)"|([^>\s]+))"#,
+        r#"(?is)<meta\b[^>]*?content\s*=\s*(?:"([^"]*)"|([^>\s]+))[^>]*?http-equiv\s*=\s*(?:"content-security-policy"|content-security-policy)"#,
+    ];
+    for pattern in patterns {
+        let Ok(re) = regex::Regex::new(pattern) else {
+            continue;
+        };
+        if let Some(caps) = re.captures(html)
+            && let Some(m) = caps.get(1).or_else(|| caps.get(2))
+        {
+            return Some(m.as_str().to_string());
+        }
+    }
+    None
+}
+
+/// 把 HTML 属性值里的转义还原成 CSP 原文。Tera 只转义 `& < > " '`，顺序上先
+/// 还原 `&amp;` 之外的实体，最后还原 `&amp;`，避免二次解码。
+fn decode_html_entities(value: &str) -> String {
+    value
+        .replace("&#39;", "'")
+        .replace("&quot;", "\"")
+        .replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace("&amp;", "&")
+}
+
+/// 校验构建产物 `public/index.html` 里的 meta CSP 与 `_headers` 同源。
+///
+/// 变体按页面实际引用的脚本判定（与 `build-site.sh` 选 `_headers` 的依据相同：
+/// `js/search.js` 对应 Pagefind，`googletagmanager.com/gtag/js` 对应 analytics），
+/// 再与 `_headers` 同变体的 CSP 比对全部指令；meta 形式按 HTML 标准省略
+/// `frame-ancestors`，比较时从预期里去掉这一条。没有构建产物时跳过。
+fn check_meta_csp(root: &Path, strict_csp: &BTreeMap<String, Vec<String>>) -> Vec<String> {
+    let page_path = root.join("public").join("index.html");
+    let Ok(html) = fs::read_to_string(&page_path) else {
+        return Vec::new();
+    };
+    let label = "public/index.html";
+    let Some(raw) = extract_meta_csp(&html) else {
+        return vec![format!(
+            "{label}: 未找到 meta Content-Security-Policy（components/csp.html 应在 build 模式输出）"
+        )];
+    };
+    let meta_csp = parse_csp(&decode_html_entities(&raw));
+    let mut failures = Vec::new();
+    if meta_csp.contains_key("frame-ancestors") {
+        failures.push(format!(
+            "{label}: meta CSP 不得含 frame-ancestors（HTML 标准规定 meta 形式忽略它）"
+        ));
+    }
+    let pagefind = html.contains("js/search.js");
+    let analytics = html.contains("googletagmanager.com/gtag/js");
+    let mut expected = expected_variant_csp(strict_csp, pagefind, analytics);
+    expected.remove("frame-ancestors");
+    if csp_directives_equal(&expected, &meta_csp) {
+        return failures;
+    }
+    for directive in expected
+        .keys()
+        .chain(meta_csp.keys())
+        .collect::<std::collections::BTreeSet<_>>()
+    {
+        let render = |tokens: Option<&Vec<String>>| {
+            tokens
+                .map(|tokens| {
+                    let mut sorted = tokens.clone();
+                    sorted.sort();
+                    sorted.join(" ")
+                })
+                .unwrap_or_else(|| "（无）".to_string())
+        };
+        let want = render(expected.get(directive));
+        let got = render(meta_csp.get(directive));
+        if want != got {
+            failures.push(format!(
+                "{label}: meta CSP {directive} 与 _headers 同变体不符（期望 {want}，实际 {got}）"
+            ));
+        }
+    }
+    failures
 }
 
 /// 从 `vercel.json` 的 `headers` 数组里找根路径块，返回响应头键值（键小写）。
@@ -588,6 +696,106 @@ mod tests {
         assert_eq!(
             csp.get("script-src").map(Vec::as_slice),
             Some(["'self'".to_string()].as_slice())
+        );
+    }
+
+    fn write_built_page(root: &Path, body: &str) {
+        fs::create_dir_all(root.join("public")).expect("mkdir public");
+        fs::write(root.join("public/index.html"), body).expect("write page");
+    }
+
+    /// `components/csp.html` 的 Pagefind 变体输出（Tera 把 `'` 转义成 `&#39;`），
+    /// 页面同时引用 search.js，对应 `_headers.pagefind`。
+    fn page_with(meta_csp: &str, pagefind: bool, analytics: bool) -> String {
+        let mut body = String::from("<!DOCTYPE html><html><head><meta charset=utf-8>");
+        body.push_str("<meta http-equiv=\"content-security-policy\" content=\"");
+        body.push_str(meta_csp);
+        body.push_str("\"></head><body>");
+        if pagefind {
+            body.push_str("<script src=\"https://example.com/js/search.js?h=1\" defer></script>");
+        }
+        if analytics {
+            body.push_str(
+                "<script async src=\"https://www.googletagmanager.com/gtag/js?id=G-1\"></script>",
+            );
+        }
+        body.push_str("</body></html>");
+        body
+    }
+
+    const META_PAGEFIND: &str = "default-src &#39;none&#39;; base-uri &#39;self&#39;; object-src &#39;none&#39;; form-action &#39;self&#39;; script-src &#39;self&#39; &#39;wasm-unsafe-eval&#39;; style-src &#39;self&#39; &#39;unsafe-inline&#39;; img-src &#39;self&#39; data: https:; font-src &#39;self&#39;; connect-src &#39;self&#39;; manifest-src &#39;self&#39;; worker-src &#39;self&#39; blob:";
+
+    #[test]
+    fn meta_csp_extractor_handles_quoted_and_unquoted_forms() {
+        let quoted = page_with(META_PAGEFIND, true, false);
+        let raw = extract_meta_csp(&quoted).expect("quoted meta");
+        assert_eq!(
+            decode_html_entities(&raw),
+            META_PAGEFIND.replace("&#39;", "'")
+        );
+        // minify_html 会去掉能省的引号：http-equiv 的值不含空格，首当其冲。
+        let unquoted = quoted.replace(
+            "http-equiv=\"content-security-policy\"",
+            "http-equiv=content-security-policy",
+        );
+        assert!(extract_meta_csp(&unquoted).is_some(), "unquoted http-equiv");
+        assert!(extract_meta_csp("<html><head></head></html>").is_none());
+    }
+
+    #[test]
+    fn meta_csp_matching_the_headers_variant_passes() {
+        let temp = temp_repo();
+        let strict = parse_headers(STRICT).expect("strict");
+        let strict_csp = parse_csp(&strict["content-security-policy"]);
+        write_built_page(temp.path(), &page_with(META_PAGEFIND, true, false));
+        assert!(check_meta_csp(temp.path(), &strict_csp).is_empty());
+    }
+
+    #[test]
+    fn meta_csp_variant_is_selected_by_scripts_on_the_page() {
+        // 页面同时有 search.js 与 gtag：meta 必须是合并变体；只给 Pagefind 变体时
+        // 缺 GA 来源，必须判失败。
+        let temp = temp_repo();
+        let strict = parse_headers(STRICT).expect("strict");
+        let strict_csp = parse_csp(&strict["content-security-policy"]);
+        write_built_page(temp.path(), &page_with(META_PAGEFIND, true, true));
+        let failures = check_meta_csp(temp.path(), &strict_csp);
+        assert!(
+            failures
+                .iter()
+                .any(|failure| failure.contains("meta CSP script-src 与 _headers 同变体不符")),
+            "{failures:?}"
+        );
+    }
+
+    #[test]
+    fn meta_csp_with_frame_ancestors_is_rejected() {
+        let temp = temp_repo();
+        let strict = parse_headers(STRICT).expect("strict");
+        let strict_csp = parse_csp(&strict["content-security-policy"]);
+        let with_frame = format!("{META_PAGEFIND}; frame-ancestors &#39;none&#39;");
+        write_built_page(temp.path(), &page_with(&with_frame, true, false));
+        let failures = check_meta_csp(temp.path(), &strict_csp);
+        assert!(
+            failures
+                .iter()
+                .any(|failure| failure.contains("不得含 frame-ancestors")),
+            "{failures:?}"
+        );
+    }
+
+    #[test]
+    fn built_page_without_meta_csp_is_rejected() {
+        let temp = temp_repo();
+        let strict = parse_headers(STRICT).expect("strict");
+        let strict_csp = parse_csp(&strict["content-security-policy"]);
+        write_built_page(temp.path(), "<!DOCTYPE html><html><head></head></html>");
+        let failures = check_meta_csp(temp.path(), &strict_csp);
+        assert!(
+            failures
+                .iter()
+                .any(|failure| failure.contains("未找到 meta Content-Security-Policy")),
+            "{failures:?}"
         );
     }
 }

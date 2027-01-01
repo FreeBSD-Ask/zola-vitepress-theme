@@ -101,7 +101,11 @@ impl AttrName {
                 "id",
                 "lang",
             ] {
-                let pattern = format!(r#"(?i)\s{name}\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))"#);
+                // HTML5 allows a bare attribute (`alt` with no `=`) to mean an
+                // empty value; minified HTML drops the `=""` (Zola's minify_html),
+                // so accept the attribute name alone as well.
+                let pattern =
+                    format!(r#"(?i)\s{name}(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+)))?"#);
                 map.insert(name, Regex::new(&pattern).expect("静态正则必然有效"));
             }
             map
@@ -120,13 +124,18 @@ pub fn attr(tag: &str, name: AttrName) -> Option<String> {
 /// 取属性值及其在 `tag` 内的字节偏移（定位行号用）；语义同 [`attr`]。
 fn attr_span(tag: &str, name: AttrName) -> Option<(String, usize)> {
     let caps = AttrName::regex(name).captures(tag)?;
-    let matched = caps
-        .get(1)
-        .or_else(|| caps.get(2))
-        .or_else(|| caps.get(3))?;
+    let matched = caps.get(1).or_else(|| caps.get(2)).or_else(|| caps.get(3));
     // HTML 解析器会解码属性值里的字符引用；审计器若直接比较原文，`id="a&amp;b"`
     // 与 `#a&b` 这类本来匹配的锚点会被误报（见 2026-12-30 审计 B29）。
-    Some((decode_html_entities(matched.as_str()), matched.start()))
+    // minified HTML can drop the `=""` for an empty attribute, in which case the
+    // attribute name alone stands for the empty string (see the regex above).
+    let position = matched
+        .map(|m| m.start())
+        .unwrap_or_else(|| caps.get(0).map(|m| m.start()).unwrap_or(0));
+    let value = matched
+        .map(|m| decode_html_entities(m.as_str()))
+        .unwrap_or_default();
+    Some((value, position))
 }
 
 /// 解码 HTML 属性值中的字符引用（命名字符引用与数字引用）。

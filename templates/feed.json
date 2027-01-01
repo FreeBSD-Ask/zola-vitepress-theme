@@ -1,0 +1,41 @@
+{#- JSON Feed 1.1 (https://jsonfeed.org/version/1.1).
+    `content_html` uses page.summary when the page has a <!-- more --> divider,
+    otherwise the full rendered content, mirroring atom.xml/rss.xml. -#}
+{%- set feed_language = lang | default(value=config.default_language) -%}
+{%- set home_url = config.base_url -%}
+{%- if not home_url is ending_with(pat="/") -%}{%- set home_url = home_url ~ "/" -%}{%- endif -%}
+{%- if section is defined and section -%}{%- set home_url = section.permalink -%}{%- elif term is defined and term -%}{%- set home_url = term.permalink -%}{%- endif -%}
+{%- set feed_title = "" -%}
+{%- if config.title -%}{%- set feed_title = config.title -%}{%- endif -%}
+{%- if term is defined and term -%}{%- set feed_title = feed_title ~ " - " ~ term.name -%}{%- elif section is defined and section and section.title -%}{%- set feed_title = feed_title ~ " - " ~ section.title -%}{%- endif -%}
+{%- set items = [] -%}
+{%- for page in pages -%}
+  {%- set item_title = "" -%}
+  {%- if page.title -%}{%- set item_title = page.title -%}{%- endif -%}
+  {%- set item = {"id": page.permalink, "url": page.permalink, "title": item_title} -%}
+  {%- if page.summary -%}
+    {%- set item = {...item, "content_html": page.summary} -%}
+  {%- else -%}
+    {%- set item = {...item, "content_html": page.content} -%}
+  {%- endif -%}
+  {%- if page.date -%}
+    {%- set item = {...item, "date_published": page.date | date(format="%Y-%m-%dT%H:%M:%S%:z")} -%}
+  {%- endif -%}
+  {%- if page.updated -%}
+    {%- set item = {...item, "date_modified": page.updated | date(format="%Y-%m-%dT%H:%M:%S%:z")} -%}
+  {%- elif page.date -%}
+    {%- set item = {...item, "date_modified": page.date | date(format="%Y-%m-%dT%H:%M:%S%:z")} -%}
+  {%- endif -%}
+  {%- set item_authors = [] -%}
+  {%- for author in page.authors -%}{%- set_global item_authors = [...item_authors, {"name": author}] -%}{%- endfor -%}
+  {%- if item_authors | length > 0 -%}
+    {%- set item = {...item, "authors": item_authors} -%}
+  {%- elif config.author -%}
+    {%- set item = {...item, "authors": [{"name": config.author}]} -%}
+  {%- endif -%}
+  {%- set_global items = [...items, item] -%}
+{%- endfor -%}
+{%- set feed = {"version": "https://jsonfeed.org/version/1.1", "title": feed_title, "home_page_url": home_url, "feed_url": feed_url, "items": items, "language": feed_language} -%}
+{%- if config.description -%}{%- set feed = {...feed, "description": config.description} -%}{%- endif -%}
+{%- if config.author -%}{%- set feed = {...feed, "authors": [{"name": config.author}]} -%}{%- endif -%}
+{{ feed | json_encode | safe }}

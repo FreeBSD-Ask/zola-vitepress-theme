@@ -175,7 +175,7 @@ fn select_theme_headers(
 
 /// 为 `public/` 下任意深度的订阅文件生成历史兼容别名。
 ///
-/// 主题与转换器默认 `feed_filenames = ["rss.xml", "atom.xml"]`：每份
+/// 主题与转换器默认 `feed_filenames = ["rss.xml", "atom.xml", "feed.json"]`：每份
 /// `rss.xml` 生成同目录的 `feed.rss`，并在同目录尚无 `feed.xml` 时再复制一份
 /// `feed.xml`；只产出历史 `feed.xml` 的旧站点则补齐 `feed.rss`。已有文件不被
 /// 覆盖（`rss.xml` 与 `feed.xml` 同时存在时各自保持原样）。

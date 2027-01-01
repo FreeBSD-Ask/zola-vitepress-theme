@@ -18,7 +18,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::OnceLock;
 
-use pulldown_cmark::{Event, LinkType, Options, Parser, Tag};
+use pulldown_cmark::{Event, LinkType, Options, Parser, Tag, TagEnd};
 use regex::{Captures, Regex};
 use unicode_normalization::UnicodeNormalization;
 
@@ -294,6 +294,53 @@ pub fn annotate_fence_language(info: &str) -> String {
         return info.to_string();
     }
     format!("{trimmed},label={language}")
+}
+
+/// Insert Zola's `<!-- more -->` summary divider after the first top-level
+/// paragraph.
+///
+/// Zola only produces `page.summary` when the marker exists; the feed templates
+/// then publish that summary instead of the whole rendered page. Pages without
+/// any top-level paragraph (and pages that already contain a marker) are
+/// returned unchanged.
+pub fn insert_summary_marker(markdown: &str) -> String {
+    if has_summary_marker(markdown) {
+        return markdown.to_string();
+    }
+    let mut depth = 0usize;
+    let mut in_paragraph = false;
+    for (event, range) in Parser::new_ext(markdown, syntax::markdown_options()).into_offset_iter() {
+        match event {
+            Event::Start(Tag::Paragraph) if depth == 0 && !in_paragraph => {
+                in_paragraph = true;
+            }
+            Event::End(TagEnd::Paragraph) if in_paragraph && depth == 0 => {
+                let end = range.end.min(markdown.len());
+                let before = markdown[..end].trim_end_matches(['\n', '\r']);
+                let rest = markdown[end..].trim_start_matches(['\n', '\r']);
+                let mut out = String::with_capacity(markdown.len() + 24);
+                out.push_str(before);
+                out.push_str("\n\n<!-- more -->");
+                if rest.is_empty() {
+                    out.push('\n');
+                } else {
+                    out.push_str("\n\n");
+                    out.push_str(rest);
+                }
+                return out;
+            }
+            Event::Start(_) => depth += 1,
+            Event::End(_) => depth = depth.saturating_sub(1),
+            _ => {}
+        }
+    }
+    markdown.to_string()
+}
+
+fn has_summary_marker(markdown: &str) -> bool {
+    let lower = markdown.to_ascii_lowercase();
+    let compact: String = lower.chars().filter(|ch| !ch.is_whitespace()).collect();
+    compact.contains("<!--more-->")
 }
 
 /// Rewrite links in a Markdown body.
@@ -1383,6 +1430,28 @@ mod tests {
         assert_eq!(annotate_fence_language("sh,label=sh"), "sh,label=sh");
         assert_eq!(annotate_fence_language(""), "");
         assert_eq!(annotate_fence_language("{.python}"), "{.python}");
+    }
+
+    #[test]
+    fn summary_marker_is_inserted_after_the_first_top_level_paragraph() {
+        let source = "# Title\n\nIntro paragraph.\n\nSecond paragraph.\n";
+        assert_eq!(
+            insert_summary_marker(source),
+            "# Title\n\nIntro paragraph.\n\n<!-- more -->\n\nSecond paragraph.\n"
+        );
+    }
+
+    #[test]
+    fn summary_marker_skips_leading_blocks_and_respects_existing_markers() {
+        let with_fence = "```sh\ncode\n```\n\n> quoted\n\n- item\n\nBody text.\n";
+        assert_eq!(
+            insert_summary_marker(with_fence),
+            "```sh\ncode\n```\n\n> quoted\n\n- item\n\nBody text.\n\n<!-- more -->\n"
+        );
+        let existing = "Intro.\n\n<!-- more -->\n\nRest.\n";
+        assert_eq!(insert_summary_marker(existing), existing);
+        let heading_only = "# Title\n\n## Sub\n";
+        assert_eq!(insert_summary_marker(heading_only), heading_only);
     }
 
     #[test]

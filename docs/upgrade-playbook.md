@@ -78,6 +78,12 @@ rg -n 'is defined|default\(|get\(' templates/ | wc -l
 
 **失败判定**：任一 `rg` 有命中 → 修正后重跑；修正方式必须是改写模板，不得通过关闭严格检查绕过。
 
+### 4.2.1 文档与实现不一致（v0.23.6 已知）
+
+- `get_section(path=…, metadata_only=true)`：官方文档 `templates/overview.md` 有记载，但 v0.23.6 源码 `components/templates/src/functions/content.rs` 未读取该参数；Tera 对未知 kwargs 静默忽略，模板不会报错但也不会少读数据。升级前不要按文档使用。
+- `get_taxonomy_term(kind=…, term=…, include_pages=false)`：文档有记载，v0.23.6 源码 `components/templates/src/functions/taxonomy.rs` 未读取；taxonomies 当前主题也不启用。
+- 预演时重新核对这两个参数是否恢复；恢复前继续按现有实现（读完整 section/term）。
+
 ### 4.3 最小站点构建
 
 ```sh
@@ -224,3 +230,23 @@ Zola 原生支持两种重定向机制，主题**默认不启用、不依赖**�
 - `redirect_to = "other-section"`：在分节 `_index.md` 的 front matter 里声明，把整个分节重定向到另一个分节。适合合并/重命名分节。
 
 配套的可选门禁：`cargo xtask check-redirects [--base <ref>] [--content-dir <dir>]` 对比基准分支与当前 HEAD，列出 `content/` 下被删除的 `.md`，要求每个被删页面在当前内容里通过 `aliases` 或 `redirect_to` 留下重定向入口，否则退出 1。主题演示站**默认不启用**该门禁（CI 未调用），生成站与聚合站可在自己的 CI 里按需接入。
+
+## 上游 RFC 观察（Z-10）
+
+Zola `origin/master`（v0.23.6 之后）已合入 RFC 001《Merging page and section》（`rfcs/text/001-page-section.md`，2026-08-20 起），尚未发版。核心变化：
+
+- 内容文件统一产出 `Page`；`_index.md` 文件的 `kind == Section`，并在 `current` 变量里带上 `pages`/`subsections`；`page` 与 `section` 变量保留为别名“几个大版本”。
+- `get_section` 继续返回旧 `section` 形状；`get_page` 返回新的 `current` 形状。主题里 `{% set doc = page %}` / `{% set doc = section %}`（`index.html`、`page.html`、`section.html`、`partials/document.html`）过渡期安全，但新代码应优先用 `current`。
+- 上游发版后 30 天内按本 Playbook 预演；预演不通过不升 `min_version`。
+
+主题受影响点清单：
+
+| 文件 | 用法 | 预演时需要确认 |
+| ---- | ---- | ---- |
+| `templates/index.html` / `page.html` / `section.html` | `{% set doc = section/page %}` | `current` 是否能直接替代 |
+| `templates/partials/document.html` | `page`/`section` 字段读取 | `current` 是否暴露相同字段 |
+| `templates/components/seo.html` | `page`/`section` 分支 | `current.kind` 是否可区分 |
+| `templates/components/setting.html` | `page`/`section` 作用域 | 是否仍需 `@page`/`@section` 隐式参数 |
+| `templates/partials/breadcrumb.html` | `page is defined` | 是否仍区分 |
+
+升级步骤：检出上游预发布二进制 → `cargo xtask build` → `zola-sep-qa` → `zola-sep-e2e --no-js` 与 `--interact` → `zola-sep-audit --strict`；任一失败不升 `min_version`，在 README“与 VitePress 的差异”记录。

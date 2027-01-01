@@ -51,3 +51,9 @@ if [ "${#build_args[@]}" -gt 0 ]; then
 else
   bash "$theme_dir/scripts/build-site.sh" "$root/$site_dir"
 fi
+
+# `_headers` is read by Cloudflare Pages and Netlify only. Vercel configures
+# its headers in vercel.json and would publish the file as a plain static
+# asset (anyone could download the server configuration), so drop it here.
+# Cloudflare Pages / Netlify users run build-site.sh directly and keep it.
+rm -f -- "$root/$site_dir/public/_headers"

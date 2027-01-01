@@ -12,6 +12,8 @@ edit_path = "guide/getting-started.md"
 
 这一页把一个普通的 Zola 站点接上本主题：添加子模块、写最小的 `zola.toml`、本地预览、生产构建。如果你的书稿是 GitBook 项目（`SUMMARY.md`），也可以完全不安装主题，直接使用[可复用部署工作流](@/guide/deployment.md#deploy-pages)。
 
+<!-- more -->
+
 ## 环境要求
 
 | 依赖 | 版本 | 说明 |

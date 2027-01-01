@@ -1,4 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
+<?xml-stylesheet type="text/xsl" href="{{ get_url(path='feed.xsl') }}"?>
 <rss xmlns:atom="http://www.w3.org/2005/Atom" version="2.0">
     <channel>
       <title>{% if config.title %}{{ config.title | escape_xml | safe }}{% endif %}{% if term is defined and term %} - {{ term.name | escape_xml | safe }}{% elif section is defined and section.title %} - {{ section.title | escape_xml | safe }}{% endif %}</title>
@@ -14,7 +15,9 @@
       {%- for page in pages %}
       <item>
           <title>{% if page.title %}{{ page.title | escape_xml | safe }}{% endif %}</title>
-          <pubDate>{{ page.date | date(format="%a, %d %b %Y %H:%M:%S %z") }}</pubDate>
+          {# Zola 0.23.6 只把带 date 的页面放进 feed，这里仍与内建模板一样加保护：
+             上游一旦放宽过滤，无保护的 date 过滤器会让整份 feed 构建失败。 #}
+          {% if page.date %}<pubDate>{{ page.date | date(format="%a, %d %b %Y %H:%M:%S %z") }}</pubDate>{% endif %}
           {%- if page.authors or config.author %}
           <author>
             {%- if page.authors -%}

@@ -211,6 +211,24 @@ jobs:
         # where the theme's composite action does not exist; the aggregator
         # already carries the theme as a submodule at inputs.theme-path.
         run: bash "$THEME_PATH/scripts/ci-build.sh"
+      - name: Build xtask for the publish job
+        shell: bash
+        env:
+          THEME_PATH: ${{ inputs.theme-path }}
+        # ci-build.sh only compiles the converter and the auditor; vercel.json
+        # comes from `xtask gen-vercel-json` (security headers derived from the
+        # theme's own _headers.pagefind.analytics), and the publish job has no
+        # Rust toolchain, so build it here and hand the binary over as an
+        # artifact. Same target dir as ci-build.sh so the dependency cache is
+        # shared.
+        run: |
+          set -eu
+          cargo build --release --locked \
+            --manifest-path "$THEME_PATH/tools/Cargo.toml" \
+            --target-dir "$THEME_PATH/tools/target" \
+            -p xtask
+          mkdir -p "$RUNNER_TEMP/xtask-bin"
+          cp "$THEME_PATH/tools/target/release/xtask" "$RUNNER_TEMP/xtask-bin/xtask"
       - name: Audit the generated site
         shell: bash
         env:
@@ -264,6 +282,11 @@ jobs:
           retention-days: 1
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
+          name: xtask-bin
+          path: ${{ runner.temp }}/xtask-bin/xtask
+          retention-days: 1
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
           name: source-revisions
           path: ${{ runner.temp }}/source-revisions.txt
           retention-days: 1
@@ -294,6 +317,12 @@ jobs:
         with:
           name: source-revisions
           path: source-revisions
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        env:
+          NODE_OPTIONS: --disable-warning=DEP0005
+        with:
+          name: xtask-bin
+          path: ${{ runner.temp }}/xtask-bin
       - name: Publish to the deploy branch
         shell: bash
         env:
@@ -315,16 +344,24 @@ jobs:
           # branch root, so it cannot drift from the theme. The two shims
           # resolve the theme folder from demo/zola.toml at build time.
           git submodule update --init --depth 1 -- "$THEME_PATH" >/dev/null 2>&1 || true
-          if [ ! -f "$THEME_PATH/scripts/gen-vercel-json.sh" ]; then
-            echo "publish: theme vercel generator missing at $THEME_PATH/scripts/gen-vercel-json.sh" >&2
+          if [ ! -f "$THEME_PATH/static/_headers.pagefind.analytics" ]; then
+            echo "publish: theme headers missing at $THEME_PATH/static/_headers.pagefind.analytics" >&2
             exit 1
           fi
+          # Artifacts do not carry the executable bit; the build job compiled
+          # this binary from the same theme commit.
+          xtask="$RUNNER_TEMP/xtask-bin/xtask"
+          if [ ! -f "$xtask" ]; then
+            echo "publish: xtask binary missing at $xtask (the build job must upload it)" >&2
+            exit 1
+          fi
+          chmod +x "$xtask"
           cp "$THEME_PATH/scripts/vercel-install.sh" "$publish/vercel-install.sh"
           cp "$THEME_PATH/scripts/vercel-build.sh" "$publish/vercel-build.sh"
           redirects_args=()
           if [ -f vercel.redirects.json ]; then redirects_args=(--redirects vercel.redirects.json); fi
-          bash "$THEME_PATH/scripts/gen-vercel-json.sh" \
-            --theme-root "$THEME_PATH" \
+          "$xtask" gen-vercel-json \
+            --root "$THEME_PATH" \
             --site-dir demo \
             "${redirects_args[@]+"${redirects_args[@]}"}" \
             --out "$publish/vercel.json"

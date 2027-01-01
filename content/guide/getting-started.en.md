@@ -12,6 +12,8 @@ edit_path = "guide/getting-started.en.md"
 
 This page connects a plain Zola site to the theme: add the submodule, write a minimal `zola.toml`, preview locally and build for production. If your book is a GitBook project (`SUMMARY.md`), you can skip installing the theme entirely and use the [reusable deployment workflow](@/guide/deployment.md#deploy-pages).
 
+<!-- more -->
+
 ## Requirements
 
 | Dependency | Version | Notes |

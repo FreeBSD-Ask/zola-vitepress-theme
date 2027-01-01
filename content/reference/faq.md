@@ -16,6 +16,8 @@ edit_path = "reference/faq.md"
 
 Zola 版本过低。主题要求 Zola 0.23.6 或更高（Tera 2.4 的组件隐式参数），`theme.toml` 的 `min_version` 即此下限。用 `zola --version` 确认。
 
+<!-- more -->
+
 ### Zola 报 “invalid type: boolean, expected a string” 之类的合并错误
 
 Zola 递归合并主题 `[extra]` 时不做联合类型。`site_title`、`logo`、`logo_alt` 等字符串默认值不能覆盖成布尔或表：隐藏站名用 `show_site_title = false`，深色 Logo 用 `logo_dark = "…"`，页脚用 `[extra.footer]` 表。对照[站点配置](@/guide/configuration.md)的类型列。

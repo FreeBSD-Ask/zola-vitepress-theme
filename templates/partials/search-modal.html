@@ -3,7 +3,7 @@
 {# Search dialog, modelled on the reference site's Pagefind plugin: command
    palette markup, no label icon, footer only once there are results.
    static/js/search.js drives it. #}
-<div class="algolia" command-theme="algolia" id="VPSearchModal" hidden data-search-empty-text="{{<t key="search_empty_text" />}}" data-search-loading-text="{{<t key="search_loading_text" />}}" data-search-index-missing-text="{{<t key="search_index_missing" />}}" data-search-heading="{{<t key="search_heading" />}}" data-search-pagefind="{{ get_url(path='pagefind/pagefind.js', trailing_slash=false) }}">
+<dialog class="algolia" command-theme="algolia" id="VPSearchModal" aria-label="{{<t key="search_label" />}}" data-search-empty-text="{{<t key="search_empty_text" />}}" data-search-loading-text="{{<t key="search_loading_text" />}}" data-search-index-missing-text="{{<t key="search_index_missing" />}}" data-search-heading="{{<t key="search_heading" />}}" data-search-pagefind="{{ get_url(path='pagefind/pagefind.js', trailing_slash=false) }}">
   <div command-root>
     <div command-dialog>
       <div command-dialog-mask data-search-mask>
@@ -48,4 +48,4 @@
       </div>
     </div>
   </div>
-</div>
+</dialog>

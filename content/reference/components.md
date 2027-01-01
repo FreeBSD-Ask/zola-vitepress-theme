@@ -12,6 +12,8 @@ edit_path = "reference/components.md"
 
 Zola 0.23 的模板引擎是 Tera 2.4：宏与 {% raw %}`{% import %}`{% endraw %} 已删除，可复用的标记一律写成全局组件 {% raw %}`{% component name(args) %}…{% endcomponent name %}`{% endraw %}，调用方式是 {% raw %}`{{<name args />}}`{% endraw %} 或 {% raw %}`{% <name> %}body{% </name> %}`{% endraw %}。组件是封闭且卫生的：只能访问显式参数；需要 `config`、`lang` 时在参数表声明 `@config`、`@lang` 隐式参数。
 
+<!-- more -->
+
 主题的组件都在 `templates/components/` 下，站点可以在自己的 `templates/components/` 里放同名文件覆写（Zola 先加载站点模板，再回退主题模板）。
 
 ## 内容里可直接用的组件

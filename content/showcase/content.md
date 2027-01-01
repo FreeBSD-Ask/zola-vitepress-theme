@@ -12,6 +12,8 @@ edit_path = "showcase/content.md"
 
 这一页把主题支持的内容形态集中放在一起：Markdown 基础排版、GitHub 提示块、表格与任务列表、脚注、代码块、Badge、图片组件与数学公式。
 
+<!-- more -->
+
 ## 标题与段落
 
 正文段落会自动首行缩进两个字符。标题使用与参考站一致的纯色，标题右侧出现锚点链接；锚点由 Zola 的 `insert_anchor_links = "right"` 生成，`templates/anchor-link.html` 负责标记。

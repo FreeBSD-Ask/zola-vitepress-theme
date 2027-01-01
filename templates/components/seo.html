@@ -122,12 +122,15 @@
    never close the script element. #}
 {%- set seo_is_home = false -%}
 {%- if section and section.relative_path is defined and (section.relative_path == "_index.md" or section.relative_path is starting_with(pat="_index.")) -%}{%- set seo_is_home = true -%}{%- endif -%}
-{%- if page -%}
+{# 发布者 logo 的 URL 对 page 与 section 两种 JSON-LD 都要用，所以在分支之外
+   计算一次。Tera 对只在某个分支里 set 过的变量，在另一个分支里不报错而是
+   渲染成 null：以前它只写在 page 分支内，section 页就输出了 "logo":null。 #}
 {%- set seo_logo_url = "" -%}
 {%- if config.extra.logo -%}
 {%- set seo_logo_probe = config.extra.logo | regex_replace(pattern="[\\s\\x00-\\x1f]+", rep="") -%}
 {%- if seo_logo_probe is starting_with(pat="//") or seo_logo_probe is matching(pat=`(?i)^https?://`) -%}{%- set seo_logo_url = config.extra.logo -%}{%- else -%}{%- set seo_logo_url = get_url(path=config.extra.logo) -%}{%- endif -%}
 {%- endif -%}
+{%- if page -%}
 {%- set ld_entity = {"@context": "https://schema.org", "@type": "Article", "headline": seo_title, "url": seo_url, "mainEntityOfPage": {"@type": "WebPage", "@id": seo_url}, "inLanguage": lang} -%}
 {%- if seo_description -%}{%- set ld_entity = {...ld_entity, "description": seo_description} -%}{%- endif -%}
 {%- if page.date is defined and page.date -%}{%- set ld_entity = {...ld_entity, "datePublished": page.date} -%}{%- endif -%}

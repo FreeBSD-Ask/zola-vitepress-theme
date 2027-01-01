@@ -12,6 +12,8 @@ edit_path = "guide/configuration.md"
 
 主题的所有可调项都放在 `zola.toml` 的 `[extra]` 中；未设置时使用 `theme.toml` 的默认值。作为主题安装时，Zola 会把 `theme.toml` 的 `[extra]` 与站点 `[extra]` **递归合并**，站点只写想改的键，标量以站点为准。
 
+<!-- more -->
+
 本仓库的 `zola.toml` 是可直接复制的完整参考：它列出了全部主题选项，包括本演示站用到的 `section_nav`、`[extra.footer]`、`[languages.en]` 与完整中文文案表。
 
 > **提示**
@@ -37,7 +39,7 @@ edit_path = "guide/configuration.md"
 | `twitter_creator` | 字符串 | 空 | Twitter 卡片作者署名；空则不输出 `twitter:creator` |
 | `custom_css` | 字符串 | 空 | 相对于 `static/` 的站点样式表，在 `main.css` 之后加载；启用 `integrity` 时同样输出 SRI |
 | `stylesheets` | 数组 | `[]` | 站点级附加样式表（`static/` 相对路径列表）；页面可用 `[extra] stylesheets` 覆盖。只接受站内静态路径，scheme 或 `//` 写法会被忽略 |
-| `feed_url` | 字符串 | 空 | 可选的外部或自定义订阅地址（站内路径随 `base_url` 解析，也接受 http(s) 绝对地址）；留空时 `<head>` 只按 `config.feed_filenames`（主题与转换器默认 `["rss.xml", "atom.xml"]`）自动发现原生 `/rss.xml` 与 `/atom.xml`。`feed_url` 指向的旧 `/feed.rss`、`/feed.xml` 地址由 `build-site.sh` 不限深度生成兼容副本（`FEED_RSS_ALIAS=0` 关闭）。非默认语言的 feed 由 `[languages.<code>]` 的 `generate_feeds` 控制（未配置时 Zola 对非默认语言不生成 feed，`<head>` 也不再误报） |
+| `feed_url` | 字符串 | 空 | 可选的外部或自定义订阅地址（站内路径随 `base_url` 解析，也接受 http(s) 绝对地址）；留空时 `<head>` 只按 `config.feed_filenames`（主题与转换器默认 `["rss.xml", "atom.xml"]`）自动发现原生 `/rss.xml`、`/atom.xml`。`feed_url` 指向的旧 `/feed.rss`、`/feed.xml` 地址由 `build-site.sh` 不限深度生成兼容副本（`FEED_RSS_ALIAS=0` 关闭）。非默认语言的 feed 由 `[languages.<code>]` 的 `generate_feeds` 控制（未配置时 Zola 对非默认语言不生成 feed，`<head>` 也不再误报）。页面正文第一段后写 `<!-- more -->` 会生成 `page.summary`，三个 feed 模板优先输出摘要而不是整页 HTML |
 | `apple_mobile_web_app_title` | 字符串 | 空 | iOS 主屏幕标题；空则回退站点标题 |
 | `apple_mobile_web_app_status_bar_style` | 字符串 | `default` | iOS 状态栏样式：`default`、`black` 或 `black-translucent` |
 
@@ -57,6 +59,25 @@ feed_url = ""         # 显式清空
 ```
 
 覆盖优先级（从高到低）：页面或分节所在 section 的 `extra.zvt[key]` → 该 section 的 `extra[key]` → 逐级向上全部祖先 section（最近父节先查，一直查到站点根）的 `extra.zvt[key]`/`extra[key]` → `config.extra.zvt[key]` → `config.extra[key]` → 组件调用方传入的 `fallback`。`setting` 组件（`copy_code`、`math`、`lightbox` 等）按这套多级规则解析，因此祖先分节上写的 `math = false` 对其所有后代页面生效。
+
+### Zola 顶层设置与内置能力边界
+
+以下选项属于 Zola 顶层配置（不在 `[extra]` 中，也不随 `theme.toml` 合并），演示站 `zola.toml` 给出可直接复制的写法：
+
+| 设置 | 作用与说明 |
+| ---- | ---- |
+| `author` | 站点默认作者。`templates/rss.xml` 仅在页面有 `authors` 或站点有 `author` 时输出 `<author>`；`atom.xml` 与 JSON Feed 的作者回退顺序是页面 `authors` → `config.author` → 站点标题；`seo.html` 的 Article JSON-LD 也读取同一字段。演示站设为 `FreeBSD 中文社区` |
+| `feed_filenames` | 订阅文件名同时是模板名，主题提供 `rss.xml`、`atom.xml`（JSON Feed 1.1）。`<head>` 按扩展名选择 `application/rss+xml`、`application/atom+xml` 或 `application/feed+json`；多语言站点需在每个 `[languages.<code>]` 重复 `generate_feeds` 与 `feed_filenames` |
+| `[markdown.highlighting] error_on_missing_language` | 建议设为 `true`：出现无对应 giallo 文法的语言标签时直接构建失败，而不是静默降级为纯文本。转换器会把 GitBook 常见但 giallo 没有文法的标签（`pf`、`conf`、`fallback`、`ldif`、`ld`、`dts`、`basic`）映射到 `plain` 或 `vb`，同时以 `label=` 保留原始标签文本 |
+| `updated`（页面顶层） | 转换器为带 Git 日期的页面写入顶层 `updated`，供 Zola sitemap 的 `<lastmod>` 与 `atom.xml` 的 `<updated>` 使用；`[extra] updated` 继续供页脚与 JSON-LD 使用（主题优先读 `extra.updated`，再回退 `page.updated`）。分区不支持顶层 `updated` |
+| `<!-- more -->` | 放在正文第一段之后：Zola 生成 `page.summary`，三个订阅模板优先发布摘要而非整页 HTML（转换器会自动为带日期的页面插入该标记） |
+| `minify_html` / `lazy_async_image` | 建议开启：前者压缩 HTML（主题脚本按 DOM 读值，与压缩兼容），后者为正文 Markdown 图片输出 `loading="lazy" decoding="async"` |
+| `<meta name="generator">` | `base.html` 输出 `content="Zola <版本>"`（HTML 标准的 `generator` 元数据），无需配置 |
+
+主题没有资源模板与翻页控件的两个 Zola 内置能力，**请勿在站点配置里启用**：
+
+- **分类（`taxonomies`）**：Zola 本身不内置 `taxonomy_list.html` / `taxonomy_single.html`，主题也没有提供。配置 `taxonomies` 后一旦出现条目，构建会报 `Template taxonomy_single.html not found`（无条目时渲染空分类列表同样缺少模板）。文档站用侧栏、`toc.json` 与面包屑组织内容，不依赖分类。
+- **分页（`paginate_by`）**：主题模板不渲染 `paginator` 翻页控件；对分区启用后 Zola 生成的 `/page/1`、`/page/2`… 与分区首页内容重复，自动侧栏还会因 `section.pages` 为空而丢失子项。若将来需要分页，必须同时为分区配置 `exclude_paginated_pages_in_sitemap = "all"` 并补齐主题模板；当前请保持默认关闭。
 
 ## 布局
 
@@ -345,4 +366,4 @@ Pagefind 按 `<html lang>` 分别建索引，浏览器端也只搜索当前语�
 
 ### Vercel 集成
 
-主题提供三个脚本供任意静态部署使用：`scripts/gen-vercel-json.sh` 从主题 `_headers.pagefind.analytics` 派生安全头与 CSP 生成 `vercel.json`（`--site-dir` 指定生成站点目录，`--redirects <json 数组文件>` 注入站点重定向）；`scripts/vercel-install.sh` 与 `scripts/vercel-build.sh` 从 `<site>/zola.toml` 的 `theme` 字段解析主题目录（不硬编码主题目录名），安装固定版本 Zola/Pagefind 并调用 `build-site.sh`。`vercel-build.sh` 在预览部署（`VERCEL_ENV != production`）时用官方变量 `VERCEL_BRANCH_URL`（回退 `VERCEL_URL`）拼 `https://` 覆写 `base_url`，生产部署保留 `zola.toml` 配置值。聚合站等消费仓库只需提交生成的薄 `vercel.json` 与 `vercel.redirects.json`；`deploy-multidoc.yml` 的 publish 阶段会重新运行生成器并把两个 shim 复制到部署分支根，防止配置漂移。
+主题提供两个脚本供任意静态部署使用：`scripts/vercel-install.sh` 与 `scripts/vercel-build.sh` 从 `<site>/zola.toml` 的 `theme` 字段解析主题目录（不硬编码主题目录名），安装固定版本 Zola/Pagefind 并调用 `build-site.sh`。`vercel-build.sh` 在预览部署（`VERCEL_ENV != production`）时用官方变量 `VERCEL_BRANCH_URL`（回退 `VERCEL_URL`）拼 `https://` 覆写 `base_url`，生产部署保留 `zola.toml` 配置值。Vercel 的 `vercel.json` 由 `cargo xtask gen-vercel-json` 生成（安全头与 CSP 从 `_headers.pagefind.analytics` 派生；`--site-dir` 指定生成站点目录，`--redirects <json 数组文件>` 注入站点重定向），聚合站的 `deploy-multidoc.yml` 发布阶段会重新运行生成器并把两个 shim 复制到部署分支根，防止配置漂移。

@@ -1,4 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
+<?xml-stylesheet type="text/xsl" href="{{ get_url(path='feed.xsl') }}"?>
 <feed xmlns="http://www.w3.org/2005/Atom" xml:lang="{{ lang }}">
     {% set feed_author_name = config.author | default(value="") %}{% if not feed_author_name %}{% set feed_author_name = config.title %}{% endif %}
     <title>{% if config.title %}{{ config.title | escape_xml | safe }}{% endif %}{% if term is defined and term %} - {{ term.name | escape_xml | safe }}{% elif section is defined and section.title %} - {{ section.title | escape_xml | safe }}{% endif %}</title>

@@ -12,6 +12,8 @@ edit_path = "reference/toc.md"
 
 侧栏数据由 `toc*.json` 提供（GitBook 转换器生成，或站点手写），主题按当前页面路径选择文件；找不到时回退到 section 树自动生成。
 
+<!-- more -->
+
 ## 读取顺序
 
 对当前页面 `doc`（路径如 `guide/deployment.md`）：

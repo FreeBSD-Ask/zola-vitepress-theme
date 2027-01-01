@@ -518,19 +518,30 @@ fn generated_site_rewrites_links_assets_and_anchors() {
     assert!(!fixture.site().join("public/guide/deep/index.html").exists());
 
     let page = read(&fixture.site().join("public/guide/a/index.html"));
-    assert!(page.contains("id=\"基本认证\""), "missing CJK heading id");
-    assert!(page.contains("id=\"基本认证-1\""), "missing duplicate id");
     assert!(
-        page.contains("href=\"#基本认证\""),
+        page.contains("id=\"基本认证\"") || page.contains("id=基本认证"),
+        "missing CJK heading id"
+    );
+    assert!(
+        page.contains("id=\"基本认证-1\"") || page.contains("id=基本认证-1"),
+        "missing duplicate id"
+    );
+    assert!(
+        page.contains("href=\"#基本认证\"")
+            || page.contains("href=\"#%E5%9F%BA%E6%9C%AC%E8%AE%A4%E8%AF%81\"")
+            || page.contains("href=#%E5%9F%BA%E6%9C%AC%E8%AE%A4%E8%AF%81")
+            || page.contains("href=#基本认证"),
         "same-page anchor changed"
     );
     assert!(
-        page.contains("src=\"../../assets/pic.png\""),
+        page.contains("src=\"../../assets/pic.png\"")
+            || page.contains("src=../../assets/pic.png"),
         "asset URL has the wrong depth"
     );
     let home = read(&fixture.site().join("public/index.html"));
     assert!(
-        home.contains("Read <a href=\"https://example.com/guide/a/\">A</a>"),
+        home.contains("Read <a href=\"https://example.com/guide/a/\">A</a>")
+            || home.contains("Read <a href=https://example.com/guide/a/>A</a>"),
         "relative .md link was not resolved by Zola"
     );
     assert!(
@@ -539,9 +550,9 @@ fn generated_site_rewrites_links_assets_and_anchors() {
     );
 
     let numbered = read(&fixture.site().join("public/guide/b/index.html"));
-    assert!(numbered.contains("id=\"_2-3-b\""));
-    assert!(numbered.contains("id=\"setup\""));
-    assert!(numbered.contains("id=\"deep\""));
+    assert!(numbered.contains("id=\"_2-3-b\"") || numbered.contains("id=_2-3-b"));
+    assert!(numbered.contains("id=\"setup\"") || numbered.contains("id=setup"));
+    assert!(numbered.contains("id=\"deep\"") || numbered.contains("id=deep"));
 }
 
 #[test]
@@ -1395,12 +1406,13 @@ fn multilingual_generated_site_builds_with_stock_zola() {
 
     let en_page = read(&fixture.site().join("public/en/guide/a/index.html"));
     assert!(
-        en_page.contains("src=\"../../../assets/pic.png\""),
+        en_page.contains("src=\"../../../assets/pic.png\"")
+            || en_page.contains("src=../../../assets/pic.png"),
         "translated page asset URL has the wrong depth: {en_page}"
     );
     let zh_page = read(&fixture.site().join("public/guide/a/index.html"));
     assert!(
-        zh_page.contains("src=\"../../assets/pic.png\""),
+        zh_page.contains("src=\"../../assets/pic.png\"") || zh_page.contains("src=../../assets/pic.png"),
         "default page asset URL changed: {zh_page}"
     );
     assert!(

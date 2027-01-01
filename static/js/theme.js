@@ -293,6 +293,7 @@
     setInert(open);
     if (open) {
       lockBody();
+      if (typeof navScreen.showModal === 'function' && !navScreen.open) navScreen.showModal();
       transition(navScreen, 'fade', true);
       // Focus moves into the modal screen; the hamburger is still reached by
       // Escape (which closes and returns focus to it).
@@ -300,11 +301,14 @@
     } else {
       unlockBody();
       transition(navScreen, 'fade', false);
+      if (typeof navScreen.close === 'function' && navScreen.open) navScreen.close();
       if (navScreen.contains(document.activeElement) && navToggle) navToggle.focus();
     }
   }
 
   if (navToggle && navScreen) {
+    // <dialog> 的 Esc 触发原生 close 事件；同步状态，避免 screenOpen 与 DOM 不一致。
+    navScreen.addEventListener('close', function () { if (screenOpen) setScreen(false); });
     navToggle.addEventListener('click', function () { setScreen(!screenOpen); });
     navScreen.addEventListener('keydown', function (event) {
       if (!screenOpen) return;
@@ -501,7 +505,7 @@
   // stay as they are underneath and close on the next Escape.
   function searchDialogOpen() {
     var modal = document.getElementById('VPSearchModal');
-    return !!(modal && !modal.hidden);
+    return !!(modal && (modal.open || !modal.hidden));
   }
 
   document.addEventListener('keydown', function (event) {
@@ -1600,20 +1604,19 @@
     }, labelMathSvgs);
     return true;
   }
-  if (!attachMathLabels()) {
-    // This file is deferred before the MathJax loader script in the document,
-    // so startup.promise does not exist yet when theme.js executes. Poll
-    // briefly instead of guessing with a single 1.2s timeout, which missed on
-    // slow loads, and also label after window.load.
-    var mathTries = 0;
-    var mathPoll = window.setInterval(function () {
-      mathTries += 1;
-      if (attachMathLabels() || mathTries > 150) window.clearInterval(mathPoll);
-    }, 100);
-    window.addEventListener('load', function () {
-      if (!attachMathLabels()) window.setTimeout(labelMathSvgs, 600);
-    });
-  }
+  // js/mathjax-init.js runs after this file (both are deferred) and registers
+  // a MathJax `startup.ready` hook that calls this once typesetting is done.
+  // Publishing the function is the hand-off; no polling for MathJax is needed.
+  window.__zolaLabelMath = function () {
+    if (!attachMathLabels()) labelMathSvgs();
+  };
+  // Fallback for a page whose MathJax scripts failed to load or a configuration
+  // without the hook: after window.load every deferred script has run, so one
+  // final attempt covers it (and the small delay catches a typeset still in
+  // progress).
+  window.addEventListener('load', function () {
+    if (!attachMathLabels()) window.setTimeout(labelMathSvgs, 600);
+  });
 
   // A Markdown task list renders as a bare checkbox: without a name the
   // checkbox is announced as "check box" with no state. The item text is the

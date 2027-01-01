@@ -903,6 +903,9 @@ pub fn front_matter(front: &FrontMatter<'_>) -> String {
             // The reference implementation writes the raw RFC 3339 timestamp,
             // not a quoted string.
             out.push_str(&format!("date = {date}\n"));
+            // 原生 `updated` 供 Zola sitemap lastmod 与主题 Atom 模板读取；
+            // 节不支持顶层 updated，`[extra] updated` 仍供页脚/JSON-LD 使用。
+            out.push_str(&format!("updated = {date}\n"));
         }
     }
     out.push_str("[extra]\n");
@@ -1270,7 +1273,7 @@ mod tests {
         });
         assert_eq!(
             text,
-            "+++\ntitle = \"编辑日志\"\ntemplate = \"page.html\"\nweight = 2\ndate = 2026-12-11T19:48:56+08:00\n[extra]\nnav_key = \"bian-ji-ri-zhi\"\nedit_path = \"bian-ji-ri-zhi.md\"\nupdated = \"2026-12-11T19:48:56+08:00\"\nprev = { title = \"架构手册\", path = \"@/_index.md\" }\nfont_preload = [5, 7]\n+++\n"
+            "+++\ntitle = \"编辑日志\"\ntemplate = \"page.html\"\nweight = 2\ndate = 2026-12-11T19:48:56+08:00\nupdated = 2026-12-11T19:48:56+08:00\n[extra]\nnav_key = \"bian-ji-ri-zhi\"\nedit_path = \"bian-ji-ri-zhi.md\"\nupdated = \"2026-12-11T19:48:56+08:00\"\nprev = { title = \"架构手册\", path = \"@/_index.md\" }\nfont_preload = [5, 7]\n+++\n"
         );
     }
 

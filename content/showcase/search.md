@@ -12,6 +12,8 @@ edit_path = "showcase/search.md"
 
 搜索由 [Pagefind](https://pagefind.app/) 提供：索引在 `zola build` 之后生成，页面里的搜索界面只加载轻量的 `static/js/search.js`，Pagefind 本体与索引片段在首次打开搜索时才按需请求。
 
+<!-- more -->
+
 ## 试一试
 
 按 `Ctrl K`（macOS 为 `⌘ K`）或点击顶栏搜索框，然后输入：

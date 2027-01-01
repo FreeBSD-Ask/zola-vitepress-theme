@@ -91,7 +91,7 @@
     {% include "partials/section-nav.html" %}
     <div class="divider"><div class="divider-line"></div></div>
   </div>
-  <div class="VPNavScreen" id="VPNavScreen" hidden>
+  <dialog class="VPNavScreen" id="VPNavScreen" aria-label="{{<t key="nav_screen_menu_label" />}}" data-nav-screen>
     <div class="container">
       {% if nav_items | length > 0 %}
       <nav aria-label="{{<t key="nav_screen_menu_label" />}}" class="VPNavMenu VPNavScreenMenu menu">
@@ -99,8 +99,8 @@
       </nav>
       {% endif %}
       {{<lang.screen translations={doc_translations} />}}
-      {{<appearance.row kind="VPNavScreenAppearance appearance" id="vp-screen-appearance" />}}
+      {{<appearance.row kind="VPNavAppearance appearance" id="vp-screen-appearance" />}}
       {% if social_links | length > 0 %}{{<nav.social_list links={social_links} extra_class="VPNavSocialLinks VPNavScreenSocialLinks social-links" />}}{% endif %}
     </div>
-  </div>
+  </dialog>
 </header>

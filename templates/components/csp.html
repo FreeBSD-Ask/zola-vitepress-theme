@@ -1,0 +1,61 @@
+{# Meta Content-Security-Policy fallback --------------------------------------
+   The HTTP `Content-Security-Policy` header is always preferable, but hosts
+   that cannot set response headers (GitHub Pages, plain object storage, a
+   `file://` preview) ship the theme with no policy at all: `_headers` is only
+   read by Cloudflare Pages and Netlify, and Vercel gets its header from the
+   generated vercel.json. This component emits the same policy as the theme's
+   `static/_headers` variants as a `<meta http-equiv>` so those hosts get the
+   protection too. Where the header is also present (Vercel) both policies
+   apply; because they are built from the same inputs they never conflict.
+
+   Differences from the header form, all forced by the HTML standard:
+   - `frame-ancestors` is ignored in a meta element and is therefore left out
+     (clickjacking protection on header-less hosts still comes from the
+     browser's own framing rules plus `X-Frame-Options` where it can be set);
+   - the meta cannot be relaxed by a server later, so the policy here must
+     stay exactly as permissive as the features actually rendered on the page.
+
+   Variant selection reads the same two switches the templates render from,
+   `extra.pagefind` and `extra.analytics_google`, which is more reliable than
+   the build script's scan of the finished HTML (scripts.html renders search.js
+   and gtag.js from these very values). `zola serve` injects an inline live
+   reload script over a WebSocket, so in any mode other than `build` nothing is
+   emitted. Sites that need extra sources (embedded video, comments) override
+   this component in their own templates/components/csp.html. #}
+{% component csp.meta(@config) %}
+{%- if config.mode == "build" -%}
+{%- set script_src = ["'self'"] -%}
+{%- set style_src = ["'self'", "'unsafe-inline'"] -%}
+{%- set img_src = ["'self'", "data:", "https:"] -%}
+{%- set connect_src = ["'self'"] -%}
+{%- set font_src = ["'self'"] -%}
+{%- set worker_src = [] -%}
+{%- if config.extra.pagefind | default(value=false) -%}
+{# Pagefind compiles a WebAssembly module and starts a Web Worker. #}
+{%- set script_src = [...script_src, "'wasm-unsafe-eval'"] -%}
+{%- set worker_src = ["'self'", "blob:"] -%}
+{%- endif -%}
+{%- if config.extra.analytics_google -%}
+{# Google Analytics: the gtag loader script, its collection endpoints and the
+   pixel image. `https:` already covers the image host; it is listed anyway so
+   the policy reads the same as static/_headers.analytics. #}
+{%- set script_src = [...script_src, "https://www.googletagmanager.com"] -%}
+{%- set img_src = [...img_src, "https://www.google-analytics.com"] -%}
+{%- set connect_src = [...connect_src, "https://*.google-analytics.com", "https://*.analytics.google.com", "https://*.googletagmanager.com"] -%}
+{%- endif -%}
+{%- set directives = [
+  "default-src 'none'",
+  "base-uri 'self'",
+  "object-src 'none'",
+  "form-action 'self'",
+  "script-src " ~ (script_src | join(sep=" ")),
+  "style-src " ~ (style_src | join(sep=" ")),
+  "img-src " ~ (img_src | join(sep=" ")),
+  "font-src " ~ (font_src | join(sep=" ")),
+  "connect-src " ~ (connect_src | join(sep=" ")),
+  "manifest-src 'self'"
+] -%}
+{%- if worker_src | length > 0 -%}{%- set directives = [...directives, "worker-src " ~ (worker_src | join(sep=" "))] -%}{%- endif -%}
+<meta http-equiv="content-security-policy" content="{{ directives | join(sep="; ") }}">
+{%- endif -%}
+{% endcomponent %}

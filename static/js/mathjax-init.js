@@ -20,6 +20,21 @@
       enableBraille: false,
       menuOptions: { settings: { enrich: false, speech: false, braille: false } }
     },
-    svg: { fontCache: 'global' }
+    svg: { fontCache: 'global' },
+    startup: {
+      // Runs once MathJax has its components. The default readiness step
+      // typesets the page and resolves MathJax.startup.promise; chain on it so
+      // every rendered formula gets its accessible name exactly when it is
+      // ready (theme.js used to poll for this). theme.js is deferred before
+      // this file, so the hook is already published when it runs.
+      ready: function () {
+        window.MathJax.startup.defaultReady();
+        window.MathJax.startup.promise.then(function () {
+          if (typeof window.__zolaLabelMath === 'function') window.__zolaLabelMath();
+        }, function () {
+          if (typeof window.__zolaLabelMath === 'function') window.__zolaLabelMath();
+        });
+      }
+    }
   };
 })();

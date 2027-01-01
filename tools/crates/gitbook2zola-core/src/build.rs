@@ -1324,6 +1324,8 @@ fn write_zola_config(options: &BuildOptions<'_>) -> Result<(), BuildError> {
     }
     config.push_str(&format!("theme = {}\n", toml_string(options.theme_name)));
     config.push_str("compile_sass = false\n");
+    // 与多书构建器一致：主题脚本按 DOM 读值，不受 HTML 压缩影响。
+    config.push_str("minify_html = true\n");
     // GitBook bodies may contain `{{ … }}` or `{% … %}` fragments; keep them
     // untouched instead of letting Tera evaluate book text.
     config.push_str("skip_content_templating = [\"**/*.md\"]\n");
@@ -1346,7 +1348,7 @@ fn write_zola_config(options: &BuildOptions<'_>) -> Result<(), BuildError> {
         "\n[markdown]\n\
          smart_punctuation = false\n\
          bottom_footnotes = true\n\
-         lazy_async_image = false\n\
+         lazy_async_image = true\n\
          github_alerts = true\n\
          insert_anchor_links = \"right\"\n\
          external_links_target_blank = true\n\

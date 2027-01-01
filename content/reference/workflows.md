@@ -12,6 +12,8 @@ edit_path = "reference/workflows.md"
 
 本仓库在 `.github/` 下提供可复用工作流、复合 Action 与本仓库自己的 CI；`scripts/` 下的安装与构建脚本是它们共用的实现。使用说明见[部署](@/guide/deployment.md)，这一页是参数速查。
 
+<!-- more -->
+
 ## 可复用工作流
 
 ### deploy-pages.yml

@@ -12,6 +12,8 @@ edit_path = "guide/gitbook.md"
 
 GitBook 用 `SUMMARY.md` 描述目录，正文是平铺的 Markdown 文件；Zola 则从内容目录推导章节。`gitbook2zola` 负责在构建时完成这层映射，不修改原书内容。
 
+<!-- more -->
+
 > **提示**
 >
 > 如果只是想把书稿发布到 GitHub Pages，不必在本地安装转换器：直接使用[可复用工作流 deploy-pages.yml](@/guide/deployment.md#deploy-pages)（调用时固定到发布提交 SHA），它在流水线里完成同样的转换、检查与构建。

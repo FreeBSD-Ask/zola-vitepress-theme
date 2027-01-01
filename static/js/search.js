@@ -370,6 +370,8 @@
   function render() {
     if (!results.length) {
       setEmpty(emptyText);
+  // <dialog> 的 Esc 会触发原生 close 事件；同步到 close() 以恢复滚动锁与 inert。
+  modal.addEventListener('close', function () { if (!modal.hidden) return; close(); });
       return;
     }
     emptyBox.hidden = true;
@@ -532,14 +534,17 @@
   }
 
   function open() {
-    if (!modal.hidden) return;
+    if (modal.open || !modal.hidden) return;
     lastFocus = document.activeElement;
     // Lock the scroll before mutating the DOM: lockBody reads innerWidth and
     // clientWidth to detect a classic scrollbar. Reading layout after
     // unhiding the dialog and setting `inert` on the layout container forced a
     // full-document style recalc (~66 ms in the 2026-12-22 CPU profile).
+    // <dialog> 由浏览器提供模态语义（焦点陷阱、Esc、inert 背景）；
+    // 这里仍保留计数滚动锁与 layout.inert，保证与其它弹层一致。
     lockScroll();
-    modal.hidden = false;
+    if (typeof modal.showModal === 'function') modal.showModal();
+    else modal.hidden = false;
     // aria-modal 承诺背景不可操作；inert 一并移除 Tab 顺序与屏幕阅读器
     // 对正文的访问，关闭后恢复。
     if (layout) layout.inert = true;
@@ -547,16 +552,17 @@
     input.focus({ preventScroll: true });
     if (!input.value) setEmpty(emptyText);
     loadPagefind().catch(function () {
-      if (modal.hidden) return;
+      if (!modal.open && modal.hidden) return;
       setEmpty(indexMissingText);
     });
   }
 
   function close() {
-    if (modal.hidden) return;
+    if (!modal.open && modal.hidden) return;
     clearTimeout(timer);
     searchSeq++;
-    modal.hidden = true;
+    if (typeof modal.close === 'function' && modal.open) modal.close();
+    else modal.hidden = true;
     if (layout) layout.inert = false;
     unlockScroll();
     input.blur();
@@ -569,7 +575,7 @@
   // Keep Tab inside the dialog: it is aria-modal, so focus must not wander
   // into the (now inert) page behind it.
   modal.addEventListener('keydown', function (event) {
-    if (event.key !== 'Tab' || modal.hidden) return;
+    if (event.key !== 'Tab' || (!modal.open && modal.hidden)) return;
     var focusable = modal.querySelectorAll('input, button:not([disabled]), a[href]:not([tabindex="-1"]), [tabindex]:not([tabindex="-1"])');
     var visible = Array.prototype.filter.call(focusable, function (el) {
       return el.offsetParent !== null;
@@ -638,7 +644,7 @@
   modal.addEventListener('click', function (event) {
     var start = pointerStart;
     pointerStart = null;
-    if (modal.hidden) return;
+    if (!modal.open && modal.hidden) return;
     if (isInteractive(event.target) || (start && isInteractive(start.target))) return;
     if (start) {
       var dx = event.clientX - start.x;
@@ -706,11 +712,11 @@
     var key = event.key;
     if ((event.ctrlKey || event.metaKey) && (key === 'k' || key === 'K')) {
       event.preventDefault();
-      if (modal.hidden) open();
-      else close();
+      if (modal.open || !modal.hidden) close();
+      else open();
       return;
     }
-    if (modal.hidden) return;
+    if (!modal.open && modal.hidden) return;
     if (key === 'Escape') {
       close();
       return;

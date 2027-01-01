@@ -1283,3 +1283,13 @@ summary:focus-visible,
     break-after: avoid;
   }
 }
+
+
+#VPSearchModal::backdrop {
+  background: transparent;
+}
+
+#VPSearchModal:not([open]) {
+  display: none;
+}
+

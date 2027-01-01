@@ -1077,3 +1077,13 @@ html.dark .VPImage.light {
     inset-inline-start: 1rem;
   }
 }
+
+
+.VPNavScreen::backdrop {
+  background: transparent;
+}
+
+dialog.VPNavScreen:not([open]) {
+  display: none;
+}
+

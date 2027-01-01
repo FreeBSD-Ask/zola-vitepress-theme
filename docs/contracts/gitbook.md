@@ -69,7 +69,7 @@
 | 没有 README 的章节目录 | `_index.md`（`render = false`、`[extra] no_page = true`） | 只为维持 section 层级，不产生路由；面包屑据此显示为纯文本而不是 404 链接；标题取分组标题，weight 取分组顺序 |
 | 其余 `.md` | 同名 `content/**/*.md` | 未列入 SUMMARY 的页面同样渲染，标题取首个 H1 |
 | 许可文件（`LICENSE`、`COPYING.*`） | 不导入 | 默认不当作内容页；可作为站点元数据来源，页脚版权由站点配置显式给出。需要导入时用与 `include_license_files` 等价的开关，默认关闭 |
-| 页面 front matter | `title`、`template`、`sort_by`、`weight`、`date`、`[extra] nav_key`、`edit_path`、`updated`、`prev`、`next` | `date`/`updated` 来自 Git 提交时间；`weight` 来自 SUMMARY 顺序（section 取分组序号） |
+| 页面 front matter | `title`、`template`、`sort_by`、`weight`、`date`、`updated`、`[extra] nav_key`、`edit_path`、`updated`、`prev`、`next` | `date`/`updated` 来自 Git 提交时间；顶层 `updated` 供 Zola sitemap/Atom 使用，`[extra] updated` 供页脚/JSON-LD；`weight` 来自 SUMMARY 顺序（section 取分组序号） |
 | 相对 `.md` 链接 | `@/book/path.md#anchor` | 只在目标文件存在时改写；`README.md`/`index.md` 目标改写为 `_index.md`；锚点原样保留 |
 | `.gitbook/assets/**` | `static/assets/**` | 页面里的引用改写为相对 URL（按页面深度补 `../`），文件名做 URL 编码 |
 | 书稿内其他附件 | `static/<原相对路径>` | 只复制被引用的文件；`--assets=all` 时整棵 `.gitbook/assets` 树全量复制 |
@@ -163,7 +163,8 @@
 | `[extra] prev` / `[extra] next` | SUMMARY 相邻页 | `partials/doc-footer.html` |
 | `[extra] edit_path` | 书稿相对路径 | `partials/doc-footer.html` 拼接 `edit_link_pattern`（单书站点） |
 | `[extra] edit_link` | `https://github.com/<repo>/edit/<branch>/<edit_path>` | `partials/doc-footer.html` 优先使用；多书合并阶段按 `docs.json` 的 `repo`/`branch` 写入，避免所有书共用一本书的仓库 |
-| `[extra] updated` | Git 提交时间 | `partials/doc-footer.html`、Pagefind 日期元数据 |
+| `updated`（页面顶层） | Git 提交时间 | Zola sitemap `<lastmod>`、`templates/atom.xml` `<updated>`、`templates/feed.json` `date_modified` |
+| `[extra] updated` | Git 提交时间 | `partials/doc-footer.html`、Pagefind 日期元数据、`seo.html` JSON-LD（优先于原生 `updated`） |
 
 ## 多书与多语言
 
@@ -174,7 +175,8 @@
 - **重复 key 报错**：同一站点内 `content/` 的页面路径（即 `key`）必须唯一；两本书的 slug 重复、SUMMARY 中同一文件重复出现、多条条目指向同一 key，都属于内容错误，按 `GB004` 失败而不是后者覆盖前者。
 - **多语言（`LANGS.md`）**：`* [简体中文](zh/)` 这类条目定义语言目录与显示名；语言码必须匹配 `^[A-Za-z0-9][A-Za-z0-9_-]*$` 且不是 `.`/`..`。默认语言取预设的 `default_language`（必须与某个目录一致），未配置时取第一条。默认语言落在无后缀路径，其余语言写成 Zola 译文文件（`page.<lang>.md`、`_index.<lang>.md`）。
 - 每种语言生成自己的侧栏：`toc.<lang>.json` 只含该语言 SUMMARY 里的条目，缺译文的条目不出现，避免链接到未翻译页面；全局 `toc.json` 的 `titles` 保留各语言标题并回退默认语言。
-- 每种语言生成自己的订阅文件：转换器启用 feed 时写出 `generate_feeds = true` 与 `feed_filenames = ["rss.xml", "atom.xml"]`（顶层与每个 `[languages.<code>]` 都写，Zola 不把这两项继承给语言表），原生产出 RSS 2.0 的 `rss.xml`（`templates/rss.xml`，`templates/feed.xml` 保留为兼容包装）与 Atom 1.0 的 `atom.xml`（`templates/atom.xml`，恒含 feed 级与 entry 级 `<author>`）；构建脚本再以不限深度的 `find` 为每份 `rss.xml` 生成同目录 `feed.rss` 与 `feed.xml` 兼容别名（`feed.rss` 仅在站点仍手写 `["feed.xml", …]` 时由 `feed.xml` 反向补齐），`FEED_RSS_ALIAS=0` 可关闭。
+- 每种语言生成自己的订阅文件：转换器启用 feed 时写出 `generate_feeds = true` 与 `feed_filenames = ["rss.xml", "atom.xml", "feed.json"]`（顶层与每个 `[languages.<code>]` 都写，Zola 不把这两项继承给语言表；单书生成 `["feed.xml", "atom.xml", "feed.json"]` 以兼容历史链接），原生产出 RSS 2.0 的 `rss.xml`（`templates/rss.xml`，`templates/feed.xml` 保留为兼容包装）、Atom 1.0 的 `atom.xml`（`templates/atom.xml`，恒含 feed 级与 entry 级 `<author>`）与 JSON Feed 1.1 的 `feed.json`（`templates/feed.json`）；构建脚本再以不限深度的 `find` 为每份 `rss.xml` 生成同目录 `feed.rss` 与 `feed.xml` 兼容别名（`feed.rss` 仅在站点仍手写 `["feed.xml", …]` 时由 `feed.xml` 反向补齐），`FEED_RSS_ALIAS=0` 可关闭。
+- 带日期的页面在第一个顶层段落之后由转换器插入 `<!-- more -->` 摘要标记：Zola 据此生成 `page.summary`，三个 feed 模板只输出摘要而不是整页 HTML；分区正文、无日期页面保持不变。
 
 ## 确定性与 `--check`
 

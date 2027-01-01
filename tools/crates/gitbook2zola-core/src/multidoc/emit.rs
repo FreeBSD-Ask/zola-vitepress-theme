@@ -353,14 +353,19 @@ pub fn zola_toml(
         "default_language = {}\n",
         escape_json_string(&site.default_language)
     ));
+    if let Some(author) = site.zola.get("author").and_then(toml::Value::as_str) {
+        out.push_str(&format!("author = {}\n", escape_json_string(author)));
+    }
     out.push_str(&format!("theme = {}\n", escape_json_string(theme_name)));
     out.push_str(&format!(
         "compile_sass = {}\n",
         zola_bool(site, "compile_sass", false)
     ));
+    // HTML 压缩默认开启：主题脚本按 DOM 读值，不受去空白与去引号影响；
+    // 大站（librebsd 19363 页）已长期开启。站点可用 [zola] minify_html = false 关闭。
     out.push_str(&format!(
         "minify_html = {}\n",
-        zola_bool(site, "minify_html", false)
+        zola_bool(site, "minify_html", true)
     ));
     out.push_str(&format!(
         "build_search_index = {}\n",
@@ -371,7 +376,7 @@ pub fn zola_toml(
         zola_bool(site, "generate_feeds", true)
     ));
     let feed_filenames = zola_array(site, "feed_filenames")
-        .unwrap_or_else(|| "[\"rss.xml\", \"atom.xml\"]".to_string());
+        .unwrap_or_else(|| r#"["rss.xml", "atom.xml"]"#.to_string());
     out.push_str(&format!("feed_filenames = {feed_filenames}\n"));
     out.push_str(&format!(
         "feed_limit = {}\n",
@@ -420,7 +425,9 @@ pub fn zola_toml(
         &[
             ("smart_punctuation", "false"),
             ("bottom_footnotes", "true"),
-            ("lazy_async_image", "false"),
+            // Zola 内建懒加载：书稿里的 Markdown 图片全部靠它获得
+            // loading="lazy" decoding="async"；image 组件只覆盖显式使用它的页面。
+            ("lazy_async_image", "true"),
             ("github_alerts", "true"),
             ("insert_anchor_links", "\"right\""),
             ("external_links_target_blank", "true"),
@@ -683,6 +690,42 @@ mod tests {
     }
 
     #[test]
+    fn zola_toml_defaults_enable_html_minify_and_lazy_images() {
+        // 书稿里的 Markdown 图片只能靠 Zola 内建懒加载（image 组件只覆盖显式
+        // 使用它的页面）；HTML 压缩不影响按 DOM 读值的主题脚本。两项默认开启，
+        // 站点都能用 [zola] 显式关闭。
+        let docs = vec![doc("a", "甲")];
+        let toml = zola_toml(
+            "https://example.com",
+            &SiteConfig::default(),
+            &docs,
+            &[],
+            "zola-vitepress-theme",
+        );
+        assert!(toml.contains("\nminify_html = true\n"), "{toml}");
+        assert!(toml.contains("\nlazy_async_image = true\n"), "{toml}");
+
+        let mut markdown = toml::Table::new();
+        markdown.insert("lazy_async_image".to_string(), toml::Value::Boolean(false));
+        let mut zola = toml::Table::new();
+        zola.insert("minify_html".to_string(), toml::Value::Boolean(false));
+        zola.insert("markdown".to_string(), toml::Value::Table(markdown));
+        let site = SiteConfig {
+            zola,
+            ..SiteConfig::default()
+        };
+        let toml = zola_toml(
+            "https://example.com",
+            &site,
+            &docs,
+            &[],
+            "zola-vitepress-theme",
+        );
+        assert!(toml.contains("\nminify_html = false\n"), "{toml}");
+        assert!(toml.contains("\nlazy_async_image = false\n"), "{toml}");
+    }
+
+    #[test]
     fn zola_toml_writes_theme_overrides_when_present() {
         let docs = vec![doc("a", "甲")];
         let site = SiteConfig {
@@ -790,6 +833,10 @@ mod tests {
         );
         let mut zola = toml::Table::new();
         zola.insert("minify_html".to_string(), toml::Value::Boolean(true));
+        zola.insert(
+            "author".to_string(),
+            toml::Value::String("FreeBSD 中文社区".to_string()),
+        );
         zola.insert("feed_limit".to_string(), toml::Value::Integer(50));
         zola.insert("generate_sitemap".to_string(), toml::Value::Boolean(true));
         zola.insert(
@@ -805,6 +852,7 @@ mod tests {
         let toml = zola_toml("https://example.com", &site, &docs, &[], "my-theme");
         assert!(toml.contains("theme = \"my-theme\"\n"));
         assert!(toml.contains("minify_html = true\n"));
+        assert!(toml.contains("author = \"FreeBSD 中文社区\"\n"));
         assert!(toml.contains("feed_filenames = [\"atom.xml\"]\n"));
         assert!(toml.contains("feed_limit = 50\n"));
         assert!(toml.contains("generate_sitemap = true\n"));

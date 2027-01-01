@@ -15,8 +15,13 @@
 <html dir="{{ text_direction(lang=lang) }}" lang="{{ lang }}"{% if config.extra.section_nav is defined and config.extra.section_nav and (config.extra.section_nav | length) > 0 %} class="has-section-nav"{% endif %} data-sidebar-offset="{{ sidebar_offset }}" data-nav-title-fit="{{ nav_title_fit }}" data-appearance-separator="{{<t key="appearance_label_separator" />}}" data-copy-code="{{ copy_code_raw | trim }}" data-copy-code-label="{{<t key="copy_code_label" />}}" data-copied-label="{{<t key="copied_label" />}}" data-table-scroll-label="{{<t key="table_scroll_label" />}}">
 <head>
   <meta charset="utf-8">
+  <meta name="generator" content="Zola {{ zola_version }}">
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
   <meta name="color-scheme" content="light dark">
+  {# CSP fallback for hosts that cannot send response headers (GitHub Pages
+     among them). On Vercel the identical HTTP header applies as well; see
+     components/csp.html for the differences the meta form imposes. #}
+  {{<csp.meta />}}
   {# Browser UI color (mobile address bar / PWA title bar). The inline script
      below and theme.js keep it in sync with the stored appearance. #}
   <meta name="theme-color" content="#ffffff" data-theme-color>

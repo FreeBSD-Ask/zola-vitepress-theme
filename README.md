@@ -119,22 +119,25 @@ git submodule add -b main https://github.com/FreeBSD-Ask/zola-vitepress-theme th
 # zola.toml
 base_url = "https://example.com"
 title = "我的文档"
+author = "站点作者"
 theme = "zola-vitepress-theme"
 compile_sass = false          # 主题的 Sass 由 Zola 无条件编译
 default_language = "zh-CN"
+feed_filenames = ["rss.xml", "atom.xml"]
 
 # 代码块配色跟随明暗开关
 [markdown.highlighting]
 style = "inline"
 light_theme = "github-light-high-contrast"
 dark_theme = "github-dark-high-contrast"
+error_on_missing_language = true
 add_color_scheme = false
 data_attr_position = "pre"
 ```
 
-所有可调项在 `theme.toml` 的 `[extra]` 里都有默认值；站点只需覆盖想改的键（Zola 递归合并主题默认值），也可把任意选项写进 `[extra.zvt]` 命名空间（`extra.zvt.<key>` 优先于同层 `extra.<key>`，保留 `false`/空字符串覆盖）。订阅默认原生产出 `rss.xml` 与 `atom.xml`，构建脚本同时生成旧 `/feed.rss`、`/feed.xml` 兼容副本。完整选项、组件、多语言、无障碍与部署说明见站内文档的[站点配置](content/guide/configuration.md)、[部署](content/guide/deployment.md)、[组件](content/reference/components.md)与[从 GitBook 迁移](content/guide/gitbook.md)。
+所有可调项在 `theme.toml` 的 `[extra]` 里都有默认值；站点只需覆盖想改的键（Zola 递归合并主题默认值），也可把任意选项写进 `[extra.zvt]` 命名空间（`extra.zvt.<key>` 优先于同层 `extra.<key>`，保留 `false`/空字符串覆盖）。订阅默认原生产出 `rss.xml` 与 `atom.xml`，构建脚本同时生成旧 `/feed.rss`、`/feed.xml` 兼容副本；顶层 `author` 为 RSS、Atom、JSON Feed 与 Article JSON-LD 提供默认作者；正文第一段后写 `<!-- more -->` 可让订阅只输出摘要（转换器自动为带日期的页面插入）。完整选项、组件、多语言、无障碍与部署说明见站内文档的[站点配置](content/guide/configuration.md)、[部署](content/guide/deployment.md)、[组件](content/reference/components.md)与[从 GitBook 迁移](content/guide/gitbook.md)。
 
-**安全响应头**：主题自带四份 `static/_headers` 变体（Cloudflare Pages / Netlify 识别）：严格默认、`_headers.pagefind`（含 WebAssembly 与 Web Worker 权限）、`_headers.analytics`（放行 Google Analytics 的脚本与上报域）与 `_headers.pagefind.analytics`（两者合并）。`script-src` 一律不含 `'unsafe-inline'`（外观初始化、MathJax 配置与 GA 初始化均已外置为带 SRI 的静态脚本，只保留 `application/ld+json` 数据块），`img-src` 允许 `https:` 外部图片。构建脚本按构建产物 HTML 实际引用的 `js/search.js` 与 GA 脚本自动选择变体。站点若提供自己的 `static/_headers`，请删去首行 `# zola-vitepress-theme default headers` 标记，避免构建脚本覆盖。Vercel 部署用主题的 `scripts/gen-vercel-json.sh` 生成薄 `vercel.json`（CSP 从 `_headers.pagefind.analytics` 派生，`vercel-install.sh`/`vercel-build.sh` 从生成站点 `zola.toml` 解析主题目录，预览部署自动用 `VERCEL_BRANCH_URL`/`VERCEL_URL` 覆写 `base_url`），聚合站由 `deploy-multidoc.yml` 发布阶段重生成防漂移；字段语义、缓存策略与官方文档核对见[部署文档的 Vercel 一节](content/guide/deployment.md#vercel)。
+**安全响应头**：主题自带四份 `static/_headers` 变体（Cloudflare Pages / Netlify 识别；GitHub Pages 不读取 `_headers`，反而原样发布，部署前务必 `rm -f public/_headers*` 并在 Cloudflare Transform Rules 或前置代理注入同名指令，见 `content/guide/deployment.md#cloudflare-preview`）：严格默认、`_headers.pagefind`（含 WebAssembly 与 Web Worker 权限）、`_headers.analytics`（放行 Google Analytics 的脚本与上报域）与 `_headers.pagefind.analytics`（两者合并）。`script-src` 一律不含 `'unsafe-inline'`（外观初始化、MathJax 配置与 GA 初始化均已外置为带 SRI 的静态脚本，只保留 `application/ld+json` 数据块），`img-src` 允许 `https:` 外部图片。构建脚本按构建产物 HTML 实际引用的 `js/search.js` 与 GA 脚本自动选择变体。站点若提供自己的 `static/_headers`，请删去首行 `# zola-vitepress-theme default headers` 标记，避免构建脚本覆盖。Vercel 部署用 `cargo xtask gen-vercel-json` 生成薄 `vercel.json`（CSP 从 `_headers.pagefind.analytics` 派生，`vercel-install.sh`/`vercel-build.sh` 从生成站点 `zola.toml` 解析主题目录，预览部署自动用 `VERCEL_BRANCH_URL`/`VERCEL_URL` 覆写 `base_url`），聚合站由 `deploy-multidoc.yml` 发布阶段重生成防漂移；字段语义、缓存策略与官方文档核对见[部署文档的 Vercel 一节](content/guide/deployment.md#vercel)。
 
 **版本要求**：`theme.toml` 的 `min_version`（当前 `0.23.6`）是主题的最低支持版本，但 Zola 只把 `theme.toml` 的 `[extra]` 递归合并进站点配置，其余字段（包括 `min_version`）仅作元数据，Zola 不做运行时强制——旧版 Zola 不会给出“版本太低”的提示，只会报模板解析错误。请用 `zola --version` 确认版本后再构建；本主题的构建脚本与 CI 固定 Zola 0.23.6。
 
@@ -152,6 +155,7 @@ data_attr_position = "pre"
 | 图表与统计 | 不内置评论与站点统计 | 需要时由站点自行配置（`analytics_google` 是唯一内置入口） |
 | 无障碍配色 | 左右目录选中项保留参考站的浅粉底，文字压深到满足 WCAG AA（左 4.99:1、右 4.85:1） | 无需处理；见[外观与无障碍](content/showcase/accessibility.md) |
 | 主题切换存储 | 键为 `zola-theme-appearance` | 站点无需关心；不要读旧键 |
+| 分类与分页 | 主题不提供 Zola 的 taxonomy 模板与分页控件：声明 `taxonomies` 会因缺少 `taxonomy_single.html` 而构建失败，`paginate_by` 只会生成无翻页入口的重复页面 | 用侧栏、`toc.json` 与面包屑组织内容；不要启用 `taxonomies` 或 `paginate_by`（详见[站点配置](content/guide/configuration.md)） |
 
 更细的导入与行为差异见 [docs/contracts/gitbook.md](docs/contracts/gitbook.md) 的“实现状态”与“明确不做”，模板与配置约定见 [AGENTS.md](AGENTS.md)。
 

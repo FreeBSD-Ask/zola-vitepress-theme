@@ -12,6 +12,8 @@ edit_path = "guide/deployment.md"
 
 主题提供三层部署入口，按仓库形态选用：
 
+<!-- more -->
+
 | 场景 | 入口 | 目标平台 |
 | ---- | ---- | ---- |
 | 普通 Zola 站点（自己维护 `content/` 与 `zola.toml`） | 自行构建并上传 `public/`；可参考本仓库的 [Pages 工作流](#theme-pages) | 任意静态托管 |
@@ -238,14 +240,14 @@ git add .gitmodules && git commit -m "子模块跟踪 main"
 
 | 文件 | 作用 |
 | ---- | ---- |
-| `scripts/gen-vercel-json.sh` | 从 `static/_headers.pagefind.analytics` 派生安全响应头与 CSP，生成薄 `vercel.json`；`--redirects FILE` 把站点重定向数组注入 `redirects` |
+| `cargo xtask gen-vercel-json` | 从 `static/_headers.pagefind.analytics` 派生安全响应头与 CSP，生成薄 `vercel.json`；`--redirects FILE` 把站点重定向数组注入 `redirects`、`--site-dir` 指定部署分支上的站点目录、`--out` 写入文件（缺省 stdout）。发布时由 `deploy-multidoc.yml` 发布阶段调用，防漂移 |
 | `scripts/vercel-install.sh` | `installCommand`：从 `<site>/zola.toml` 的 `theme = "…"` 解析主题目录，安装固定版本 Zola 与 Pagefind 到 `.local/bin` |
 | `scripts/vercel-build.sh` | `buildCommand`：调用主题的 `scripts/build-site.sh`；预览部署按环境变量覆写 `base_url` |
 
 部署方生成配置：
 
 ```sh
-bash scripts/gen-vercel-json.sh --theme-root . --site-dir demo \
+cargo xtask gen-vercel-json --root . --site-dir demo \
   --redirects vercel.redirects.json --out vercel.json
 ```
 

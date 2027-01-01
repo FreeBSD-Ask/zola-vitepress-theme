@@ -22,6 +22,7 @@
 //! cargo xtask build-fonts    [--check]
 //! cargo xtask check-ui-strings
 //! cargo xtask check-headers [--vercel PATH]
+//! cargo xtask gen-vercel-json [--site-dir demo] [--redirects FILE] [--out FILE]
 //! cargo xtask build
 //! ```
 //!
@@ -44,6 +45,7 @@ mod paths;
 mod redirects;
 mod ui_strings;
 mod vendor_css;
+mod vercel;
 mod version;
 
 use std::path::PathBuf;
@@ -152,6 +154,18 @@ enum Command {
         #[arg(long)]
         update: bool,
     },
+    /// 生成 Vercel 的 vercel.json（安全头取自 static/_headers.pagefind.analytics）。
+    GenVercelJson {
+        /// 部署分支上的站点目录名。
+        #[arg(long, value_name = "DIR", default_value = "demo")]
+        site_dir: String,
+        /// 原样嵌入为顶层 redirects 的 JSON 数组文件。
+        #[arg(long, value_name = "FILE")]
+        redirects: Option<PathBuf>,
+        /// 输出文件；省略时写到标准输出。
+        #[arg(long, value_name = "FILE")]
+        out: Option<PathBuf>,
+    },
 }
 
 /// `cache` 子命令的动作。
@@ -212,6 +226,11 @@ fn dispatch(cli: Cli) -> Result<i32> {
         Command::BuildFonts { check } => fonts::run(&repo, check),
         Command::CheckUiStrings => ui_strings::run(&repo),
         Command::CheckHeaders { vercel } => headers::run(&repo, vercel.as_deref()),
+        Command::GenVercelJson {
+            site_dir,
+            redirects,
+            out,
+        } => vercel::run(&repo, &site_dir, redirects.as_deref(), out.as_deref()),
         Command::CheckGallery => gallery::run(&repo),
         Command::CheckMinVersion => version::run(&repo),
         Command::CheckRedirects { base, content_dir } => redirects::run(&repo, &base, &content_dir),

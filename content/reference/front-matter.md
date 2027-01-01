@@ -12,6 +12,8 @@ edit_path = "reference/front-matter.md"
 
 Zola 的 front matter 写在 Markdown 文件顶部的 `+++` TOML 块里。这一页列出主题实际读取的字段；Zola 自身的字段（`title`、`description`、`date`、`weight`、`template`、`sort_by`、`aliases` 等）保持原有语义。
 
+<!-- more -->
+
 ## 通用字段
 
 | 字段 | 类型 | 说明 |
@@ -19,6 +21,7 @@ Zola 的 front matter 写在 Markdown 文件顶部的 `+++` TOML 块里。这一
 | `title` | 字符串 | 页面/分区标题；用于 `<title>`、面包屑、侧栏与大纲 |
 | `description` | 字符串 | 页面描述；覆盖 `config.description` 输出到 meta description 与 Open Graph |
 | `date` | 日期 | 页面日期；`seo.html` 输出 `article:published_time` |
+| `<!-- more -->` | Markdown 标记 | 放在正文第一段之后：Zola 生成 `page.summary`，订阅模板与 Pagefind 摘要优先使用它；转换器会自动为带 Git 日期的页面插入 |
 | `weight` | 整数 | 自动侧栏与 section 列表的排序权重 |
 | `template` | 字符串 | 覆盖页面模板；默认 `page.html` / `section.html` |
 
@@ -29,7 +32,7 @@ Zola 的 front matter 写在 Markdown 文件顶部的 `+++` TOML 块里。这一
 | `nav_key` | 字符串 | 侧栏高亮用的页面键；与 `toc.json` 条目的 `key` 逐字符相同（v1 写带 `.md` 的相对路径，如 `guide/deployment.md`）。不写时回退为页面的 `relative_path`，多数情况下仍能匹配并高亮；建议显式写出与 toc 的 key 一致的值 |
 | `edit_path` | 字符串 | 相对 `content/` 的路径，替换 `edit_link_pattern` 的 `:path`；不写时用页面自身的 `relative_path` |
 | `edit_link` | 字符串 | 绝对编辑地址（仅 `http(s)://`）；多书站点按页写入，优先于 `edit_link_pattern` |
-| `updated` | 字符串 | 页面“最后更新于”时间（转换器从 Git 提交时间写入）；不写时不显示该行 |
+| `updated` | 日期/字符串 | 页面“最后更新于”时间（转换器写入顶层 `updated` 与 `[extra] updated`，后者优先）；不写时不显示该行。顶层字段供 Zola sitemap/Atom，`[extra]` 字段供页脚与 JSON-LD |
 | `prev` / `next` | 表 | 翻页卡片，`{ title = "…", path = "…" }`；`path` 为 `@/` 内容路径，由 `nav.href` 解析（缺失译文回退默认语言，无法解析则隐藏） |
 | `math` | 布尔 | 覆盖站点 `math` 开关 |
 | `lightbox` | 布尔 | 覆盖站点 `lightbox` 开关 |

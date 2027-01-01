@@ -1,3 +1,31 @@
+# Changelog
+
+## 1.3.1 (unreleased, 2027-01-01)
+
+### Fixed
+- `seo.html`：发布者 `logo` 只在 `page` 分支计算，导致所有 section 页的 JSON-LD 输出 `"publisher":{"logo":null}`（演示站、聚合站与 librebsd 受影响）。移出分支外共用。
+- 两个 GitHub Pages 站点（主题演示站、librebsd）线上无安全头：`base.html` 现按 `config.extra.pagefind` 与 `analytics_google` 精确生成与 `static/_headers` 同源的 `<meta http-equiv="Content-Security-Policy">`，覆盖 GitHub Pages / 纯对象存储等无法设置响应头的托管。
+- `templates/rss.xml` 的 `<pubDate>` 加 `{% if page.date %}` 保护，与 Zola 内建模板一致，不再依赖上游的 feed 过滤内部实现。
+- AGENTS.md “安全约定”：把 `innerHTML` 三处（`search.js` L113/L300/L396）与各自安全理由写清。
+
+### Changed
+- `lazy_async_image` 默认值由 `false` 改为 `true`（演示站 `zola.toml`、单书与多书转换器、`emit.rs` 默认）。GitBook 书稿的 2727+ 张 Markdown 图片现在带 `loading="lazy" decoding="async"`；`image` 组件保留宽高与 caption 能力。
+- 订阅 feed 默认新增 `templates/feed.json`（JSON Feed 1.1），默认 `feed_filenames` 变为 `["rss.xml", "atom.xml", "feed.json"]`（单书为 `["feed.xml", "atom.xml", "feed.json"]`）；演示站顶层设 `author = "FreeBSD 中文社区"`，并把 `author` 加入转换器 `[zola]` 白名单。
+- `[markdown.highlighting] error_on_missing_language` 默认改为 `true`（演示站、单书与多书转换器）；转换器把 giallo 没有文法的 GitBook 标签（`pf`、`conf`、`fallback`、`ldif`、`ld`、`dts`、`basic`）归一到 `plain`/`vb` 并以 `label=` 保留原标签文本。
+- 转换器为带 Git 日期的页面写出顶层 `updated`（Zola sitemap `<lastmod>` 与 Atom `<updated>` 可读取实际修改时间），`[extra] updated` 继续供页脚/JSON-LD 使用；转换器还会在页面第一段后插入 `<!-- more -->`，feed 模板因此只发布摘要而非整页 HTML。
+- `base.html` 输出 HTML Living Standard 定义的 `<meta name="generator" content="Zola 0.23.6">`。
+- `minify_html` 默认值由 `false` 改为 `true`（演示站、单书与多书转换器、`emit.rs` 默认），与 librebsd 已有配置一致；实验确认 DOCTYPE、JSON-LD、SRI 属性均完好。
+- Vercel：`scripts/gen-vercel-json.sh`（awk/sed，215 行）替换为 `cargo xtask gen-vercel-json`（Rust，复用 `headers.rs` 的 `_headers` 解析）；`s-maxage` 600 → 86400（Vercel 官方推荐）；Vercel 构建后删掉 `public/_headers`。
+- `static/_headers*` 与 README 醒目标注 GitHub Pages 不读取 `_headers`，并链接 Cloudflare Transform Rules 指引。
+- `static/js/theme.js`：MathJax 公式 aria-label 从 `setInterval` 轮询改为 `MathJax.startup.ready` 钩子（`mathjax-init.js` 注册）。
+- `static/feed.xsl`：新增订阅源样式表，`atom.xml` 与 `rss.xml` 加 `<?xml-stylesheet?>`，浏览器直接打开时显示可读页面。
+- CI：`release.yml` 构建改用 `cargo auditable`（嵌入依赖树）；`workflow-lint.yml` 增加 zizmor 安全静态分析；runner 与 timeout 已在上一提交统一。
+- AGENTS.md：补 `zola` 命令必须在仓库根运行的陷阱；补“上游 RFC 观察”到 `docs/upgrade-playbook.md`（Zola RFC 001 合并 page/section）。
+
+### Tests
+- `zola-sep-qa` 新增 JSON-LD 发布者 logo 断言（page/section/home 无 `"logo":null`，URL 正确）。
+- `xtask` 新增 `gen-vercel-json` 子命令与 9 个单元测试（含 HTML cache TTL、查询键、JSON 转义、末尾逗号）；`check-headers` 新增 meta CSP 一致性校验与 5 个单元测试。
+
 # 更新日志
 
 ## 1.3.0（2026-12-31）
@@ -23,7 +51,7 @@
 - 解析核心改用 `pulldown-cmark` 偏移事件统一收口（`syntax.rs`）：`protected_ranges`、围栏语言标注、标题/链接锚点与行内链接/图片改写共用一套 CommonMark 边界（消除 4 套手写围栏扫描器）；修复 4 空格缩进围栏误判与保护区间重叠；`rewrite_markdown` 按源文区间原位替换，未受影响页面逐字节不变；多书 `GB004` 重复条目改为 `DuplicateKey` 硬失败并修复诊断重复打印；`feed_filenames` 扩展名校验（仅 `.xml`）与 `extra`/`extra.zvt` 嵌套类型递归校验；单书/多书 CLI 互斥参数显式报错；默认写 `feed_filenames = ["rss.xml", "atom.xml"]` 与空 `feed_url`（`<head>` 自动发现原生 `rss.xml`/`atom.xml`）。
 - 主题模板与安全：`Atom` feed 恒输出 feed 级与 entry 级 `<author>`（RFC 4287）并给 entry `<updated>` 兜底；原生 `templates/rss.xml`（`feed.xml` 保留为兼容包装）；`[extra.zvt]` 命名空间对全部选项生效（`base.html` 顶部局部合并 `config.extra`，零启发式、保留 `false`/空值）；`setting` 组件支持无类型 `fallback` 并沿全部祖先 section 向上查找；`image` 组件用 `page.assets` 判定 colocated 后走 `@/`（修复自定义 slug 下 404）；logo/hero/JSON-LD 外链直通，hero 补宽高与 `fetchpriority="high"`；favicon 改用内容哈希（`favicon_version` 废弃但保留键）；`custom_css`/`stylesheets` 类型护栏；面包屑不再自链接；披露按钮移除误用的 `aria-haspopup`；`theme-init.js`/`mathjax-init.js`/`analytics.js` 三个外置脚本替代全部内联 JS（保留 JSON-LD），四份 `_headers` 的 `script-src` 去除 `'unsafe-inline'`、`img-src` 放宽 https，`check-headers` 新增禁令断言。
 - 构建与部署：`build-site.sh` 以 `find -print` 不限深度为每份 `rss.xml`/`feed.xml` 生成 `feed.rss` 与 `feed.xml` 兼容别名（`FEED_RSS_ALIAS=0` 关闭），并按构建产物 HTML 实际内容探测 Pagefind/analytics 选择 `_headers` 变体（不再逐行匹配 `zola.toml`）；`ci-build.sh` 改为 Release 资产优先（`GITBOOK2ZOLA_FROM_SOURCE=1` 可强制源码构建）、单书构建阻断运行 `zola-sep-audit`；`install-*.sh` 在 Windows 上以 PowerShell `Expand-Archive`/系统 bsdtar 兜底解压 ZIP，`install-gitbook2zola.sh` 同时安装 `zola-sep-audit`；`release.yml` 打包双二进制；两个复合 Action 输出统一为 `site`/`public`（可发布 `public/` 目录）与 `output`（生成站点根），多书 Action 的 `site` 语义由“源码根”改为 `public/`（完整说明见 `content/reference/workflows.md`）；`deploy-multidoc.yml` 去除非阻断审计跳过，发布阶段复制 `vercel-install.sh`/`vercel-build.sh` 并用主题生成器重生成 `vercel.json`。
-- Vercel 解耦：新增 `scripts/gen-vercel-json.sh`（CSP 从 `_headers.pagefind.analytics` 派生、`--redirects` 注入站点重定向）、`scripts/vercel-install.sh` 与 `scripts/vercel-build.sh`（从 `<site>/zola.toml` 解析主题目录；预览部署按 `VERCEL_ENV`/`VERCEL_BRANCH_URL`/`VERCEL_URL` 覆写 `base_url`，生产保留配置值）；聚合仓只保留生成的薄 `vercel.json` 与 `vercel.redirects.json`。
+- Vercel 解耦：新增 `cargo xtask gen-vercel-json`（CSP 从 `_headers.pagefind.analytics` 派生、`--redirects` 注入站点重定向）、`scripts/vercel-install.sh` 与 `scripts/vercel-build.sh`（从 `<site>/zola.toml` 解析主题目录；预览部署按 `VERCEL_ENV`/`VERCEL_BRANCH_URL`/`VERCEL_URL` 覆写 `base_url`，生产保留配置值）；聚合仓只保留生成的薄 `vercel.json` 与 `vercel.redirects.json`。
 - Rust 工程与缓存治理：`tools/Cargo.toml` 增加 `[profile.dev]`（`debug = "line-tables-only"`、关闭 incremental）与 `[profile.release]`（thin LTO、去调试符号）；新增 `tools/cache-budget.toml` 与 `cargo xtask cache check|clean`（默认 dry-run，含当前运行 exe 保护与 release 保护）；全部 CI 的 `cargo` 调用补 `--locked` 并接入固定 SHA 的 `Swatinem/rust-cache`；`gitbook2zola` 版本与 `.gitbook2zola-version` 升至 `1.2.0`；`zola-sep-audit` 新增 `feed/missing-author` 规则。
 - 文档：同步 `content/guide/configuration.md`（`[extra.zvt]`、feed 默认值、`favicon_version` 废弃、CSP 与 Vercel 生成器）、`deployment.md`、`getting-started.md`、`gitbook.md`、`content/reference/components.md`、`content/reference/workflows.md`、`docs/contracts/*`、`README.md` 与发布钉定示例。
 

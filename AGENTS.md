@@ -73,8 +73,7 @@ cargo run --release --manifest-path tools/Cargo.toml -p xtask -- cache check   #
 cargo run --release --manifest-path tools/Cargo.toml -p xtask -- cache clean   # dry-run；加 --apply 才删除
 ```
 
-`cargo xtask cache clean` 默认只清理 Cargo 产物（`--profile default` 不含 release）；`--scope work` 清理可重建的工作区产物，`--scope all` 两者都清。细节见下文“缓存与构建产物治理”。
-
+所有 `zola` 命令必须在仓库根目录执行：Zola 会向上查找 `zola.toml`，但 `--output-dir` 与相对路径按当前工作目录解析，`cd tools && zola build --output-dir .cache/e2e-site` 会把产物写到 `tools/.cache/`，随后 `get_url` 因找不到 `main.css` 直接报错（Z-09 实测）；`cargo` 命令则必须 `cd tools`（工具链文件在 `tools/rust-toolchain.toml`）。
 `zola-sep-qa` 会生成临时 fixture 站点（`.cache/theme-tests/`），覆盖导航下拉/activeMatch、`outline=false`、侧栏折叠、页脚、首页布局、Badge、SRI 以及转换器的路径/协议防护，并对 fixture 产物运行 `zola-sep-audit` 的同一套规则。
 
 Rust 工具链（`tools/`，P2a/P2b2a）：
@@ -143,7 +142,7 @@ Zola 的模板引擎就是 Tera，本仓库的 `.html` 模板全部由 Tera 2.4.
 
 ## 配置与主题契约
 
-- `theme.toml` 的 `[extra]` 会与站点 `[extra]` **递归合并**，站点标量优先。主题默认值必须保持可被单键覆盖，不要把整张表写死。多书构建器的 `site.toml [extra]` 是通用透传表：未知键与嵌套表原样写入生成的 `zola.toml [extra]`，不要把新主题选项写进转换器白名单才能使用；Zola 顶层设置覆盖走可选的 `[zola]` 表（按白名单校验，`base_url`/`title`/`description`/`default_language`/`theme`/`extra` 不可覆盖）。
+- `theme.toml` 的 `[extra]` 会与站点 `[extra]` **递归合并**，站点标量优先。主题默认值必须保持可被单键覆盖，不要把整张表写死。多书构建器的 `site.toml [extra]` 是通用透传表：未知键与嵌套表原样写入生成的 `zola.toml [extra]`，不要把新主题选项写进转换器白名单才能使用；Zola 顶层设置覆盖走可选的 `[zola]` 表（按白名单校验，`base_url`/`title`/`description`/`default_language`/`theme`/`extra` 不可覆盖；`author` 允许非空字符串）。站点 `author` 供 RSS、Atom、JSON Feed 与 Article JSON-LD 的作者使用，演示站顶层写 `author = "FreeBSD 中文社区"`。
 - 演示站 `zola.toml` 与转换器生成的配置要写出主题选项，作为可复制的完整参考；新增选项时三处（`theme.toml`、演示站 `zola.toml`、`templates/components/i18n.html` 的默认表）与 `cargo run -p xtask -- check-ui-strings` 必须同步。主题顶层界面文案默认中性英文，`[extra.i18n.zh-CN]` 是完整中文翻译，其他语言缺翻译时回退英文；模板与脚本不得按语言代码写死文案或分隔符（如外观按钮分隔符取 `appearance_label_separator`）。
 - 界面文案的查找顺序是 `extra.i18n.<lang>.<key>` → `extra.<key>` → 模板内置默认表。新增文案键必须同时更新 `templates/components/i18n.html` 的默认表，否则脱离 `theme.toml` 复制模板时会缺键。`templates/anchor-link.html` 由 Zola 以 bare 上下文渲染（只有 `id`/`level`/`lang`，没有 `config`），不能在其中调用 `<t>` 组件。
 - `--site-assets <目录>` 把目录内全部普通文件按相对路径安全复制到生成站点 `static/` 根（拒绝符号链接与越界），不按固定文件名猜图标；图标名由 `site.toml [extra]` 的 `logo`/`favicon` 显式指定，多书模式不把任何一本书的图标提升为站点图标。主题名由 `--theme-path` 下 `theme.toml` 的 `name` 读取，不要在各处硬编码 `zola-vitepress-theme`。
@@ -159,7 +158,7 @@ Zola 的模板引擎就是 Tera，本仓库的 `.html` 模板全部由 Tera 2.4.
 - `last_updated_date_style`/`last_updated_time_style` 使用 `Intl.DateTimeFormat` 的 `dateStyle`/`timeStyle`（`none` 表示省略），`last_updated_locale` 为空时用浏览器语言；服务端只输出兜底时间。
 - 代码高亮约定：`[markdown.highlighting] style = "inline"`、`add_color_scheme = false`、`data_attr_position = "pre"`。代码块直接作用于 Zola 的 `pre.giallo`，语言标签读 `data-label`（转换器写入原始别名）并回退 `data-lang`，复制按钮由 `static/js/theme.js` 追加。不要改回需要包装 DOM 的方案。
 - 主题 Sass 由 Zola **无条件编译**（只要 `themes/<name>/sass` 存在）；站点的 `compile_sass` 只控制站点自己的 `sass/`。README 让使用者写 `false` 是正确的，不要“修正”成 `true`。
-- `feed_filenames` 同时是模板名，但 Zola 模板加载器只接受 `html/xml/md/txt/json/ics` 扩展名，无法直接输出 `feed.rss`；本仓库演示站由 `cargo xtask build`、转换器生成的 `build.sh` 负责递归把输出树里每一份 `feed.xml`（默认语言在根、其他语言在 `<lang>/`）复制成同目录的 `feed.rss`，不要删除这一步。Zola 不把顶层的 `generate_feeds`/`feed_filenames` 继承给 `[languages.*]`，多语言站点必须在每个 `[languages.<code>]` 显式写出这两项（演示站与转换器都已这样写）。
+- `feed_filenames` 同时是模板名，但 Zola 模板加载器只接受 `html/xml/md/txt/json/ics` 扩展名，无法直接输出 `feed.rss`；本仓库演示站由 `cargo xtask build`、转换器生成的 `build.sh` 负责递归把输出树里每一份 `rss.xml` 复制成同目录的 `feed.rss` 与（尚不存在时）`feed.xml` 兼容副本，不要删除这一步。默认 `feed_filenames` 为 `["rss.xml", "atom.xml", "feed.json"]`（单书转换器为 `["feed.xml", "atom.xml", "feed.json"]`）；`templates/feed.json` 是 JSON Feed 1.1，`feed.json` 不需要历史别名。带日期的页面在第一个顶层段落之后自动插入 `<!-- more -->`，feed 模板因此优先用 `page.summary`。Zola 不把顶层的 `generate_feeds`/`feed_filenames` 继承给 `[languages.*]`，多语言站点必须在每个 `[languages.<code>]` 显式写出这两项（演示站与转换器都已这样写）。
 - Pagefind 默认关闭。没有索引时渲染搜索框会产生“点不动的搜索”，演示站、转换器与 Pages 构建才显式开启。本仓库用 `scripts/install-pagefind.sh` 安装独立 `pagefind_extended` 二进制（中文、日文、泰文必须用扩展版），`cargo xtask build` 调用 PATH 上的 `pagefind`；转换器生成的站点由 `build.sh` 优先调用独立 `pagefind_extended` 二进制，只有标准版时退回 `pagefind` 并告警。`pagefind.yml` 的排除选择器不要删。`static/js/search.js` 对 CJK 查询额外取 25 个候选，按精确短语、标题/小节命中与页面长度重排；Pagefind 原生的词级 AND 排序不能直接用于 3000 页以上的中文文档站。
 - 字体、图标、vendor CSS 都是生成物：只改 `tools/crates/xtask` 或 `sass/_custom.scss` 等适配层，然后重新生成；不要手改 `sass/vendor/*.scss`、`static/css/fonts.css`、`static/fonts/*`、`static/js/mathjax/*`。
 - MathJax 必须本地化：`static/js/mathjax/` 随主题分发，`loader.paths.fonts` 指向本地副本；不要引入 CDN。数学检测会先剔除 `<pre>`/`<code>`，避免 shell 提示符 `$` 误触发，这个逻辑不要简化。
@@ -179,7 +178,7 @@ Zola 的模板引擎就是 Tera，本仓库的 `.html` 模板全部由 Tera 2.4.
 ## 安全约定
 
 - **信任边界**：站点配置、`toc.json`、`content/` Markdown 由站点作者控制，属于可信输入；但主题仍要避免把配置值直接拼进 HTML/JS 属性或 URL scheme 而不校验。页面 Markdown 允许原始 HTML 是 Zola 的既有能力，不要假装主题能消毒作者内容。
-- **输出转义**：默认依赖 Tera 自动转义；`innerHTML` 只允许出现在 Pagefind 摘要渲染处，并且必须先经过 `sanitizeExcerpt()` 的白名单清洗（只保留无属性的 `<mark>`）。其他 DOM 写入用 `textContent`/`createElement`。
+- **输出转义**：默认依赖 Tera 自动转义；`innerHTML` 只允许出现在 Pagefind 摘要渲染处的三处：`static/js/search.js` L113 的 `<textarea>`（RCDATA 上下文，`innerHTML` 仅用于实体解码，元素不会解析）；L300 的 `<template>`（`sanitizeExcerpt` 解析后只重建文本与无属性 `<mark>`）；L396 的 `itemsBox.innerHTML`（只接收 `escapeHtml`/`sanitizeExcerpt` 的输出）。其他 DOM 写入用 `textContent`/`createElement`。新增 `innerHTML` 必须在同一行注释说明信任来源。
 - **URL**：外部链接统一 `target="_blank" rel="noopener noreferrer"`；可点击的配置 URL 要限制为 `http(s):`、`mailto:`、根相对或协议相对路径，不要放行 `javascript:`/`data:`/`vbscript:`。转换器已有 `SAFE_EXTERNAL_RE`/`UNSAFE_SCHEME_RE`，新增入口沿用。
 - **路径**：转换器所有读写路径都要经过 `resolveInside()` 或等价的目录包含校验；`--force` 的输出目录保护不能删。构建脚本下载的 npm 包必须固定版本；若改动下载逻辑，优先校验 registry 提供的 `dist.integrity`。
 - **脚本完整性**：`main.css`、`fonts.css`、`theme.js`、`search.js`、medium-zoom 通过 `get_hash()` 输出 SRI，并用 `cachebust=true`；`extra.integrity = false` 只用于 CDN/代理会改写资源的部署。新增 `<script>`/`<link rel="stylesheet">` 时保持同样处理；不要引入运行时第三方 CDN。

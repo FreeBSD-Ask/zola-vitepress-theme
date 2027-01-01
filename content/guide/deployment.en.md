@@ -12,6 +12,8 @@ edit_path = "guide/deployment.en.md"
 
 The theme offers three deployment entry points; pick one by repository shape:
 
+<!-- more -->
+
 | Scenario | Entry point | Target |
 | ---- | ---- | ---- |
 | A plain Zola site (you own `content/` and `zola.toml`) | Build yourself and upload `public/`; see this repository's [Pages workflow](#theme-pages) | Any static host |
@@ -195,14 +197,14 @@ The multi-book aggregator (`doc.bsdcn.org`) is built by Vercel from the `zola-si
 
 | File | Role |
 | ---- | ---- |
-| `scripts/gen-vercel-json.sh` | Derives the security headers and CSP from `static/_headers.pagefind.analytics` and writes a thin `vercel.json`; `--redirects FILE` embeds a JSON array as the top-level `redirects` list |
+| `cargo xtask gen-vercel-json` | Derives the security headers and CSP from `static/_headers.pagefind.analytics` and writes a thin `vercel.json`; `--redirects FILE` embeds a JSON array as the top-level `redirects` list; `--site-dir` selects the site directory on the deploy branch; `--out` writes to a file (stdout otherwise) |
 | `scripts/vercel-install.sh` | `installCommand`: resolves the theme directory from `theme = "…"` in `<site>/zola.toml` and installs pinned Zola and Pagefind into `.local/bin` |
 | `scripts/vercel-build.sh` | `buildCommand`: calls the theme's `scripts/build-site.sh`; preview deployments override `base_url` from Vercel system variables |
 
 Generate the configuration in the deploy repository:
 
 ```sh
-bash scripts/gen-vercel-json.sh --theme-root . --site-dir demo \
+cargo xtask gen-vercel-json --root . --site-dir demo \
   --redirects vercel.redirects.json --out vercel.json
 ```
 

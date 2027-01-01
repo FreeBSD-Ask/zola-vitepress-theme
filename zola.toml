@@ -1,15 +1,18 @@
 base_url = "https://docs.bsdcn.org/zola-vitepress-theme/"
 title = "Zola 文档主题"
 description = "面向技术文档的 Zola 主题：VitePress 风格版式、原生多语言、GitBook 导入与开箱即用的部署工作流"
+author = "FreeBSD 中文社区"
 default_language = "zh-CN"
 # 本仓库同时是演示站点，sass/ 属于站点自身，必须开启。作为主题安装到
 # 其他站点时，主题的 sass/ 由 Zola 无条件编译，此开关可保持 false。
 compile_sass = true
-minify_html = false
+# 压缩 HTML（去空白与可省的属性引号）。主题脚本按 DOM 读值而不是按源码文本，
+# 不受影响；librebsd 的 19363 页站点已长期开启。
+minify_html = true
 build_search_index = false
 generate_feeds = true
-# RSS 2.0 与 Atom 1.0 并存：模板 templates/feed.xml 与 templates/atom.xml。
-feed_filenames = ["rss.xml", "atom.xml"]
+# RSS 2.0、Atom 1.0 与 JSON Feed 1.1 并存：模板 templates/feed.xml、atom.xml 与 feed.json。
+feed_filenames = ["rss.xml", "atom.xml", "feed.json"]
 feed_limit = 20
 generate_sitemap = true
 generate_robots_txt = true
@@ -25,7 +28,10 @@ anchors = "on"
 [markdown]
 smart_punctuation = false
 bottom_footnotes = true
-lazy_async_image = false
+# Zola 内建：给正文里的 Markdown 图片加 loading="lazy" decoding="async"。
+# `{{<image />}}` 组件自己带这两个属性并额外提供宽高；普通 Markdown 图片
+# （GitBook 书稿的全部图片）只能靠这个开关懒加载，所以保持开启。
+lazy_async_image = true
 github_alerts = true
 insert_anchor_links = "right"
 external_links_target_blank = true
@@ -36,7 +42,7 @@ external_links_external = false
 style = "inline"
 light_theme = "github-light-high-contrast"
 dark_theme = "github-dark-high-contrast"
-error_on_missing_language = false
+error_on_missing_language = true
 data_attr_position = "pre"
 add_color_scheme = false
 
@@ -319,7 +325,7 @@ description = "A Zola documentation theme with a VitePress-style layout, native 
 # [languages.*]；非默认语言要各自写 feed 设置才会生成 <lang>/feed.xml。演示站
 # 英文页的 RSS 社交链接指向 /en/feed.rss，缺了这两行就是死链。
 generate_feeds = true
-feed_filenames = ["rss.xml", "atom.xml"]
+feed_filenames = ["rss.xml", "atom.xml", "feed.json"]
 
 [languages.en.translations]
 language_name = "English"
