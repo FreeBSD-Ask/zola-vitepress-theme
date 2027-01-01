@@ -534,8 +534,7 @@ fn generated_site_rewrites_links_assets_and_anchors() {
         "same-page anchor changed"
     );
     assert!(
-        page.contains("src=\"../../assets/pic.png\"")
-            || page.contains("src=../../assets/pic.png"),
+        page.contains("src=\"../../assets/pic.png\"") || page.contains("src=../../assets/pic.png"),
         "asset URL has the wrong depth"
     );
     let home = read(&fixture.site().join("public/index.html"));
@@ -1412,7 +1411,8 @@ fn multilingual_generated_site_builds_with_stock_zola() {
     );
     let zh_page = read(&fixture.site().join("public/guide/a/index.html"));
     assert!(
-        zh_page.contains("src=\"../../assets/pic.png\"") || zh_page.contains("src=../../assets/pic.png"),
+        zh_page.contains("src=\"../../assets/pic.png\"")
+            || zh_page.contains("src=../../assets/pic.png"),
         "default page asset URL changed: {zh_page}"
     );
     assert!(
