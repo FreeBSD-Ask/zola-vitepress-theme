@@ -12,7 +12,7 @@ impl LineIndex {
         let mut starts = vec![0usize];
         for (offset, byte) in text.bytes().enumerate() {
             if byte == b'\n' {
-                starts.push(offset + 1);
+                starts.push(offset.saturating_add(1));
             }
         }
         Self { starts }
@@ -21,7 +21,7 @@ impl LineIndex {
     /// 偏移所在的行号（1 起）；偏移超出文本时返回最后一行。
     pub(crate) fn line_of(&self, offset: usize) -> usize {
         match self.starts.binary_search(&offset) {
-            Ok(index) => index + 1,
+            Ok(index) => index.saturating_add(1),
             Err(index) => index.max(1),
         }
     }

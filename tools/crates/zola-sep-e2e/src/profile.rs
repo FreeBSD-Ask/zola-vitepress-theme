@@ -76,35 +76,34 @@ const METRICS_SCRIPT: &str = r"
 })();
 ";
 
-/// 性能采样入口：由 `main` 在 `--profile-dir` / `--flamegraph` 给出时调用。
-pub(crate) fn run(args: &Args) -> Result<i32> {
-    if let Some(input) = &args.flamegraph {
-        let out = args
-            .flamegraph_out
-            .as_deref()
-            .context("--flamegraph 需要同时给出 --flamegraph-out")?;
-        let profile: Value = serde_json::from_str(
-            &fs::read_to_string(input).with_context(|| format!("读取 {}", input.display()))?,
-        )
-        .with_context(|| format!("解析 {}", input.display()))?;
-        let svg = flamegraph_svg(&profile, &args.flamegraph_title)?;
-        if let Some(parent) = out.parent()
-            && !parent.as_os_str().is_empty()
-        {
-            fs::create_dir_all(parent)?;
-        }
-        fs::write(out, svg).with_context(|| format!("写入 {}", out.display()))?;
-        println!("flamegraph: {}", out.display());
-        return Ok(0);
-    }
-
-    let dir = args
-        .profile_dir
+/// 把已有 `.cpuprofile` 转成 SVG 火焰图并写出。
+fn write_flamegraph(args: &Args) -> Result<()> {
+    let input = args
+        .flamegraph
+        .as_ref()
+        .context("需要 --flamegraph 文件路径")?;
+    let out = args
+        .flamegraph_out
         .as_deref()
-        .context("需要 --profile-dir 或 --flamegraph")?;
-    fs::create_dir_all(dir)?;
+        .context("--flamegraph 需要同时给出 --flamegraph-out")?;
+    let profile: Value = serde_json::from_str(
+        &fs::read_to_string(input).with_context(|| format!("读取 {}", input.display()))?,
+    )
+    .with_context(|| format!("解析 {}", input.display()))?;
+    let svg = flamegraph_svg(&profile, &args.flamegraph_title)?;
+    if let Some(parent) = out.parent()
+        && !parent.as_os_str().is_empty()
+    {
+        fs::create_dir_all(parent)?;
+    }
+    fs::write(out, svg).with_context(|| format!("写入 {}", out.display()))?;
+    super::out_line(format_args!("flamegraph: {}", out.display()));
+    Ok(())
+}
 
-    let (target, default_label) = match (&args.site, args.url.as_deref()) {
+/// 解析本地或线上目标 URL 与默认产物标签。
+fn resolve_target(args: &Args) -> Result<(String, &'static str)> {
+    match (&args.site, args.url.as_deref()) {
         (Some(_), Some(_)) => anyhow::bail!("--site 与 --url 只能给一个"),
         (None, None) => anyhow::bail!("需要 --site 或 --url"),
         (Some(site), None) => {
@@ -112,21 +111,19 @@ pub(crate) fn run(args: &Args) -> Result<i32> {
                 .canonicalize()
                 .map_err(|e| anyhow::anyhow!("站点目录 {} 不存在: {e}", site.display()))?;
             let server = super::Server::start(&site, args.port)?;
-            (server.url(&args.profile_path), "local")
+            Ok((server.url(&args.profile_path), "local"))
         }
         (None, Some(origin)) => {
             let origin = origin.trim_end_matches('/');
-            (format!("{origin}{}", args.profile_path), "deploy")
+            Ok((format!("{origin}{}", args.profile_path), "deploy"))
         }
-    };
-    let label = if args.profile_label.is_empty() {
-        default_label.to_string()
-    } else {
-        args.profile_label.clone()
-    };
+    }
+}
 
+/// 解析 `--profile-mode`，去重并展开 `all`。
+fn parse_modes(configured: &[String]) -> Result<Vec<String>> {
     let mut modes: Vec<String> = Vec::new();
-    for mode in &args.profile_modes {
+    for mode in configured {
         for part in mode.split(',') {
             let part = part.trim();
             if part.is_empty() {
@@ -150,6 +147,29 @@ pub(crate) fn run(args: &Args) -> Result<i32> {
     if modes.is_empty() {
         modes.push("load".to_string());
     }
+    Ok(modes)
+}
+
+/// 性能采样入口：由 `main` 在 `--profile-dir` / `--flamegraph` 给出时调用。
+pub(crate) fn run(args: &Args) -> Result<u8> {
+    if args.flamegraph.is_some() {
+        write_flamegraph(args)?;
+        return Ok(0);
+    }
+
+    let dir = args
+        .profile_dir
+        .as_deref()
+        .context("需要 --profile-dir 或 --flamegraph")?;
+    fs::create_dir_all(dir)?;
+
+    let (target, default_label) = resolve_target(args)?;
+    let label = if args.profile_label.is_empty() {
+        default_label.to_string()
+    } else {
+        args.profile_label.clone()
+    };
+    let modes = parse_modes(&args.profile_modes)?;
 
     let chrome = Chrome::launch(
         args.chrome.as_deref(),
@@ -164,8 +184,10 @@ pub(crate) fn run(args: &Args) -> Result<i32> {
             match profile_once(&mut cdp, &target, mode, args) {
                 Ok(outcome) => break outcome,
                 Err(error) if attempts < 2 && error.to_string().contains("挑战页") => {
-                    attempts += 1;
-                    println!("profile {mode}: {error}，2 秒后重试（{attempts}/2）");
+                    attempts = attempts.saturating_add(1);
+                    super::out_line(format_args!(
+                        "profile {mode}: {error}，2 秒后重试（{attempts}/2）"
+                    ));
                     std::thread::sleep(Duration::from_secs(2));
                 }
                 Err(error) => return Err(error),
@@ -183,16 +205,16 @@ pub(crate) fn run(args: &Args) -> Result<i32> {
 
         let total_ms = outcome.total_us / 1000.0;
         let top = top_self_frames(&outcome.profile, 5);
-        println!(
+        super::out_line(format_args!(
             "profile {stem}: 主线程采样 {:.0} ms，{} 个帧；产物 {}/{}/{}",
             total_ms,
             outcome.frame_count,
             profile_path.display(),
             metrics_path.display(),
             svg_path.display()
-        );
+        ));
         for (name, self_ms) in top {
-            println!("    {self_ms:7.1} ms  {name}");
+            super::out_line(format_args!("    {self_ms:7.1} ms  {name}"));
         }
     }
     Ok(0)
@@ -231,54 +253,20 @@ fn eval(cdp: &Cdp, session: &str, expression: &str, deadline: Instant) -> Result
         .unwrap_or(Value::Null))
 }
 
-fn profile_once(cdp: &mut Cdp, url: &str, mode: &str, args: &Args) -> Result<Outcome> {
-    let deadline = Instant::now() + Duration::from_millis(args.timeout_ms);
-    // Target.createTarget 是浏览器级命令，不带 session。
-    let target = {
-        let id = cdp.send(None, "Target.createTarget", json!({ "url": "about:blank" }))?;
-        cdp.wait_for(id, deadline)?
-    };
-    let target_id = target
-        .get("targetId")
-        .and_then(Value::as_str)
-        .context("createTarget 未返回 targetId")?
-        .to_string();
-    let attached = {
-        let id = cdp.send(
-            None,
-            "Target.attachToTarget",
-            json!({ "targetId": target_id, "flatten": true }),
-        )?;
-        cdp.wait_for(id, deadline)?
-    };
-    let session = attached
-        .get("sessionId")
-        .and_then(Value::as_str)
-        .context("attachToTarget 未返回 sessionId")?
-        .to_string();
-
-    for method in [
-        "Page.enable",
-        "Runtime.enable",
-        "Log.enable",
-        "Network.enable",
-        "Audits.enable",
-    ] {
-        call(cdp, &session, method, json!({}), deadline)?;
-    }
+fn prepare_profile(cdp: &Cdp, session: &str, args: &Args, deadline: Instant) -> Result<()> {
     if let Some(ua) = args.user_agent.as_deref() {
-        super::apply_user_agent(cdp, &session, ua, deadline)?;
+        super::apply_user_agent(cdp, session, ua, deadline)?;
     }
     call(
         cdp,
-        &session,
+        session,
         "Network.setCacheDisabled",
         json!({ "cacheDisabled": true }),
         deadline,
     )?;
     call(
         cdp,
-        &session,
+        session,
         "Emulation.setDeviceMetricsOverride",
         json!({
             "width": 1440,
@@ -290,71 +278,77 @@ fn profile_once(cdp: &mut Cdp, url: &str, mode: &str, args: &Args) -> Result<Out
     )?;
     call(
         cdp,
-        &session,
+        session,
         "Page.addScriptToEvaluateOnNewDocument",
         json!({ "source": METRICS_SCRIPT }),
         deadline,
     )?;
 
-    call(cdp, &session, "Profiler.enable", json!({}), deadline)?;
+    call(cdp, session, "Profiler.enable", json!({}), deadline)?;
     call(
         cdp,
-        &session,
+        session,
         "Profiler.setSamplingInterval",
         json!({ "interval": 250 }),
         deadline,
     )?;
-    cdp.drain();
-    call(cdp, &session, "Profiler.start", json!({}), deadline)?;
+    Ok(())
+}
 
-    let id = cdp.send(Some(&session), "Page.navigate", json!({ "url": url }))?;
-    cdp.wait_for(id, deadline)?;
-    wait_ready(cdp, &session, url, deadline)?;
-    wait_quiet(cdp, Duration::from_millis(args.settle_ms), deadline)?;
-
-    if super::is_challenge_page(cdp, &session, deadline) {
-        // Wait for a managed challenge to clear and reload the target page.
-        let clear_by = Instant::now() + Duration::from_secs(20);
-        while super::is_challenge_page(cdp, &session, deadline) && Instant::now() < clear_by {
-            std::thread::sleep(Duration::from_millis(500));
-        }
-        if super::is_challenge_page(cdp, &session, deadline) {
-            let close = cdp.send(None, "Target.closeTarget", json!({ "targetId": target_id }))?;
-            let _ = cdp.wait_for(close, deadline);
-            anyhow::bail!("代理返回了挑战页而不是目标页面：{url}");
-        }
-        wait_quiet(cdp, Duration::from_millis(args.settle_ms), deadline)?;
+fn handle_challenge(
+    cdp: &Cdp,
+    session: &str,
+    target_id: &str,
+    url: &str,
+    deadline: Instant,
+    settle_ms: u64,
+) -> Result<()> {
+    if !super::is_challenge_page(cdp, session, deadline) {
+        return Ok(());
     }
+    // Wait for a managed challenge to clear and reload the target page.
+    let clear_by = super::instant_after(Duration::from_secs(20))?;
+    while super::is_challenge_page(cdp, session, deadline) && Instant::now() < clear_by {
+        std::thread::sleep(Duration::from_millis(500));
+    }
+    if super::is_challenge_page(cdp, session, deadline) {
+        let close = cdp.send(None, "Target.closeTarget", json!({ "targetId": target_id }))?;
+        let _ = cdp.wait_for(close, deadline);
+        anyhow::bail!("代理返回了挑战页而不是目标页面：{url}");
+    }
+    wait_quiet(cdp, Duration::from_millis(settle_ms), deadline)
+}
 
+fn perform_mode(cdp: &Cdp, session: &str, mode: &str, deadline: Instant) -> Result<()> {
     match mode {
         "load" => {}
         "search" => {
             eval(
                 cdp,
-                &session,
+                session,
                 "document.querySelector('[data-search-open]').click()",
                 deadline,
             )?;
             wait_quiet(cdp, Duration::from_millis(400), deadline)?;
             eval(
                 cdp,
-                &session,
+                session,
                 "document.querySelector('#VPSearchInput').focus()",
                 deadline,
             )?;
             call(
                 cdp,
-                &session,
+                session,
                 "Input.insertText",
                 json!({ "text": "部署" }),
                 deadline,
             )?;
             // 等待 Pagefind 加载并渲染出结果（最多 15 秒）。
-            let wait_until = Instant::now() + Duration::from_secs(15);
+            let wait_until = super::instant_after(Duration::from_secs(15))?;
             loop {
                 let count = eval(
                     cdp,
-                    &session,
+                    session,
                     "document.querySelectorAll('[command-item]').length",
                     deadline,
                 )?;
@@ -368,7 +362,7 @@ fn profile_once(cdp: &mut Cdp, url: &str, mode: &str, args: &Args) -> Result<Out
         "scroll" => {
             eval(
                 cdp,
-                &session,
+                session,
                 "(async () => { for (let i = 0; i < 80; i++) { window.scrollBy(0, 300); await new Promise(r => requestAnimationFrame(() => r())); } })()",
                 deadline,
             )?;
@@ -376,6 +370,22 @@ fn profile_once(cdp: &mut Cdp, url: &str, mode: &str, args: &Args) -> Result<Out
         }
         other => anyhow::bail!("未知采样模式: {other}"),
     }
+    Ok(())
+}
+
+fn profile_once(cdp: &mut Cdp, url: &str, mode: &str, args: &Args) -> Result<Outcome> {
+    let deadline = super::instant_after(Duration::from_millis(args.timeout_ms))?;
+    let (target_id, session) = super::open_page(cdp, deadline)?;
+    prepare_profile(cdp, &session, args, deadline)?;
+    cdp.drain();
+    call(cdp, &session, "Profiler.start", json!({}), deadline)?;
+
+    let id = cdp.send(Some(&session), "Page.navigate", json!({ "url": url }))?;
+    cdp.wait_for(id, deadline)?;
+    wait_ready(cdp, &session, url, deadline)?;
+    wait_quiet(cdp, Duration::from_millis(args.settle_ms), deadline)?;
+    handle_challenge(cdp, &session, &target_id, url, deadline, args.settle_ms)?;
+    perform_mode(cdp, &session, mode, deadline)?;
 
     let stopped = call(cdp, &session, "Profiler.stop", json!({}), deadline)?;
     let profile = stopped
@@ -561,41 +571,29 @@ fn short_url(url: &str) -> String {
         .join("/")
 }
 
-/// 从 CPU profile 生成可离线打开的 SVG 火焰图。
-pub(crate) fn flamegraph_svg(profile: &Value, title: &str) -> Result<String> {
-    let nodes = profile
-        .get("nodes")
-        .and_then(Value::as_array)
-        .context("cpuprofile 缺少 nodes")?;
-    let samples = profile
-        .get("samples")
-        .and_then(Value::as_array)
-        .cloned()
-        .unwrap_or_default();
-    let deltas = profile
-        .get("timeDeltas")
-        .and_then(Value::as_array)
-        .cloned()
-        .unwrap_or_default();
+/// 一个调用帧。
+struct Frame {
+    name: String,
+    location: String,
+    self_us: f64,
+    total_us: f64,
+    children: Vec<usize>,
+    depth: usize,
+}
 
+/// 汇总采样自身的耗时。
+fn sample_self_us(samples: &[Value], deltas: &[Value]) -> HashMap<u64, f64> {
     let mut self_us: HashMap<u64, f64> = HashMap::new();
     for (sample, delta) in samples.iter().zip(deltas.iter()) {
         if let Some(id) = sample.as_u64() {
             *self_us.entry(id).or_insert(0.0) += delta.as_f64().unwrap_or(0.0).max(0.0);
         }
     }
-    if self_us.is_empty() {
-        anyhow::bail!("cpuprofile 没有任何采样（samples 为空）");
-    }
+    self_us
+}
 
-    struct Frame {
-        name: String,
-        location: String,
-        self_us: f64,
-        total_us: f64,
-        children: Vec<usize>,
-        depth: usize,
-    }
+/// 由 `nodes` 重建调用帧及其父子索引。
+fn build_frames(nodes: &[Value], self_us: &HashMap<u64, f64>) -> (Vec<Frame>, Vec<Option<usize>>) {
     let mut index_by_id: HashMap<u64, usize> = HashMap::new();
     let mut list: Vec<Frame> = Vec::new();
     for entry in nodes {
@@ -609,7 +607,7 @@ pub(crate) fn flamegraph_svg(profile: &Value, title: &str) -> Result<String> {
             .pointer("/callFrame/lineNumber")
             .and_then(Value::as_u64)
             .unwrap_or(0)
-            + 1;
+            .saturating_add(1);
         let location = if url.is_empty() {
             "(native)".to_string()
         } else {
@@ -629,7 +627,7 @@ pub(crate) fn flamegraph_svg(profile: &Value, title: &str) -> Result<String> {
         list.push(Frame {
             name,
             location,
-            self_us: *self_us.get(&id).unwrap_or(&0.0),
+            self_us: self_us.get(&id).copied().unwrap_or(0.0),
             total_us: 0.0,
             children,
             depth: 0,
@@ -641,7 +639,7 @@ pub(crate) fn flamegraph_svg(profile: &Value, title: &str) -> Result<String> {
     for (index, entry) in list.iter_mut().enumerate() {
         let ids: Vec<u64> = nodes
             .get(index)
-            .and_then(|n| n.get("children"))
+            .and_then(|node| node.get("children"))
             .and_then(Value::as_array)
             .map_or_default(|ids| ids.iter().filter_map(Value::as_u64).collect());
         entry.children = ids
@@ -649,81 +647,111 @@ pub(crate) fn flamegraph_svg(profile: &Value, title: &str) -> Result<String> {
             .filter_map(|id| index_by_id.get(id).copied())
             .collect();
         for child in &entry.children {
-            parent[*child] = Some(index);
+            if let Some(slot) = parent.get_mut(*child) {
+                *slot = Some(index);
+            }
         }
     }
-    let root_index = parent
-        .iter()
-        .position(Option::is_none)
-        .or_else(|| {
-            list.iter()
-                .enumerate()
-                .max_by(|a, b| {
-                    a.1.self_us
-                        .partial_cmp(&b.1.self_us)
-                        .unwrap_or(std::cmp::Ordering::Equal)
-                })
-                .map(|(i, _)| i)
-        })
-        .context("无法确定火焰图根节点")?;
+    (list, parent)
+}
 
-    fn total(index: usize, list: &mut Vec<Frame>, seen: &mut Vec<bool>) -> f64 {
-        if seen[index] {
-            return list[index].total_us;
-        }
-        seen[index] = true;
-        let children = list[index].children.clone();
-        let mut sum = list[index].self_us;
-        for child in children {
-            sum += total(child, list, seen);
-        }
-        list[index].total_us = sum;
-        sum
-    }
-    let mut seen = vec![false; list.len()];
-    let grand_total = total(root_index, &mut list, &mut seen);
-    if grand_total <= 0.0 {
-        anyhow::bail!("cpuprofile 采样总时长为 0");
-    }
+fn find_root(frames: &[Frame], parent: &[Option<usize>]) -> Option<usize> {
+    parent.iter().position(Option::is_none).or_else(|| {
+        frames
+            .iter()
+            .enumerate()
+            .max_by(|a, b| {
+                a.1.self_us
+                    .partial_cmp(&b.1.self_us)
+                    .unwrap_or(std::cmp::Ordering::Equal)
+            })
+            .map(|(index, _)| index)
+    })
+}
 
-    // 深度优先确定层级与最大深度。
-    fn assign_depth(index: usize, depth: usize, list: &mut Vec<Frame>, max: &mut usize) {
-        list[index].depth = depth;
-        if depth > *max {
-            *max = depth;
-        }
-        let children = list[index].children.clone();
-        for child in children {
-            assign_depth(child, depth + 1, list, max);
-        }
+fn frame_total(index: usize, frames: &mut [Frame], seen: &mut [bool]) -> f64 {
+    if seen.get(index).copied().unwrap_or(true) {
+        return frames.get(index).map_or(0.0, |frame| frame.total_us);
     }
-    let mut max_depth = 0usize;
-    assign_depth(root_index, 0, &mut list, &mut max_depth);
+    if let Some(slot) = seen.get_mut(index) {
+        *slot = true;
+    }
+    let Some(frame) = frames.get(index) else {
+        return 0.0;
+    };
+    let children = frame.children.clone();
+    let mut sum = frame.self_us;
+    for child in children {
+        sum += frame_total(child, frames, seen);
+    }
+    if let Some(frame) = frames.get_mut(index) {
+        frame.total_us = sum;
+    }
+    sum
+}
 
+fn assign_depth(index: usize, depth: usize, frames: &mut [Frame], max_depth: &mut usize) {
+    let Some(frame) = frames.get_mut(index) else {
+        return;
+    };
+    frame.depth = depth;
+    if depth > *max_depth {
+        *max_depth = depth;
+    }
+    let children = frame.children.clone();
+    for child in children {
+        assign_depth(child, depth.saturating_add(1), frames, max_depth);
+    }
+}
+
+fn layout_f64(value: usize) -> f64 {
+    f64::from(u32::try_from(value).unwrap_or(u32::MAX))
+}
+
+#[expect(
+    clippy::as_conversions,
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    reason = "火焰图布局把画布宽度换算成可显示字符数，输入来自 1200px 画布且已 floor"
+)]
+fn layout_usize(value: f64) -> usize {
+    value as usize
+}
+
+fn render_flamegraph(
+    frames: &[Frame],
+    root_index: usize,
+    max_depth: usize,
+    grand_total: f64,
+    title: &str,
+) -> String {
     // 布局：宽度与总时间成正比，子帧按总时间降序从左到右排列。
     let width = 1200.0_f64;
     let row_height = 18.0_f64;
     let header = 46.0_f64;
     let footer = 22.0_f64;
-    let rows = (max_depth + 1).min(96) as f64;
+    let rows = layout_f64(max_depth.saturating_add(1).min(96));
     let height = header + rows * row_height + footer;
     let mut rects: Vec<String> = Vec::new();
     let mut stack: Vec<(usize, f64, f64)> = vec![(root_index, 0.0, width)];
     while let Some((index, x, w)) = stack.pop() {
-        let depth = list[index].depth;
+        let Some(frame) = frames.get(index) else {
+            continue;
+        };
+        let depth = frame.depth;
         if depth > 0 && w >= 0.4 {
-            let total_ms = list[index].total_us / 1000.0;
-            let self_ms = list[index].self_us / 1000.0;
-            let pct = list[index].total_us / grand_total * 100.0;
-            let y = header + (rows - 1.0 - depth as f64) * row_height;
-            let fill = color_for(&list[index].name);
+            let total_ms = frame.total_us / 1000.0;
+            let own_ms = frame.self_us / 1000.0;
+            let pct = frame.total_us / grand_total * 100.0;
+            let y = header + (rows - 1.0 - layout_f64(depth)) * row_height;
+            let fill = color_for(&frame.name);
             let tooltip = format!(
                 "{} — 自身 {:.1} ms · 总 {:.1} ms（{:.1}%）\n{}",
-                list[index].name, self_ms, total_ms, pct, list[index].location
+                frame.name, own_ms, total_ms, pct, frame.location
             );
             let label = if w > 34.0 {
-                let max_chars = ((w - 6.0) / 6.6).floor() as usize;
-                truncate(&list[index].name, max_chars.max(1))
+                let max_chars = layout_usize(((w - 6.0) / 6.6).floor()).max(1);
+                truncate(&frame.name, max_chars)
             } else {
                 String::new()
             };
@@ -750,17 +778,19 @@ pub(crate) fn flamegraph_svg(profile: &Value, title: &str) -> Result<String> {
             }
             rects.push(rect);
         }
-        let mut children: Vec<(usize, f64)> = list[index]
+        let mut children: Vec<(usize, f64)> = frame
             .children
             .iter()
-            .map(|c| (*c, list[*c].total_us))
-            .filter(|(_, t)| *t > 0.0)
+            .filter_map(|child| {
+                let child_frame = frames.get(*child)?;
+                (child_frame.total_us > 0.0).then_some((*child, child_frame.total_us))
+            })
             .collect();
         children.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal));
         let mut cursor = x;
         let mut pushed: Vec<(usize, f64, f64)> = Vec::new();
         for (child, child_total) in children {
-            let child_w = w * (child_total / list[index].total_us.max(1.0));
+            let child_w = w * (child_total / frame.total_us.max(1.0));
             if child_w <= 0.0 {
                 continue;
             }
@@ -773,6 +803,10 @@ pub(crate) fn flamegraph_svg(profile: &Value, title: &str) -> Result<String> {
         }
     }
     let total_ms = grand_total / 1000.0;
+    svg_document(&rects, title, width, height, total_ms)
+}
+
+fn svg_document(rects: &[String], title: &str, width: f64, height: f64, total_ms: f64) -> String {
     let mut svg = String::new();
     let _ = write!(
         svg,
@@ -799,7 +833,48 @@ pub(crate) fn flamegraph_svg(profile: &Value, title: &str) -> Result<String> {
         height - 8.0
     );
     svg.push_str("</svg>");
-    Ok(svg)
+    svg
+}
+
+/// 从 CPU profile 生成可离线打开的 SVG 火焰图。
+pub(crate) fn flamegraph_svg(profile: &Value, title: &str) -> Result<String> {
+    let nodes = profile
+        .get("nodes")
+        .and_then(Value::as_array)
+        .context("cpuprofile 缺少 nodes")?;
+    let samples = profile
+        .get("samples")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
+    let deltas = profile
+        .get("timeDeltas")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
+
+    let self_us = sample_self_us(&samples, &deltas);
+    if self_us.is_empty() {
+        anyhow::bail!("cpuprofile 没有任何采样（samples 为空）");
+    }
+
+    let (mut list, parent) = build_frames(nodes, &self_us);
+    let root_index = find_root(&list, &parent).context("无法确定火焰图根节点")?;
+    let mut seen = vec![false; list.len()];
+    let grand_total = frame_total(root_index, &mut list, &mut seen);
+    if grand_total <= 0.0 {
+        anyhow::bail!("cpuprofile 采样总时长为 0");
+    }
+
+    let mut max_depth = 0usize;
+    assign_depth(root_index, 0, &mut list, &mut max_depth);
+    Ok(render_flamegraph(
+        &list,
+        root_index,
+        max_depth,
+        grand_total,
+        title,
+    ))
 }
 
 fn truncate(text: &str, max_chars: usize) -> String {
@@ -831,12 +906,14 @@ fn color_for(name: &str) -> &'static str {
     const PALETTE: [&str; 8] = [
         "#f6b26b", "#f4a261", "#e9c46a", "#f28482", "#e5989b", "#ffb4a2", "#ffd166", "#ef8354",
     ];
-    let mut hash: u64 = 1469598103934665603;
+    let mut hash: u64 = 1_469_598_103_934_665_603;
     for byte in name.as_bytes() {
         hash ^= u64::from(*byte);
-        hash = hash.wrapping_mul(1099511628211);
+        hash = hash.wrapping_mul(1_099_511_628_211);
     }
-    PALETTE[(hash % PALETTE.len() as u64) as usize]
+    let len = u64::try_from(PALETTE.len()).unwrap_or(1);
+    let index = usize::try_from(hash.checked_rem(len).unwrap_or(0)).unwrap_or(0);
+    PALETTE.get(index).copied().unwrap_or("#f6b26b")
 }
 
 fn text_color(_fill: &str) -> &'static str {
@@ -870,12 +947,15 @@ mod tests {
     #[test]
     fn top_self_frames_sorts_descending() {
         let top = top_self_frames(&sample_profile(), 3);
-        assert_eq!(top[0].0, "(anonymous @ js/app.js)");
-        assert!((top[0].1 - 5.0).abs() < 0.001);
-        assert_eq!(top[1].0, "gc");
-        assert!((top[1].1 - 4.0).abs() < 0.001);
-        assert_eq!(top[2].0, "render");
-        assert!((top[2].1 - 1.0).abs() < 0.001);
+        let first = top.first().expect("first frame");
+        assert_eq!(first.0, "(anonymous @ js/app.js)");
+        assert!((first.1 - 5.0).abs() < 0.001);
+        let second = top.get(1).expect("second frame");
+        assert_eq!(second.0, "gc");
+        assert!((second.1 - 4.0).abs() < 0.001);
+        let third = top.get(2).expect("third frame");
+        assert_eq!(third.0, "render");
+        assert!((third.1 - 1.0).abs() < 0.001);
     }
 
     #[test]

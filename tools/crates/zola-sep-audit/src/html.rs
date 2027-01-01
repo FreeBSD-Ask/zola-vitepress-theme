@@ -24,6 +24,7 @@
 
 use std::collections::{HashMap, HashSet};
 use std::fs;
+use std::path::Path;
 use std::sync::LazyLock;
 
 use base64::Engine;
@@ -41,9 +42,20 @@ use crate::walk::Page;
 /// 一个元素开始标签：`(在页面里的字节偏移, `<name …>`)`。
 type Tag<'a> = (usize, &'a str);
 
+/// 读取指定偏移的字节；越界返回 `None`。
+fn byte_at(bytes: &[u8], index: usize) -> Option<u8> {
+    bytes.get(index).copied()
+}
+
 /// `/^data:image\//i`
-static DATA_IMAGE_RE: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"(?i)^data:image/").expect("静态正则必然有效"));
+static DATA_IMAGE_RE: LazyLock<Option<Regex>> =
+    LazyLock::new(|| Regex::new(r"(?i)^data:image/").ok());
+
+fn is_data_image(value: &str) -> bool {
+    DATA_IMAGE_RE
+        .as_ref()
+        .is_some_and(|regex| regex.is_match(value))
+}
 
 /// 需要自包含的资源标签（TS 的 `ASSET_TAGS`）。
 const ASSET_TAGS: [&str; 8] = [
@@ -88,7 +100,7 @@ impl AttrName {
         }
     }
 
-    fn regex(self) -> &'static Regex {
+    fn regex(self) -> Option<&'static Regex> {
         static RES: LazyLock<HashMap<&'static str, Regex>> = LazyLock::new(|| {
             let mut map = HashMap::new();
             for name in [
@@ -102,11 +114,13 @@ impl AttrName {
                 "lang",
             ] {
                 let pattern = format!(r#"(?i)\s{name}\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))"#);
-                map.insert(name, Regex::new(&pattern).expect("静态正则必然有效"));
+                if let Ok(regex) = Regex::new(&pattern) {
+                    map.insert(name, regex);
+                }
             }
             map
         });
-        &RES[self.as_str()]
+        RES.get(self.as_str())
     }
 }
 
@@ -119,7 +133,7 @@ pub(crate) fn attr(tag: &str, name: AttrName) -> Option<String> {
 
 /// 取属性值及其在 `tag` 内的字节偏移（定位行号用）；语义同 [`attr`]。
 fn attr_span(tag: &str, name: AttrName) -> Option<(String, usize)> {
-    let caps = AttrName::regex(name).captures(tag)?;
+    let caps = AttrName::regex(name)?.captures(tag)?;
     let matched = caps
         .get(1)
         .or_else(|| caps.get(2))
@@ -137,18 +151,20 @@ fn decode_html_entities(value: &str) -> String {
     let mut out = String::with_capacity(value.len());
     let mut rest = value;
     while let Some(pos) = rest.find('&') {
-        out.push_str(&rest[..pos]);
-        let after = &rest[pos + 1..];
+        out.push_str(rest.get(..pos).unwrap_or(""));
+        let after = rest.get(pos.saturating_add(1)..).unwrap_or("");
         let decoded = if let Some(body) = after.strip_prefix('#') {
             let (digits, consumed, radix) = if let Some(hex) = body.strip_prefix(['x', 'X']) {
                 let len = hex.bytes().take_while(u8::is_ascii_hexdigit).count();
-                (&hex[..len], 1 + 1 + len, 16)
+                (hex.get(..len).unwrap_or(""), len.saturating_add(2), 16)
             } else {
                 let len = body.bytes().take_while(u8::is_ascii_digit).count();
-                (&body[..len], 1 + len, 10)
+                (body.get(..len).unwrap_or(""), len.saturating_add(1), 10)
             };
-            let semi = after[consumed..].starts_with(';');
-            let total = consumed + usize::from(semi);
+            let semi = after
+                .get(consumed..)
+                .is_some_and(|tail| tail.starts_with(';'));
+            let total = consumed.saturating_add(usize::from(semi));
             if digits.is_empty() {
                 None
             } else {
@@ -159,7 +175,7 @@ fn decode_html_entities(value: &str) -> String {
             }
         } else {
             let len = after.bytes().take_while(u8::is_ascii_alphanumeric).count();
-            let name = &after[..len];
+            let name = after.get(..len).unwrap_or("");
             let replacement = match name {
                 "amp" => Some("&"),
                 "lt" => Some("<"),
@@ -170,14 +186,15 @@ fn decode_html_entities(value: &str) -> String {
                 _ => None,
             };
             replacement.and_then(|text| {
-                after[len..]
-                    .starts_with(';')
-                    .then(|| (text.to_string(), len + 1))
+                after
+                    .get(len..)
+                    .is_some_and(|tail| tail.starts_with(';'))
+                    .then(|| (text.to_string(), len.saturating_add(1)))
             })
         };
         if let Some((text, total)) = decoded {
             out.push_str(&text);
-            rest = &after[total..];
+            rest = after.get(total..).unwrap_or("");
         } else {
             out.push('&');
             rest = after;
@@ -284,7 +301,7 @@ impl<'a> HtmlAudit<'a> {
         }
         let h1_count = headings.iter().filter(|(_, level)| *level == 1).count();
         if h1_count != 1 {
-            let offset = headings[0].0;
+            let offset = headings.first().map_or(0, |(offset, _)| *offset);
             self.report(
                 rule::HEADING_COUNT,
                 offset,
@@ -296,7 +313,7 @@ impl<'a> HtmlAudit<'a> {
         let mut previous: Option<usize> = None;
         for (offset, level) in &headings {
             if let Some(prev) = previous
-                && *level > prev + 1
+                && *level > prev.saturating_add(1)
             {
                 self.report(
                     rule::HEADING_ORDER,
@@ -330,29 +347,29 @@ impl<'a> HtmlAudit<'a> {
                 continue;
             };
             let bytes = tag.as_bytes();
-            let mut index = 1 + name.len();
+            let mut index = 1usize.saturating_add(name.len());
             let mut seen: HashSet<String> = HashSet::new();
             while index < bytes.len() {
                 while index < bytes.len()
-                    && (bytes[index].is_ascii_whitespace() || bytes[index] == b'/')
+                    && byte_at(bytes, index)
+                        .is_some_and(|byte| byte.is_ascii_whitespace() || byte == b'/')
                 {
-                    index += 1;
+                    index = index.saturating_add(1);
                 }
-                if index >= bytes.len() || bytes[index] == b'>' {
+                if index >= bytes.len() || byte_at(bytes, index) == Some(b'>') {
                     break;
                 }
                 let start = index;
                 while index < bytes.len()
-                    && !bytes[index].is_ascii_whitespace()
-                    && bytes[index] != b'='
-                    && bytes[index] != b'>'
-                    && bytes[index] != b'/'
+                    && byte_at(bytes, index).is_some_and(|byte| {
+                        !byte.is_ascii_whitespace() && byte != b'=' && byte != b'>' && byte != b'/'
+                    })
                 {
-                    index += 1;
+                    index = index.saturating_add(1);
                 }
-                let attr = tag[start..index].to_ascii_lowercase();
+                let attr = tag.get(start..index).unwrap_or("").to_ascii_lowercase();
                 if attr.is_empty() {
-                    index += 1;
+                    index = index.saturating_add(1);
                     continue;
                 }
                 if !seen.insert(attr.clone()) {
@@ -362,29 +379,32 @@ impl<'a> HtmlAudit<'a> {
                         format!("属性重复：{attr}"),
                     );
                 }
-                while index < bytes.len() && bytes[index].is_ascii_whitespace() {
-                    index += 1;
+                while index < bytes.len()
+                    && byte_at(bytes, index).is_some_and(|byte| byte.is_ascii_whitespace())
+                {
+                    index = index.saturating_add(1);
                 }
-                if index < bytes.len() && bytes[index] == b'=' {
-                    index += 1;
-                    while index < bytes.len() && bytes[index].is_ascii_whitespace() {
-                        index += 1;
+                if index < bytes.len() && byte_at(bytes, index) == Some(b'=') {
+                    index = index.saturating_add(1);
+                    while index < bytes.len()
+                        && byte_at(bytes, index).is_some_and(|byte| byte.is_ascii_whitespace())
+                    {
+                        index = index.saturating_add(1);
                     }
-                    if index < bytes.len() && (bytes[index] == b'"' || bytes[index] == b'\'') {
-                        let quote = bytes[index];
-                        index += 1;
-                        while index < bytes.len() && bytes[index] != quote {
-                            index += 1;
+                    if let Some(quote @ (b'"' | b'\'')) = byte_at(bytes, index) {
+                        index = index.saturating_add(1);
+                        while index < bytes.len() && byte_at(bytes, index) != Some(quote) {
+                            index = index.saturating_add(1);
                         }
                         if index < bytes.len() {
-                            index += 1;
+                            index = index.saturating_add(1);
                         }
                     } else {
                         while index < bytes.len()
-                            && !bytes[index].is_ascii_whitespace()
-                            && bytes[index] != b'>'
+                            && byte_at(bytes, index)
+                                .is_some_and(|byte| !byte.is_ascii_whitespace() && byte != b'>')
                         {
-                            index += 1;
+                            index = index.saturating_add(1);
                         }
                     }
                 }
@@ -414,10 +434,10 @@ impl<'a> HtmlAudit<'a> {
         if titles.is_empty() {
             let offset = tags.first().map_or(0, |tag| tag.0);
             self.report(rule::HTML_MISSING_TITLE, offset, "缺少 <title>".to_string());
-        } else if titles.len() > 1 {
+        } else if let Some(second) = titles.get(1) {
             self.report(
                 rule::HTML_MULTIPLE_TITLE,
-                titles[1],
+                *second,
                 format!("<title> 超过 1 个（{} 个）", titles.len()),
             );
         }
@@ -509,7 +529,7 @@ impl<'a> HtmlAudit<'a> {
         if local_parsed.hash.is_empty() {
             return;
         }
-        let is_html = resolved.last().is_some_and(|name| name.ends_with(".html"));
+        let is_html = resolved.last().is_some_and(|name| is_html_file_name(name));
         if !is_html {
             return;
         }
@@ -577,41 +597,106 @@ impl<'a> HtmlAudit<'a> {
             if !is_subresource_link_rel(&rel) {
                 // `<link rel="canonical">`、hreflang alternate、preconnect 等不是
                 // 子资源：只保留危险协议检查，不要求目标落在站内/存在。见 B27。
-                let probe = trim_js(&reference);
-                if !probe.is_empty()
-                    && !probe.starts_with('#')
-                    && !DATA_IMAGE_RE.is_match(&probe)
-                    && is_unsafe_scheme(&probe)
-                {
-                    self.report(
-                        rule::ASSET_UNSAFE_SCHEME,
-                        offset,
-                        format!("<link> 使用危险协议：{probe}"),
-                    );
-                }
+                self.check_non_subresource_link(offset, &reference);
                 return;
             }
         }
-        self.asset_refs += 1;
-        let mut value = trim_js(&reference);
-        if value.is_empty() || value.starts_with('#') {
+        let Some(value) = self.preparse_asset_value(offset, &reference) else {
+            return;
+        };
+        let Some((value, parsed)) = self.classify_asset_external(name, offset, &value) else {
+            return;
+        };
+        let Some(resolved) = self.resolver.resolve(&value, &page.parts) else {
+            self.report(
+                rule::ASSET_MISSING_FILE,
+                offset,
+                format!("<{name}> 引用的文件不存在：{}", parsed.pathname),
+            );
+            return;
+        };
+        if name == "img" && attr(tag, AttrName::Alt).is_none() {
+            self.report(
+                rule::ASSET_IMG_ALT,
+                offset,
+                format!("<img> 缺少 alt：{value}"),
+            );
+        }
+        let target = self.site.path_of(&resolved);
+        if self.config.integrity {
+            let rel = if name == "link" {
+                attr(tag, AttrName::Rel).unwrap_or_default()
+            } else {
+                String::new()
+            };
+            self.check_integrity(name, &rel, &resolved, tag, offset, &value);
+        }
+        if parsed.hash.is_empty() {
             return;
         }
-        if DATA_IMAGE_RE.is_match(&value) {
-            return;
+        if target.exists() {
+            let is_html = resolved.last().is_some_and(|name| is_html_file_name(name));
+            let id = crate::refs::decode_uri_component(&parsed.hash);
+            if is_html && !self.has_id(&resolved, &id) {
+                self.report(rule::ASSET_ANCHOR, offset, format!("锚点不存在：{value}"));
+            }
+        } else {
+            self.report(
+                rule::ASSET_ANCHOR_TARGET,
+                offset,
+                format!("锚点目标不存在：{value}"),
+            );
         }
+    }
 
+    /// 非子资源 `<link>` 只检查危险协议，其余目标不做站内约束。
+    fn check_non_subresource_link(&mut self, offset: usize, reference: &str) {
+        let probe = trim_js(reference);
+        if !probe.is_empty()
+            && !probe.starts_with('#')
+            && !is_data_image(&probe)
+            && is_unsafe_scheme(&probe)
+        {
+            self.report(
+                rule::ASSET_UNSAFE_SCHEME,
+                offset,
+                format!("<link> 使用危险协议：{probe}"),
+            );
+        }
+    }
+
+    /// 统计资源引用并做空值/页内锚点/data URI 的早期过滤。
+    fn preparse_asset_value(&mut self, _offset: usize, reference: &str) -> Option<String> {
+        self.asset_refs = self.asset_refs.saturating_add(1);
+        let value = trim_js(reference);
+        if value.is_empty() || value.starts_with('#') {
+            return None;
+        }
+        if is_data_image(&value) {
+            return None;
+        }
+        Some(value)
+    }
+
+    /// 处理协议、外链与同源绝对 URL；返回可继续按站内解析的 `(值, 拆分结果)`。
+    fn classify_asset_external(
+        &mut self,
+        name: &str,
+        offset: usize,
+        value: &str,
+    ) -> Option<(String, Splitted)> {
+        let mut value = value.to_string();
         let mut external: Option<Url> = None;
         if value.starts_with("//") {
             if let Ok(url) = Url::parse(&format!("https:{value}")) {
-                external = Some(url)
+                external = Some(url);
             } else {
                 self.report(
                     rule::ASSET_UNPARSABLE,
                     offset,
                     format!("<{name}> 无法解析的地址：{value}"),
                 );
-                return;
+                return None;
             }
         }
         if is_unsafe_scheme(&value) {
@@ -620,20 +705,20 @@ impl<'a> HtmlAudit<'a> {
                 offset,
                 format!("<{name}> 使用危险协议：{value}"),
             );
-            return;
+            return None;
         }
 
         let mut parsed = split_ref(&value);
         if parsed.scheme == "http" || parsed.scheme == "https" {
             if let Ok(url) = Url::parse(&value) {
-                external = Some(url)
+                external = Some(url);
             } else {
                 self.report(
                     rule::ASSET_UNPARSABLE,
                     offset,
                     format!("<{name}> 无法解析的地址：{value}"),
                 );
-                return;
+                return None;
             }
         }
         if let Some(url) = external {
@@ -648,22 +733,22 @@ impl<'a> HtmlAudit<'a> {
                 parsed = split_ref(&value);
             } else {
                 if self.is_allowed_external(&url) {
-                    return;
+                    return None;
                 }
                 if MEDIA_TAGS.contains(&name) {
                     self.external_media.push(value);
-                    return;
+                    return None;
                 }
                 self.report(
                     rule::ASSET_EXTERNAL,
                     offset,
                     format!("<{name}> 指向站外：{value}"),
                 );
-                return;
+                return None;
             }
         }
         if parsed.scheme == "mailto" || parsed.scheme == "tel" {
-            return;
+            return None;
         }
         if !parsed.scheme.is_empty() {
             self.report(
@@ -671,53 +756,9 @@ impl<'a> HtmlAudit<'a> {
                 offset,
                 format!("<{name}> 未知协议：{value}"),
             );
-            return;
+            return None;
         }
-
-        let Some(resolved) = self.resolver.resolve(&value, &page.parts) else {
-            self.report(
-                rule::ASSET_MISSING_FILE,
-                offset,
-                format!("<{name}> 引用的文件不存在：{}", parsed.pathname),
-            );
-            return;
-        };
-
-        if name == "img" && attr(tag, AttrName::Alt).is_none() {
-            self.report(
-                rule::ASSET_IMG_ALT,
-                offset,
-                format!("<img> 缺少 alt：{value}"),
-            );
-        }
-
-        let target = self.site.path_of(&resolved);
-
-        if self.config.integrity {
-            let rel = if name == "link" {
-                attr(tag, AttrName::Rel).unwrap_or_default()
-            } else {
-                String::new()
-            };
-            self.check_integrity(name, &rel, &resolved, tag, offset, &value);
-        }
-
-        if parsed.hash.is_empty() {
-            return;
-        }
-        if target.exists() {
-            let is_html = resolved.last().is_some_and(|name| name.ends_with(".html"));
-            let id = crate::refs::decode_uri_component(&parsed.hash);
-            if is_html && !self.has_id(&resolved, &id) {
-                self.report(rule::ASSET_ANCHOR, offset, format!("锚点不存在：{value}"));
-            }
-        } else {
-            self.report(
-                rule::ASSET_ANCHOR_TARGET,
-                offset,
-                format!("锚点目标不存在：{value}"),
-            );
-        }
+        Some((value, parsed))
     }
 
     /// 校验 `integrity`。
@@ -836,7 +877,7 @@ fn ids_of(tags: &[Tag<'_>]) -> Vec<(String, usize)> {
     tags.iter()
         .filter_map(|(offset, tag)| {
             let (id, at) = attr_span(tag, AttrName::Id)?;
-            (!id.is_empty()).then(|| (id, offset + at))
+            (!id.is_empty()).then(|| (id, offset.saturating_add(at)))
         })
         .collect()
 }
@@ -881,34 +922,47 @@ fn element_tags(html: &str) -> Vec<Tag<'_>> {
     let bytes = html.as_bytes();
     let mut tags = Vec::new();
     let mut index = 0usize;
-    while index + 1 < bytes.len() {
-        if bytes[index] != b'<' {
-            index += 1;
+    while index.saturating_add(1) < bytes.len() {
+        if byte_at(bytes, index) != Some(b'<') {
+            index = index.saturating_add(1);
             continue;
         }
         // 注释到 `-->` 为止；没有结束符的注释延伸到文件尾。
-        if html[index..].starts_with("<!--") {
-            match html[index + 4..].find("-->") {
-                Some(end) => index += 4 + end + 3,
+        if html
+            .get(index..)
+            .is_some_and(|rest| rest.starts_with("<!--"))
+        {
+            match html
+                .get(index.saturating_add(4)..)
+                .and_then(|rest| rest.find("-->"))
+            {
+                Some(end) => {
+                    index = index
+                        .saturating_add(4)
+                        .saturating_add(end)
+                        .saturating_add(3);
+                }
                 None => break,
             }
             continue;
         }
         let start = index;
-        if !bytes[index + 1].is_ascii_alphabetic() {
-            index += 1;
+        let Some(next) = byte_at(bytes, index.saturating_add(1)) else {
+            break;
+        };
+        if !next.is_ascii_alphabetic() {
+            index = index.saturating_add(1);
             continue;
         }
-        let mut cursor = index + 1;
-        while cursor < bytes.len()
-            && (bytes[cursor].is_ascii_alphanumeric() || bytes[cursor] == b'-')
+        let mut cursor = index.saturating_add(1);
+        while byte_at(bytes, cursor)
+            .is_some_and(|byte| byte.is_ascii_alphanumeric() || byte == b'-')
         {
-            cursor += 1;
+            cursor = cursor.saturating_add(1);
         }
-        let name = &html[start + 1..cursor];
+        let name = html.get(start.saturating_add(1)..cursor).unwrap_or("");
         let mut quote: Option<u8> = None;
-        while cursor < bytes.len() {
-            let byte = bytes[cursor];
+        while let Some(byte) = byte_at(bytes, cursor) {
             match quote {
                 Some(open) => {
                     if byte == open {
@@ -921,19 +975,22 @@ fn element_tags(html: &str) -> Vec<Tag<'_>> {
                     _ => {}
                 },
             }
-            cursor += 1;
+            cursor = cursor.saturating_add(1);
         }
         if cursor >= bytes.len() {
             break;
         }
-        tags.push((start, &html[start..=cursor]));
-        index = cursor + 1;
+        let Some(tag) = html.get(start..=cursor) else {
+            break;
+        };
+        tags.push((start, tag));
+        index = cursor.saturating_add(1);
         if RAW_TEXT_TAGS
             .iter()
             .any(|raw| name.eq_ignore_ascii_case(raw))
-            && let Some(close) = closing_tag(&html[index..], name)
+            && let Some(close) = html.get(index..).and_then(|rest| closing_tag(rest, name))
         {
-            index += close;
+            index = index.saturating_add(close);
         }
     }
     tags
@@ -944,18 +1001,26 @@ fn element_tags(html: &str) -> Vec<Tag<'_>> {
 /// `name` 之后必须紧跟 `>`、`/` 或空白，`</titlex>` 不会被当成 `</title>`。
 fn closing_tag(rest: &str, name: &str) -> Option<usize> {
     let bytes = rest.as_bytes();
+    let needle_len = name.len();
     let mut index = 0usize;
-    while index + 2 + name.len() < bytes.len() {
-        if bytes[index] == b'<' && bytes[index + 1] == b'/' {
-            let candidate = &bytes[index + 2..index + 2 + name.len()];
-            let after = bytes[index + 2 + name.len()];
-            if candidate.eq_ignore_ascii_case(name.as_bytes())
+    while index
+        .checked_add(2)
+        .and_then(|value| value.checked_add(needle_len))
+        .is_some_and(|end| end < bytes.len())
+    {
+        if byte_at(bytes, index) == Some(b'<')
+            && byte_at(bytes, index.saturating_add(1)) == Some(b'/')
+        {
+            let start = index.saturating_add(2);
+            let end = start.saturating_add(needle_len);
+            if let (Some(candidate), Some(after)) = (bytes.get(start..end), byte_at(bytes, end))
+                && candidate.eq_ignore_ascii_case(name.as_bytes())
                 && (after == b'>' || after == b'/' || after.is_ascii_whitespace())
             {
                 return Some(index);
             }
         }
-        index += 1;
+        index = index.saturating_add(1);
     }
     None
 }
@@ -966,19 +1031,29 @@ fn raw_name(tag: &str) -> Option<&str> {
     let end = rest
         .find(|c: char| !(c.is_ascii_alphanumeric() || c == '-'))
         .unwrap_or(rest.len());
-    (end != 0).then(|| &rest[..end])
+    if end == 0 { None } else { rest.get(..end) }
 }
 
 /// `h1`..`h6` 的开始标签 → 层级；`h7`、`h1-x` 这类自定义元素不算标题。
 fn heading_level(tag: &str) -> Option<usize> {
     let name = raw_name(tag)?.as_bytes();
-    if name.len() != 2 || !name[0].eq_ignore_ascii_case(&b'h') {
+    if name.len() != 2 {
         return None;
     }
-    match name[1] {
-        digit @ b'1'..=b'6' => Some((digit - b'0') as usize),
+    let first = name.first()?;
+    let second = name.get(1)?;
+    if !first.eq_ignore_ascii_case(&b'h') {
+        return None;
+    }
+    match second {
+        b'1'..=b'6' => Some(usize::from(second.saturating_sub(b'0'))),
         _ => None,
     }
+}
+
+/// 文件名是否以字面小写 `.html` 结尾（大小写敏感）。
+fn is_html_file_name(name: &str) -> bool {
+    Path::new(name).extension().and_then(|ext| ext.to_str()) == Some("html")
 }
 
 /// `String.prototype.trim()`：去掉首尾空白（含 `\u{feff}`）与换行。
@@ -1288,10 +1363,10 @@ mod tests {
                 "index.html",
                 r##"<h1 id="ok">x</h1><a href="#ok">a</a><a href="#nope">b</a>"##,
             ),
-            ("guide/index.html", r##"<h1 id="intro">x</h1>"##),
+            ("guide/index.html", r#"<h1 id="intro">x</h1>"#),
             (
                 "link.html",
-                r##"<h1>t</h1><a href="/guide/#intro">ok</a><a href="/guide/#nope">bad</a>"##,
+                r#"<h1>t</h1><a href="/guide/#intro">ok</a><a href="/guide/#nope">bad</a>"#,
             ),
         ]);
         let (issues, _, _) = scan(&fixture, "index.html");
@@ -1505,11 +1580,17 @@ mod tests {
             ])
         };
         // 预加载字体不是子资源：不强制 SRI，写了正确的摘要也通过。
-        assert!(rules_of(&link("rel=\"preload\" as=\"font\" href=\"/fonts/a.woff2\"")).is_empty());
-        assert!(rules_of(&link(&format!(
-            "rel=\"preload\" as=\"font\" href=\"/fonts/a.woff2\" integrity=\"sha256-{SHA256_ABC}\""
-        )))
-        .is_empty());
+        assert!(
+            rules_of(&link("rel=\"preload\" as=\"font\" href=\"/fonts/a.woff2\"")).is_empty(),
+            "预加载字体不是子资源，不强制 SRI"
+        );
+        assert!(
+            rules_of(&link(&format!(
+                "rel=\"preload\" as=\"font\" href=\"/fonts/a.woff2\" integrity=\"sha256-{SHA256_ABC}\""
+            )))
+            .is_empty(),
+            "正确摘要的预加载字体应通过"
+        );
         // 但写了无法识别的摘要照样指出。
         assert_eq!(
             rules_of(&link(
@@ -1566,7 +1647,7 @@ mod tests {
         )]);
         let (issues, refs, _) = scan(&fixture, "index.html");
         assert_eq!(refs, 1);
-        assert!(issues.is_empty());
+        assert!(issues.is_empty(), "data:image 不应报问题");
     }
 
     #[test]

@@ -92,7 +92,7 @@ mod tests {
         assert!(config.integrity);
         assert!(!config.allow_ga);
         let error = config.error.expect("语法错误必须被记录，不能静默放过");
-        assert!(!error.trim().is_empty());
+        assert!(!error.trim().is_empty(), "错误信息不能为空");
     }
 
     #[test]
