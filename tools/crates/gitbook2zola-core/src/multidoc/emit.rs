@@ -9,9 +9,11 @@
 //! [`escape_json_string`](crate::json::escape_json_string), which is what the
 //! reference implementation uses via `JSON.stringify`.
 
+use std::fmt::Write as _;
+
 use super::docs::DocSpec;
 use super::nav::{SectionNavGroup, nav_toml, section_nav_toml};
-use super::site::{NotFound, SiteConfig, format_js_number};
+use super::site::{NotFound, SiteConfig, SocialLink, format_js_number};
 use crate::font_preload::first_screen_text;
 use crate::json::escape_json_string;
 
@@ -86,12 +88,12 @@ pub fn home_markdown(site: &SiteConfig, docs: &[DocSpec]) -> String {
     } else {
         site.home.clone()
     };
-    match home.find("{{docs}}") {
-        Some(index) => {
-            let mut out = String::with_capacity(home.len() + doc_list.len());
-            out.push_str(&home[..index]);
+    match home.split_once("{{docs}}") {
+        Some((before, after)) => {
+            let mut out = String::with_capacity(home.len().saturating_add(doc_list.len()));
+            out.push_str(before);
             out.push_str(&doc_list);
-            out.push_str(&home[index + "{{docs}}".len()..]);
+            out.push_str(after);
             out
         }
         None => home,
@@ -108,7 +110,7 @@ pub fn home_critical_text(site: &SiteConfig, home: &str) -> String {
 pub fn home_page(site: &SiteConfig, home: &str, font_preload: &[u32]) -> String {
     let mut out = String::new();
     out.push_str("+++\n");
-    out.push_str(&format!("title = {}\n", escape_json_string(&site.title)));
+    let _ = writeln!(out, "title = {}", escape_json_string(&site.title));
     out.push_str("sort_by = \"weight\"\n");
     out.push_str("template = \"index.html\"\n");
     if !font_preload.is_empty() {
@@ -118,7 +120,7 @@ pub fn home_page(site: &SiteConfig, home: &str, font_preload: &[u32]) -> String 
             .map(u32::to_string)
             .collect::<Vec<_>>()
             .join(", ");
-        out.push_str(&format!("font_preload = [{list}]\n"));
+        let _ = writeln!(out, "font_preload = [{list}]");
     }
     out.push_str("+++\n");
     out.push_str(home.trim());
@@ -129,6 +131,11 @@ pub fn home_page(site: &SiteConfig, home: &str, font_preload: &[u32]) -> String 
 /// `toc.json` of the aggregate site: a TOC v1 document with one linked group
 /// per book. The group title links straight to the book index, so no
 /// placeholder item is emitted. Validated before serialization.
+///
+/// # Errors
+///
+/// Returns the validator's message when the generated document violates the
+/// TOC v1 schema, and the serializer's message when pretty-printing fails.
 pub fn toc_index_json(docs: &[DocSpec]) -> Result<String, String> {
     let groups = docs
         .iter()
@@ -262,7 +269,7 @@ fn zola_table<'a>(site: &'a SiteConfig, key: &str) -> Option<&'a toml::Table> {
 /// Emit a flat `[name]` table header and its scalar lines. Defaults keep their
 /// documented order; override-only keys follow in sorted order.
 fn emit_table(out: &mut String, header: &str, table: &toml::Table, defaults: &[(&str, &str)]) {
-    out.push_str(&format!("\n[{header}]\n"));
+    let _ = writeln!(out, "\n[{header}]");
     let mut seen: Vec<&str> = Vec::new();
     for (key, fallback) in defaults {
         seen.push(key);
@@ -270,15 +277,39 @@ fn emit_table(out: &mut String, header: &str, table: &toml::Table, defaults: &[(
             .get(*key)
             .and_then(render_toml_inline)
             .unwrap_or_else(|| (*fallback).to_string());
-        out.push_str(&format!("{} = {}\n", toml_key(key), value));
+        let _ = writeln!(out, "{} = {}", toml_key(key), value);
     }
     for (key, value) in table {
         if seen.contains(&key.as_str()) {
             continue;
         }
         if let Some(text) = render_toml_inline(value) {
-            out.push_str(&format!("{} = {}\n", toml_key(key), text));
+            let _ = writeln!(out, "{} = {}", toml_key(key), text);
         }
+    }
+}
+
+/// Render the `social_links` TOML array, empty when no links are configured.
+fn social_section_toml(links: Option<&Vec<SocialLink>>) -> String {
+    let Some(links) = links else {
+        return String::new();
+    };
+    let social = links
+        .iter()
+        .map(|item| {
+            format!(
+                "  {{ icon = {}, link = {}, label = {} }},",
+                escape_json_string(&item.icon),
+                escape_json_string(&item.link),
+                escape_json_string(&item.label)
+            )
+        })
+        .collect::<Vec<_>>()
+        .join("\n");
+    if social.is_empty() {
+        "social_links = []\n".to_string()
+    } else {
+        format!("social_links = [\n{social}\n]\n")
     }
 }
 
@@ -319,85 +350,66 @@ pub fn zola_toml(
 
     let nav = nav_toml(docs, &site.nav_extra, &site.nav_docs_title, section_nav);
     let section_nav = section_nav_toml(section_nav);
-    let social_section = match &site.social_links {
-        None => String::new(),
-        Some(links) => {
-            let social = links
-                .iter()
-                .map(|item| {
-                    format!(
-                        "  {{ icon = {}, link = {}, label = {} }},",
-                        escape_json_string(&item.icon),
-                        escape_json_string(&item.link),
-                        escape_json_string(&item.label)
-                    )
-                })
-                .collect::<Vec<_>>()
-                .join("\n");
-            if social.is_empty() {
-                "social_links = []\n".to_string()
-            } else {
-                format!("social_links = [\n{social}\n]\n")
-            }
-        }
-    };
+    let social_section = social_section_toml(site.social_links.as_ref());
     let footer = site.footer.as_ref().map_or_default(footer_toml);
 
     let mut out = String::new();
     out.push_str("# 由 gitbook2zola 生成，请勿手工修改。\n");
-    out.push_str(&format!("base_url = {}\n", escape_json_string(base_url)));
-    out.push_str(&format!("title = {}\n", escape_json_string(&site.title)));
-    out.push_str(&format!(
-        "description = {}\n",
-        escape_json_string(&site.description)
-    ));
-    out.push_str(&format!(
-        "default_language = {}\n",
+    let _ = writeln!(out, "base_url = {}", escape_json_string(base_url));
+    let _ = writeln!(out, "title = {}", escape_json_string(&site.title));
+    let _ = writeln!(out, "description = {}", escape_json_string(&site.description));
+    let _ = writeln!(
+        out,
+        "default_language = {}",
         escape_json_string(&site.default_language)
-    ));
-    out.push_str(&format!("theme = {}\n", escape_json_string(theme_name)));
-    out.push_str(&format!(
-        "compile_sass = {}\n",
+    );
+    let _ = writeln!(out, "theme = {}", escape_json_string(theme_name));
+    let _ = writeln!(
+        out,
+        "compile_sass = {}",
         zola_bool(site, "compile_sass", false)
-    ));
-    out.push_str(&format!(
-        "minify_html = {}\n",
+    );
+    let _ = writeln!(
+        out,
+        "minify_html = {}",
         zola_bool(site, "minify_html", false)
-    ));
-    out.push_str(&format!(
-        "build_search_index = {}\n",
+    );
+    let _ = writeln!(
+        out,
+        "build_search_index = {}",
         zola_bool(site, "build_search_index", false)
-    ));
-    out.push_str(&format!(
-        "generate_feeds = {}\n",
+    );
+    let _ = writeln!(
+        out,
+        "generate_feeds = {}",
         zola_bool(site, "generate_feeds", true)
-    ));
+    );
     let feed_filenames = zola_array(site, "feed_filenames")
         .unwrap_or_else(|| "[\"rss.xml\", \"atom.xml\"]".to_string());
-    out.push_str(&format!("feed_filenames = {feed_filenames}\n"));
-    out.push_str(&format!(
-        "feed_limit = {}\n",
-        zola_int(site, "feed_limit", 20)
-    ));
+    let _ = writeln!(out, "feed_filenames = {feed_filenames}");
+    let _ = writeln!(out, "feed_limit = {}", zola_int(site, "feed_limit", 20));
     if site.zola.contains_key("generate_sitemap") {
-        out.push_str(&format!(
-            "generate_sitemap = {}\n",
+        let _ = writeln!(
+            out,
+            "generate_sitemap = {}",
             zola_bool(site, "generate_sitemap", true)
-        ));
+        );
     }
     if site.zola.contains_key("generate_robots_txt") {
-        out.push_str(&format!(
-            "generate_robots_txt = {}\n",
+        let _ = writeln!(
+            out,
+            "generate_robots_txt = {}",
             zola_bool(site, "generate_robots_txt", true)
-        ));
+        );
     }
-    out.push_str(&format!(
-        "hard_link_static = {}\n",
+    let _ = writeln!(
+        out,
+        "hard_link_static = {}",
         zola_bool(site, "hard_link_static", false)
-    ));
+    );
     let skip_templating =
         zola_array(site, "skip_content_templating").unwrap_or_else(|| "[\"**/*.md\"]".to_string());
-    out.push_str(&format!("skip_content_templating = {skip_templating}\n"));
+    let _ = writeln!(out, "skip_content_templating = {skip_templating}");
 
     let empty = toml::Table::new();
     let slugify = zola_table(site, "slugify").unwrap_or(&empty);
@@ -468,85 +480,85 @@ pub fn zola_toml(
 
     out.push_str("\n[extra]\n");
     if let Some(value) = &site.site_title {
-        out.push_str(&format!("site_title = {}\n", escape_json_string(value)));
+        let _ = writeln!(out, "site_title = {}", escape_json_string(value));
     }
     if let Some(value) = site.show_site_title {
-        out.push_str(&format!("show_site_title = {value}\n"));
+        let _ = writeln!(out, "show_site_title = {value}");
     }
     if let Some(value) = &site.logo {
-        out.push_str(&format!("logo = {}\n", escape_json_string(value)));
+        let _ = writeln!(out, "logo = {}", escape_json_string(value));
     }
     if let Some(value) = &site.logo_dark {
-        out.push_str(&format!("logo_dark = {}\n", escape_json_string(value)));
+        let _ = writeln!(out, "logo_dark = {}", escape_json_string(value));
     }
     if let Some(value) = &site.logo_alt {
-        out.push_str(&format!("logo_alt = {}\n", escape_json_string(value)));
+        let _ = writeln!(out, "logo_alt = {}", escape_json_string(value));
     }
     if let Some(value) = &site.logo_link {
-        out.push_str(&format!("logo_link = {}\n", escape_json_string(value)));
+        let _ = writeln!(out, "logo_link = {}", escape_json_string(value));
     }
     if let Some(value) = site.logo_width {
-        out.push_str(&format!("logo_width = {}\n", format_js_number(value)));
+        let _ = writeln!(out, "logo_width = {}", format_js_number(value));
     }
     if let Some(value) = site.logo_height {
-        out.push_str(&format!("logo_height = {}\n", format_js_number(value)));
+        let _ = writeln!(out, "logo_height = {}", format_js_number(value));
     }
     if let Some(value) = &site.favicon {
-        out.push_str(&format!("favicon = {}\n", escape_json_string(value)));
+        let _ = writeln!(out, "favicon = {}", escape_json_string(value));
     }
     if let Some(value) = &site.favicon_version {
-        out.push_str(&format!(
-            "favicon_version = {}\n",
-            escape_json_string(value)
-        ));
+        let _ = writeln!(out, "favicon_version = {}", escape_json_string(value));
     }
     if let Some(value) = &site.og_image {
-        out.push_str(&format!("og_image = {}\n", escape_json_string(value)));
+        let _ = writeln!(out, "og_image = {}", escape_json_string(value));
     }
     if let Some(value) = &site.og_locale {
-        out.push_str(&format!("og_locale = {}\n", escape_json_string(value)));
+        let _ = writeln!(out, "og_locale = {}", escape_json_string(value));
     }
     if let Some(value) = &site.custom_css {
-        out.push_str(&format!("custom_css = {}\n", escape_json_string(value)));
+        let _ = writeln!(out, "custom_css = {}", escape_json_string(value));
     }
-    out.push_str(&format!("feed_url = {}\n", escape_json_string(&feed_url)));
+    let _ = writeln!(out, "feed_url = {}", escape_json_string(&feed_url));
     if let Some(value) = &site.outline_level
         && let Some(rendered) = render_toml_inline(value)
     {
-        out.push_str(&format!("outline_level = {rendered}\n"));
+        let _ = writeln!(out, "outline_level = {rendered}");
     }
     if let Some(value) = site.pagefind {
-        out.push_str(&format!("pagefind = {value}\n"));
+        let _ = writeln!(out, "pagefind = {value}");
     }
     if let Some(value) = site.math {
-        out.push_str(&format!("math = {value}\n"));
+        let _ = writeln!(out, "math = {value}");
     }
     if let Some(value) = site.lightbox {
-        out.push_str(&format!("lightbox = {value}\n"));
+        let _ = writeln!(out, "lightbox = {value}");
     }
     if let Some(value) = site.copy_code {
-        out.push_str(&format!("copy_code = {value}\n"));
+        let _ = writeln!(out, "copy_code = {value}");
     }
     if let Some(value) = site.integrity {
-        out.push_str(&format!("integrity = {value}\n"));
+        let _ = writeln!(out, "integrity = {value}");
     }
     if let Some(value) = &site.last_updated_date_style {
-        out.push_str(&format!(
-            "last_updated_date_style = {}\n",
+        let _ = writeln!(
+            out,
+            "last_updated_date_style = {}",
             escape_json_string(value)
-        ));
+        );
     }
     if let Some(value) = &site.last_updated_time_style {
-        out.push_str(&format!(
-            "last_updated_time_style = {}\n",
+        let _ = writeln!(
+            out,
+            "last_updated_time_style = {}",
             escape_json_string(value)
-        ));
+        );
     }
     if let Some(value) = &site.last_updated_locale {
-        out.push_str(&format!(
-            "last_updated_locale = {}\n",
+        let _ = writeln!(
+            out,
+            "last_updated_locale = {}",
             escape_json_string(value)
-        ));
+        );
     }
     if !analytics.is_empty() {
         out.push_str(&analytics);
@@ -566,7 +578,7 @@ pub fn zola_toml(
             continue;
         }
         if let Some(rendered) = render_toml_inline(value) {
-            out.push_str(&format!("{} = {}\n", toml_key(key), rendered));
+            let _ = writeln!(out, "{} = {}", toml_key(key), rendered);
         }
     }
     out
@@ -704,7 +716,7 @@ mod tests {
             last_updated_date_style: Some("long".to_string()),
             last_updated_time_style: Some("short".to_string()),
             last_updated_locale: Some("zh-CN".to_string()),
-            social_links: Some(vec![crate::multidoc::site::SocialLink {
+            social_links: Some(vec![SocialLink {
                 icon: "rss".to_string(),
                 link: "/feed.rss".to_string(),
                 label: "RSS".to_string(),

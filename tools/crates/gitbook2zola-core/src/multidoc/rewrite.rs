@@ -41,10 +41,15 @@ use crate::json::{Json, escape_json_string};
 /// front matter is left alone except for `prev`/`next` `path = "@/…"` values,
 /// which the theme resolves with `get_url` and therefore need the slug as
 /// well.
+///
+/// # Errors
+///
+/// Returns [`FixError::Read`] or [`FixError::Write`] when a Markdown file under
+/// `root` cannot be read or rewritten.
 pub fn prefix_markdown_links(
     root: &Path,
     slug: &str,
-    _all_slugs: &[String],
+    all_slugs: &[String],
 ) -> Result<usize, FixError> {
     let mut fixed = 0usize;
     for file in walk_markdown_files(root)? {
@@ -52,9 +57,9 @@ pub fn prefix_markdown_links(
             path: file.display().to_string(),
             source,
         })?;
-        let next = prefix_links_in_text(&text, slug, _all_slugs);
+        let next = prefix_links_in_text(&text, slug, all_slugs);
         if next != text {
-            fixed += 1;
+            fixed = fixed.saturating_add(1);
             fs::write(&file, next.as_bytes()).map_err(|source| FixError::Write {
                 path: file.display().to_string(),
                 source,
@@ -74,36 +79,57 @@ pub fn prefix_links_in_text(text: &str, slug: &str, _all_slugs: &[String]) -> St
     let ranges = protected_ranges(text);
     let bytes = text.as_bytes();
 
-    let mut out = String::with_capacity(text.len() + 16);
+    let mut out = String::with_capacity(text.len().saturating_add(16));
     let body_start = match front_matter_end {
         // Front matter: only `path = "@/"` values are rewritten.
         Some(end) => {
-            out.push_str(&prefix_front_matter_paths(&text[..end], slug));
+            let Some(front) = text.get(..end) else {
+                return text.to_string();
+            };
+            out.push_str(&prefix_front_matter_paths(front, slug));
             out.push_str("\n+++\n");
-            end + 5
+            end.saturating_add(5)
         }
         None => 0,
     };
 
     let mut index = body_start;
     let mut copied = body_start;
-    while index + 1 < bytes.len() {
-        if bytes[index] == b'@'
-            && bytes[index + 1] == b'/'
-            && !is_protected(&ranges, index, index + 2)
-        {
-            out.push_str(&text[copied..index]);
+    while index.saturating_add(1) < bytes.len() {
+        let marker = bytes.get(index) == Some(&b'@')
+            && bytes.get(index.saturating_add(1)) == Some(&b'/')
+            && !is_protected(&ranges, index, index.saturating_add(2));
+        if marker {
+            if let Some(chunk) = text.get(copied..index) {
+                out.push_str(chunk);
+            } else {
+                return text.to_string();
+            }
             out.push_str("@/");
             out.push_str(slug);
             out.push('/');
-            copied = index + 2;
-            index += 2;
+            copied = index.saturating_add(2);
+            index = index.saturating_add(2);
             continue;
         }
-        index += 1;
+        index = index.saturating_add(1);
     }
-    out.push_str(&text[copied..]);
+    if let Some(rest) = text.get(copied..) {
+        out.push_str(rest);
+    }
     out
+}
+
+/// Compile one of the module's fixed regex literals.
+///
+/// The patterns are literals covered by the unit tests; a failure here would
+/// mean a programming error in the pattern text.
+#[expect(
+    clippy::expect_used,
+    reason = "正则表达式是模块内静态字面量且由测试覆盖，编译失败只可能是源码写错"
+)]
+fn static_regex(pattern: &str) -> Regex {
+    Regex::new(pattern).expect("静态正则表达式必须合法")
 }
 
 /// Prefix `path = "@/"` values inside the front-matter block (delimiters
@@ -112,8 +138,7 @@ pub fn prefix_links_in_text(text: &str, slug: &str, _all_slugs: &[String]) -> St
 /// enough; unrelated `@/` text in other fields stays untouched.
 fn prefix_front_matter_paths(front_block: &str, slug: &str) -> String {
     static RE: OnceLock<Regex> = OnceLock::new();
-    let regex =
-        RE.get_or_init(|| Regex::new(r#"path = "@/([^"]*)""#).expect("front matter path regex"));
+    let regex = RE.get_or_init(|| static_regex(r#"path = "@/([^"]*)""#));
     regex
         .replace_all(front_block, |captures: &regex::Captures<'_>| {
             format!("path = \"@/{slug}/{}\"", &captures[1])
@@ -123,19 +148,18 @@ fn prefix_front_matter_paths(front_block: &str, slug: &str) -> String {
 
 /// Byte range of the leading TOML front matter block, delimiters excluded.
 fn front_matter_range(text: &str) -> Option<(usize, usize)> {
-    let start = text.strip_prefix("+++\n").map(|_| 4usize)?;
-    let rest = &text[start..];
-    let end = rest.find("\n+++\n").map(|offset| start + offset)?;
-    Some((start, end))
+    let rest = text.strip_prefix("+++\n")?;
+    let offset = rest.find("\n+++\n")?;
+    let end = 4usize.checked_add(offset)?;
+    Some((4, end))
 }
 
 fn nav_key_regex() -> &'static Regex {
     static RE: OnceLock<Regex> = OnceLock::new();
     RE.get_or_init(|| {
-        Regex::new(&format!(
+        static_regex(&format!(
             r#"(?m)^([{JS_WS_CLASS}]*nav_key[{JS_WS_CLASS}]*=[{JS_WS_CLASS}]*")([^"]*)(")"#
         ))
-        .expect("nav_key regex")
     })
 }
 
@@ -144,6 +168,11 @@ fn nav_key_regex() -> &'static Regex {
 /// The theme compares `nav_key` with the toc key strictly, so both sides must be
 /// prefixed or the active highlight stops working across books. Only the
 /// front-matter block is scanned, and every non-empty key is prefixed once.
+///
+/// # Errors
+///
+/// Returns [`FixError::Read`] or [`FixError::Write`] when a Markdown file under
+/// `root` cannot be read or rewritten.
 pub fn prefix_nav_keys(root: &Path, slug: &str, _all_slugs: &[String]) -> Result<usize, FixError> {
     let mut fixed = 0usize;
     for file in walk_markdown_files(root)? {
@@ -164,7 +193,7 @@ pub fn prefix_nav_keys(root: &Path, slug: &str, _all_slugs: &[String]) -> Result
                 if key.is_empty() {
                     return captures.get(0).map_or("", |m| m.as_str()).to_string();
                 }
-                replaced += 1;
+                replaced = replaced.saturating_add(1);
                 format!(
                     "{}{slug}/{key}{}",
                     captures.get(1).map_or("", |m| m.as_str()),
@@ -175,13 +204,20 @@ pub fn prefix_nav_keys(root: &Path, slug: &str, _all_slugs: &[String]) -> Result
         if replaced == 0 {
             continue;
         }
-        fixed += replaced;
-        let next = format!(
-            "{}{}{}",
-            &text[..inner.start()],
-            next_inner,
-            &text[inner.end()..]
-        );
+        let (Some(prefix), Some(suffix)) = (
+            text.get(..inner.start()),
+            text.get(inner.end()..),
+        ) else {
+            return Err(FixError::Read {
+                path: file.display().to_string(),
+                source: std::io::Error::new(
+                    std::io::ErrorKind::InvalidData,
+                    "front matter range is not on Char boundaries",
+                ),
+            });
+        };
+        fixed = fixed.saturating_add(replaced);
+        let next = format!("{prefix}{next_inner}{suffix}");
         fs::write(&file, next.as_bytes()).map_err(|source| FixError::Write {
             path: file.display().to_string(),
             source,
@@ -192,25 +228,30 @@ pub fn prefix_nav_keys(root: &Path, slug: &str, _all_slugs: &[String]) -> Result
 
 fn front_matter_regex() -> &'static Regex {
     static RE: OnceLock<Regex> = OnceLock::new();
-    RE.get_or_init(|| Regex::new(r"(?s)^\+\+\+\r?\n(.*?)\r?\n\+\+\+\r?\n").expect("front matter"))
+    RE.get_or_init(|| static_regex(r"(?s)^\+\+\+\r?\n(.*?)\r?\n\+\+\+\r?\n"))
 }
 
 fn edit_link_regex() -> &'static Regex {
     static RE: OnceLock<Regex> = OnceLock::new();
-    RE.get_or_init(|| Regex::new(r"(?m)^\s*edit_link\s*=").expect("edit_link"))
+    RE.get_or_init(|| static_regex(r"(?m)^\s*edit_link\s*="))
 }
 
 fn edit_path_regex() -> &'static Regex {
     static RE: OnceLock<Regex> = OnceLock::new();
-    RE.get_or_init(|| Regex::new(r#"(?m)^\s*edit_path\s*=\s*"([^"]*)""#).expect("edit_path"))
+    RE.get_or_init(|| static_regex(r#"(?m)^\s*edit_path\s*=\s*"([^"]*)""#))
 }
 
 fn extra_table_regex() -> &'static Regex {
     static RE: OnceLock<Regex> = OnceLock::new();
-    RE.get_or_init(|| Regex::new(r"(?m)^\[extra\]\r?\n").expect("extra table"))
+    RE.get_or_init(|| static_regex(r"(?m)^\[extra\]\r?\n"))
 }
 
 /// Write a per-page `edit_link` pointing at the page's own repository.
+///
+/// # Errors
+///
+/// Returns [`FixError::Read`] or [`FixError::Write`] when a Markdown file under
+/// `root` cannot be read or rewritten.
 pub fn add_edit_links(root: &Path, repo: &str, branch: &str) -> Result<usize, FixError> {
     let base = format!("https://github.com/{repo}/edit/{branch}/");
     let mut fixed = 0usize;
@@ -241,7 +282,7 @@ pub fn add_edit_links(root: &Path, repo: &str, branch: &str) -> Result<usize, Fi
         let replaced =
             extra_table_regex().replace(&text, format!("[extra]\nedit_link = {url}\n").as_str());
         if replaced != text {
-            fixed += 1;
+            fixed = fixed.saturating_add(1);
             fs::write(&file, replaced.as_bytes()).map_err(|source| FixError::Write {
                 path: file.display().to_string(),
                 source,
@@ -251,11 +292,15 @@ pub fn add_edit_links(root: &Path, repo: &str, branch: &str) -> Result<usize, Fi
     Ok(fixed)
 }
 
+#[expect(
+    clippy::only_used_in_recursion,
+    reason = "all_slugs 仅在递归 descending 时使用，根调用仍须传入供子节点复用"
+)]
 /// Prefix `path`/`link`/`key`/`keys` of a TOC document (and its children) in
 /// place. Every book is converted fresh, so each non-empty target receives the
 /// current book's slug exactly once; a directory whose name happens to match a
 /// slug is a real directory and is prefixed too.
-pub fn prefix_toc(node: &mut Json, slug: &str, _all_slugs: &[String]) {
+pub fn prefix_toc(node: &mut Json, slug: &str, all_slugs: &[String]) {
     let Json::Object(entries) = node else {
         return;
     };
@@ -290,7 +335,7 @@ pub fn prefix_toc(node: &mut Json, slug: &str, _all_slugs: &[String]) {
             "groups" | "children" | "items" => {
                 if let Json::Array(items) = value {
                     for item in items.iter_mut() {
-                        prefix_toc(item, slug, _all_slugs);
+                        prefix_toc(item, slug, all_slugs);
                     }
                 }
             }
@@ -310,14 +355,12 @@ pub struct CaseAudit {
 
 fn link_target_case_regex() -> &'static Regex {
     static RE: OnceLock<Regex> = OnceLock::new();
-    RE.get_or_init(|| Regex::new(&format!(r"\]\(([^){JS_WS_CLASS}]+)\)")).expect("case link regex"))
+    RE.get_or_init(|| static_regex(&format!(r"\]\(([^){JS_WS_CLASS}]+)\)")))
 }
 
 fn external_prefix_regex() -> &'static Regex {
     static RE: OnceLock<Regex> = OnceLock::new();
-    RE.get_or_init(|| {
-        Regex::new(r"^(?:[a-z][a-z0-9+.-]*:|//|#|@/)").expect("external prefix regex")
-    })
+    RE.get_or_init(|| static_regex(r"^(?:[a-z][a-z0-9+.-]*:|//|#|@/)"))
 }
 
 /// Audit links whose case does not match the file names on disk.
@@ -328,6 +371,11 @@ fn external_prefix_regex() -> &'static Regex {
 /// because the multi-book pipeline must not mutate the caller's repositories —
 /// the converter already resolves link targets case-insensitively when it emits
 /// the pages, which produces the same output without the side effect.
+///
+/// # Errors
+///
+/// Returns [`FixError::ReadDirectory`] when a directory cannot be listed and
+/// [`FixError::Read`] when a Markdown file cannot be read.
 pub fn normalize_source_case(source_dir: &Path) -> Result<CaseAudit, FixError> {
     let mut files: Vec<String> = Vec::new();
     for path in walk_all_files(source_dir)? {
@@ -342,7 +390,12 @@ pub fn normalize_source_case(source_dir: &Path) -> Result<CaseAudit, FixError> {
     let (by_lower, conflicts) = case_index(&files);
 
     let mut audit = CaseAudit::default();
-    for file in files.iter().filter(|name| name.ends_with(".md")) {
+    // Only exact lowercase `.md` paths are book pages; interpreting this as a
+    // platform extension check would change behaviour on other suffixes.
+    for file in files
+        .iter()
+        .filter(|name| name.as_bytes().ends_with(b".md"))
+    {
         let absolute = source_dir.join(file);
         let text = fs::read_to_string(&absolute).map_err(|source| FixError::Read {
             path: absolute.display().to_string(),
@@ -369,7 +422,9 @@ pub fn normalize_source_case(source_dir: &Path) -> Result<CaseAudit, FixError> {
                 continue;
             }
             match by_lower.get(&key) {
-                Some(actual) if actual != &resolved => audit.fixes += 1,
+                Some(actual) if actual != &resolved => {
+                    audit.fixes = audit.fixes.saturating_add(1);
+                }
                 _ => {}
             }
         }
@@ -671,7 +726,7 @@ mod tests {
         .expect("w");
         let audit = normalize_source_case(dir.path()).expect("audit");
         assert_eq!(audit.fixes, 1);
-        assert!(audit.conflicts.is_empty());
+        assert_eq!(audit.conflicts, Vec::<String>::new());
     }
 
     #[test]
@@ -686,7 +741,10 @@ mod tests {
         ];
         let (by_lower, conflicts) = case_index(&files);
         assert_eq!(conflicts, vec!["case.md".to_string()]);
-        assert_eq!(by_lower["case.md"], "Case.md");
+        assert_eq!(
+            by_lower.get("case.md").map(String::as_str),
+            Some("Case.md")
+        );
     }
 
     #[test]
@@ -706,7 +764,7 @@ mod tests {
         let audit = normalize_source_case(dir.path()).expect("audit");
         // No conflict on this file system, so the single spelling is reported.
         assert_eq!(audit.fixes, 1);
-        assert!(audit.conflicts.is_empty());
+        assert_eq!(audit.conflicts, Vec::<String>::new());
     }
 
     #[test]
