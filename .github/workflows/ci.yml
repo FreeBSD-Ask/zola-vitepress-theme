@@ -16,7 +16,7 @@ env:
 jobs:
   rust:
     name: Rust 工具链
-    runs-on: ubuntu-26.04
+    runs-on: ubuntu-24.04
     timeout-minutes: 45
     defaults:
       run:
@@ -84,7 +84,7 @@ jobs:
 
   site:
     name: 构建与审计
-    runs-on: ubuntu-26.04
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
     defaults:
       run:

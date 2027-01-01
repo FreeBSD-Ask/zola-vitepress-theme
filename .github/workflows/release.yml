@@ -45,12 +45,12 @@ jobs:
       matrix:
         include:
           - name: Linux x86_64 (musl)
-            os: ubuntu-26.04
+            os: ubuntu-24.04
             target: x86_64-unknown-linux-musl
             ext: ""
             archive: tar.gz
           - name: Linux aarch64 (musl)
-            os: ubuntu-26.04-arm
+            os: ubuntu-24.04-arm
             target: aarch64-unknown-linux-musl
             ext: ""
             archive: tar.gz
@@ -147,7 +147,7 @@ jobs:
 
   freebsd:
     name: FreeBSD x86_64
-    runs-on: ubuntu-26.04
+    runs-on: ubuntu-24.04
     timeout-minutes: 45
     permissions:
       contents: read
@@ -214,7 +214,7 @@ jobs:
   release:
     name: Publish release
     needs: [build, freebsd]
-    runs-on: ubuntu-26.04
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
       contents: write

@@ -69,7 +69,7 @@ concurrency:
 jobs:
   sync:
     if: github.ref == 'refs/heads/main'
-    runs-on: ubuntu-26.04
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
       contents: write
@@ -159,7 +159,7 @@ jobs:
     # failed build on the next scheduled run without an upstream change.
     needs: sync
     if: always() && !cancelled() && (needs.sync.result == 'success' || needs.sync.result == 'skipped')
-    runs-on: ubuntu-26.04
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:
       contents: read
@@ -294,7 +294,7 @@ jobs:
   publish:
     needs: build
     if: inputs.deploy && github.ref == 'refs/heads/main'
-    runs-on: ubuntu-26.04
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
       contents: write
