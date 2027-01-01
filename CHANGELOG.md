@@ -3,12 +3,14 @@
 ## 1.3.1 (unreleased, 2027-01-01)
 
 ### Fixed
+
 - `seo.html`：发布者 `logo` 只在 `page` 分支计算，导致所有 section 页的 JSON-LD 输出 `"publisher":{"logo":null}`（演示站、聚合站与 librebsd 受影响）。移出分支外共用。
 - 两个 GitHub Pages 站点（主题演示站、librebsd）线上无安全头：`base.html` 现按 `config.extra.pagefind` 与 `analytics_google` 精确生成与 `static/_headers` 同源的 `<meta http-equiv="Content-Security-Policy">`，覆盖 GitHub Pages / 纯对象存储等无法设置响应头的托管。
 - `templates/rss.xml` 的 `<pubDate>` 加 `{% if page.date %}` 保护，与 Zola 内建模板一致，不再依赖上游的 feed 过滤内部实现。
 - AGENTS.md “安全约定”：把 `innerHTML` 三处（`search.js` L113/L300/L396）与各自安全理由写清。
 
 ### Changed
+
 - `lazy_async_image` 默认值由 `false` 改为 `true`（演示站 `zola.toml`、单书与多书转换器、`emit.rs` 默认）。GitBook 书稿的 2727+ 张 Markdown 图片现在带 `loading="lazy" decoding="async"`；`image` 组件保留宽高与 caption 能力。
 - 订阅 feed 默认新增 `templates/feed.json`（JSON Feed 1.1），默认 `feed_filenames` 变为 `["rss.xml", "atom.xml", "feed.json"]`（单书为 `["feed.xml", "atom.xml", "feed.json"]`）；演示站顶层设 `author = "FreeBSD 中文社区"`，并把 `author` 加入转换器 `[zola]` 白名单。
 - `[markdown.highlighting] error_on_missing_language` 默认改为 `true`（演示站、单书与多书转换器）；转换器把 giallo 没有文法的 GitBook 标签（`pf`、`conf`、`fallback`、`ldif`、`ld`、`dts`、`basic`）归一到 `plain`/`vb` 并以 `label=` 保留原标签文本。
@@ -23,10 +25,11 @@
 - AGENTS.md：补 `zola` 命令必须在仓库根运行的陷阱；补“上游 RFC 观察”到 `docs/upgrade-playbook.md`（Zola RFC 001 合并 page/section）。
 
 ### Tests
+
 - `zola-sep-qa` 新增 JSON-LD 发布者 logo 断言（page/section/home 无 `"logo":null`，URL 正确）。
 - `xtask` 新增 `gen-vercel-json` 子命令与 9 个单元测试（含 HTML cache TTL、查询键、JSON 转义、末尾逗号）；`check-headers` 新增 meta CSP 一致性校验与 5 个单元测试。
 
-# 更新日志
+## 更新日志
 
 ## 1.3.0（2026-12-31）
 
