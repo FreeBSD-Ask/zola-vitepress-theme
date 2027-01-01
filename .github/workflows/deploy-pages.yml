@@ -132,7 +132,7 @@ jobs:
 
       - name: Build
         id: build
-        uses: ./.theme/.github/actions/build
+        uses: ${{ steps.theme.outputs.repository }}/.github/actions/build@${{ steps.theme.outputs.ref }}
         with:
           source: ${{ inputs.source }}
           summary: ${{ inputs.summary }}
