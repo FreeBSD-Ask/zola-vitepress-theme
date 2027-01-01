@@ -14,22 +14,24 @@ fn is_unreserved(byte: u8) -> bool {
         | b'-' | b'_' | b'.' | b'!' | b'~' | b'*' | b'\'' | b'(' | b')')
 }
 
-const HEX: [u8; 16] = *b"0123456789ABCDEF";
-
 /// `encodeURIComponent(input)` 的等价实现。
 ///
 /// 非 ASCII 字符按 UTF-8 字节逐字节转义，与 ECMAScript 的行为一致；十六进制
 /// 字母大写（`%2F` 而不是 `%2f`）。
 pub(crate) fn encode_uri_component(input: &str) -> String {
     let bytes = input.as_bytes();
-    let mut out = String::with_capacity(bytes.len() * 2);
+    let mut out = String::with_capacity(bytes.len().saturating_mul(2));
     for &byte in bytes {
         if is_unreserved(byte) {
             out.push(char::from(byte));
         } else {
             out.push('%');
-            out.push(char::from(HEX[usize::from(byte >> 4)]));
-            out.push(char::from(HEX[usize::from(byte & 0x0f)]));
+            let high = char::from_digit(u32::from(byte >> 4), 16)
+                .map(|digit| digit.to_ascii_uppercase());
+            out.push(high.unwrap_or('0'));
+            let low = char::from_digit(u32::from(byte & 0x0f), 16)
+                .map(|digit| digit.to_ascii_uppercase());
+            out.push(low.unwrap_or('0'));
         }
     }
     out
@@ -43,6 +45,19 @@ pub(crate) fn svg_data_uri(svg: &str) -> String {
         .replace("%2F", "/")
         .replace("%3D", "=")
         .replace("%3A", ":")
+}
+
+/// 把 `usize` 按 JS 数值语义转成 `f64`。
+///
+/// 标准库没有 `From<usize> for f64`；十进制解析与 `as f64` 同样按最近舍入，
+/// 且不触发 `as_conversions`。
+pub(crate) fn usize_to_f64(value: usize) -> f64 {
+    value.to_string().parse().unwrap_or(f64::INFINITY)
+}
+
+/// 把 `u64` 按数值语义转成 `f64`（标准库没有 `From<u64> for f64`）。
+pub(crate) fn u64_to_f64(value: u64) -> f64 {
+    value.to_string().parse().unwrap_or(f64::INFINITY)
 }
 
 /// 字符串的 UTF-16 码元数量，对齐 JavaScript 的 `String.prototype.length`。
@@ -60,7 +75,13 @@ pub(crate) fn to_fixed_0(value: f64) -> i64 {
     let floor = value.floor();
     let fraction = value - floor;
     let rounded = if fraction >= 0.5 { floor + 1.0 } else { floor };
-    rounded as i64
+    // f64 已经过 floor/加一得到整数，十进制表示可直接还原成 i64；超出 i64 的
+    // 极端值按饱和处理，与 Rust 的 `as` 转换一致。
+    rounded.to_string().parse().unwrap_or(if rounded.is_sign_negative() {
+        i64::MIN
+    } else {
+        i64::MAX
+    })
 }
 
 #[cfg(test)]

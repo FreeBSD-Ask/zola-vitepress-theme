@@ -75,11 +75,12 @@ pub(crate) fn render(relative_src: &str, upstream: &str) -> Vendored {
 }
 
 /// 执行任务，返回进程退出码。
+#[expect(clippy::print_stderr, clippy::print_stdout, reason = "CLI 正常输出")]
 pub(crate) fn run(repo: &Repo, check: bool) -> Result<i32> {
     let fetcher = Fetcher::new(repo);
     let cache = fetcher.cache_dir("vendor-css");
-    let tgz = fetcher.ensure_tarball(&cache, &SOURCE)?;
-    let package = fetcher.extract(&tgz, &cache, &[&format!("package/{STYLES}/")])?;
+    let tgz = Fetcher::ensure_tarball(&cache, &SOURCE)?;
+    let package = Fetcher::extract(&tgz, &cache, &[&format!("package/{STYLES}/")])?;
 
     let out_dir = repo.join("sass/vendor");
     let mut stale = 0usize;
@@ -94,7 +95,7 @@ pub(crate) fn run(repo: &Repo, check: bool) -> Result<i32> {
         let current = read_optional(&target)?;
 
         if let Some(diff) = diff_if_stale(&relative, vendored.text.as_bytes(), current.as_deref()) {
-            stale += 1;
+            stale = stale.saturating_add(1);
             if check {
                 println!("{diff}");
                 continue;

@@ -90,7 +90,7 @@ impl Integrity {
 pub(crate) fn sha256_hex(data: &[u8]) -> String {
     let digest = Sha256::digest(data);
     let bytes: &[u8] = digest.as_ref();
-    let mut out = String::with_capacity(bytes.len() * 2);
+    let mut out = String::with_capacity(bytes.len().saturating_mul(2));
     for &byte in bytes {
         out.push(nibble(byte >> 4));
         out.push(nibble(byte & 0x0f));
@@ -104,10 +104,7 @@ pub(crate) fn sha256_short(data: &[u8]) -> String {
 }
 
 fn nibble(value: u8) -> char {
-    match value {
-        0..=9 => char::from(b'0' + value),
-        _ => char::from(b'a' + value - 10),
-    }
+    char::from_digit(u32::from(value & 0x0f), 16).unwrap_or('0')
 }
 
 #[cfg(test)]

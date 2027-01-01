@@ -1,4 +1,8 @@
 #![forbid(unsafe_code)]
+#![expect(
+    clippy::multiple_crate_versions,
+    reason = "重复版本来自上游传递依赖，已在 tools/deny.toml skip 登记"
+)]
 
 //! Theme fixture acceptance: build small sites with Zola and assert on the
 //! generated HTML.
@@ -22,13 +26,18 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 
 /// A finished process run.
+#[derive(Debug)]
 pub struct Outcome {
+    /// Process exit code, or `-1` when the process was terminated by a signal.
     pub code: i32,
+    /// Captured standard output (lossy UTF-8).
     pub stdout: String,
+    /// Captured standard error (lossy UTF-8).
     pub stderr: String,
 }
 
 /// Shared state of one acceptance run.
+#[derive(Debug)]
 pub struct Harness {
     /// Repository root (the theme checkout).
     pub root: PathBuf,
@@ -44,6 +53,14 @@ pub struct Harness {
 
 impl Harness {
     /// Write a file below the fixture directory of `site`.
+    ///
+    /// # Panics
+    ///
+    /// Panics when the fixture directory or file cannot be created.
+    #[expect(
+        clippy::expect_used,
+        reason = "验收夹具：写入夹具失败属于环境错误，应立即指出具体步骤"
+    )]
     pub fn write(&self, site: &str, rel: &str, text: &str) {
         let file = self.work.join(site).join(rel);
         if let Some(parent) = file.parent() {
@@ -65,6 +82,14 @@ impl Harness {
     }
 
     /// Link the theme into the fixture so Zola picks it up.
+    ///
+    /// # Panics
+    ///
+    /// Panics when the themes directory or the link cannot be created.
+    #[expect(
+        clippy::expect_used,
+        reason = "验收夹具：创建主题链接失败属于环境错误，应立即中止并保留现场"
+    )]
     pub fn link_theme(&self, site: &str) {
         let dir = self.work.join(site).join("themes");
         std::fs::create_dir_all(&dir).expect("create themes directory");
@@ -90,6 +115,14 @@ impl Harness {
     }
 
     /// Run a command inside `cwd`.
+    ///
+    /// # Panics
+    ///
+    /// Panics when the command cannot be spawned.
+    #[expect(
+        clippy::panic,
+        reason = "验收夹具：无法启动被测命令属于环境错误，需立即中止并给出程序名"
+    )]
     #[must_use]
     pub fn run(&self, program: &str, args: &[&str], cwd: &Path) -> Outcome {
         let output = Command::new(program)
@@ -138,9 +171,10 @@ impl Harness {
     }
 
     /// Record one assertion.
+    #[expect(clippy::print_stdout, reason = "CLI 验收结果逐条输出")]
     pub fn check(&mut self, name: &str, ok: bool, detail: &str) {
         if ok {
-            self.passed += 1;
+            self.passed = self.passed.saturating_add(1);
             println!("ok   {name}");
         } else {
             let message = if detail.is_empty() {
@@ -168,15 +202,21 @@ impl Harness {
 /// footer live outside it and would disturb the link counts.
 #[must_use]
 pub fn sidebar_nav(html: &str) -> String {
-    let start = match html.find("id=\"VPSidebarNav\"") {
-        Some(start) => start,
-        None => return String::new(),
+    const MARKER: &str = "id=\"VPSidebarNav\"";
+    let Some((_, tail)) = html.split_once(MARKER) else {
+        return String::new();
     };
-    let end = html[start..].find("</nav>").map(|offset| start + offset);
-    match end {
-        Some(end) => html[start..end].to_string(),
-        None => html[start..].to_string(),
-    }
+    let body = tail.split_once("</nav>").map_or(tail, |(before, _)| before);
+    format!("{MARKER}{body}")
+}
+
+/// Compile a fixture regex from a static pattern.
+#[expect(
+    clippy::expect_used,
+    reason = "静态正则字面量固定有效，编译期无法表达校验"
+)]
+pub(crate) fn static_regex(pattern: &str) -> regex::Regex {
+    regex::Regex::new(pattern).expect("静态正则必然有效")
 }
 
 /// Number of non-overlapping occurrences of `needle` in `text`.
@@ -218,7 +258,8 @@ pub fn find_root(explicit: Option<PathBuf>) -> PathBuf {
     if let Some(root) = explicit {
         return root;
     }
-    discover_root(&std::env::current_dir().expect("current directory"))
+    let cwd = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
+    discover_root(&cwd)
 }
 
 /// Walk up from `start` to the nearest directory holding `theme.toml` and a
@@ -246,6 +287,16 @@ pub struct Arguments {
 }
 
 /// Run the full fixture acceptance suite and return the process exit code.
+///
+/// # Errors
+///
+/// Returns an error when the fixture working directory cannot be prepared or
+/// when fixture files cannot be written.
+#[expect(
+    clippy::print_stderr,
+    clippy::print_stdout,
+    reason = "CLI 验收摘要与失败明细输出"
+)]
 pub fn run(arguments: Arguments) -> anyhow::Result<ExitCode> {
     let root = find_root(arguments.root);
     let work = root.join(".cache").join("theme-tests");
@@ -280,7 +331,7 @@ pub fn run(arguments: Arguments) -> anyhow::Result<ExitCode> {
     println!(
         "\n{} of {} assertions failed:",
         harness.failures.len(),
-        harness.passed + harness.failures.len()
+        harness.passed.saturating_add(harness.failures.len())
     );
     for failure in &harness.failures {
         println!("  - {failure}");

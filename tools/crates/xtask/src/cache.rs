@@ -60,11 +60,21 @@ struct BudgetFile {
 
 #[derive(Debug, Deserialize, Clone)]
 pub(crate) struct Budget {
-    pub total_mb: u64,
-    pub dev_mb: u64,
-    pub release_mb: u64,
-    pub llvm_cov_mb: u64,
-    pub max_binary_mb: u64,
+    /// `cache-budget.toml` 的 `total_mb`。
+    #[serde(rename = "total_mb")]
+    pub total: u64,
+    /// `cache-budget.toml` 的 `dev_mb`。
+    #[serde(rename = "dev_mb")]
+    pub dev: u64,
+    /// `cache-budget.toml` 的 `release_mb`。
+    #[serde(rename = "release_mb")]
+    pub release: u64,
+    /// `cache-budget.toml` 的 `llvm_cov_mb`。
+    #[serde(rename = "llvm_cov_mb")]
+    pub llvm_cov: u64,
+    /// `cache-budget.toml` 的 `max_binary_mb`。
+    #[serde(rename = "max_binary_mb")]
+    pub max_binary: u64,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -106,8 +116,8 @@ pub(crate) fn dir_size(path: &Path) -> Result<(u64, u64)> {
             if meta.is_dir() {
                 stack.push(entry.path());
             } else if meta.is_file() {
-                bytes += meta.len();
-                files += 1;
+                bytes = bytes.saturating_add(meta.len());
+                files = files.saturating_add(1);
             }
         }
     }
@@ -205,18 +215,18 @@ pub(crate) fn evaluate(
 ) -> Vec<Violation> {
     let mut violations = Vec::new();
     let total: u64 = dirs.iter().map(|d| d.bytes).sum();
-    if exceeds(total, budget.total_mb) {
+    if exceeds(total, budget.total) {
         violations.push(Violation {
             subject: "tools/target 总占用".to_string(),
             measured_mb: mb_ceil(total),
-            limit_mb: budget.total_mb,
+            limit_mb: budget.total,
         });
     }
     for dir in dirs {
         let limit = match dir.name.as_str() {
-            "debug" => Some(budget.dev_mb),
-            "release" => Some(budget.release_mb),
-            "llvm-cov-target" => Some(budget.llvm_cov_mb),
+            "debug" => Some(budget.dev),
+            "release" => Some(budget.release),
+            "llvm-cov-target" => Some(budget.llvm_cov),
             _ => None,
         };
         if let Some(limit) = limit
@@ -230,11 +240,11 @@ pub(crate) fn evaluate(
         }
     }
     for (path, bytes) in big_binaries {
-        if exceeds(*bytes, budget.max_binary_mb) {
+        if exceeds(*bytes, budget.max_binary) {
             violations.push(Violation {
                 subject: path.clone(),
                 measured_mb: mb_ceil(*bytes),
-                limit_mb: budget.max_binary_mb,
+                limit_mb: budget.max_binary,
             });
         }
     }
@@ -350,36 +360,47 @@ pub(crate) fn work_targets(repo: &Repo) -> Vec<PathBuf> {
     out
 }
 
-pub(crate) fn run(repo: &Repo, action: &super::CacheAction) -> Result<i32> {
+pub(crate) fn run(repo: &Repo, action: super::CacheAction) -> Result<i32> {
     match action {
         super::CacheAction::Check => run_check(repo),
         super::CacheAction::Clean {
             profile,
             scope,
             apply,
-        } => run_clean(repo, *profile, *scope, *apply),
+        } => run_clean(repo, profile, scope, apply),
     }
 }
 
+/// 以 MiB 显示字节数（保留一位小数），全程整数运算，避免浮点精度截断。
+fn format_mib(bytes: u64) -> String {
+    let mib = u128::from(MIB);
+    let tenths = u128::from(bytes)
+        .saturating_mul(10)
+        .saturating_add(mib.div_euclid(2))
+        .div_euclid(mib);
+    format!("{}.{}", tenths.div_euclid(10), tenths.rem_euclid(10))
+}
+
+#[expect(clippy::print_stdout, reason = "CLI 正常输出")]
 pub(crate) fn run_check(repo: &Repo) -> Result<i32> {
     let budget = load_budget(&repo.root().join("tools").join(BUDGET_REL))?;
     let target = target_dir(repo);
     let (dirs, big) = scan_target(&target)?;
     let total: u64 = dirs.iter().map(|d| d.bytes).sum();
     println!(
-        "cache budget ({}, total {:.1} MiB / limit {} MiB):",
+        "cache budget ({}, total {} MiB / limit {} MiB):",
         target.display(),
-        total as f64 / MIB as f64,
-        budget.total_mb
+        format_mib(total),
+        budget.total
     );
     if std::env::var_os("CARGO_TARGET_DIR").is_some() {
         println!("  (target 目录来自 CARGO_TARGET_DIR)");
     }
     for dir in &dirs {
         println!(
-            "  {:<18} {:>8.1} MiB  {:>6} files",
+            "  {:<18} {:>8} MiB  {:>6} files",
             dir.name,
-            dir.bytes as f64 / MIB as f64,
+            format_mib(dir.bytes),
             dir.files
         );
     }
@@ -393,6 +414,7 @@ pub(crate) fn run_check(repo: &Repo) -> Result<i32> {
     Ok(i32::from(!violations.is_empty()))
 }
 
+#[expect(clippy::print_stdout, reason = "CLI 正常输出")]
 pub(crate) fn run_clean(
     repo: &Repo,
     profile: CacheProfile,
@@ -444,16 +466,16 @@ pub(crate) fn run_clean(
     let total: u64 = planned.iter().map(|(_, b, _)| *b).sum();
     for (dir, bytes, files) in &planned {
         println!(
-            "{} {:<48} {:>8.1} MiB  {:>6} files",
+            "{} {:<48} {:>8} MiB  {:>6} files",
             if apply { "remove" } else { "would remove" },
             dir.display(),
-            *bytes as f64 / MIB as f64,
+            format_mib(*bytes),
             files
         );
     }
     println!(
-        "total: {:.1} MiB（{}）",
-        total as f64 / MIB as f64,
+        "total: {} MiB（{}）",
+        format_mib(total),
         if apply {
             "已清理"
         } else {
@@ -475,20 +497,25 @@ mod tests {
 
     fn budget() -> Budget {
         Budget {
-            total_mb: 100,
-            dev_mb: 60,
-            release_mb: 50,
-            llvm_cov_mb: 20,
-            max_binary_mb: 8,
+            total: 100,
+            dev: 60,
+            release: 50,
+            llvm_cov: 20,
+            max_binary: 8,
         }
     }
 
     fn dir(name: &str, mb: u64) -> DirSize {
         DirSize {
             name: name.to_string(),
-            bytes: mb * MIB,
+            bytes: mb.checked_mul(MIB).expect("测试值不溢出"),
             files: 1,
         }
+    }
+
+    fn mib_bytes(mib: usize) -> usize {
+        mib.checked_mul(usize::try_from(MIB).expect("MIB 可放入 usize"))
+            .expect("测试字节数不溢出")
     }
 
     #[test]
@@ -506,28 +533,28 @@ mod tests {
     #[test]
     fn budget_passes_under_limits() {
         let dirs = vec![dir("debug", 10), dir("release", 5)];
-        assert!(evaluate(&budget(), &dirs, &[]).is_empty());
+        assert_eq!(evaluate(&budget(), &dirs, &[]), Vec::new());
     }
 
     #[test]
     fn budget_boundary_is_exact_bytes_not_truncated_mib() {
         // 恰好等于上限不违规；多 1 字节违规（旧实现按 MiB 整数截断会漏判）。
         let exact = Budget {
-            total_mb: 1,
-            dev_mb: 1,
-            release_mb: 1,
-            llvm_cov_mb: 1,
-            max_binary_mb: 1,
+            total: 1,
+            dev: 1,
+            release: 1,
+            llvm_cov: 1,
+            max_binary: 1,
         };
         let ok = vec![DirSize {
             name: "debug".to_string(),
             bytes: MIB,
             files: 1,
         }];
-        assert!(evaluate(&exact, &ok, &[]).is_empty());
+        assert_eq!(evaluate(&exact, &ok, &[]), Vec::new());
         let over = vec![DirSize {
             name: "debug".to_string(),
-            bytes: MIB + 1,
+            bytes: MIB.saturating_add(1),
             files: 1,
         }];
         // 1 字节超出同时触发总占用与单目录两条违规（旧实现按 MiB 截断会漏判）。
@@ -572,7 +599,7 @@ mod tests {
         let temp = tempfile::tempdir().expect("tempdir");
         let target = temp.path();
         for dir in ["debug", "release", "llvm-cov-target"] {
-            std::fs::create_dir_all(target.join(dir)).expect("mkdir");
+            fs::create_dir_all(target.join(dir)).expect("mkdir");
         }
         // release 产物的判定按平台：Windows 看 .exe，Unix 看“无扩展名 + 可执行位”。
         let (big_name, huge_name) = if cfg!(windows) {
@@ -580,12 +607,12 @@ mod tests {
         } else {
             ("big", "huge")
         };
-        std::fs::write(target.join("debug/small.o"), vec![0u8; 2048]).expect("write");
+        fs::write(target.join("debug/small.o"), vec![0u8; 2048]).expect("write");
         // debug 下的大可执行文件不应计入 max_binary_mb（只约束 release）。
         let debug_big = target.join("debug").join(huge_name);
-        std::fs::write(&debug_big, vec![0u8; 9 * MIB as usize]).expect("write");
+        fs::write(&debug_big, vec![0u8; mib_bytes(9)]).expect("write");
         let release_big = target.join("release").join(big_name);
-        std::fs::write(&release_big, vec![0u8; 9 * MIB as usize]).expect("write");
+        fs::write(&release_big, vec![0u8; mib_bytes(9)]).expect("write");
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
@@ -595,7 +622,7 @@ mod tests {
                 std::fs::set_permissions(path, perms).expect("chmod");
             }
         }
-        std::fs::write(target.join("llvm-cov-target/prof.raw"), b"x").expect("write");
+        fs::write(target.join("llvm-cov-target/prof.raw"), b"x").expect("write");
 
         let (dirs, big) = scan_target(target).expect("scan");
         let names: Vec<&str> = dirs.iter().map(|d| d.name.as_str()).collect();
@@ -665,16 +692,16 @@ mod tests {
     #[test]
     fn run_check_fails_over_budget_and_run_clean_is_dry_run_by_default() {
         let temp = tempfile::tempdir().expect("tempdir");
-        let repo = crate::paths::Repo::at(temp.path());
-        std::fs::create_dir_all(repo.root().join("tools/target/debug")).expect("mkdir");
-        std::fs::write(
+        let repo = Repo::at(temp.path());
+        fs::create_dir_all(repo.root().join("tools/target/debug")).expect("mkdir");
+        fs::write(
             repo.root().join("tools/cache-budget.toml"),
             "[budget]\ntotal_mb = 1\ndev_mb = 1\nrelease_mb = 1\nllvm_cov_mb = 1\nmax_binary_mb = 1\n",
         )
         .expect("budget");
-        std::fs::write(
+        fs::write(
             repo.root().join("tools/target/debug/blob.bin"),
-            vec![0u8; 2 * MIB as usize],
+            vec![0u8; mib_bytes(2)],
         )
         .expect("blob");
 
@@ -696,10 +723,10 @@ mod tests {
     #[test]
     fn run_clean_apply_removes_dev_directory() {
         let temp = tempfile::tempdir().expect("tempdir");
-        let repo = crate::paths::Repo::at(temp.path());
-        std::fs::create_dir_all(repo.root().join("tools/target/debug")).expect("mkdir");
+        let repo = Repo::at(temp.path());
+        fs::create_dir_all(repo.root().join("tools/target/debug")).expect("mkdir");
         let blob = repo.root().join("tools/target/debug/blob.bin");
-        std::fs::write(&blob, vec![0u8; 1024]).expect("blob");
+        fs::write(&blob, vec![0u8; 1024]).expect("blob");
         run_clean(&repo, CacheProfile::Dev, CacheScope::Target, true).expect("clean");
         assert!(!blob.exists());
         // Cleaning again on an empty/missing target is a no-op.
@@ -709,7 +736,7 @@ mod tests {
     #[test]
     fn run_clean_work_scope_dry_run_and_apply() {
         let temp = tempfile::tempdir().expect("tempdir");
-        let repo = crate::paths::Repo::at(temp.path());
+        let repo = Repo::at(temp.path());
         for rel in [
             ".cache/theme-tests/site/a.txt",
             ".cache/e2e-site/index.html",
@@ -752,6 +779,6 @@ mod tests {
         )
         .expect("write");
         let parsed = load_budget(&p).expect("parse");
-        assert_eq!(parsed.total_mb, 1);
+        assert_eq!(parsed.total, 1);
     }
 }

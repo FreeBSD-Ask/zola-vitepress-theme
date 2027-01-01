@@ -11,6 +11,7 @@ use anyhow::{Context, Result};
 use crate::paths::Repo;
 
 /// 执行任务，返回进程退出码。
+#[expect(clippy::print_stderr, clippy::print_stdout, reason = "CLI 正常输出")]
 pub(crate) fn run(repo: &Repo) -> Result<i32> {
     let theme_toml =
         fs::read_to_string(repo.join("theme.toml")).with_context(|| "无法读取 theme.toml")?;

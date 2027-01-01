@@ -28,11 +28,14 @@
 //! 在 Windows / Linux、不同检出目录下都通用。
 
 use std::collections::BTreeMap;
+use std::fmt::Write as _;
 use std::fs;
 use std::path::Path;
 
 use anyhow::{Context, Result, bail};
 use serde::{Deserialize, Serialize};
+
+use crate::js::u64_to_f64;
 
 /// 基线文件的默认位置（相对仓库根）。
 pub(crate) const DEFAULT_BASELINE: &str = "ci/coverage-baseline.toml";
@@ -91,7 +94,7 @@ fn percent(hit: u64, total: u64) -> f64 {
         // 没有可执行行（纯声明/纯常量文件）视为 100%，避免除零与假回退。
         return 100.0;
     }
-    (hit as f64) * 100.0 / (total as f64)
+    u64_to_f64(hit) * 100.0 / u64_to_f64(total)
 }
 
 /// 解析 lcov（`SF:` / `LF:` / `LH:` / `DA:`）。
@@ -128,9 +131,9 @@ pub(crate) fn parse_lcov(text: &str) -> Coverage {
             let mut parts = value.split(',');
             let _line_no = parts.next();
             let count = parts.next().and_then(|raw| raw.trim().parse::<u64>().ok());
-            da_total += 1;
+            da_total = da_total.saturating_add(1);
             if count.unwrap_or(0) > 0 {
-                da_hit += 1;
+                da_hit = da_hit.saturating_add(1);
             }
             continue;
         }
@@ -139,8 +142,8 @@ pub(crate) fn parse_lcov(text: &str) -> Coverage {
                 let total = lf.unwrap_or(da_total);
                 let hit = lh.unwrap_or(da_hit).min(total);
                 let entry = coverage.files.entry(path).or_insert((0, 0));
-                entry.0 += hit;
-                entry.1 += total;
+                entry.0 = entry.0.saturating_add(hit);
+                entry.1 = entry.1.saturating_add(total);
             }
             lf = None;
             lh = None;
@@ -154,8 +157,8 @@ pub(crate) fn parse_lcov(text: &str) -> Coverage {
 /// 把 lcov 的绝对路径切成相对 `tools/crates/` 的键；切不出来时保留文件名。
 pub(crate) fn normalise(path: &str) -> String {
     let unified = path.replace('\\', "/");
-    match unified.find(CRATES_MARKER) {
-        Some(index) => unified[index + CRATES_MARKER.len()..].to_string(),
+    match unified.split_once(CRATES_MARKER) {
+        Some((_, relative)) => relative.to_string(),
         None => unified,
     }
 }
@@ -202,6 +205,7 @@ impl Regression {
 /// （符号链接与路径分隔符的分支在 Windows 和 Linux 上走的不一样），在
 /// A 平台冻结的逐文件基线到 B 平台必然误报，而 workspace 棘轮衡量的是
 /// "覆盖行数总量只升不降"，跨平台稳定。
+#[expect(clippy::print_stdout, reason = "CLI 正常输出")]
 pub(crate) fn regressions(
     coverage: &Coverage,
     baseline: &Baseline,
@@ -268,6 +272,7 @@ fn lowest_files(coverage: &Coverage, limit: usize) -> Vec<(String, f64)> {
 }
 
 /// 用当前测量值重写基线（仅维护者显式调用）。
+#[expect(clippy::print_stdout, reason = "CLI 正常输出")]
 fn update_baseline(path: &Path, coverage: &Coverage) -> Result<()> {
     let existing = load_baseline(path).unwrap_or(Baseline {
         workspace: WorkspaceBaseline { lines: 0.0 },
@@ -298,7 +303,7 @@ fn update_baseline(path: &Path, coverage: &Coverage) -> Result<()> {
     }
 
     let workspace = round2(coverage.workspace_percent());
-    if round2(existing.workspace.lines) != workspace {
+    if !same_percent(existing.workspace.lines, workspace) {
         println!(
             "  workspace: {:.2} → {workspace:.2}",
             existing.workspace.lines
@@ -322,6 +327,11 @@ fn round2(value: f64) -> f64 {
     (value * 100.0).round() / 100.0
 }
 
+/// 两个保留两位小数的百分比是否相等（避免对浮点做精确比较）。
+fn same_percent(left: f64, right: f64) -> bool {
+    (round2(left) - round2(right)).abs() < 1e-9
+}
+
 /// 渲染基线 TOML（键排序，输出稳定、方便 review）。
 pub(crate) fn render_baseline(baseline: &Baseline) -> String {
     let mut out = String::new();
@@ -331,17 +341,15 @@ pub(crate) fn render_baseline(baseline: &Baseline) -> String {
     );
     out.push_str("# 只允许上调：覆盖率回退时门会失败，不要为了让门变绿而下调数值。\n\n");
     out.push_str("[workspace]\n");
-    out.push_str(&format!("lines = {:.2}\n", baseline.workspace.lines));
+    let _ = writeln!(out, "lines = {:.2}", baseline.workspace.lines);
     for (key, entry) in &baseline.files {
-        out.push_str(&format!(
-            "\n[files.\"{key}\"]\nlines = {:.2}\n",
-            entry.lines
-        ));
+        let _ = writeln!(out, "\n[files.\"{key}\"]\nlines = {:.2}", entry.lines);
     }
     out
 }
 
 /// 执行任务，返回进程退出码。
+#[expect(clippy::print_stderr, clippy::print_stdout, reason = "CLI 正常输出")]
 pub(crate) fn run(
     repo: &crate::paths::Repo,
     lcov: &Path,
@@ -479,7 +487,7 @@ end_of_record
     #[test]
     fn identical_coverage_passes() {
         let coverage = parse_lcov(LCOV);
-        assert!(regressions(&coverage, &baseline(), 0.5).is_empty());
+        assert_eq!(regressions(&coverage, &baseline(), 0.5), Vec::new());
     }
 
     #[test]
@@ -496,9 +504,9 @@ end_of_record
             files,
         };
         let coverage = parse_lcov(LCOV);
-        assert!(regressions(&coverage, &data, 0.5).is_empty());
+        assert_eq!(regressions(&coverage, &data, 0.5), Vec::new());
         // 容差收紧到 0.1 也不影响判定：逐文件回退只是报告，不是失败。
-        assert!(regressions(&coverage, &data, 0.1).is_empty());
+        assert_eq!(regressions(&coverage, &data, 0.1), Vec::new());
     }
 
     #[test]
@@ -514,7 +522,10 @@ end_of_record
             files,
         };
         // 逐文件的回退只打印，不算失败：workspace 75% 达标即可。
-        assert!(regressions(&parse_lcov(LCOV), &data, 0.5).is_empty());
+        assert_eq!(
+            regressions(&parse_lcov(LCOV), &data, 0.5),
+            Vec::<Regression>::new()
+        );
     }
 
     #[test]
@@ -532,8 +543,9 @@ end_of_record
         };
         let found = regressions(&parse_lcov(LCOV), &data, 0.5);
         assert_eq!(found.len(), 1);
-        assert_eq!(found[0].key, "workspace");
-        assert!((found[0].actual - 75.0).abs() < 1e-9);
+        let first = found.first().expect("应有一条 workspace 回退");
+        assert_eq!(first.key, "workspace");
+        assert!((first.actual - 75.0).abs() < 1e-9);
     }
 
     #[test]
@@ -546,7 +558,7 @@ end_of_record
         // 新文件 10% 只是记录，workspace 50% 才是硬门。
         let found = regressions(&parse_lcov(text), &data, 0.5);
         assert_eq!(found.len(), 1, "只有 workspace 一条");
-        assert_eq!(found[0].key, "workspace");
+        assert_eq!(found.first().expect("应有一条回退").key, "workspace");
     }
 
     #[test]

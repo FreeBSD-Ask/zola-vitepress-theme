@@ -75,7 +75,10 @@ fn parse_headers(text: &str) -> Result<BTreeMap<String, String>> {
             continue;
         }
         let Some((key, value)) = line.split_once(':') else {
-            bail!("_headers 第 {} 行不是 `Name: value`：{line}", index + 1);
+            bail!(
+                "_headers 第 {} 行不是 `Name: value`：{line}",
+                index.saturating_add(1)
+            );
         };
         headers.insert(key.trim().to_ascii_lowercase(), value.trim().to_string());
     }
@@ -425,6 +428,7 @@ fn resolve_vercel(repo: &Repo, explicit: Option<&Path>) -> (Option<PathBuf>, boo
 }
 
 /// 执行任务，返回进程退出码。
+#[expect(clippy::print_stderr, clippy::print_stdout, reason = "CLI 正常输出")]
 pub(crate) fn run(repo: &Repo, vercel: Option<&Path>) -> Result<i32> {
     let mut failures = check_theme_headers(repo.root())?;
 
@@ -494,7 +498,8 @@ mod tests {
     fn valid_theme_headers_pass() {
         let temp = temp_repo();
         let repo = Repo::at(temp.path());
-        assert!(check_theme_headers(repo.root()).expect("ok").is_empty());
+        let failures = check_theme_headers(repo.root()).expect("ok");
+        assert_eq!(failures, Vec::<String>::new());
     }
 
     #[test]
@@ -559,7 +564,8 @@ mod tests {
         fs::write(&path, vercel).expect("write");
         let parsed = parse_vercel_headers(vercel, &path).expect("parse");
         let theme = parse_headers(PAGEFIND_ANALYTICS).expect("theme");
-        assert!(check_vercel(&parsed, &theme, "vercel.json").is_empty());
+        let failures = check_vercel(&parsed, &theme, "vercel.json");
+        assert_eq!(failures, Vec::<String>::new());
 
         let missing_wasm = vercel.replace(" 'wasm-unsafe-eval'", "");
         let parsed = parse_vercel_headers(&missing_wasm, &path).expect("parse");
