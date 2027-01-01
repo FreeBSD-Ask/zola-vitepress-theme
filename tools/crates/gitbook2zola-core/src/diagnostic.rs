@@ -41,6 +41,8 @@ impl fmt::Display for Severity {
 pub struct Diagnostic {
     /// Stable code such as `GB001`.
     pub code: String,
+    /// Whether the diagnostic blocks the build (`Error`) or only informs
+    /// (`Warning`).
     pub severity: Severity,
     /// Path shown to the user, normally the SUMMARY.md path.
     pub path: String,
@@ -101,6 +103,7 @@ impl Diagnostic {
         }
     }
 
+    /// Whether this diagnostic has [`Severity::Error`].
     #[must_use]
     pub fn is_error(&self) -> bool {
         self.severity == Severity::Error
@@ -143,7 +146,12 @@ impl Diagnostic {
 }
 
 fn quote(value: &str) -> String {
-    to_string(value).expect("serializing a &str into JSON cannot fail")
+    // Serializing a `&str` to JSON cannot fail; the empty-string fallback is
+    // unreachable and only keeps this formatting helper panic-free.
+    match to_string(value) {
+        Ok(quoted) => quoted,
+        Err(_) => String::from("\"\""),
+    }
 }
 
 #[cfg(test)]

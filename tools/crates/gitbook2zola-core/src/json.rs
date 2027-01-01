@@ -21,13 +21,18 @@
 //! trailing newline: two-space indentation, `[]`/`{}` for empty containers,
 //! and insertion order for object keys (never sorted).
 
+use std::fmt::Write as _;
+
 /// A JSON value that keeps object keys in insertion order.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Json {
+    /// A JSON boolean (`true` / `false`).
     Bool(bool),
     /// A pre-rendered number; the emitter never re-formats it.
     Number(String),
+    /// A JSON string, escaped with JavaScript rules on output.
     String(String),
+    /// A JSON array in element order.
     Array(Vec<Json>),
     /// Object entries in insertion order; duplicate keys are the caller's bug.
     Object(Vec<(String, Json)>),
@@ -84,10 +89,11 @@ impl Json {
                     return;
                 }
                 out.push_str("[\n");
+                let last = items.len().saturating_sub(1);
                 for (index, item) in items.iter().enumerate() {
-                    indent(out, depth + 1);
-                    item.write_pretty(out, depth + 1);
-                    if index + 1 < items.len() {
+                    indent(out, depth.saturating_add(1));
+                    item.write_pretty(out, depth.saturating_add(1));
+                    if index < last {
                         out.push(',');
                     }
                     out.push('\n');
@@ -101,12 +107,13 @@ impl Json {
                     return;
                 }
                 out.push_str("{\n");
+                let last = entries.len().saturating_sub(1);
                 for (index, (key, value)) in entries.iter().enumerate() {
-                    indent(out, depth + 1);
+                    indent(out, depth.saturating_add(1));
                     out.push_str(&escape_json_string(key));
                     out.push_str(": ");
-                    value.write_pretty(out, depth + 1);
-                    if index + 1 < entries.len() {
+                    value.write_pretty(out, depth.saturating_add(1));
+                    if index < last {
                         out.push(',');
                     }
                     out.push('\n');
@@ -160,7 +167,7 @@ fn indent(out: &mut String, depth: usize) {
 /// straight into JSON or a TOML basic string.
 #[must_use]
 pub fn escape_json_string(value: &str) -> String {
-    let mut out = String::with_capacity(value.len() + 2);
+    let mut out = String::with_capacity(value.len().saturating_add(2));
     out.push('"');
     for character in value.chars() {
         match character {
@@ -172,9 +179,10 @@ pub fn escape_json_string(value: &str) -> String {
             '\r' => out.push_str("\\r"),
             '\t' => out.push_str("\\t"),
             character
-                if (character as u32) < 0x20 || (0x7f..=0x9f).contains(&(character as u32)) =>
+                if u32::from(character) < 0x20 || (0x7f..=0x9f).contains(&u32::from(character)) =>
             {
-                out.push_str(&format!("\\u{:04x}", character as u32));
+                let code = u32::from(character);
+                let _ = write!(&mut out, "\\u{code:04x}");
             }
             character => out.push(character),
         }

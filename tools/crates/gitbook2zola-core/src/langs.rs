@@ -47,7 +47,7 @@ pub fn parse_langs(markdown: &str, diagnostic_path: &str) -> (Vec<LangSpec>, Vec
 
     let fenced_lines = crate::syntax::fenced_code_lines(markdown);
     for (index, raw_line) in markdown.lines().enumerate() {
-        let line_no = index + 1;
+        let line_no = index.saturating_add(1);
         if fenced_lines.contains(&line_no) {
             continue;
         }
@@ -132,6 +132,10 @@ pub fn is_safe_lang_code(code: &str) -> bool {
     })
 }
 
+#[expect(
+    clippy::expect_used,
+    reason = "静态正则字面量已由单元测试覆盖，编译失败只可能是开发期拼写错误"
+)]
 fn item_regex() -> &'static Regex {
     static RE: OnceLock<Regex> = OnceLock::new();
     RE.get_or_init(|| {
@@ -149,12 +153,15 @@ mod tests {
             "* [简体中文](zh/)\n* [English](en/)\n* [Deutsch](./de/)\n",
             "LANGS.md",
         );
-        assert!(diagnostics.is_empty());
+        assert_eq!(diagnostics, []);
         assert_eq!(languages.len(), 3);
-        assert_eq!(languages[0].code, "zh");
-        assert_eq!(languages[0].label, "简体中文");
-        assert_eq!(languages[1].code, "en");
-        assert_eq!(languages[2].code, "de");
+        let first = languages.first().expect("first language");
+        let second = languages.get(1).expect("second language");
+        let third = languages.get(2).expect("third language");
+        assert_eq!(first.code, "zh");
+        assert_eq!(first.label, "简体中文");
+        assert_eq!(second.code, "en");
+        assert_eq!(third.code, "de");
     }
 
     #[test]
@@ -163,7 +170,7 @@ mod tests {
             "* [A](../zh/)\n* [B](/abs/)\n* [C](zh/guide/)\n* [D](.)\n* [E](..)\n* [F](zh old/)\n",
             "LANGS.md",
         );
-        assert!(languages.is_empty());
+        assert_eq!(languages, []);
         assert_eq!(diagnostics.len(), 6);
         assert!(diagnostics.iter().all(|item| item.code == "GB008"));
     }
@@ -175,7 +182,7 @@ mod tests {
             "LANGS.md",
         );
         assert_eq!(languages.len(), 1);
-        assert_eq!(languages[0].code, "zh");
+        assert_eq!(languages.first().expect("single language").code, "zh");
         assert_eq!(diagnostics.len(), 2);
         assert!(diagnostics.iter().all(|item| item.code == "GB008"));
     }
@@ -183,8 +190,8 @@ mod tests {
     #[test]
     fn empty_labels_fall_back_to_the_code() {
         let (languages, diagnostics) = parse_langs("* [](en/)\n", "LANGS.md");
-        assert!(diagnostics.is_empty());
-        assert_eq!(languages[0].label, "en");
+        assert_eq!(diagnostics, []);
+        assert_eq!(languages.first().expect("single language").label, "en");
     }
 
     #[test]
@@ -193,9 +200,9 @@ mod tests {
             "# Languages\n\n```md\n* [Fake](xx/)\n```\n\n* [中文](zh/)\n",
             "LANGS.md",
         );
-        assert!(diagnostics.is_empty());
+        assert_eq!(diagnostics, []);
         assert_eq!(languages.len(), 1);
-        assert_eq!(languages[0].code, "zh");
+        assert_eq!(languages.first().expect("single language").code, "zh");
     }
 
     #[test]
