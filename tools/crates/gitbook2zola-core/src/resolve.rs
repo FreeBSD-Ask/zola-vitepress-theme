@@ -66,8 +66,11 @@ pub(crate) fn resolve(raw: &RawSummary, source_root: &Path, diagnostic_path: &st
     let mut groups = nest_groups(groups, &mut diagnostics, diagnostic_path);
     // The SUMMARY `#` heading is the root wrapper: the theme hides its title
     // row and renders the items directly. Nested `##` groups remain visible.
-    if groups.len() == 1 && first_level == Some(1) {
-        groups[0].root = Some(true);
+    if groups.len() == 1
+        && first_level == Some(1)
+        && let Some(first) = groups.first_mut()
+    {
+        first.root = Some(true);
     }
 
     Resolved {
@@ -257,7 +260,8 @@ impl Resolver<'_> {
             if matches!(lower.as_str(), "http" | "https" | "mailto" | "tel") {
                 // The schema requires a lowercase scheme; normalize instead of
                 // rejecting an otherwise valid external link.
-                let normalized = format!("{lower}{}", &raw[scheme.len()..]);
+                let rest = raw.strip_prefix(scheme).unwrap_or(raw);
+                let normalized = format!("{lower}{rest}");
                 return TargetKind::External(normalized);
             }
             self.error(
@@ -353,7 +357,7 @@ impl Resolver<'_> {
         }
         match (exact, candidates.len()) {
             (Some(candidate), _) => Some(candidate.clone()),
-            (None, 1) => Some(candidates[0].clone()),
+            (None, 1) => candidates.first().cloned(),
             (None, _) => None,
         }
     }
@@ -385,7 +389,7 @@ fn nest_groups(
     diagnostics: &mut Vec<Diagnostic>,
     diagnostic_path: &str,
 ) -> Vec<TocGroup> {
-    if groups.len() <= 1 || groups[0].title.is_empty() {
+    if groups.len() <= 1 || groups.first().is_some_and(|group| group.title.is_empty()) {
         return groups;
     }
 
@@ -516,7 +520,10 @@ pub fn is_safe_url_target(target: &str) -> bool {
     let Some(index) = colon else {
         return true;
     };
-    let scheme = probe[..index].to_ascii_lowercase();
+    let Some(scheme_raw) = probe.get(..index) else {
+        return false;
+    };
+    let scheme = scheme_raw.to_ascii_lowercase();
     matches!(scheme.as_str(), "http" | "https" | "mailto" | "tel")
 }
 
@@ -578,8 +585,10 @@ pub fn is_safe_path_segment(segment: &str) -> bool {
     let reserved = matches!(stem.as_str(), "CON" | "PRN" | "AUX" | "NUL")
         || (stem.len() == 4
             && (stem.starts_with("COM") || stem.starts_with("LPT"))
-            && stem.as_bytes()[3].is_ascii_digit()
-            && stem.as_bytes()[3] != b'0');
+            && stem
+                .as_bytes()
+                .get(3)
+                .is_some_and(|byte| byte.is_ascii_digit() && *byte != b'0'));
     !reserved
 }
 
@@ -613,11 +622,15 @@ fn is_index_key(key: &str) -> bool {
 fn file_stem(path: &str) -> String {
     let file = path.rsplit('/').next().unwrap_or(path);
     match file.rfind('.') {
-        Some(index) => file[..index].to_string(),
+        Some(index) => file.get(..index).unwrap_or(file).to_string(),
         None => file.to_string(),
     }
 }
 
+#[expect(
+    clippy::case_sensitive_file_extension_comparisons,
+    reason = "SUMMARY 目标按契约只接受精确的小写 .md 后缀"
+)]
 fn is_markdown_path(path: &str) -> bool {
     let file = path.rsplit('/').next().unwrap_or(path);
     file.ends_with(".md") && file.len() > 3
@@ -628,14 +641,17 @@ fn is_markdown_path(path: &str) -> bool {
 fn is_windows_drive(target: &str) -> bool {
     let bytes = target.as_bytes();
     bytes.len() >= 2
-        && bytes[0].is_ascii_alphabetic()
-        && bytes[1] == b':'
-        && (bytes.len() == 2 || bytes[2] == b'/' || bytes[2] == b'\\')
+        && bytes.first().is_some_and(u8::is_ascii_alphabetic)
+        && bytes.get(1) == Some(&b':')
+        && (bytes.len() == 2
+            || bytes
+                .get(2)
+                .is_some_and(|byte| *byte == b'/' || *byte == b'\\'))
 }
 
 pub(crate) fn scheme_of(target: &str) -> Option<&str> {
     let index = target.find(':')?;
-    let scheme = &target[..index];
+    let scheme = target.get(..index)?;
     let mut chars = scheme.chars();
     let first = chars.next()?;
     if !first.is_ascii_alphabetic() {
@@ -658,7 +674,7 @@ fn normalize_relative(path: &str) -> Result<String, &'static str> {
     for segment in path.split('/') {
         match segment {
             "" => return Err("空路径段"),
-            "." => continue,
+            "." => {}
             ".." => {
                 if parts.pop().is_none() {
                     return Err("越界");
@@ -676,28 +692,35 @@ fn normalize_relative(path: &str) -> Result<String, &'static str> {
 fn percent_decode(input: &str) -> String {
     let bytes = input.as_bytes();
     let mut out = Vec::with_capacity(bytes.len());
-    let mut index = 0;
-    while index < bytes.len() {
-        if bytes[index] == b'%'
-            && index + 2 < bytes.len()
-            && let (Some(high), Some(low)) =
-                (hex_value(bytes[index + 1]), hex_value(bytes[index + 2]))
+    let mut index = 0usize;
+    while let Some(&byte) = bytes.get(index) {
+        if byte == b'%'
+            && let Some(high) = index
+                .checked_add(1)
+                .and_then(|position| bytes.get(position))
+                .copied()
+                .and_then(hex_value)
+            && let Some(low) = index
+                .checked_add(2)
+                .and_then(|position| bytes.get(position))
+                .copied()
+                .and_then(hex_value)
         {
-            out.push(high * 16 + low);
-            index += 3;
+            out.push(high.saturating_mul(16).saturating_add(low));
+            index = index.saturating_add(3);
             continue;
         }
-        out.push(bytes[index]);
-        index += 1;
+        out.push(byte);
+        index = index.saturating_add(1);
     }
     String::from_utf8_lossy(&out).into_owned()
 }
 
 fn hex_value(byte: u8) -> Option<u8> {
     match byte {
-        b'0'..=b'9' => Some(byte - b'0'),
-        b'a'..=b'f' => Some(byte - b'a' + 10),
-        b'A'..=b'F' => Some(byte - b'A' + 10),
+        b'0'..=b'9' => Some(byte.saturating_sub(b'0')),
+        b'a'..=b'f' => Some(byte.saturating_sub(b'a').saturating_add(10)),
+        b'A'..=b'F' => Some(byte.saturating_sub(b'A').saturating_add(10)),
         _ => None,
     }
 }
@@ -705,22 +728,26 @@ fn hex_value(byte: u8) -> Option<u8> {
 /// How a case-insensitive lookup resolved.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CaseResolution {
+    /// A candidate matched the target exactly, preserving the on-disk spelling.
     Exact(String),
+    /// Exactly one candidate matched after case folding.
     Normalized(String),
+    /// Several candidates differ only by letter case.
     Ambiguous,
+    /// No candidate exists for the target.
     Missing,
 }
 
 /// Pure helper used by tests and the resolver's conflict logic.
 #[must_use]
 pub fn resolve_case(candidates: &[String], target: &str) -> CaseResolution {
-    match candidates.len() {
-        0 => CaseResolution::Missing,
-        1 => {
-            if candidates[0] == target {
-                CaseResolution::Exact(candidates[0].clone())
+    match candidates {
+        [] => CaseResolution::Missing,
+        [only] => {
+            if only.as_str() == target {
+                CaseResolution::Exact(only.clone())
             } else {
-                CaseResolution::Normalized(candidates[0].clone())
+                CaseResolution::Normalized(only.clone())
             }
         }
         _ => CaseResolution::Ambiguous,
@@ -811,6 +838,26 @@ mod tests {
         resolve(&raw, root, "SUMMARY.md")
     }
 
+    fn group_at(parsed: &Resolved, index: usize) -> &TocGroup {
+        parsed.groups.get(index).expect("group index in range")
+    }
+
+    fn item_at(group: &TocGroup, index: usize) -> &TocItem {
+        group.items.get(index).expect("item index in range")
+    }
+
+    fn page_at(pages: &[PageEntry], index: usize) -> &PageEntry {
+        pages.get(index).expect("page index in range")
+    }
+
+    fn index_at(indexes: &[PageEntry], index: usize) -> &PageEntry {
+        indexes.get(index).expect("index entry in range")
+    }
+
+    fn diag_at(diagnostics: &[Diagnostic], index: usize) -> &Diagnostic {
+        diagnostics.get(index).expect("diagnostic index in range")
+    }
+
     #[test]
     fn external_links_become_href_without_pages() {
         let dir = book(&[]);
@@ -818,12 +865,18 @@ mod tests {
             "* [Web](https://example.com)\n* [Mail](mailto:a@example.com)\n* [Tel](tel:123)\n",
             dir.path(),
         );
-        assert!(parsed.diagnostics.is_empty());
-        assert!(parsed.pages.is_empty());
-        let items = &parsed.groups[0].items;
-        assert_eq!(items[0].href.as_deref(), Some("https://example.com"));
-        assert_eq!(items[1].href.as_deref(), Some("mailto:a@example.com"));
-        assert_eq!(items[2].href.as_deref(), Some("tel:123"));
+        assert!(parsed.diagnostics.is_empty(), "no diagnostics expected");
+        assert!(parsed.pages.is_empty(), "external links create no pages");
+        let group = group_at(&parsed, 0);
+        assert_eq!(
+            item_at(group, 0).href.as_deref(),
+            Some("https://example.com")
+        );
+        assert_eq!(
+            item_at(group, 1).href.as_deref(),
+            Some("mailto:a@example.com")
+        );
+        assert_eq!(item_at(group, 2).href.as_deref(), Some("tel:123"));
     }
 
     #[test]
@@ -833,22 +886,30 @@ mod tests {
             "* [A](//example.com/x)\n* [B](javascript:alert(1))\n* [C](data:text/html,x)\n",
             dir.path(),
         );
-        assert!(parsed.groups.is_empty());
+        assert!(parsed.groups.is_empty(), "all groups should be dropped");
         assert_eq!(parsed.diagnostics.len(), 3);
-        assert!(parsed.diagnostics.iter().all(|d| d.code == "GB002"));
-        assert!(parsed.diagnostics.iter().all(|d| d.is_error()));
+        assert!(
+            parsed.diagnostics.iter().all(|d| d.code == "GB002"),
+            "{:?}",
+            parsed.diagnostics
+        );
+        assert!(
+            parsed.diagnostics.iter().all(Diagnostic::is_error),
+            "{:?}",
+            parsed.diagnostics
+        );
     }
 
     #[test]
     fn anchor_is_kept_on_page_but_removed_from_path() {
         let dir = book(&[("guide/a.md", "# A")]);
         let parsed = resolve_text("* [A](guide/a.md#old-id)\n", dir.path());
-        assert!(parsed.diagnostics.is_empty());
+        assert!(parsed.diagnostics.is_empty(), "no diagnostics expected");
         assert_eq!(parsed.pages.len(), 1);
-        assert_eq!(parsed.pages[0].key, "guide/a.md");
-        assert_eq!(parsed.pages[0].anchor.as_deref(), Some("old-id"));
+        assert_eq!(page_at(&parsed.pages, 0).key, "guide/a.md");
+        assert_eq!(page_at(&parsed.pages, 0).anchor.as_deref(), Some("old-id"));
         assert_eq!(
-            parsed.groups[0].items[0].path.as_deref(),
+            item_at(group_at(&parsed, 0), 0).path.as_deref(),
             Some("@/guide/a.md")
         );
     }
@@ -860,10 +921,13 @@ mod tests {
             "* [Home](README.md)\n* [Guide](guide/index.md)\n",
             dir.path(),
         );
-        assert!(parsed.pages.is_empty());
+        assert!(
+            parsed.pages.is_empty(),
+            "readme/index are not content pages"
+        );
         assert_eq!(parsed.indexes.len(), 2);
-        assert_eq!(parsed.indexes[0].key, "_index.md");
-        assert_eq!(parsed.indexes[1].key, "guide/_index.md");
+        assert_eq!(index_at(&parsed.indexes, 0).key, "_index.md");
+        assert_eq!(index_at(&parsed.indexes, 1).key, "guide/_index.md");
     }
 
     #[test]
@@ -872,7 +936,7 @@ mod tests {
         let parsed = resolve_text("* [A](a.md)\n* [Again](a.md)\n", dir.path());
         assert_eq!(parsed.pages.len(), 1);
         assert_eq!(parsed.diagnostics.len(), 1);
-        assert_eq!(parsed.diagnostics[0].code, "GB004");
+        assert_eq!(diag_at(&parsed.diagnostics, 0).code, "GB004");
     }
 
     #[test]
@@ -882,29 +946,36 @@ mod tests {
             "* [A](../outside.md)\n* [B](/absolute.md)\n* [C](dir\\a.md)\n* [D](a//b.md)\n* [E](a.txt)\n",
             dir.path(),
         );
-        assert!(parsed.groups.is_empty());
+        assert!(parsed.groups.is_empty(), "all groups should be dropped");
         assert_eq!(parsed.diagnostics.len(), 5);
-        assert!(parsed.diagnostics[..4].iter().all(|d| d.code == "GB001"));
-        assert_eq!(parsed.diagnostics[4].code, "GB005");
+        let first_four = parsed
+            .diagnostics
+            .get(..4)
+            .expect("four leading diagnostics");
+        assert!(
+            first_four.iter().all(|d| d.code == "GB001"),
+            "{first_four:?}"
+        );
+        assert_eq!(diag_at(&parsed.diagnostics, 4).code, "GB005");
     }
 
     #[test]
     fn missing_files_are_gb005_and_dropped() {
         let dir = book(&[]);
         let parsed = resolve_text("* [A](missing.md)\n", dir.path());
-        assert!(parsed.groups.is_empty());
+        assert!(parsed.groups.is_empty(), "all groups should be dropped");
         assert_eq!(parsed.diagnostics.len(), 1);
-        assert_eq!(parsed.diagnostics[0].code, "GB005");
+        assert_eq!(diag_at(&parsed.diagnostics, 0).code, "GB005");
     }
 
     #[test]
     fn case_is_normalized_to_disk_case() {
         let dir = book(&[("Guide/Page.md", "# Page")]);
         let parsed = resolve_text("* [A](guide/page.md)\n", dir.path());
-        assert!(parsed.diagnostics.is_empty());
+        assert!(parsed.diagnostics.is_empty(), "no diagnostics expected");
         assert_eq!(parsed.pages.len(), 1);
-        assert_eq!(parsed.pages[0].key, "Guide/Page.md");
-        assert_eq!(parsed.pages[0].source_rel, "Guide/Page.md");
+        assert_eq!(page_at(&parsed.pages, 0).key, "Guide/Page.md");
+        assert_eq!(page_at(&parsed.pages, 0).source_rel, "Guide/Page.md");
     }
 
     #[test]
@@ -927,12 +998,12 @@ mod tests {
         let dir = book(&[("a.md", "# A"), ("b.md", "# B")]);
         let parsed = resolve_text("# Book\n* [A](a.md)\n## Part\n* [B](b.md)\n", dir.path());
         assert_eq!(parsed.groups.len(), 1);
-        let root = &parsed.groups[0];
+        let root = group_at(&parsed, 0);
         assert_eq!(root.title, "Book");
         assert_eq!(root.items.len(), 2);
-        assert_eq!(root.items[1].title, "Part");
-        assert_eq!(root.items[1].path, None);
-        assert!(root.items[1].children.is_some());
+        assert_eq!(item_at(root, 1).title, "Part");
+        assert_eq!(item_at(root, 1).path, None);
+        assert!(item_at(root, 1).children.is_some());
         assert_eq!(
             root.keys.as_deref(),
             Some(["a.md".to_string(), "b.md".to_string()].as_slice())
@@ -943,13 +1014,13 @@ mod tests {
     fn group_keys_include_descendants() {
         let dir = book(&[("a.md", "# A"), ("b.md", "# B")]);
         let parsed = resolve_text("## Part\n* [A](a.md)\n  * [B](b.md)\n", dir.path());
-        let group = &parsed.groups[0];
+        let group = group_at(&parsed, 0);
         assert_eq!(
             group.keys.as_deref(),
             Some(["a.md".to_string(), "b.md".to_string()].as_slice())
         );
         assert_eq!(
-            group.items[0].keys.as_deref(),
+            item_at(group, 0).keys.as_deref(),
             Some(["a.md".to_string(), "b.md".to_string()].as_slice())
         );
     }
@@ -958,42 +1029,42 @@ mod tests {
     fn title_falls_back_to_file_stem() {
         let dir = book(&[("guide/getting-started.md", "# X")]);
         let parsed = resolve_text("* [](guide/getting-started.md)\n", dir.path());
-        assert_eq!(parsed.groups[0].items[0].title, "getting-started");
+        assert_eq!(item_at(group_at(&parsed, 0), 0).title, "getting-started");
     }
 
     #[test]
     fn title_only_leaf_is_dropped() {
         let dir = book(&[]);
         let parsed = resolve_text("* Just a label\n", dir.path());
-        assert!(parsed.groups.is_empty());
+        assert!(parsed.groups.is_empty(), "all groups should be dropped");
         assert_eq!(parsed.diagnostics.len(), 1);
-        assert_eq!(parsed.diagnostics[0].code, "GB008");
+        assert_eq!(diag_at(&parsed.diagnostics, 0).code, "GB008");
     }
 
     #[test]
     fn title_only_group_is_kept_with_children() {
         let dir = book(&[("a.md", "# A")]);
         let parsed = resolve_text("* Group\n  * [A](a.md)\n", dir.path());
-        let group = &parsed.groups[0];
-        assert_eq!(group.items[0].title, "Group");
-        assert_eq!(group.items[0].path, None);
-        assert_eq!(group.items[0].children.as_ref().map(Vec::len), Some(1));
+        let group = group_at(&parsed, 0);
+        assert_eq!(item_at(group, 0).title, "Group");
+        assert_eq!(item_at(group, 0).path, None);
+        assert_eq!(item_at(group, 0).children.as_ref().map(Vec::len), Some(1));
     }
 
     #[test]
     fn percent_encoded_paths_are_decoded() {
         let dir = book(&[("a-b.md", "# A")]);
         let parsed = resolve_text("* [A](a%2Db.md)\n", dir.path());
-        assert!(parsed.diagnostics.is_empty());
-        assert_eq!(parsed.pages[0].key, "a-b.md");
+        assert!(parsed.diagnostics.is_empty(), "no diagnostics expected");
+        assert_eq!(page_at(&parsed.pages, 0).key, "a-b.md");
     }
 
     #[test]
     fn paths_with_spaces_are_rejected() {
         let dir = book(&[("has space.md", "# A")]);
         let parsed = resolve_text("* [A](has%20space.md)\n", dir.path());
-        assert!(parsed.pages.is_empty());
-        assert_eq!(parsed.diagnostics[0].code, "GB001");
+        assert!(parsed.pages.is_empty(), "unsafe paths are not pages");
+        assert_eq!(diag_at(&parsed.diagnostics, 0).code, "GB001");
     }
 
     #[test]

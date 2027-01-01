@@ -77,7 +77,7 @@ pub fn heading_slug(text: &str) -> String {
     let mut out = String::with_capacity(decomposed.len());
     let mut pending_dash = false;
     for character in decomposed.chars() {
-        let code = character as u32;
+        let code = u32::from(character);
         if (0x0300..=0x036f).contains(&code) || code < 0x20 {
             continue;
         }
@@ -148,7 +148,7 @@ fn unique_slug(base: &str, seen: &mut BTreeMap<String, usize>) -> String {
         return String::new();
     }
     let count = seen.get(base).copied().unwrap_or(0);
-    seen.insert(base.to_string(), count + 1);
+    seen.insert(base.to_string(), count.saturating_add(1));
     if count == 0 {
         base.to_string()
     } else {
@@ -172,7 +172,7 @@ pub fn rewrite_headings(markdown: &str) -> String {
     let fenced_lines = syntax::fenced_code_lines(markdown);
 
     for (index, line) in split_lines(markdown).enumerate() {
-        if fenced_lines.contains(&(index + 1)) {
+        if fenced_lines.contains(&index.saturating_add(1)) {
             out.push(line.to_string());
             continue;
         }
@@ -202,7 +202,7 @@ pub fn rewrite_headings(markdown: &str) -> String {
 
         if !explicit_id.is_empty() {
             let count = seen.get(&explicit_id).copied().unwrap_or(0);
-            seen.insert(explicit_id.clone(), count + 1);
+            seen.insert(explicit_id.clone(), count.saturating_add(1));
         }
         let slug = if explicit_id.is_empty() {
             unique_slug(&heading_slug(&strip_inline_markdown(&text)), &mut seen)
@@ -214,7 +214,9 @@ pub fn rewrite_headings(markdown: &str) -> String {
             if let Some(prefix) = h1_number_regex().captures(&text) {
                 h1_prefix = prefix.get(1).map_or("", |m| m.as_str()).to_string();
                 skip_numbering = false;
-                counters[2..].fill(0);
+                if let Some(tail_counters) = counters.get_mut(2..) {
+                    tail_counters.fill(0);
+                }
             } else {
                 h1_prefix.clear();
                 skip_numbering = true;
@@ -228,12 +230,14 @@ pub fn rewrite_headings(markdown: &str) -> String {
         }
 
         let numbered = if !skip_numbering && !h1_prefix.is_empty() {
-            counters[level] += 1;
-            for deeper in counters.iter_mut().skip(level + 1) {
+            if let Some(counter) = counters.get_mut(level) {
+                *counter = counter.saturating_add(1);
+            }
+            for deeper in counters.iter_mut().skip(level.saturating_add(1)) {
                 *deeper = 0;
             }
             let mut parts = vec![h1_prefix.clone()];
-            for counter in counters.iter().take(level + 1).skip(2) {
+            for counter in counters.iter().take(level.saturating_add(1)).skip(2) {
                 parts.push(counter.to_string());
             }
             format!("{} {text}", parts.join("."))
@@ -257,7 +261,7 @@ pub fn rewrite_headings(markdown: &str) -> String {
 pub fn first_heading(markdown: &str) -> String {
     let fenced_lines = syntax::fenced_code_lines(markdown);
     for (index, line) in split_lines(markdown).enumerate() {
-        if fenced_lines.contains(&(index + 1)) {
+        if fenced_lines.contains(&index.saturating_add(1)) {
             continue;
         }
         let Some(captures) = heading_regex().captures(line) else {
@@ -310,22 +314,62 @@ pub fn annotate_fence_language(info: &str) -> String {
 /// a list marker fixes the content indent of its item, and a line indented
 /// into that region belongs to the item however deep it is indented. An image
 /// four spaces under a `1. ` item is therefore content, not code.
+#[must_use]
 pub fn rewrite_markdown(markdown: &str, rewriter: &mut dyn TargetRewriter) -> String {
     let code_ranges = syntax::code_ranges(markdown);
     let line_starts = syntax::line_starts(markdown);
-    let mut edits: Vec<(std::ops::Range<usize>, String)> = Vec::new();
+    let mut edits: Vec<(std::ops::Range<usize>, String)> = fence_info_edits(markdown);
 
     // 1. Fence language labels on real CommonMark fenced openings only; the
     //    leading indentation and fence marker run stay byte-identical.
+    // 2. Display math wrappers outside code, recording math spans so links
+    //    inside them are left literal just like before.
+    let math_ranges = math_wrapper_edits(markdown, &code_ranges, &mut edits);
+
+    // 3. Inline links and images from pulldown-cmark source offsets.
+    let links = collect_link_spans(markdown, &math_ranges);
+    let outer_spans = apply_link_rewrites(markdown, &links, rewriter, &line_starts, &mut edits);
+
+    // 4. Reference definition targets on non-code, non-link lines.
+    reference_definition_edits(
+        markdown,
+        &code_ranges,
+        &outer_spans,
+        &math_ranges,
+        &line_starts,
+        rewriter,
+        &mut edits,
+    );
+
+    // 5. Raw HTML tag attributes outside code and math.
+    html_attribute_edits(
+        markdown,
+        &code_ranges,
+        &math_ranges,
+        &line_starts,
+        rewriter,
+        &mut edits,
+    );
+
+    apply_edits(markdown, edits)
+}
+
+fn fence_info_edits(markdown: &str) -> Vec<(std::ops::Range<usize>, String)> {
+    let mut edits = Vec::new();
     for (info_range, info) in syntax::fenced_info_spans(markdown) {
         let annotated = annotate_fence_language(info);
         if annotated != info {
             edits.push((info_range, annotated));
         }
     }
+    edits
+}
 
-    // 2. Display math wrappers outside code, recording math spans so links
-    //    inside them are left literal just like before.
+fn math_wrapper_edits(
+    markdown: &str,
+    code_ranges: &[(usize, usize)],
+    edits: &mut Vec<(std::ops::Range<usize>, String)>,
+) -> Vec<(usize, usize)> {
     let mut math_ranges: Vec<(usize, usize)> = Vec::new();
     let mut in_math = false;
     let mut math_start = 0usize;
@@ -333,9 +377,9 @@ pub fn rewrite_markdown(markdown: &str, rewriter: &mut dyn TargetRewriter) -> St
     for raw_line in markdown.split_inclusive('\n') {
         let line = raw_line.strip_suffix('\n').unwrap_or(raw_line);
         let line = line.strip_suffix('\r').unwrap_or(line);
-        let le = ls + line.len();
-        let next_ls = ls + raw_line.len();
-        let in_code = offset_in_ranges_disjoint(&code_ranges, ls);
+        let le = ls.saturating_add(line.len());
+        let next_ls = ls.saturating_add(raw_line.len());
+        let in_code = offset_in_ranges_disjoint(code_ranges, ls);
         if in_math {
             if !in_code && math_block_regex().is_match(line) {
                 edits.push((ls..le, "$$</div>".to_string()));
@@ -361,9 +405,10 @@ pub fn rewrite_markdown(markdown: &str, rewriter: &mut dyn TargetRewriter) -> St
         math_ranges.push((math_start, markdown.len()));
         edits.push((markdown.len()..markdown.len(), "$$</div>".to_string()));
     }
-    let math_ranges = syntax::normalize_ranges(math_ranges);
+    syntax::normalize_ranges(math_ranges)
+}
 
-    // 3. Inline links and images from pulldown-cmark source offsets.
+fn collect_link_spans(markdown: &str, math_ranges: &[(usize, usize)]) -> Vec<LinkSpan> {
     let mut links: Vec<LinkSpan> = Vec::new();
     for (event, range) in Parser::new_ext(markdown, syntax::markdown_options()).into_offset_iter() {
         let (is_image, link_type) = match event {
@@ -375,7 +420,7 @@ pub fn rewrite_markdown(markdown: &str, rewriter: &mut dyn TargetRewriter) -> St
         // label may legitimately contain inline code (`[`zfs`](./b.md)` or
         // `![alt `x`](img.png)`): only math spans suppress link rewriting.
         if link_type != LinkType::Inline
-            || syntax::range_intersects(&math_ranges, range.start, range.end)
+            || syntax::range_intersects(math_ranges, range.start, range.end)
         {
             continue;
         }
@@ -389,20 +434,33 @@ pub fn rewrite_markdown(markdown: &str, rewriter: &mut dyn TargetRewriter) -> St
             .cmp(&b.outer.start)
             .then(b.outer.end.cmp(&a.outer.end))
     });
+    links
+}
 
+fn apply_link_rewrites(
+    markdown: &str,
+    links: &[LinkSpan],
+    rewriter: &mut dyn TargetRewriter,
+    line_starts: &[usize],
+    edits: &mut Vec<(std::ops::Range<usize>, String)>,
+) -> Vec<(usize, usize)> {
     let mut skip_until = 0usize;
     let mut outer_spans: Vec<(usize, usize)> = Vec::new();
-    for link in &links {
+    for link in links {
         if link.outer.start < skip_until {
             continue;
         }
         skip_until = link.outer.end;
         outer_spans.push((link.outer.start, link.outer.end));
-        let line_no = syntax::line_number_at(&line_starts, link.outer.start);
-        let label_abs = (link.outer.start + link.label.start)..(link.outer.start + link.label.end);
-        let label_text = &markdown[label_abs.clone()];
+        let line_no = syntax::line_number_at(line_starts, link.outer.start);
+        let label_start = link.outer.start.saturating_add(link.label.start);
+        let label_end = link.outer.start.saturating_add(link.label.end);
+        let label_abs = label_start..label_end;
+        let Some(label_text) = markdown.get(label_abs.clone()) else {
+            continue;
+        };
         let rendered_label =
-            render_label_images(label_text, label_abs.start, &links, rewriter, &line_starts);
+            render_label_images(label_text, label_abs.start, links, rewriter, line_starts);
         let outcome = rewriter.rewrite(link.target(markdown), link.is_image, line_no);
         match outcome {
             Rewrite::Keep => {
@@ -414,11 +472,11 @@ pub fn rewrite_markdown(markdown: &str, rewriter: &mut dyn TargetRewriter) -> St
                 if let Some(rendered) = rendered_label {
                     edits.push((label_abs, rendered));
                 }
-                let dest_abs =
-                    (link.outer.start + link.dest.start)..(link.outer.start + link.dest.end);
+                let dest_start = link.outer.start.saturating_add(link.dest.start);
+                let dest_end = link.outer.start.saturating_add(link.dest.end);
                 let mut rendered_target = String::new();
                 push_target(&mut rendered_target, &target, link.angle);
-                edits.push((dest_abs, rendered_target));
+                edits.push((dest_start..dest_end, rendered_target));
             }
             Rewrite::Degrade => {
                 let replacement = rendered_label.unwrap_or_else(|| label_text.to_string());
@@ -426,60 +484,89 @@ pub fn rewrite_markdown(markdown: &str, rewriter: &mut dyn TargetRewriter) -> St
             }
         }
     }
+    outer_spans
+}
 
-    // 4. Reference definition targets on non-code, non-link lines.
+fn reference_definition_edits(
+    markdown: &str,
+    code_ranges: &[(usize, usize)],
+    outer_spans: &[(usize, usize)],
+    math_ranges: &[(usize, usize)],
+    line_starts: &[usize],
+    rewriter: &mut dyn TargetRewriter,
+    edits: &mut Vec<(std::ops::Range<usize>, String)>,
+) {
     let mut ls = 0usize;
     for raw_line in markdown.split_inclusive('\n') {
-        let next_ls = ls + raw_line.len();
-        if !syntax::range_intersects(&code_ranges, ls, next_ls)
-            && !syntax::range_intersects(&outer_spans, ls, next_ls)
-            && !syntax::offset_in_ranges(&math_ranges, ls)
+        let next_ls = ls.saturating_add(raw_line.len());
+        if !syntax::range_intersects(code_ranges, ls, next_ls)
+            && !syntax::range_intersects(outer_spans, ls, next_ls)
+            && !syntax::offset_in_ranges(math_ranges, ls)
             && let Some(captures) =
                 reference_definition_regex().captures(raw_line.trim_end_matches(['\r', '\n']))
             && let Some(target) = captures.get(2)
         {
-            let absolute = (ls + target.start())..(ls + target.end());
+            let start = ls.saturating_add(target.start());
+            let end = ls.saturating_add(target.end());
             if let Rewrite::Replace(rewritten) = rewriter.rewrite(
                 target.as_str(),
                 false,
-                syntax::line_number_at(&line_starts, ls),
+                syntax::line_number_at(line_starts, ls),
             ) {
-                edits.push((absolute, rewritten));
+                edits.push((start..end, rewritten));
             }
         }
         ls = next_ls;
     }
+}
 
-    // 5. Raw HTML tag attributes outside code and math.
+fn html_attribute_edits(
+    markdown: &str,
+    code_ranges: &[(usize, usize)],
+    math_ranges: &[(usize, usize)],
+    line_starts: &[usize],
+    rewriter: &mut dyn TargetRewriter,
+    edits: &mut Vec<(std::ops::Range<usize>, String)>,
+) {
     for (event, range) in Parser::new_ext(markdown, syntax::markdown_options()).into_offset_iter() {
         if !matches!(event, Event::Html(_) | Event::InlineHtml(_))
-            || syntax::range_intersects(&code_ranges, range.start, range.end)
-            || syntax::range_intersects(&math_ranges, range.start, range.end)
+            || syntax::range_intersects(code_ranges, range.start, range.end)
+            || syntax::range_intersects(math_ranges, range.start, range.end)
         {
             continue;
         }
-        let fragment = &markdown[range.clone()];
+        let Some(fragment) = markdown.get(range.clone()) else {
+            continue;
+        };
         let mut cursor = 0usize;
         let fb = fragment.as_bytes();
-        while cursor < fb.len() {
-            if fb[cursor] == b'<' && fb.get(cursor + 1).is_some_and(u8::is_ascii_alphabetic) {
+        while let Some(&byte) = fb.get(cursor) {
+            if byte == b'<'
+                && fb
+                    .get(cursor.saturating_add(1))
+                    .is_some_and(u8::is_ascii_alphabetic)
+            {
                 let end = find_tag_end(fb, cursor);
-                if end > cursor && end <= fragment.len() && fb.get(end - 1) == Some(&b'>') {
-                    let tag = &fragment[cursor..end];
-                    let line_no = syntax::line_number_at(&line_starts, range.start + cursor);
+                if end > cursor
+                    && end <= fragment.len()
+                    && fb.get(end.saturating_sub(1)) == Some(&b'>')
+                    && let Some(tag) = fragment.get(cursor..end)
+                {
+                    let line_no =
+                        syntax::line_number_at(line_starts, range.start.saturating_add(cursor));
                     let rewritten = rewrite_html_tag(tag, line_no, rewriter);
                     if rewritten != tag {
-                        edits.push(((range.start + cursor)..(range.start + end), rewritten));
+                        let edit_start = range.start.saturating_add(cursor);
+                        let edit_end = range.start.saturating_add(end);
+                        edits.push((edit_start..edit_end, rewritten));
                     }
                     cursor = end;
                     continue;
                 }
             }
-            cursor += 1;
+            cursor = cursor.saturating_add(1);
         }
     }
-
-    apply_edits(markdown, edits)
 }
 
 fn offset_in_ranges_disjoint(ranges: &[(usize, usize)], offset: usize) -> bool {
@@ -496,8 +583,11 @@ struct LinkSpan {
 
 impl LinkSpan {
     fn target<'a>(&self, markdown: &'a str) -> &'a str {
-        let raw =
-            &markdown[(self.outer.start + self.dest.start)..(self.outer.start + self.dest.end)];
+        let start = self.outer.start.saturating_add(self.dest.start);
+        let end = self.outer.start.saturating_add(self.dest.end);
+        // Offsets come from `pulldown-cmark` and are checked by
+        // `link_span_from_source`; an unexpected range degrades to no target.
+        let raw = markdown.get(start..end).unwrap_or("");
         if self.angle {
             raw.strip_prefix('<')
                 .and_then(|s| s.strip_suffix('>'))
@@ -516,100 +606,15 @@ fn link_span_from_source(
     range: std::ops::Range<usize>,
     is_image: bool,
 ) -> Option<LinkSpan> {
-    let slice = &markdown[range.clone()];
+    let slice = markdown.get(range.clone())?;
     let bytes = slice.as_bytes();
-    let label_open = if is_image { 2 } else { 1 };
-    if bytes.len() < label_open + 3 {
+    let label_open: usize = if is_image { 2 } else { 1 };
+    if bytes.len() < label_open.saturating_add(3) {
         return None;
     }
-    let mut pos = label_open;
-    let mut depth = 1usize;
-    let label_close = loop {
-        if pos >= bytes.len() {
-            return None;
-        }
-        match bytes[pos] {
-            b'\\' if pos + 1 < bytes.len() => pos += 2,
-            b'`' => {
-                let run = bytes[pos..].iter().take_while(|&&b| b == b'`').count();
-                pos += run;
-                while pos < bytes.len() {
-                    if bytes[pos] == b'`' {
-                        let found = bytes[pos..].iter().take_while(|&&b| b == b'`').count();
-                        pos += found;
-                        if found == run {
-                            break;
-                        }
-                    } else {
-                        pos += 1;
-                    }
-                }
-            }
-            b'[' => {
-                depth += 1;
-                pos += 1;
-            }
-            b']' => {
-                depth -= 1;
-                if depth == 0 {
-                    break pos;
-                }
-                pos += 1;
-            }
-            _ => pos += 1,
-        }
-    };
-    let mut cursor = label_close + 1;
-    while cursor < bytes.len() && bytes[cursor].is_ascii_whitespace() {
-        cursor += 1;
-    }
-    if bytes.get(cursor) != Some(&b'(') {
-        return None;
-    }
-    cursor += 1;
-    while cursor < bytes.len() && bytes[cursor].is_ascii_whitespace() {
-        cursor += 1;
-    }
-    let (dest_start, dest_end, angle) = if bytes.get(cursor) == Some(&b'<') {
-        let inner_start = cursor + 1;
-        let mut p = inner_start;
-        while p < bytes.len() {
-            if bytes[p] == b'\\' && p + 1 < bytes.len() {
-                p += 2;
-                continue;
-            }
-            if bytes[p] == b'>' {
-                break;
-            }
-            p += 1;
-        }
-        if p >= bytes.len() {
-            return None;
-        }
-        (cursor, p + 1, true)
-    } else {
-        let start = cursor;
-        let mut paren_depth = 0usize;
-        while cursor < bytes.len() {
-            match bytes[cursor] {
-                b'\\' if cursor + 1 < bytes.len() => cursor += 2,
-                b'(' => {
-                    paren_depth += 1;
-                    cursor += 1;
-                }
-                b')' => {
-                    if paren_depth == 0 {
-                        break;
-                    }
-                    paren_depth -= 1;
-                    cursor += 1;
-                }
-                b if b.is_ascii_whitespace() && paren_depth == 0 => break,
-                _ => cursor += 1,
-            }
-        }
-        (start, cursor, false)
-    };
+    let label_close = find_label_close(bytes, label_open)?;
+    let cursor = label_close.saturating_add(1);
+    let (dest_start, dest_end, angle) = inline_destination_span(bytes, cursor)?;
     Some(LinkSpan {
         outer: range,
         label: label_open..label_close,
@@ -619,6 +624,101 @@ fn link_span_from_source(
     })
 }
 
+fn find_label_close(bytes: &[u8], start: usize) -> Option<usize> {
+    let mut pos = start;
+    let mut depth = 1usize;
+    loop {
+        let byte = *bytes.get(pos)?;
+        match byte {
+            b'\\' if pos.saturating_add(1) < bytes.len() => pos = pos.saturating_add(2),
+            b'`' => {
+                let run = bytes.get(pos..)?.iter().take_while(|&&b| b == b'`').count();
+                pos = pos.saturating_add(run);
+                while let Some(&current) = bytes.get(pos) {
+                    if current == b'`' {
+                        let found = bytes
+                            .get(pos..)
+                            .map_or(0, |rest| rest.iter().take_while(|&&b| b == b'`').count());
+                        pos = pos.saturating_add(found);
+                        if found == run {
+                            break;
+                        }
+                    } else {
+                        pos = pos.saturating_add(1);
+                    }
+                }
+            }
+            b'[' => {
+                depth = depth.saturating_add(1);
+                pos = pos.saturating_add(1);
+            }
+            b']' => {
+                depth = depth.saturating_sub(1);
+                if depth == 0 {
+                    return Some(pos);
+                }
+                pos = pos.saturating_add(1);
+            }
+            _ => pos = pos.saturating_add(1),
+        }
+    }
+}
+
+fn inline_destination_span(bytes: &[u8], mut cursor: usize) -> Option<(usize, usize, bool)> {
+    while bytes.get(cursor).is_some_and(u8::is_ascii_whitespace) {
+        cursor = cursor.saturating_add(1);
+    }
+    if bytes.get(cursor) != Some(&b'(') {
+        return None;
+    }
+    cursor = cursor.saturating_add(1);
+    while bytes.get(cursor).is_some_and(u8::is_ascii_whitespace) {
+        cursor = cursor.saturating_add(1);
+    }
+    if bytes.get(cursor) == Some(&b'<') {
+        let inner_start = cursor.saturating_add(1);
+        let mut p = inner_start;
+        while let Some(&byte) = bytes.get(p) {
+            if byte == b'\\' && p.saturating_add(1) < bytes.len() {
+                p = p.saturating_add(2);
+                continue;
+            }
+            if byte == b'>' {
+                break;
+            }
+            p = p.saturating_add(1);
+        }
+        if p >= bytes.len() {
+            return None;
+        }
+        Some((cursor, p.saturating_add(1), true))
+    } else {
+        let start = cursor;
+        let mut paren_depth = 0usize;
+        while let Some(&byte) = bytes.get(cursor) {
+            match byte {
+                b'\\' if cursor.saturating_add(1) < bytes.len() => {
+                    cursor = cursor.saturating_add(2);
+                }
+                b'(' => {
+                    paren_depth = paren_depth.saturating_add(1);
+                    cursor = cursor.saturating_add(1);
+                }
+                b')' => {
+                    if paren_depth == 0 {
+                        break;
+                    }
+                    paren_depth = paren_depth.saturating_sub(1);
+                    cursor = cursor.saturating_add(1);
+                }
+                b if b.is_ascii_whitespace() && paren_depth == 0 => break,
+                _ => cursor = cursor.saturating_add(1),
+            }
+        }
+        Some((start, cursor, false))
+    }
+}
+
 fn render_label_images(
     label_text: &str,
     label_abs_start: usize,
@@ -626,7 +726,7 @@ fn render_label_images(
     rewriter: &mut dyn TargetRewriter,
     line_starts: &[usize],
 ) -> Option<String> {
-    let label_abs_end = label_abs_start + label_text.len();
+    let label_abs_end = label_abs_start.saturating_add(label_text.len());
     let mut inner: Vec<&LinkSpan> = links
         .iter()
         .filter(|link| {
@@ -646,19 +746,36 @@ fn render_label_images(
             Rewrite::Replace(next) => {
                 let mut rendered = String::new();
                 push_target(&mut rendered, &next, image.angle);
-                edits.push((
-                    (image.outer.start + image.dest.start - label_abs_start)
-                        ..(image.outer.start + image.dest.end - label_abs_start),
-                    rendered,
-                ));
+                let rel_start = image
+                    .outer
+                    .start
+                    .saturating_add(image.dest.start)
+                    .saturating_sub(label_abs_start);
+                let rel_end = image
+                    .outer
+                    .start
+                    .saturating_add(image.dest.end)
+                    .saturating_sub(label_abs_start);
+                edits.push((rel_start..rel_end, rendered));
             }
             Rewrite::Degrade => {
-                edits.push((
-                    (image.outer.start - label_abs_start)..(image.outer.end - label_abs_start),
-                    label_text[(image.outer.start + image.label.start - label_abs_start)
-                        ..(image.outer.start + image.label.end - label_abs_start)]
-                        .to_string(),
-                ));
+                let rel_start = image
+                    .outer
+                    .start
+                    .saturating_add(image.label.start)
+                    .saturating_sub(label_abs_start);
+                let rel_end = image
+                    .outer
+                    .start
+                    .saturating_add(image.label.end)
+                    .saturating_sub(label_abs_start);
+                // The image lies inside the label by construction above.
+                let Some(label) = label_text.get(rel_start..rel_end) else {
+                    continue;
+                };
+                let rel_outer_start = image.outer.start.saturating_sub(label_abs_start);
+                let rel_outer_end = image.outer.end.saturating_sub(label_abs_start);
+                edits.push((rel_outer_start..rel_outer_end, label.to_string()));
             }
         }
     }
@@ -670,9 +787,18 @@ fn markdown_source_slice<'a>(
     label_abs_start: usize,
     image: &LinkSpan,
 ) -> &'a str {
-    let rel_start = image.outer.start + image.dest.start - label_abs_start;
-    let rel_end = image.outer.start + image.dest.end - label_abs_start;
-    let raw = &label_text[rel_start..rel_end];
+    let rel_start = image
+        .outer
+        .start
+        .saturating_add(image.dest.start)
+        .saturating_sub(label_abs_start);
+    let rel_end = image
+        .outer
+        .start
+        .saturating_add(image.dest.end)
+        .saturating_sub(label_abs_start);
+    // The destination lies inside the label by construction of the caller.
+    let raw = label_text.get(rel_start..rel_end).unwrap_or("");
     if image.angle {
         raw.strip_prefix('<')
             .and_then(|s| s.strip_suffix('>'))
@@ -694,11 +820,16 @@ fn apply_edits(text: &str, mut edits: Vec<(std::ops::Range<usize>, String)>) -> 
         {
             continue;
         }
-        out.push_str(&text[cursor..range.start]);
+        let Some(prefix) = text.get(cursor..range.start) else {
+            continue;
+        };
+        out.push_str(prefix);
         out.push_str(&replacement);
         cursor = range.end;
     }
-    out.push_str(&text[cursor..]);
+    if let Some(tail) = text.get(cursor..) {
+        out.push_str(tail);
+    }
     out
 }
 
@@ -751,21 +882,37 @@ fn rewrite_html_tag(tag: &str, line_number: usize, rewriter: &mut dyn TargetRewr
         .into_owned()
 }
 
+#[expect(
+    clippy::expect_used,
+    reason = "正则字面量为常量且已人工校验，构造失败属于程序缺陷"
+)]
 fn heading_regex() -> &'static Regex {
     static RE: OnceLock<Regex> = OnceLock::new();
     RE.get_or_init(|| Regex::new(r"^(#{1,6})\s+(.*)$").expect("heading regex is valid"))
 }
 
+#[expect(
+    clippy::expect_used,
+    reason = "正则字面量为常量且已人工校验，构造失败属于程序缺陷"
+)]
 fn explicit_id_regex() -> &'static Regex {
     static RE: OnceLock<Regex> = OnceLock::new();
     RE.get_or_init(|| Regex::new(r"^(.*?)\s*\{#([^}]+)\}\s*$").expect("explicit id regex is valid"))
 }
 
+#[expect(
+    clippy::expect_used,
+    reason = "正则字面量为常量且已人工校验，构造失败属于程序缺陷"
+)]
 fn h1_number_regex() -> &'static Regex {
     static RE: OnceLock<Regex> = OnceLock::new();
     RE.get_or_init(|| Regex::new(r"^([0-9]+\.[0-9]+)\s+").expect("h1 number regex is valid"))
 }
 
+#[expect(
+    clippy::expect_used,
+    reason = "正则字面量为常量且已人工校验，构造失败属于程序缺陷"
+)]
 fn math_single_line_regex() -> &'static Regex {
     static RE: OnceLock<Regex> = OnceLock::new();
     RE.get_or_init(|| {
@@ -773,11 +920,19 @@ fn math_single_line_regex() -> &'static Regex {
     })
 }
 
+#[expect(
+    clippy::expect_used,
+    reason = "正则字面量为常量且已人工校验，构造失败属于程序缺陷"
+)]
 fn math_block_regex() -> &'static Regex {
     static RE: OnceLock<Regex> = OnceLock::new();
     RE.get_or_init(|| Regex::new(r"^\s*\$\$\s*$").expect("math block regex is valid"))
 }
 
+#[expect(
+    clippy::expect_used,
+    reason = "正则字面量为常量且已人工校验，构造失败属于程序缺陷"
+)]
 fn reference_definition_regex() -> &'static Regex {
     static RE: OnceLock<Regex> = OnceLock::new();
     RE.get_or_init(|| {
@@ -785,6 +940,10 @@ fn reference_definition_regex() -> &'static Regex {
     })
 }
 
+#[expect(
+    clippy::expect_used,
+    reason = "正则字面量为常量且已人工校验，构造失败属于程序缺陷"
+)]
 fn html_attribute_regex() -> &'static Regex {
     static RE: OnceLock<Regex> = OnceLock::new();
     RE.get_or_init(|| {
@@ -803,7 +962,7 @@ pub fn heading_ids(markdown: &str) -> BTreeSet<String> {
     let fenced_lines = syntax::fenced_code_lines(markdown);
 
     for (index, line) in markdown.lines().enumerate() {
-        if fenced_lines.contains(&(index + 1)) {
+        if fenced_lines.contains(&index.saturating_add(1)) {
             continue;
         }
         let Some(captures) = heading_regex().captures(line) else {
@@ -830,7 +989,7 @@ pub fn internal_link_anchors(markdown: &str) -> Vec<(Option<String>, String)> {
     let fenced_lines = syntax::fenced_code_lines(markdown);
 
     for (index, line) in markdown.lines().enumerate() {
-        if fenced_lines.contains(&(index + 1)) {
+        if fenced_lines.contains(&index.saturating_add(1)) {
             continue;
         }
 
@@ -851,11 +1010,19 @@ pub fn internal_link_anchors(markdown: &str) -> Vec<(Option<String>, String)> {
     anchors
 }
 
+#[expect(
+    clippy::expect_used,
+    reason = "正则字面量为常量且已人工校验，构造失败属于程序缺陷"
+)]
 fn inline_code_regex() -> &'static Regex {
     static RE: OnceLock<Regex> = OnceLock::new();
     RE.get_or_init(|| Regex::new(r"`[^`]*`").expect("inline code regex is valid"))
 }
 
+#[expect(
+    clippy::expect_used,
+    reason = "正则字面量为常量且已人工校验，构造失败属于程序缺陷"
+)]
 fn link_anchor_regex() -> &'static Regex {
     static RE: OnceLock<Regex> = OnceLock::new();
     RE.get_or_init(|| {
@@ -888,11 +1055,18 @@ pub fn sanitize_raw_html(markdown: &str) -> String {
         if !matches!(event, Event::Html(_) | Event::InlineHtml(_)) || range.start < cursor {
             continue;
         }
-        out.push_str(&markdown[cursor..range.start]);
-        out.push_str(&sanitize_html_fragment(&markdown[range.clone()]));
+        let Some(prefix) = markdown.get(cursor..range.start) else {
+            continue;
+        };
+        out.push_str(prefix);
+        if let Some(fragment) = markdown.get(range.clone()) {
+            out.push_str(&sanitize_html_fragment(fragment));
+        }
         cursor = range.end;
     }
-    out.push_str(&markdown[cursor..]);
+    if let Some(tail) = markdown.get(cursor..) {
+        out.push_str(tail);
+    }
     out
 }
 
@@ -989,27 +1163,33 @@ fn decode_html_entities(value: &str) -> String {
     let bytes = value.as_bytes();
     let mut out = String::with_capacity(value.len());
     let mut i = 0usize;
-    while i < bytes.len() {
-        if bytes[i] != b'&' {
-            let Some(ch) = value[i..].chars().next() else {
+    while let Some(&byte) = bytes.get(i) {
+        if byte != b'&' {
+            let Some(ch) = value.get(i..).and_then(|rest| rest.chars().next()) else {
                 break;
             };
             out.push(ch);
-            i += ch.len_utf8();
+            i = i.saturating_add(ch.len_utf8());
             continue;
         }
-        let rest = &value[i..];
+        let Some(rest) = value.get(i..) else {
+            break;
+        };
         let Some(rel) = rest.find(';') else {
             out.push('&');
-            i += 1;
+            i = i.saturating_add(1);
             continue;
         };
         if rel > 32 {
             out.push('&');
-            i += 1;
+            i = i.saturating_add(1);
             continue;
         }
-        let entity = &rest[1..rel];
+        let Some(entity) = rest.get(1..rel) else {
+            out.push('&');
+            i = i.saturating_add(1);
+            continue;
+        };
         let decoded = if let Some(hex) = entity
             .strip_prefix("#x")
             .or_else(|| entity.strip_prefix("#X"))
@@ -1051,7 +1231,7 @@ fn decode_html_entities(value: &str) -> String {
         };
         if let Some(ch) = decoded {
             out.push(ch);
-            i += rel + 1;
+            i = i.saturating_add(rel).saturating_add(1);
         } else {
             // Unknown or invalid entity (`Tom & Jerry;`, `&bogus;`):
             // keep the literal `&` rather than dropping the whole
@@ -1059,7 +1239,7 @@ fn decode_html_entities(value: &str) -> String {
             // so browsers decode back to the exact literal text and never
             // see a hidden scheme.
             out.push('&');
-            i += 1;
+            i = i.saturating_add(1);
         }
     }
     out
@@ -1073,43 +1253,57 @@ fn sanitize_html_fragment(fragment: &str) -> String {
     let bytes = fragment.as_bytes();
     let mut out = String::with_capacity(fragment.len());
     let mut i = 0usize;
-    while i < bytes.len() {
-        if bytes[i] != b'<' {
-            let ch = fragment[i..].chars().next().expect("valid utf8 slice");
+    while let Some(&byte) = bytes.get(i) {
+        let Some(rest) = fragment.get(i..) else {
+            break;
+        };
+        if byte != b'<' {
+            let Some(ch) = rest.chars().next() else {
+                break;
+            };
             out.push(ch);
-            i += ch.len_utf8();
+            i = i.saturating_add(ch.len_utf8());
             continue;
         }
-        if fragment[i..].starts_with("<!--") {
-            let end = fragment[i + 4..]
-                .find("-->")
-                .map_or(fragment.len(), |rel| i + 4 + rel + 3);
+        if rest.starts_with("<!--") {
+            let end = fragment
+                .get(i.saturating_add(4)..)
+                .and_then(|after| after.find("-->"))
+                .map_or(fragment.len(), |rel| {
+                    i.saturating_add(4).saturating_add(rel).saturating_add(3)
+                });
             append_newlines(fragment, i, end, &mut out);
             i = end;
             continue;
         }
-        if fragment[i..].starts_with("<![CDATA[") {
-            let end = fragment[i + 9..]
-                .find("]]>")
-                .map_or(fragment.len(), |rel| i + 9 + rel + 3);
+        if rest.starts_with("<![CDATA[") {
+            let end = fragment
+                .get(i.saturating_add(9)..)
+                .and_then(|after| after.find("]]>"))
+                .map_or(fragment.len(), |rel| {
+                    i.saturating_add(9).saturating_add(rel).saturating_add(3)
+                });
             append_newlines(fragment, i, end, &mut out);
             i = end;
             continue;
         }
-        if fragment[i..].starts_with("<!") || fragment[i..].starts_with("<?") {
-            let end = fragment[i..]
-                .find('>')
-                .map_or(fragment.len(), |rel| i + rel + 1);
+        if rest.starts_with("<!") || rest.starts_with("<?") {
+            let end = rest.find('>').map_or(fragment.len(), |rel| {
+                i.saturating_add(rel).saturating_add(1)
+            });
             append_newlines(fragment, i, end, &mut out);
             i = end;
             continue;
         }
-        let next = bytes.get(i + 1).copied().unwrap_or(0);
+        let next = bytes.get(i.saturating_add(1)).copied().unwrap_or(0);
         let starts_tag = next.is_ascii_alphabetic()
-            || (next == b'/' && bytes.get(i + 2).is_some_and(u8::is_ascii_alphabetic));
+            || (next == b'/'
+                && bytes
+                    .get(i.saturating_add(2))
+                    .is_some_and(u8::is_ascii_alphabetic));
         if !starts_tag {
             out.push_str("&lt;");
-            i += 1;
+            i = i.saturating_add(1);
             continue;
         }
         let (outcome, end) = sanitize_tag_at(fragment, i);
@@ -1141,36 +1335,28 @@ fn append_newlines(fragment: &str, start: usize, end: usize, out: &mut String) {
 fn sanitize_tag_at(fragment: &str, start: usize) -> (TagOutcome, usize) {
     let bytes = fragment.as_bytes();
     let len = bytes.len();
-    let mut i = start + 1;
+    let mut i = start.saturating_add(1);
     let mut closing = false;
     if bytes.get(i) == Some(&b'/') {
         closing = true;
-        i += 1;
+        i = i.saturating_add(1);
     }
     let name_start = i;
     if !bytes.get(i).is_some_and(u8::is_ascii_alphabetic) {
-        return (TagOutcome::NotATag, start + 1);
+        return (TagOutcome::NotATag, start.saturating_add(1));
     }
     while bytes
         .get(i)
         .is_some_and(|b| b.is_ascii_alphanumeric() || *b == b'-')
     {
-        i += 1;
+        i = i.saturating_add(1);
     }
-    let name = fragment[name_start..i].to_ascii_lowercase();
+    let Some(name_slice) = fragment.get(name_start..i) else {
+        return (TagOutcome::Drop, len);
+    };
+    let name = name_slice.to_ascii_lowercase();
     if closing {
-        while bytes.get(i).is_some_and(u8::is_ascii_whitespace) {
-            i += 1;
-        }
-        if bytes.get(i) == Some(&b'>') {
-            let outcome = if tag_allowed(&name) && !is_void_tag(&name) {
-                TagOutcome::Keep(format!("</{name}>"))
-            } else {
-                TagOutcome::Drop
-            };
-            return (outcome, i + 1);
-        }
-        return (TagOutcome::Drop, find_gt(bytes, i));
+        return closing_tag_outcome(bytes, &name, i);
     }
     if !tag_allowed(&name) {
         return (TagOutcome::Drop, find_tag_end(bytes, i));
@@ -1178,14 +1364,18 @@ fn sanitize_tag_at(fragment: &str, start: usize) -> (TagOutcome, usize) {
     let mut attrs: Vec<(String, String)> = Vec::new();
     loop {
         while bytes.get(i).is_some_and(u8::is_ascii_whitespace) {
-            i += 1;
+            i = i.saturating_add(1);
         }
         match bytes.get(i) {
-            Some(b'>') => return (render_open_tag(&name, &attrs), i + 1),
-            Some(b'/') if bytes.get(i + 1) == Some(&b'>') => {
-                return (render_open_tag(&name, &attrs), i + 2);
+            Some(b'>') => return (render_open_tag(&name, &attrs), i.saturating_add(1)),
+            Some(b'/') if bytes.get(i.saturating_add(1)) == Some(&b'>') => {
+                return (render_open_tag(&name, &attrs), i.saturating_add(2));
             }
-            Some(b'/') if bytes.get(i + 1).is_some_and(u8::is_ascii_whitespace) => {
+            Some(b'/')
+                if bytes
+                    .get(i.saturating_add(1))
+                    .is_some_and(u8::is_ascii_whitespace) =>
+            {
                 return (TagOutcome::Drop, find_tag_end(bytes, i));
             }
             Some(_) => {}
@@ -1199,52 +1389,29 @@ fn sanitize_tag_at(fragment: &str, start: usize) -> (TagOutcome, usize) {
             return (TagOutcome::Drop, find_gt(bytes, i));
         }
         while bytes.get(i).is_some_and(|b| ascii_attr_name_char(*b)) {
-            i += 1;
+            i = i.saturating_add(1);
         }
-        let attr_lower = fragment[attr_start..i].to_ascii_lowercase();
+        let Some(attr_slice) = fragment.get(attr_start..i) else {
+            return (TagOutcome::Drop, len);
+        };
+        let attr_lower = attr_slice.to_ascii_lowercase();
         if bytes
             .get(i)
             .is_some_and(|b| !b.is_ascii_whitespace() && *b != b'=' && *b != b'>' && *b != b'/')
         {
             return (TagOutcome::Drop, find_gt(bytes, i));
         }
-        while bytes.get(i).is_some_and(u8::is_ascii_whitespace) {
-            i += 1;
-        }
-        let mut raw_value: Option<&str> = None;
-        if bytes.get(i) == Some(&b'=') {
-            i += 1;
-            while bytes.get(i).is_some_and(u8::is_ascii_whitespace) {
-                i += 1;
-            }
-            match bytes.get(i) {
-                Some(&quote @ (b'"' | b'\'')) => {
-                    let value_start = i + 1;
-                    let mut j = value_start;
-                    while bytes.get(j).is_some_and(|b| *b != quote) {
-                        j += 1;
-                    }
-                    if bytes.get(j).is_none() {
-                        return (TagOutcome::Drop, len);
-                    }
-                    raw_value = Some(&fragment[value_start..j]);
-                    i = j + 1;
-                }
-                Some(_) => {
-                    let value_start = i;
-                    while bytes
-                        .get(i)
-                        .is_some_and(|b| !b.is_ascii_whitespace() && *b != b'>')
-                    {
-                        i += 1;
-                    }
-                    raw_value = Some(&fragment[value_start..i]);
-                }
-                None => return (TagOutcome::Drop, len),
-            }
-        }
-        if let Some(raw) = raw_value
+        let ParsedAttrValue {
+            value: raw_range,
+            next,
+        } = match parse_attr_value(fragment, bytes, i) {
+            Ok(parsed) => parsed,
+            Err(failure) => return failure,
+        };
+        i = next;
+        if let Some((raw_start, raw_end)) = raw_range
             && attribute_allowed(&name, &attr_lower)
+            && let Some(raw) = fragment.get(raw_start..raw_end)
         {
             let decoded = decode_html_entities(raw);
             if matches!(attr_lower.as_str(), "href" | "src") && !is_safe_url_target(&decoded) {
@@ -1254,6 +1421,81 @@ fn sanitize_tag_at(fragment: &str, start: usize) -> (TagOutcome, usize) {
                 attrs.push((attr_lower, decoded));
             }
         }
+    }
+}
+
+fn closing_tag_outcome(bytes: &[u8], name: &str, start: usize) -> (TagOutcome, usize) {
+    let mut i = start;
+    while bytes.get(i).is_some_and(u8::is_ascii_whitespace) {
+        i = i.saturating_add(1);
+    }
+    if bytes.get(i) == Some(&b'>') {
+        let outcome = if tag_allowed(name) && !is_void_tag(name) {
+            TagOutcome::Keep(format!("</{name}>"))
+        } else {
+            TagOutcome::Drop
+        };
+        return (outcome, i.saturating_add(1));
+    }
+    (TagOutcome::Drop, find_gt(bytes, i))
+}
+
+struct ParsedAttrValue {
+    value: Option<(usize, usize)>,
+    next: usize,
+}
+
+fn parse_attr_value(
+    fragment: &str,
+    bytes: &[u8],
+    start: usize,
+) -> Result<ParsedAttrValue, (TagOutcome, usize)> {
+    let mut i = start;
+    while bytes.get(i).is_some_and(u8::is_ascii_whitespace) {
+        i = i.saturating_add(1);
+    }
+    if bytes.get(i) != Some(&b'=') {
+        return Ok(ParsedAttrValue {
+            value: None,
+            next: i,
+        });
+    }
+    i = i.saturating_add(1);
+    while bytes.get(i).is_some_and(u8::is_ascii_whitespace) {
+        i = i.saturating_add(1);
+    }
+    match bytes.get(i) {
+        Some(&quote @ (b'"' | b'\'')) => {
+            let value_start = i.saturating_add(1);
+            let mut j = value_start;
+            while bytes.get(j).is_some_and(|b| *b != quote) {
+                j = j.saturating_add(1);
+            }
+            if bytes.get(j).is_none() || fragment.get(value_start..j).is_none() {
+                return Err((TagOutcome::Drop, bytes.len()));
+            }
+            Ok(ParsedAttrValue {
+                value: Some((value_start, j)),
+                next: j.saturating_add(1),
+            })
+        }
+        Some(_) => {
+            let value_start = i;
+            while bytes
+                .get(i)
+                .is_some_and(|b| !b.is_ascii_whitespace() && *b != b'>')
+            {
+                i = i.saturating_add(1);
+            }
+            if fragment.get(value_start..i).is_none() {
+                return Err((TagOutcome::Drop, bytes.len()));
+            }
+            Ok(ParsedAttrValue {
+                value: Some((value_start, i)),
+                next: i,
+            })
+        }
+        None => Err((TagOutcome::Drop, bytes.len())),
     }
 }
 
@@ -1271,11 +1513,13 @@ fn render_open_tag(name: &str, attrs: &[(String, String)]) -> TagOutcome {
 }
 
 fn find_gt(bytes: &[u8], start: usize) -> usize {
-    match bytes[start.min(bytes.len())..]
+    match bytes
+        .get(start.min(bytes.len())..)
+        .unwrap_or(&[])
         .iter()
         .position(|b| *b == b'>')
     {
-        Some(rel) => start + rel + 1,
+        Some(rel) => start.saturating_add(rel).saturating_add(1),
         None => bytes.len(),
     }
 }
@@ -1284,26 +1528,22 @@ fn find_tag_end(bytes: &[u8], start: usize) -> usize {
     let mut i = start;
     let mut quote: Option<u8> = None;
     let mut after_eq = false;
-    while i < bytes.len() {
-        let b = bytes[i];
+    while let Some(&b) = bytes.get(i) {
         if let Some(q) = quote {
             if b == q {
                 quote = None;
             }
-        } else {
-            if b == b'>' {
-                return i + 1;
-            }
-            if b == b'=' {
-                after_eq = true;
-            } else if after_eq && (b == b'"' || b == b'\'') {
-                quote = Some(b);
-                after_eq = false;
-            } else if b != b' ' && b != b'\t' {
-                after_eq = false;
-            }
+        } else if b == b'>' {
+            return i.saturating_add(1);
+        } else if b == b'=' {
+            after_eq = true;
+        } else if after_eq && (b == b'"' || b == b'\'') {
+            quote = Some(b);
+            after_eq = false;
+        } else if b != b' ' && b != b'\t' {
+            after_eq = false;
         }
-        i += 1;
+        i = i.saturating_add(1);
     }
     bytes.len()
 }
@@ -1705,7 +1945,7 @@ mod tests {
             }
         }
         let mut record = Record(std::cell::RefCell::new(Vec::new()));
-        rewrite_markdown("a\n\n[b](b.md)\n", &mut record);
+        let _ = rewrite_markdown("a\n\n[b](b.md)\n", &mut record);
         assert_eq!(record.0.into_inner(), vec![(3, "b.md".to_string())]);
     }
 

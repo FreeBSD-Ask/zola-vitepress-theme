@@ -105,42 +105,47 @@ pub(crate) fn fenced_code_lines(text: &str) -> BTreeSet<usize> {
 /// it preserve the leading indentation and exact fence marker run.
 pub(crate) fn fenced_info_spans(text: &str) -> Vec<(Range<usize>, &str)> {
     let mut spans = Vec::new();
+    let bytes = text.as_bytes();
     for (event, range) in Parser::new_ext(text, markdown_options()).into_offset_iter() {
         let Event::Start(Tag::CodeBlock(CodeBlockKind::Fenced(_))) = event else {
             continue;
         };
         let marker_start = range.start.min(text.len());
-        let bytes = text.as_bytes();
         let marker = bytes.get(marker_start).copied().unwrap_or(b'`');
         let mut cursor = marker_start;
-        while cursor < bytes.len() && bytes[cursor] == marker {
-            cursor += 1;
+        while bytes.get(cursor) == Some(&marker) {
+            cursor = cursor.saturating_add(1);
         }
-        let line_end = text[cursor..]
-            .find('\n')
-            .map_or(text.len(), |rel| cursor + rel)
+        let line_end = text
+            .get(cursor..)
+            .and_then(|rest| rest.find('\n'))
+            .map_or(text.len(), |rel| cursor.saturating_add(rel))
             .min(text.len());
-        let trimmed_end = if line_end > cursor && bytes[line_end - 1] == b'\r' {
-            line_end - 1
-        } else {
-            line_end
-        };
+        let trimmed_end =
+            if line_end > cursor && bytes.get(line_end.saturating_sub(1)) == Some(&b'\r') {
+                line_end.saturating_sub(1)
+            } else {
+                line_end
+            };
         if cursor <= trimmed_end
             && text.is_char_boundary(cursor)
             && text.is_char_boundary(trimmed_end)
+            && let Some(info) = text.get(cursor..trimmed_end)
         {
-            spans.push((cursor..trimmed_end, &text[cursor..trimmed_end]));
+            spans.push((cursor..trimmed_end, info));
         }
     }
     spans
 }
 
+/// Byte offsets where each line begins, starting with `0`.
 pub(crate) fn line_starts(text: &str) -> Vec<usize> {
-    let mut starts = Vec::with_capacity(text.len() / 32 + 2);
+    let capacity = text.len().div_euclid(32).saturating_add(2);
+    let mut starts = Vec::with_capacity(capacity);
     starts.push(0);
     for (index, byte) in text.bytes().enumerate() {
         if byte == b'\n' {
-            starts.push(index + 1);
+            starts.push(index.saturating_add(1));
         }
     }
     starts
@@ -152,18 +157,16 @@ pub(crate) fn line_number_at(line_starts: &[usize], pos: usize) -> usize {
 }
 
 fn line_start_of(text: &str, offset: usize) -> usize {
-    text[..offset.min(text.len())]
-        .rfind('\n')
-        .map_or(0, |newline| newline + 1)
+    text.get(..offset.min(text.len()))
+        .and_then(|slice| slice.rfind('\n'))
+        .map_or(0, |newline| newline.saturating_add(1))
 }
-
-use pulldown_cmark::Tag;
 
 /// Front matter block at the very start of `text` (`+++` TOML or leading
 /// `---` followed by a YAML `key:` line), returned as a byte range.
 pub(crate) fn front_matter_range(text: &str) -> Option<(usize, usize)> {
     let bom = if text.starts_with('\u{feff}') { 3 } else { 0 };
-    let body = &text[bom.min(text.len())..];
+    let body = text.get(bom.min(text.len())..)?;
     for delimiter in ["+++", "---"] {
         let Some(rest) = body.strip_prefix(delimiter) else {
             continue;
@@ -180,9 +183,9 @@ pub(crate) fn front_matter_range(text: &str) -> Option<(usize, usize)> {
                 continue;
             }
         }
-        let mut offset = text.len() - rest.len();
+        let mut offset = text.len().saturating_sub(rest.len());
         for line in rest.split_inclusive('\n') {
-            offset += line.len();
+            offset = offset.saturating_add(line.len());
             if line.trim_end_matches(['\r', '\n']) == delimiter {
                 return Some((0, offset));
             }
@@ -226,11 +229,15 @@ pub(crate) fn unclosed_fence(text: &str) -> bool {
     };
     let bytes = text.as_bytes();
     let marker = bytes.get(range.start).copied().unwrap_or(b'`');
-    let open_len = bytes[range.start.min(bytes.len())..]
+    let open_len = bytes
+        .get(range.start.min(bytes.len())..)
+        .unwrap_or(&[])
         .iter()
         .take_while(|&&b| b == marker)
         .count();
-    let mut lines: Vec<&str> = text[range.clone()]
+    let mut lines: Vec<&str> = text
+        .get(range.clone())
+        .unwrap_or("")
         .lines()
         .map(|l| l.trim_end_matches('\r'))
         .filter(|l| !l.trim().is_empty())
@@ -241,8 +248,14 @@ pub(crate) fn unclosed_fence(text: &str) -> bool {
     let last = lines.pop().unwrap_or("");
     let trimmed = last.trim_start();
     let close_len = trimmed.bytes().take_while(|&b| b == marker).count();
-    !(close_len >= open_len && trimmed[close_len..].chars().all(char::is_whitespace))
+    let valid_close = close_len >= open_len
+        && trimmed
+            .get(close_len..)
+            .is_some_and(|rest| rest.chars().all(char::is_whitespace));
+    !valid_close
 }
+
+use pulldown_cmark::Tag;
 
 #[cfg(test)]
 mod tests {
@@ -264,22 +277,28 @@ mod tests {
         // and its inner ``` is content, not a fence.
         let text = "Paragraph.\n\n    ```\n    [not a link](x.md)\n\n[real](y.md)\n";
         let ranges = code_ranges(text);
-        let real = text.find("[real]").unwrap();
-        assert!(!range_intersects(&ranges, real, real + 6));
+        let real = text.find("[real]").expect("real link marker");
+        assert!(!range_intersects(&ranges, real, real.saturating_add(6)));
         let fenced = fenced_code_lines(text);
-        assert!(fenced.is_empty());
+        assert!(fenced.is_empty(), "indented block is not fenced");
     }
 
     #[test]
     fn front_matter_recognises_toml_yaml_and_skips_horizontal_rule() {
         let toml = "+++\ntitle = \"x\"\n+++\nbody\n";
         let (start, end) = front_matter_range(toml).expect("toml front matter");
-        assert_eq!(&toml[start..end], "+++\ntitle = \"x\"\n+++\n");
+        assert_eq!(toml.get(start..end), Some("+++\ntitle = \"x\"\n+++\n"));
         let yaml = "---\ntitle: x\n---\nbody\n";
         let (s2, e2) = front_matter_range(yaml).expect("yaml front matter");
-        assert_eq!(&yaml[s2..e2], "---\ntitle: x\n---\n");
-        assert!(front_matter_range("---\n\nparagraph\n").is_none());
-        assert!(front_matter_range("no front matter").is_none());
+        assert_eq!(yaml.get(s2..e2), Some("---\ntitle: x\n---\n"));
+        assert!(
+            front_matter_range("---\n\nparagraph\n").is_none(),
+            "horizontal rule is not front matter"
+        );
+        assert!(
+            front_matter_range("no front matter").is_none(),
+            "plain text has no front matter"
+        );
     }
 
     #[test]
@@ -298,7 +317,10 @@ mod tests {
         assert_eq!(lines.into_iter().collect::<Vec<_>>(), vec![2, 3, 4]);
         let starts = line_starts(text);
         assert_eq!(line_number_at(&starts, 0), 1);
-        assert_eq!(line_number_at(&starts, text.find("body").unwrap()), 3);
+        assert_eq!(
+            line_number_at(&starts, text.find("body").expect("body marker")),
+            3
+        );
     }
 
     #[test]
@@ -308,7 +330,10 @@ mod tests {
         assert_eq!(lines.iter().copied().collect::<Vec<_>>(), vec![1, 2, 3, 4]);
         let spans = fenced_info_spans(text);
         assert_eq!(spans.len(), 1);
-        assert_eq!(spans[0].1, "rust");
-        assert_eq!(&text[..spans[0].0.start], "   ````");
+        let Some((range, info)) = spans.first() else {
+            panic!("expected one fenced info span");
+        };
+        assert_eq!(*info, "rust");
+        assert_eq!(text.get(..range.start), Some("   ````"));
     }
 }
