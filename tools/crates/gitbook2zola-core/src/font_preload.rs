@@ -41,18 +41,26 @@ pub fn is_js_whitespace(character: char) -> bool {
     matches!(
         character,
         '\t' | '\n' | '\u{b}' | '\u{c}' | '\r' | ' ' | '\u{a0}' | '\u{1680}'
-    ) || matches!(character as u32, 0x2000..=0x200a)
+    ) || matches!(u32::from(character), 0x2000..=0x200a)
         || matches!(
             character,
             '\u{2028}' | '\u{2029}' | '\u{202f}' | '\u{205f}' | '\u{3000}' | '\u{feff}'
         )
 }
 
+#[expect(
+    clippy::expect_used,
+    reason = "静态正则字面量已由单元测试覆盖，编译失败只可能是开发期拼写错误"
+)]
 fn face_regex() -> &'static Regex {
     static RE: OnceLock<Regex> = OnceLock::new();
     RE.get_or_init(|| Regex::new(r"@font-face\s*\{([^}]*)\}").expect("font-face regex"))
 }
 
+#[expect(
+    clippy::expect_used,
+    reason = "静态正则字面量已由单元测试覆盖，编译失败只可能是开发期拼写错误"
+)]
 fn url_regex() -> &'static Regex {
     static RE: OnceLock<Regex> = OnceLock::new();
     RE.get_or_init(|| {
@@ -60,6 +68,10 @@ fn url_regex() -> &'static Regex {
     })
 }
 
+#[expect(
+    clippy::expect_used,
+    reason = "静态正则字面量已由单元测试覆盖，编译失败只可能是开发期拼写错误"
+)]
 fn range_regex() -> &'static Regex {
     static RE: OnceLock<Regex> = OnceLock::new();
     RE.get_or_init(|| Regex::new(r"unicode-range:\s*([^;]+);").expect("unicode-range regex"))
@@ -84,9 +96,8 @@ pub fn load_font_subsets(css: &str) -> Vec<FontSubset> {
             continue;
         };
         // `Number(url[1])`, not `parseInt(..., 16)`: the file name is decimal.
-        let index = match url.get(1).and_then(|m| m.as_str().parse::<u32>().ok()) {
-            Some(index) => index,
-            None => continue,
+        let Some(index) = url.get(1).and_then(|m| m.as_str().parse::<u32>().ok()) else {
+            continue;
         };
         let mut ranges: Vec<(u32, u32)> = Vec::new();
         for part in range[1].split(',') {
@@ -118,11 +129,10 @@ pub fn load_font_subsets(css: &str) -> Vec<FontSubset> {
 }
 
 fn strip_u_plus(value: &str) -> &str {
-    if value.len() >= 2 && value.is_char_boundary(2) && value[..2].eq_ignore_ascii_case("U+") {
-        &value[2..]
-    } else {
-        value
-    }
+    value
+        .strip_prefix("U+")
+        .or_else(|| value.strip_prefix("u+"))
+        .unwrap_or(value)
 }
 
 /// A single code point or a CSS `?` wildcard like `4??` (U+0400..U+04FF).
@@ -130,9 +140,9 @@ fn parse_unicode_wildcard(value: &str) -> Option<(u32, u32)> {
     let value = value.trim();
     if let Some(prefix) = value.strip_suffix('?') {
         let trimmed = prefix.trim_end_matches('?');
-        let questions = value.len() - trimmed.len();
+        let questions = value.len().saturating_sub(trimmed.len());
         // `?` is a hex-digit placeholder; more than six digits is invalid.
-        if questions > 6 || trimmed.len() + questions > 6 {
+        if questions > 6 || trimmed.len().saturating_add(questions) > 6 {
             return None;
         }
         if trimmed.is_empty() {
@@ -174,7 +184,7 @@ pub fn subsets_for_text(text: &str, subsets: &[FontSubset]) -> Vec<u32> {
         if is_js_whitespace(character) {
             continue;
         }
-        let cp = character as u32;
+        let cp = u32::from(character);
         for subset in subsets {
             if used.contains(&subset.index) {
                 continue;
@@ -215,6 +225,10 @@ pub fn rendered_markdown_text(markdown: &str) -> String {
 ///
 /// Compiled once: the function runs per page (4000+ pages for the aggregate
 /// site), and compiling 14 regexes on every call was measurable overhead.
+#[expect(
+    clippy::expect_used,
+    reason = "模板由内置常量与静态空白字符类拼接而成，已由单元测试覆盖"
+)]
 fn front_matter_text_regex() -> &'static Regex {
     static RE: OnceLock<Regex> = OnceLock::new();
     RE.get_or_init(|| {
@@ -225,6 +239,10 @@ fn front_matter_text_regex() -> &'static Regex {
 
 /// The ordered Markdown-to-text rewrite rules used by
 /// [`rendered_markdown_text`], compiled once.
+#[expect(
+    clippy::expect_used,
+    reason = "模式来自内置静态列表，已由单元测试覆盖，编译失败只可能是开发期拼写错误"
+)]
 fn markdown_text_patterns() -> &'static [(Regex, &'static str)] {
     static RE: OnceLock<Vec<(Regex, &'static str)>> = OnceLock::new();
     RE.get_or_init(|| {
@@ -292,7 +310,11 @@ pub fn first_screen_text(
 ) -> String {
     let body = normalize_js_whitespace(&rendered_markdown_text(body));
     let body = slice_utf16_units(&body, body_limit);
-    let mut parts: Vec<String> = Vec::with_capacity(3 + headings.len() + sidebar.len());
+    let mut parts: Vec<String> = Vec::with_capacity(
+        3usize
+            .saturating_add(headings.len())
+            .saturating_add(sidebar.len()),
+    );
     parts.push(title.to_string());
     parts.push(body);
     parts.extend(headings.iter().cloned());
@@ -305,16 +327,19 @@ pub fn first_screen_text(
 #[must_use]
 pub fn slice_utf16_units(value: &str, units: usize) -> String {
     let mut used = 0usize;
-    let mut end = 0usize;
-    for (index, character) in value.char_indices() {
+    let mut out = String::new();
+    for character in value.chars() {
         let width = character.len_utf16();
-        if used + width > units {
+        let Some(next) = used.checked_add(width) else {
+            break;
+        };
+        if next > units {
             break;
         }
-        used += width;
-        end = index + character.len_utf8();
+        used = next;
+        out.push(character);
     }
-    value[..end].to_string()
+    out
 }
 
 /// Subset indices to add to a page-level preload list: first-screen subsets
@@ -355,10 +380,12 @@ mod tests {
     fn parses_subsets_and_ranges() {
         let subsets = load_font_subsets(CSS);
         assert_eq!(subsets.len(), 2);
-        assert_eq!(subsets[0].index, 0);
-        assert_eq!(subsets[0].ranges, vec![(0x0000, 0x00ff), (0x0131, 0x0131)]);
-        assert_eq!(subsets[1].index, 256);
-        assert_eq!(subsets[1].ranges, vec![(0x3000, 0x303f)]);
+        let latin = subsets.first().expect("latin subset");
+        let fullwidth = subsets.get(1).expect("fullwidth subset");
+        assert_eq!(latin.index, 0);
+        assert_eq!(latin.ranges, vec![(0x0000, 0x00ff), (0x0131, 0x0131)]);
+        assert_eq!(fullwidth.index, 256);
+        assert_eq!(fullwidth.ranges, vec![(0x3000, 0x303f)]);
     }
 
     #[test]
@@ -463,7 +490,10 @@ mod tests {
         let css = "@font-face { src: url(fonts/lxgw-wenkai-gb-screen/7.woff2); unicode-range: U+4??, U+00A0-00FF; }";
         let subsets = load_font_subsets(css);
         assert_eq!(subsets.len(), 1);
-        assert_eq!(subsets[0].ranges, vec![(0x0400, 0x04FF), (0x00A0, 0x00FF)]);
+        assert_eq!(
+            subsets.first().expect("wildcard subset").ranges,
+            vec![(0x0400, 0x04FF), (0x00A0, 0x00FF)]
+        );
     }
 
     #[test]
