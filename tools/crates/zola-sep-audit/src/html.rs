@@ -412,7 +412,7 @@ impl<'a> HtmlAudit<'a> {
         }
     }
 
-    /// 3a) 每个 HTML 页面必须有且仅有一个 <title>。
+    /// 3a) 每个 HTML 页面必须有且仅有一个 `<title>`。
     ///
     /// 只对包含 `<html>` 的完整文档生效：测试夹具与局部片段没有 `<html>`，
     /// 不应被当作缺标题的页面。
@@ -443,7 +443,7 @@ impl<'a> HtmlAudit<'a> {
         }
     }
 
-    /// 3b) <html> 必须声明 lang 属性，供无障碍与搜索引擎使用。
+    /// 3b) `<html>` 必须声明 lang 属性，供无障碍与搜索引擎使用。
     fn check_html_lang(&mut self, html: &str) {
         let tags = element_tags(html);
         let Some((offset, tag)) = tags.iter().find_map(|(offset, tag)| {

@@ -6,7 +6,7 @@
 //! These functions are pure (values in, file contents out) so the byte-level
 //! parity with the TypeScript pipeline can be asserted in unit tests instead of
 //! by diffing a generated site. Every string goes through
-//! [`escape_json_string`](crate::json::escape_json_string), which is what the
+//! [`escape_json_string`], which is what the
 //! reference implementation uses via `JSON.stringify`.
 
 use std::fmt::Write as _;

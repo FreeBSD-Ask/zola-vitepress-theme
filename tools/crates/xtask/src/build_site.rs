@@ -90,7 +90,7 @@ const HEADERS_MARKER: &str = "# zola-vitepress-theme default headers";
 /// Whether any built HTML page under `public` contains `needle`.
 ///
 /// Reading the built HTML (instead of grepping `zola.toml` lines) is robust to
-/// every TOML spelling of the option (dotted keys, [extra] tables, comments)
+/// every TOML spelling of the option (dotted keys, \[extra\] tables, comments)
 /// and matches `scripts/build-site.sh` exactly.
 fn public_contains(public: &Path, needle: &str) -> bool {
     let mut stack = vec![public.to_path_buf()];

@@ -1,4 +1,8 @@
 #![forbid(unsafe_code)]
+#![expect(
+    clippy::multiple_crate_versions,
+    reason = "重复版本来自上游传递依赖（windows-link/windows-sys 等），已在 tools/deny.toml skip 登记"
+)]
 
 //! Parsing and tree building for `GitBook` `SUMMARY.md` → TOC v1.
 //!

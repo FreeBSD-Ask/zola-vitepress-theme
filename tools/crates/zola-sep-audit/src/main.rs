@@ -13,20 +13,20 @@
 //!
 //! | TS 里的位置 | 判定 | Rust 位置 | 规则编号 |
 //! |---|---|---|---|
-//! | `readConfig()` | 结构化解析 `zola.toml`，读 `base_url`、`extra.integrity`、`extra.analytics_google` | [`config::parse`](crate::config::parse) | `config/invalid-base-url`、`config/invalid-toml` |
-//! | `walk()` | 收集 `.html` / `.css` | [`walk::collect`](crate::walk::collect) | `site/no-html` |
-//! | `existsExact()` / `insideSite()` / `entriesOf()` | 逐段大小写精确、拒绝 `..` 越界 | [`refs::SiteFs::exists_exact`](crate::refs::SiteFs::exists_exact) | `css/path-escape` |
-//! | `resolveLocal()` | 绝对/相对 → `[p, p/index.html, p.html]` 候选 | [`refs::Resolver::resolve`](crate::refs::Resolver::resolve) | `link/missing-target`、`asset/missing-file` |
-//! | `split()`（`#`→`?`→scheme） | 引用拆分 | [`refs::split_ref`](crate::refs::split_ref) | — |
-//! | `decodeURIComponent` + try/catch | 解码失败退回原文 | [`refs::decode_uri_component`](crate::refs::decode_uri_component) | — |
-//! | `isUnsafeScheme()` | 先删 `U+0000..U+0020` 再判前缀 | [`refs::is_unsafe_scheme`](crate::refs::is_unsafe_scheme) | `link/unsafe-scheme`、`asset/unsafe-scheme` |
-//! | `/h[1-6]\b/gi` + h1 计数 + 跳级 | 标题 | [`html::HtmlAudit::check_headings`](crate::html::HtmlAudit) | `html/heading-count`、`html/heading-order` |
-//! | `\sid\s*=\s*"..."` | id 重复（三种引号形态都认） | [`html::HtmlAudit::check_duplicate_ids`](crate::html::HtmlAudit) | `html/duplicate-id` |
+//! | `readConfig()` | 结构化解析 `zola.toml`，读 `base_url`、`extra.integrity`、`extra.analytics_google` | [`config::parse`] | `config/invalid-base-url`、`config/invalid-toml` |
+//! | `walk()` | 收集 `.html` / `.css` | [`walk::collect`] | `site/no-html` |
+//! | `existsExact()` / `insideSite()` / `entriesOf()` | 逐段大小写精确、拒绝 `..` 越界 | [`refs::SiteFs::exists_exact`] | `css/path-escape` |
+//! | `resolveLocal()` | 绝对/相对 → `[p, p/index.html, p.html]` 候选 | [`refs::Resolver::resolve`] | `link/missing-target`、`asset/missing-file` |
+//! | `split()`（`#`→`?`→scheme） | 引用拆分 | [`refs::split_ref`] | — |
+//! | `decodeURIComponent` + try/catch | 解码失败退回原文 | [`refs::decode_uri_component`] | — |
+//! | `isUnsafeScheme()` | 先删 `U+0000..U+0020` 再判前缀 | [`refs::is_unsafe_scheme`] | `link/unsafe-scheme`、`asset/unsafe-scheme` |
+//! | `/h[1-6]\b/gi` + h1 计数 + 跳级 | 标题 | [`html::HtmlAudit::check_headings`] | `html/heading-count`、`html/heading-order` |
+//! | `\sid\s*=\s*"..."` | id 重复（三种引号形态都认） | [`html::HtmlAudit::check_duplicate_ids`] | `html/duplicate-id` |
 //! | `<a>` 分支（锚点/协议/存在性） | 链接 | [`html::HtmlAudit`]（`check_anchor`） | `link/*` |
 //! | 资源标签分支（外联/媒体/alt/SRI/锚点） | 资源 | [`html::HtmlAudit`]（`check_asset`） | `asset/*` |
-//! | `url(...)` / `@import` 两条正则 | CSS 引用 | [`css::scan`](crate::css::scan)、[`css::CssAudit`] | `css/*` |
-//! | 末尾 `errors` 汇总与退出码 | 输出 | [`report::Report`](crate::report::Report) | — |
-//! | ——（新增，默认关闭） | `--strict` 三条规范规则 | [`strict::check`](crate::strict::check) | `html/doctype-first`、`html/no-empty-class`、`html/line-endings` |
+//! | `url(...)` / `@import` 两条正则 | CSS 引用 | [`css::scan`]、[`css::CssAudit`] | `css/*` |
+//! | 末尾 `errors` 汇总与退出码 | 输出 | [`report::Report`] | — |
+//! | ——（新增，默认关闭） | `--strict` 三条规范规则 | [`strict::check`] | `html/doctype-first`、`html/no-empty-class`、`html/line-endings` |
 //!
 //! # 与 TS 版的差异（都是"更严格地正确"，不是放宽）
 //!

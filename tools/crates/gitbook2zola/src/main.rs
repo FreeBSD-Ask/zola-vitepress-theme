@@ -96,7 +96,7 @@ struct NavArgs {
     /// 人类可读标题，仅写入 TocDocument.title 供诊断使用。
     #[arg(long)]
     title: Option<String>,
-    /// 语言码，仅用于默认输出文件名 toc.<lang>.json。
+    /// 语言码，仅用于默认输出文件名 toc.`<lang>`.json。
     #[arg(long)]
     lang: Option<String>,
     /// 输出文件；省略时按 book/lang 推导。
@@ -128,7 +128,7 @@ struct BuildArgs {
     /// 站点 `base_url，写入生成的` zola.toml。
     #[arg(long, default_value = "")]
     base_url: String,
-    /// 多书 slug：写入 toc.json 的 book 字段，并给页面键、静态资源目录与导航键加 <slug>/ 前缀。
+    /// 多书 slug：写入 toc.json 的 book 字段，并给页面键、静态资源目录与导航键加 `<slug>/` 前缀。
     #[arg(long)]
     book: Option<String>,
     /// 站点标题；省略时取根 README 的首个 H1，再回退首个分组标题。
