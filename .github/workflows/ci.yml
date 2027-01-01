@@ -39,6 +39,8 @@ jobs:
         run: cargo fmt --all --check
       - name: Clippy
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - name: Doc
+        run: cargo doc --workspace --no-deps --document-private-items
       - name: Test
         run: cargo test --workspace --locked
       - name: Check build cache budget
@@ -81,6 +83,11 @@ jobs:
           tool: cargo-deny@0.22.3
       - name: Supply chain
         run: cargo deny check
+      - uses: taiki-e/install-action@22bcfa50df7492e061fabef284e558f934ac863e # v2.91.9
+        with:
+          tool: cargo-vet@0.10.5
+      - name: Supply chain audits
+        run: cargo vet --locked
 
   site:
     name: 构建与审计
@@ -200,3 +207,29 @@ jobs:
           name: site
           path: public
           retention-days: 7
+
+  miri:
+    name: Miri
+    runs-on: ubuntu-26.04
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: tools
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
+        with:
+          toolchain: nightly
+          components: miri, rust-src
+      - uses: Swatinem/rust-cache@e9d7b9f1e587218970671bac74e5511ed9506e6a # v2.9.3
+        with:
+          workspaces: "tools -> target"
+      - name: Miri (zola-toc)
+        env:
+          # toc.json 的契约测试需要读取仓库内文件；夜间工具链可能新增 lints，
+          # 这里不用 build.warnings=deny 的严格模式，只保证 Miri 本身零错误。
+          MIRIFLAGS: "-Zmiri-disable-isolation"
+          CARGO_BUILD_WARNINGS: warn
+        run: cargo +nightly miri test -p zola-toc --locked

@@ -90,12 +90,15 @@ jobs:
         if: matrix.target == 'x86_64-unknown-linux-musl'
         working-directory: tools
         run: cargo test --workspace --locked
+      - uses: taiki-e/install-action@22bcfa50df7492e061fabef284e558f934ac863e # v2.91.9
+        with:
+          tool: cargo-auditable@0.7.8
       - name: Build
         working-directory: tools
         env:
           # Used when an Intel macOS runner cross-compiles the arm64 target.
           CC_aarch64_apple_darwin: clang
-        run: cargo build --release --locked -p gitbook2zola -p zola-sep-audit --target ${{ matrix.target }}
+        run: cargo auditable build --release --locked -p gitbook2zola -p zola-sep-audit --target ${{ matrix.target }}
       - name: Package
         shell: bash
         run: |
@@ -181,12 +184,16 @@ jobs:
             echo "[prepare] install rust $RUSTUP_TOOLCHAIN"
             chmod +x /tmp/rustup-init
             /tmp/rustup-init -y --profile minimal --default-toolchain "$RUSTUP_TOOLCHAIN"
+            # cargo-auditable 无 FreeBSD 预编译包，在 VM 内从源码安装；它把完整
+            # 依赖清单（含版本）内嵌进二进制，供 `cargo audit bin` 反查漏洞版本。
+            export PATH="$HOME/.cargo/bin:$PATH"
+            cargo install --locked cargo-auditable --version 0.7.8
           run: |
             set -eu
             . "$HOME/.cargo/env"
             export CARGO_TARGET_DIR="$HOME/target"
             cd tools
-            cargo build --release --locked -p gitbook2zola -p zola-sep-audit
+            cargo auditable build --release --locked -p gitbook2zola -p zola-sep-audit
             VERSION="${RELEASE_VERSION#v}"
             NAME="$BIN-$VERSION-x86_64-unknown-freebsd"
             BUILT="$("$CARGO_TARGET_DIR/release/$BIN" --version | awk '{print $2}')"
