@@ -49,6 +49,7 @@ pub enum DiffCode {
 }
 
 impl DiffCode {
+    /// Short `D`-code used in parity reports.
     #[must_use]
     pub fn as_str(self) -> &'static str {
         match self {
@@ -63,8 +64,11 @@ impl DiffCode {
 pub struct FileDiff {
     /// Path relative to the tree root, with forward slashes.
     pub path: String,
+    /// Classification of the difference.
     pub kind: DiffKind,
+    /// SHA-256 of the reference-side bytes, when the file exists there.
     pub reference_sha256: Option<String>,
+    /// SHA-256 of the generated-side bytes, when the file exists there.
     pub actual_sha256: Option<String>,
 }
 
@@ -78,10 +82,13 @@ pub struct Normalizers {
 /// Result of [`compare_trees`].
 #[derive(Debug, Clone)]
 pub struct ParityReport {
+    /// Root of the reference tree.
     pub reference: PathBuf,
+    /// Root of the generated tree.
     pub actual: PathBuf,
     /// Number of paths present in both trees.
     pub shared: usize,
+    /// Differences, ordered by path.
     pub diffs: Vec<FileDiff>,
 }
 
@@ -110,10 +117,10 @@ impl ParityReport {
         let mut accepted = 0usize;
         for diff in &self.diffs {
             match diff.kind {
-                DiffKind::Missing => missing += 1,
-                DiffKind::Extra => extra += 1,
-                DiffKind::Changed => changed += 1,
-                DiffKind::Accepted(_) => accepted += 1,
+                DiffKind::Missing => missing = missing.saturating_add(1),
+                DiffKind::Extra => extra = extra.saturating_add(1),
+                DiffKind::Changed => changed = changed.saturating_add(1),
+                DiffKind::Accepted(_) => accepted = accepted.saturating_add(1),
             }
         }
         (missing, extra, changed, accepted)
@@ -133,23 +140,40 @@ impl ParityReport {
 /// Errors raised while comparing.
 #[derive(Debug, Error)]
 pub enum ParityError {
+    /// A file could not be read.
     #[error("无法读取 {path}: {source}")]
     Read {
+        /// Path of the unreadable file.
         path: String,
+        /// Underlying I/O error.
         #[source]
         source: io::Error,
     },
+    /// A directory could not be listed.
     #[error("无法读取目录 {path}: {source}")]
     ReadDirectory {
+        /// Path of the unreadable directory.
         path: String,
+        /// Underlying I/O error.
         #[source]
         source: io::Error,
     },
+    /// The manifest text contained no usable entries.
     #[error("清单 {path} 无效：{reason}")]
-    InvalidManifest { path: String, reason: String },
+    InvalidManifest {
+        /// Path echoed in the error.
+        path: String,
+        /// Why the manifest was rejected.
+        reason: String,
+    },
 }
 
 /// Compare two generated trees.
+///
+/// # Errors
+///
+/// Returns [`ParityError::ReadDirectory`] when either tree cannot be walked and
+/// [`ParityError::Read`] when a compared file cannot be read.
 pub fn compare_trees(
     reference: &Path,
     actual: &Path,
@@ -177,14 +201,14 @@ pub fn compare_trees(
                 actual_sha256: Some(sha256_hex(&read(actual, name)?)),
             }),
             _ => {
-                shared += 1;
+                shared = shared.saturating_add(1);
                 let reference_bytes = read(reference, name)?;
                 let actual_bytes = read(actual, name)?;
                 if reference_bytes == actual_bytes {
                     continue;
                 }
-                let reference_normalized = normalize(&reference_bytes, rules);
-                let actual_normalized = normalize(&actual_bytes, rules);
+                let reference_normalized = normalize(&reference_bytes, *rules);
+                let actual_normalized = normalize(&actual_bytes, *rules);
                 if reference_normalized == actual_normalized {
                     diffs.push(FileDiff {
                         path: name.clone(),
@@ -230,7 +254,7 @@ pub fn compare_trees(
     })
 }
 
-fn normalize(bytes: &[u8], rules: &Normalizers) -> Vec<u8> {
+fn normalize(bytes: &[u8], rules: Normalizers) -> Vec<u8> {
     if !rules.normalize_eol {
         return bytes.to_vec();
     }
@@ -316,12 +340,23 @@ fn walk_dir(root: &Path, dir: &Path, out: &mut BTreeSet<String>) -> Result<(), P
 ///
 /// This is the committed baseline format: a single file that pins the whole
 /// generated tree without shipping the tree itself.
+///
+/// # Errors
+///
+/// Returns [`ParityError::ReadDirectory`] when the tree cannot be walked and
+/// [`ParityError::Read`] when a file cannot be read.
 pub fn manifest(root: &Path) -> Result<String, ParityError> {
     manifest_with_normalizers(root, false)
 }
 
-/// [`manifest`]，可选先统一换行为 LF 再哈希（配合 `parity check --normalize-eol`
-/// 跨 CRLF/LF 检出比较：清单与目录两侧必须用同一个归一规则生成/校验）。
+/// [`manifest`], optionally normalizing line endings to LF before hashing
+/// (for cross-CRLF/LF checkouts: a manifest and its verification must use the
+/// same normalization rule).
+///
+/// # Errors
+///
+/// Returns [`ParityError::ReadDirectory`] when the tree cannot be walked and
+/// [`ParityError::Read`] when a file cannot be read.
 pub fn manifest_with_normalizers(root: &Path, normalize_eol: bool) -> Result<String, ParityError> {
     let files = walk(root)?;
     let mut out = String::new();
@@ -330,7 +365,7 @@ pub fn manifest_with_normalizers(root: &Path, normalize_eol: bool) -> Result<Str
         let digest = if normalize_eol {
             sha256_hex(&normalize(
                 &bytes,
-                &Normalizers {
+                Normalizers {
                     normalize_eol: true,
                 },
             ))
@@ -346,11 +381,23 @@ pub fn manifest_with_normalizers(root: &Path, normalize_eol: bool) -> Result<Str
 }
 
 /// Compare a generated tree against a committed manifest.
+///
+/// # Errors
+///
+/// Returns [`ParityError::Read`] when the manifest or a compared file cannot be
+/// read, [`ParityError::ReadDirectory`] when the tree cannot be walked, and
+/// [`ParityError::InvalidManifest`] when the manifest contains no entries.
 pub fn check_manifest(manifest_path: &Path, root: &Path) -> Result<ParityReport, ParityError> {
     check_manifest_with_normalizers(manifest_path, root, false)
 }
 
-/// [`check_manifest`]，可选先统一换行再比较（对应 `parity check --normalize-eol`）。
+/// [`check_manifest`], optionally normalizing line endings before hashing.
+///
+/// # Errors
+///
+/// Returns [`ParityError::Read`] when the manifest or a compared file cannot be
+/// read, [`ParityError::ReadDirectory`] when the tree cannot be walked, and
+/// [`ParityError::InvalidManifest`] when the manifest contains no entries.
 pub fn check_manifest_with_normalizers(
     manifest_path: &Path,
     root: &Path,
@@ -364,6 +411,12 @@ pub fn check_manifest_with_normalizers(
 }
 
 /// Compare `root` against manifest text (see [`manifest`]).
+///
+/// # Errors
+///
+/// Returns [`ParityError::Read`] when a compared file cannot be read,
+/// [`ParityError::ReadDirectory`] when the tree cannot be walked, and
+/// [`ParityError::InvalidManifest`] when the manifest text contains no entries.
 pub fn compare_with_manifest(text: &str, root: &Path) -> Result<ParityReport, ParityError> {
     compare_with_manifest_with_normalizers(text, root, Path::new("<manifest>"), false)
 }
@@ -401,12 +454,12 @@ fn compare_with_manifest_with_normalizers(
         let actual_has = files.contains(name);
         match (expected_digest, actual_has) {
             (Some(digest), true) => {
-                shared += 1;
+                shared = shared.saturating_add(1);
                 let bytes = read(root, name)?;
                 let actual = if normalize_eol {
                     sha256_hex(&normalize(
                         &bytes,
-                        &Normalizers {
+                        Normalizers {
                             normalize_eol: true,
                         },
                     ))
@@ -453,7 +506,7 @@ fn compare_with_manifest_with_normalizers(
 pub fn sha256_hex(data: &[u8]) -> String {
     let digest = Sha256::digest(data);
     let bytes: &[u8] = digest.as_ref();
-    let mut out = String::with_capacity(bytes.len() * 2);
+    let mut out = String::with_capacity(bytes.len().saturating_mul(2));
     for byte in bytes {
         out.push(nibble(byte >> 4));
         out.push(nibble(byte & 0x0f));
@@ -463,8 +516,8 @@ pub fn sha256_hex(data: &[u8]) -> String {
 
 fn nibble(value: u8) -> char {
     match value {
-        0..=9 => char::from(b'0' + value),
-        _ => char::from(b'a' + value - 10),
+        0..=9 => char::from(b'0'.saturating_add(value)),
+        _ => char::from(b'a'.saturating_add(value.saturating_sub(10))),
     }
 }
 
@@ -487,9 +540,14 @@ mod tests {
         let text = manifest(dir.path()).expect("manifest");
         let lines: Vec<&str> = text.lines().collect();
         assert_eq!(lines.len(), 2);
-        assert!(lines[0].ends_with("  a/x.md"));
-        assert!(lines[1].ends_with("  b.md"));
-        assert_eq!(lines[0].split("  ").next().unwrap().len(), 64);
+        let first = lines.first().expect("first manifest line");
+        let second = lines.get(1).expect("second manifest line");
+        assert!(first.ends_with("  a/x.md"));
+        assert!(second.ends_with("  b.md"));
+        assert_eq!(
+            first.split("  ").next().expect("digest prefix").len(),
+            64
+        );
     }
 
     #[test]
@@ -625,8 +683,8 @@ mod tests {
         .expect("compare");
         assert!(report.is_clean());
         assert_eq!(
-            report.diffs[0].kind,
-            DiffKind::Accepted(DiffCode::LineEndings)
+            report.diffs.first().map(|diff| diff.kind),
+            Some(DiffKind::Accepted(DiffCode::LineEndings))
         );
     }
 
