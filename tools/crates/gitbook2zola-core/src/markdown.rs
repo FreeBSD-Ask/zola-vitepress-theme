@@ -311,6 +311,7 @@ pub fn annotate_fence_language(info: &str) -> String {
 /// then publish that summary instead of the whole rendered page. Pages without
 /// any top-level paragraph (and pages that already contain a marker) are
 /// returned unchanged.
+#[must_use]
 pub fn insert_summary_marker(markdown: &str) -> String {
     if has_summary_marker(markdown) {
         return markdown.to_string();
@@ -324,9 +325,16 @@ pub fn insert_summary_marker(markdown: &str) -> String {
             }
             Event::End(TagEnd::Paragraph) if in_paragraph && depth == 0 => {
                 let end = range.end.min(markdown.len());
-                let before = markdown[..end].trim_end_matches(['\n', '\r']);
-                let rest = markdown[end..].trim_start_matches(['\n', '\r']);
-                let mut out = String::with_capacity(markdown.len() + 24);
+                let before = markdown
+                    .get(..end)
+                    .unwrap_or(markdown)
+                    .trim_end_matches(['\n', '\r']);
+                let rest = markdown
+                    .get(end..)
+                    .unwrap_or("")
+                    .trim_start_matches(['\n', '\r']);
+                let capacity = markdown.len().saturating_add(24);
+                let mut out = String::with_capacity(capacity);
                 out.push_str(before);
                 out.push_str("\n\n<!-- more -->");
                 if rest.is_empty() {
@@ -337,7 +345,7 @@ pub fn insert_summary_marker(markdown: &str) -> String {
                 }
                 return out;
             }
-            Event::Start(_) => depth += 1,
+            Event::Start(_) => depth = depth.saturating_add(1),
             Event::End(_) => depth = depth.saturating_sub(1),
             _ => {}
         }

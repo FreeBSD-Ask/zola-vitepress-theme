@@ -143,12 +143,8 @@ fn attr_span(tag: &str, name: AttrName) -> Option<(String, usize)> {
     // 与 `#a&b` 这类本来匹配的锚点会被误报（见 2026-12-30 审计 B29）。
     // minified HTML can drop the `=""` for an empty attribute, in which case the
     // attribute name alone stands for the empty string (see the regex above).
-    let position = matched
-        .map(|m| m.start())
-        .unwrap_or_else(|| caps.get(0).map(|m| m.start()).unwrap_or(0));
-    let value = matched
-        .map(|m| decode_html_entities(m.as_str()))
-        .unwrap_or_default();
+    let position = matched.map_or_else(|| caps.get(0).map_or(0, |m| m.start()), |m| m.start());
+    let value = matched.map_or_else(String::new, |m| decode_html_entities(m.as_str()));
     Some((value, position))
 }
 

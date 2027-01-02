@@ -276,8 +276,7 @@ mod tests {
 
         let dir = temp.path().join("icons");
         fs::create_dir_all(&dir).expect("mkdir");
-        let package = Fetcher::extract(&tgz, &dir, &["package/icons.json"])
-            .expect("解包成功");
+        let package = Fetcher::extract(&tgz, &dir, &["package/icons.json"]).expect("解包成功");
         assert!(package.join("icons.json").is_file(), "只解出请求的文件");
         assert!(!package.join("noise.txt").exists(), "未请求的文件不应解出");
         // 关键回归：不得出现 package/package 这种重复层级。
@@ -308,8 +307,7 @@ mod tests {
             // 空字符串的 sha512，与被写入的内容必然不匹配。
             integrity: "sha512-z4PhNX7vuL3xVChQ1m2AB9Yg5AULVxXcg/SpIdNs6c5H0NE8XYXysP+DGNKHfuwvY7kxvUdBeoGlODJ6+SfaPg==",
         };
-        let err = Fetcher::ensure_tarball(&dir, &source)
-            .expect_err("integrity 不匹配必须失败");
+        let err = Fetcher::ensure_tarball(&dir, &source).expect_err("integrity 不匹配必须失败");
         let message = err.to_string();
         assert!(message.contains("integrity mismatch"), "{message}");
         assert!(message.contains("已删除旧的缓存文件"), "{message}");

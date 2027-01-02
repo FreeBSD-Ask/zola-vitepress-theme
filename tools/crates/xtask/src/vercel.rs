@@ -14,6 +14,14 @@
 //! 不给 `--out` 时写到标准输出。`--redirects` 把一个 JSON 数组文件原样嵌入为
 //! 顶层 `redirects`（缺省 `[]`）。
 
+#![expect(
+    clippy::format_push_string,
+    clippy::print_stdout,
+    clippy::expect_used,
+    clippy::arithmetic_side_effects,
+    reason = "vercel.json 生成器：按固定模板逐行拼接；CLI 正常输出"
+)]
+
 use std::fs;
 use std::path::Path;
 
@@ -30,7 +38,7 @@ use crate::paths::Repo;
 /// 推荐的一天（Vercel 文档对“所有访客看到相同内容”页面的建议值），而不是
 /// 早先的 600 秒；`stale-while-revalidate` 让过期后的第一个请求仍能立即拿到
 /// 旧副本、后台再刷新。
-pub const HTML_CACHE_CONTROL: &str =
+pub(crate) const HTML_CACHE_CONTROL: &str =
     "public, max-age=0, s-maxage=86400, stale-while-revalidate=86400";
 
 /// 带 `?h=<内容哈希>` 的 Zola 资源（`get_url(cachebust=true)`）。
@@ -43,7 +51,7 @@ const PAGEFIND_INDEX_CACHE_CONTROL: &str = "public, max-age=31536000, immutable"
 const MUST_REVALIDATE_CACHE_CONTROL: &str = "public, max-age=0, must-revalidate";
 
 /// 执行任务，返回进程退出码。
-pub fn run(
+pub(crate) fn run(
     repo: &Repo,
     site_dir: &str,
     redirects: Option<&Path>,
@@ -149,7 +157,11 @@ const CACHE_RULES: [CacheRule; 14] = [
 ];
 
 /// 生成 `vercel.json` 的完整文本（以换行结尾）。
-pub fn render(theme_root: &Path, site_dir: &str, redirects_file: Option<&Path>) -> Result<String> {
+pub(crate) fn render(
+    theme_root: &Path,
+    site_dir: &str,
+    redirects_file: Option<&Path>,
+) -> Result<String> {
     let headers_src = theme_root
         .join("static")
         .join("_headers.pagefind.analytics");
@@ -277,6 +289,10 @@ pub fn render(theme_root: &Path, site_dir: &str, redirects_file: Option<&Path>) 
 
 #[cfg(test)]
 mod tests {
+    #![expect(
+        clippy::indexing_slicing,
+        reason = "测试固定夹具：索引常量字符串与已知长度数组"
+    )]
     use super::*;
 
     const HEADERS: &str = "# zola-vitepress-theme default headers (Cloudflare Pages / Netlify `_headers`).\n/*\n  Strict-Transport-Security: max-age=63072000; includeSubDomains; preload\n  X-Content-Type-Options: nosniff\n  X-Frame-Options: DENY\n  Referrer-Policy: strict-origin-when-cross-origin\n  Permissions-Policy: camera=()\n  Cache-Control: public, max-age=9999\n  Content-Security-Policy: default-src 'none'; script-src 'self'\n";

@@ -143,6 +143,9 @@ mod tests {
 
     #[test]
     fn program_names_always_contains_bare_name() {
-        assert_eq!(program_names("zola").first().map(String::as_str), Some("zola"));
+        assert_eq!(
+            program_names("zola").first().map(String::as_str),
+            Some("zola")
+        );
     }
 }

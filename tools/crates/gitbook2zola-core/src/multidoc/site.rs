@@ -532,12 +532,7 @@ impl SiteParser<'_> {
         }
     }
 
-    fn text_string(
-        &self,
-        key: &str,
-        fallback: &str,
-        multiline: bool,
-    ) -> Result<String, SiteError> {
+    fn text_string(&self, key: &str, fallback: &str, multiline: bool) -> Result<String, SiteError> {
         match self.lookup(key) {
             None => Ok(fallback.to_string()),
             Some(TomlValue::String(value)) => {
@@ -668,10 +663,7 @@ fn parse_branding(parser: &SiteParser<'_>, site: &mut SiteConfig) -> Result<(), 
     Ok(())
 }
 
-fn parse_display_options(
-    parser: &SiteParser<'_>,
-    site: &mut SiteConfig,
-) -> Result<(), SiteError> {
+fn parse_display_options(parser: &SiteParser<'_>, site: &mut SiteConfig) -> Result<(), SiteError> {
     let outline_level = match parser.lookup("outline_level") {
         None => None,
         Some(value @ TomlValue::Boolean(false)) => Some(value.clone()),

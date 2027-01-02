@@ -3,11 +3,7 @@
     clippy::multiple_crate_versions,
     reason = "重复版本来自上游传递依赖，已在 tools/deny.toml skip 登记"
 )]
-#![expect(
-    clippy::print_stdout,
-    clippy::print_stderr,
-    reason = "CLI 正常输出"
-)]
+#![expect(clippy::print_stdout, clippy::print_stderr, reason = "CLI 正常输出")]
 
 //! `gitbook2zola` — `GitBook` importer CLI.
 //!
@@ -282,7 +278,10 @@ fn run_nav(args: &NavArgs) -> Result<i32> {
 
     let source = args.source.clone();
     if !source.is_dir() {
-        return Ok(usage(format!("源目录不存在或不是目录: {}", source.display())));
+        return Ok(usage(format!(
+            "源目录不存在或不是目录: {}",
+            source.display()
+        )));
     }
 
     let summary_path = if args.summary.is_absolute() {
@@ -524,7 +523,10 @@ fn run_build(args: &BuildArgs) -> Result<i32> {
 
     let source = args.source.clone().unwrap_or_default();
     if !source.is_dir() {
-        return Ok(usage(format!("源目录不存在或不是目录: {}", source.display())));
+        return Ok(usage(format!(
+            "源目录不存在或不是目录: {}",
+            source.display()
+        )));
     }
     let source_abs = fs::canonicalize(&source)
         .with_context(|| format!("无法解析源目录: {}", source.display()))?;
@@ -578,7 +580,10 @@ fn run_build(args: &BuildArgs) -> Result<i32> {
             };
             if !language_real.starts_with(&source_abs) || !language_real.is_dir() {
                 print_diagnostics(&language_diagnostics, OutputFormat::Text);
-                return Ok(usage(format!("语言目录不在书稿内或不是目录: {}", spec.code)));
+                return Ok(usage(format!(
+                    "语言目录不在书稿内或不是目录: {}",
+                    spec.code
+                )));
             }
             let summary_path = language_root.join("SUMMARY.md");
             let Ok(summary_real) = fs::canonicalize(&summary_path) else {
@@ -706,7 +711,10 @@ fn run_build(args: &BuildArgs) -> Result<i32> {
             )));
         }
         if !metadata.is_dir() {
-            return Ok(usage(format!("--output 必须是目录: {}", args.output.display())));
+            return Ok(usage(format!(
+                "--output 必须是目录: {}",
+                args.output.display()
+            )));
         }
     }
 
@@ -876,7 +884,10 @@ fn run_build(args: &BuildArgs) -> Result<i32> {
                     )));
                 }
                 Err(BuildError::OutputNotDirectory(_)) => {
-                    return Ok(usage(format!("--output 必须是目录: {}", args.output.display())));
+                    return Ok(usage(format!(
+                        "--output 必须是目录: {}",
+                        args.output.display()
+                    )));
                 }
                 Err(error) => {
                     eprintln!("error: {error:#}");
@@ -979,7 +990,10 @@ fn run_build(args: &BuildArgs) -> Result<i32> {
             )));
         }
         Err(BuildError::OutputNotDirectory(_)) => {
-            return Ok(usage(format!("--output 必须是目录: {}", args.output.display())));
+            return Ok(usage(format!(
+                "--output 必须是目录: {}",
+                args.output.display()
+            )));
         }
         Err(error) => {
             eprintln!("error: {error:#}");

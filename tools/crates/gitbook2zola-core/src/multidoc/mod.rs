@@ -461,11 +461,7 @@ pub fn build(options: &MultiDocOptions) -> Result<MultiDocReport, MultiDocError>
 
 /// Site chrome is visible on every page, so its glyphs are preloaded with
 /// every page: top-bar labels, book titles, section names and UI strings.
-fn compute_chrome_subsets(
-    site: &SiteConfig,
-    docs: &[DocSpec],
-    subsets: &[FontSubset],
-) -> Vec<u32> {
+fn compute_chrome_subsets(site: &SiteConfig, docs: &[DocSpec], subsets: &[FontSubset]) -> Vec<u32> {
     let mut parts: Vec<String> = vec![
         site.title.clone(),
         site.site_title.clone().unwrap_or_default(),
@@ -1216,10 +1212,7 @@ fn copy_site_assets(source: &Path, static_dir: &Path) -> Result<(), MultiDocErro
             let relative = path
                 .strip_prefix(&source_root)
                 .map_err(|error| {
-                    MultiDocError::Io(format!(
-                        "站点资源越过资源目录: {}: {error}",
-                        path.display()
-                    ))
+                    MultiDocError::Io(format!("站点资源越过资源目录: {}: {error}", path.display()))
                 })?
                 .to_path_buf();
             let real = fs::canonicalize(&path).map_err(|error| {
@@ -1588,11 +1581,11 @@ mod tests {
         out
     }
 
-#[expect(
-    clippy::too_many_lines,
-    reason = "端到端集成测试：覆盖单书/多书/多语言全链路，拆分会失去整体可读性"
-)]
-#[test]
+    #[expect(
+        clippy::too_many_lines,
+        reason = "端到端集成测试：覆盖单书/多书/多语言全链路，拆分会失去整体可读性"
+    )]
+    #[test]
     fn multidoc_build_emits_valid_v1_tocs_and_matching_nav_keys() {
         let tmp = tempfile::tempdir().expect("tempdir");
         let sources = tmp.path().join("sources");

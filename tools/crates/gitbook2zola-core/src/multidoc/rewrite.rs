@@ -204,10 +204,8 @@ pub fn prefix_nav_keys(root: &Path, slug: &str, _all_slugs: &[String]) -> Result
         if replaced == 0 {
             continue;
         }
-        let (Some(prefix), Some(suffix)) = (
-            text.get(..inner.start()),
-            text.get(inner.end()..),
-        ) else {
+        let (Some(prefix), Some(suffix)) = (text.get(..inner.start()), text.get(inner.end()..))
+        else {
             return Err(FixError::Read {
                 path: file.display().to_string(),
                 source: std::io::Error::new(
@@ -741,10 +739,7 @@ mod tests {
         ];
         let (by_lower, conflicts) = case_index(&files);
         assert_eq!(conflicts, vec!["case.md".to_string()]);
-        assert_eq!(
-            by_lower.get("case.md").map(String::as_str),
-            Some("Case.md")
-        );
+        assert_eq!(by_lower.get("case.md").map(String::as_str), Some("Case.md"));
     }
 
     #[test]

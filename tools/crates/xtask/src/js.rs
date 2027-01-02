@@ -26,8 +26,8 @@ pub(crate) fn encode_uri_component(input: &str) -> String {
             out.push(char::from(byte));
         } else {
             out.push('%');
-            let high = char::from_digit(u32::from(byte >> 4), 16)
-                .map(|digit| digit.to_ascii_uppercase());
+            let high =
+                char::from_digit(u32::from(byte >> 4), 16).map(|digit| digit.to_ascii_uppercase());
             out.push(high.unwrap_or('0'));
             let low = char::from_digit(u32::from(byte & 0x0f), 16)
                 .map(|digit| digit.to_ascii_uppercase());
@@ -77,11 +77,14 @@ pub(crate) fn to_fixed_0(value: f64) -> i64 {
     let rounded = if fraction >= 0.5 { floor + 1.0 } else { floor };
     // f64 已经过 floor/加一得到整数，十进制表示可直接还原成 i64；超出 i64 的
     // 极端值按饱和处理，与 Rust 的 `as` 转换一致。
-    rounded.to_string().parse().unwrap_or(if rounded.is_sign_negative() {
-        i64::MIN
-    } else {
-        i64::MAX
-    })
+    rounded
+        .to_string()
+        .parse()
+        .unwrap_or(if rounded.is_sign_negative() {
+            i64::MIN
+        } else {
+            i64::MAX
+        })
 }
 
 #[cfg(test)]

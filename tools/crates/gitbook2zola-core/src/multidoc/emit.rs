@@ -357,12 +357,16 @@ pub fn zola_toml(
     out.push_str("# 由 gitbook2zola 生成，请勿手工修改。\n");
     let _ = writeln!(out, "base_url = {}", escape_json_string(base_url));
     let _ = writeln!(out, "title = {}", escape_json_string(&site.title));
-    let _ = writeln!(out, "description = {}", escape_json_string(&site.description));
+    let _ = writeln!(
+        out,
+        "description = {}",
+        escape_json_string(&site.description)
+    );
     let _ = writeln!(
         out,
         "default_language = {}",
         escape_json_string(&site.default_language)
-    ));
+    );
     if let Some(author) = site.zola.get("author").and_then(toml::Value::as_str) {
         let _ = writeln!(out, "author = {}", escape_json_string(author));
     }
@@ -382,8 +386,6 @@ pub fn zola_toml(
     let _ = writeln!(
         out,
         "build_search_index = {}",
-        zola_bool(site, "build_search_index", false)
-    );
         zola_bool(site, "build_search_index", false)
     );
     let _ = writeln!(
@@ -563,11 +565,7 @@ pub fn zola_toml(
         );
     }
     if let Some(value) = &site.last_updated_locale {
-        let _ = writeln!(
-            out,
-            "last_updated_locale = {}",
-            escape_json_string(value)
-        );
+        let _ = writeln!(out, "last_updated_locale = {}", escape_json_string(value));
     }
     if !analytics.is_empty() {
         out.push_str(&analytics);

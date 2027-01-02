@@ -412,13 +412,14 @@ fn check_meta_csp(root: &Path, strict_csp: &BTreeMap<String, Vec<String>>) -> Ve
         .collect::<std::collections::BTreeSet<_>>()
     {
         let render = |tokens: Option<&Vec<String>>| {
-            tokens
-                .map(|tokens| {
+            tokens.map_or_else(
+                || "（无）".to_string(),
+                |tokens| {
                     let mut sorted = tokens.clone();
                     sorted.sort();
                     sorted.join(" ")
-                })
-                .unwrap_or_else(|| "（无）".to_string())
+                },
+            )
         };
         let want = render(expected.get(directive));
         let got = render(meta_csp.get(directive));
@@ -753,9 +754,10 @@ mod tests {
     fn meta_csp_matching_the_headers_variant_passes() {
         let temp = temp_repo();
         let strict = parse_headers(STRICT).expect("strict");
-        let strict_csp = parse_csp(&strict["content-security-policy"]);
+        let strict_csp = parse_csp(strict.get("content-security-policy").expect("CSP"));
         write_built_page(temp.path(), &page_with(META_PAGEFIND, true, false));
-        assert!(check_meta_csp(temp.path(), &strict_csp).is_empty());
+        let failures = check_meta_csp(temp.path(), &strict_csp);
+        assert!(failures.is_empty(), "{failures:?}");
     }
 
     #[test]
@@ -764,7 +766,7 @@ mod tests {
         // 缺 GA 来源，必须判失败。
         let temp = temp_repo();
         let strict = parse_headers(STRICT).expect("strict");
-        let strict_csp = parse_csp(&strict["content-security-policy"]);
+        let strict_csp = parse_csp(strict.get("content-security-policy").expect("CSP"));
         write_built_page(temp.path(), &page_with(META_PAGEFIND, true, true));
         let failures = check_meta_csp(temp.path(), &strict_csp);
         assert!(
@@ -779,7 +781,7 @@ mod tests {
     fn meta_csp_with_frame_ancestors_is_rejected() {
         let temp = temp_repo();
         let strict = parse_headers(STRICT).expect("strict");
-        let strict_csp = parse_csp(&strict["content-security-policy"]);
+        let strict_csp = parse_csp(strict.get("content-security-policy").expect("CSP"));
         let with_frame = format!("{META_PAGEFIND}; frame-ancestors &#39;none&#39;");
         write_built_page(temp.path(), &page_with(&with_frame, true, false));
         let failures = check_meta_csp(temp.path(), &strict_csp);
@@ -795,7 +797,7 @@ mod tests {
     fn built_page_without_meta_csp_is_rejected() {
         let temp = temp_repo();
         let strict = parse_headers(STRICT).expect("strict");
-        let strict_csp = parse_csp(&strict["content-security-policy"]);
+        let strict_csp = parse_csp(strict.get("content-security-policy").expect("CSP"));
         write_built_page(temp.path(), "<!DOCTYPE html><html><head></head></html>");
         let failures = check_meta_csp(temp.path(), &strict_csp);
         assert!(

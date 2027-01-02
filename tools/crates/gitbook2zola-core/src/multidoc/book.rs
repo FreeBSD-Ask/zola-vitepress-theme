@@ -491,14 +491,7 @@ fn build_nodes(
             children: Vec::new(),
         };
         if let Some(target) = &node.target {
-            resolve_target(
-                &mut toc_node,
-                target,
-                line,
-                group_title,
-                group_index,
-                ctx,
-            )?;
+            resolve_target(&mut toc_node, target, line, group_title, group_index, ctx)?;
         }
         // The reference implementation walks a group depth-first and visits an
         // item *before* its children, so a parent page takes the slot that
@@ -1336,10 +1329,7 @@ mod tests {
             1,
             "missing target item is dropped, not kept as title-only"
         );
-        assert_eq!(
-            at(items, 0).path.as_deref(),
-            Some("@/_index.md")
-        );
+        assert_eq!(at(items, 0).path.as_deref(), Some("@/_index.md"));
         model.toc_document().validate().expect("valid v1 toc");
     }
 

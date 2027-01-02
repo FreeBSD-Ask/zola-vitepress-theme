@@ -255,10 +255,7 @@ mod tests {
     #[test]
     fn no_groups_disables_section_nav() {
         let docs = vec![doc("a", None), doc("b", Some("  "))];
-        assert_eq!(
-            build_section_nav(&docs, "文档").expect("nav"),
-            Vec::new()
-        );
+        assert_eq!(build_section_nav(&docs, "文档").expect("nav"), Vec::new());
     }
 
     #[test]
@@ -275,7 +272,10 @@ mod tests {
         assert_eq!(first.active_match, "^/(a|c)/");
         assert_eq!(first.link, None);
         assert_eq!(first.items.len(), 2);
-        assert_eq!(groups.get(1).map(|group| group.title.as_str()), Some("期刊"));
+        assert_eq!(
+            groups.get(1).map(|group| group.title.as_str()),
+            Some("期刊")
+        );
     }
 
     #[test]
@@ -353,7 +353,10 @@ mod tests {
         let groups = build_section_nav(&docs, "文档").expect("nav");
         let first = groups.first().expect("first group");
         assert_eq!(
-            first.items.first().and_then(|item| item.subtitle.as_deref()),
+            first
+                .items
+                .first()
+                .and_then(|item| item.subtitle.as_deref()),
             Some("FreeBSD 手册")
         );
         assert_eq!(

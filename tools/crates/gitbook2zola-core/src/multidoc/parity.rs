@@ -544,10 +544,7 @@ mod tests {
         let second = lines.get(1).expect("second manifest line");
         assert!(first.ends_with("  a/x.md"));
         assert!(second.ends_with("  b.md"));
-        assert_eq!(
-            first.split("  ").next().expect("digest prefix").len(),
-            64
-        );
+        assert_eq!(first.split("  ").next().expect("digest prefix").len(), 64);
     }
 
     #[test]

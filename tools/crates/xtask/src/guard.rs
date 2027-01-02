@@ -54,7 +54,10 @@ pub(crate) const WHITELIST_PATH: &str = "scripts/no-node-whitelist.txt";
 pub(crate) const FROZEN_PATH: &str = ".ci/no-node-frozen.sha256";
 
 /// 编译模块内的静态正则（字面量在测试里全部覆盖，编译失败属于编程错误）。
-#[expect(clippy::expect_used, reason = "静态正则字面量固定有效，编译期无法表达校验")]
+#[expect(
+    clippy::expect_used,
+    reason = "静态正则字面量固定有效，编译期无法表达校验"
+)]
 fn compile_regex(pattern: &str) -> Regex {
     Regex::new(pattern).expect("静态正则必然有效")
 }
@@ -465,9 +468,8 @@ const FORBIDDEN_PROGRAMS: [&str; 6] = ["node", "npm", "npx", "bun", "python", "p
 /// 只管字面量：`Command::new(var)` 抓不到（无法静态求值），这是本规则的已知边界，
 /// 由白名单 + 工作流禁令兜底。
 fn command_targets(code: &str) -> Vec<String> {
-    static CALL_RE: LazyLock<Regex> = LazyLock::new(|| {
-        compile_regex(r#"Command::new\s*\(\s*"([^"]*)"|\.arg\s*\(\s*"([^"]*)""#)
-    });
+    static CALL_RE: LazyLock<Regex> =
+        LazyLock::new(|| compile_regex(r#"Command::new\s*\(\s*"([^"]*)"|\.arg\s*\(\s*"([^"]*)""#));
     let mut found = Vec::new();
     for caps in CALL_RE.captures_iter(code) {
         let value = caps
@@ -526,9 +528,7 @@ pub(crate) fn strip_rust_comments(text: &str) -> String {
             let mut depth = 1usize;
             i = i.saturating_add(2);
             while i < bytes.len() && depth > 0 {
-                if bytes.get(i) == Some(&b'/')
-                    && bytes.get(i.saturating_add(1)) == Some(&b'*')
-                {
+                if bytes.get(i) == Some(&b'/') && bytes.get(i.saturating_add(1)) == Some(&b'*') {
                     depth = depth.saturating_add(1);
                     i = i.saturating_add(2);
                 } else if bytes.get(i) == Some(&b'*')

@@ -82,14 +82,12 @@ fn compile_regex(pattern: &str) -> Regex {
     Regex::new(pattern).expect("静态正则必然有效")
 }
 
-static FACE_RE: LazyLock<Regex> =
-    LazyLock::new(|| compile_regex(r"@font-face\s*\{[^}]*\}"));
+static FACE_RE: LazyLock<Regex> = LazyLock::new(|| compile_regex(r"@font-face\s*\{[^}]*\}"));
 static FAMILY_RE: LazyLock<Regex> =
     LazyLock::new(|| compile_regex(r#"font-family:\s*['"]?([^;'"]+)['"]?\s*;"#));
 static URL_RE: LazyLock<Regex> =
     LazyLock::new(|| compile_regex(r#"url\(\s*['"]?(?:\./|\.\./fonts/)([^'")]+)['"]?\s*\)"#));
-static RANGE_RE: LazyLock<Regex> =
-    LazyLock::new(|| compile_regex(r"unicode-range:\s*([^;]+);"));
+static RANGE_RE: LazyLock<Regex> = LazyLock::new(|| compile_regex(r"unicode-range:\s*([^;]+);"));
 
 /// 抽取 `css` 中所有 `@font-face` 块（保持出现顺序）。
 pub(crate) fn font_faces(css: &str) -> Vec<String> {
@@ -171,7 +169,10 @@ fn parse_codepoint(text: &str, wildcard_high: bool) -> Result<u32> {
     }
     let digits = match token.find('?') {
         Some(index) => {
-            if token.get(index..).is_some_and(|tail| tail.chars().any(|c| c != '?')) {
+            if token
+                .get(index..)
+                .is_some_and(|tail| tail.chars().any(|c| c != '?'))
+            {
                 bail!("unicode-range 通配符位置非法：{token}");
             }
             let filler = if wildcard_high { 'F' } else { '0' };
@@ -457,24 +458,15 @@ mod tests {
     #[test]
     fn family_of_handles_quoted_and_bare_values() {
         let faces = font_faces(SAMPLE);
-        assert_eq!(
-            family_of(faces.first().expect("至少一个字面")),
-            "Inter"
-        );
-        assert_eq!(
-            family_of(faces.get(1).expect("两个字面")),
-            "Inter Core"
-        );
+        assert_eq!(family_of(faces.first().expect("至少一个字面")), "Inter");
+        assert_eq!(family_of(faces.get(1).expect("两个字面")), "Inter Core");
         assert_eq!(family_of("color: red;"), "");
     }
 
     #[test]
     fn rewrite_urls_relocates_both_prefix_forms() {
         let faces = font_faces(SAMPLE);
-        let (first, names) = rewrite_urls(
-            faces.first().expect("至少一个字面"),
-            "../fonts/inter/",
-        );
+        let (first, names) = rewrite_urls(faces.first().expect("至少一个字面"), "../fonts/inter/");
         assert!(first.contains("url(\"../fonts/inter/inter-italic-cyrillic-ext.woff2\")"));
         assert_eq!(names, vec!["inter-italic-cyrillic-ext.woff2".to_string()]);
 
@@ -517,13 +509,8 @@ mod tests {
             None
         );
         assert_eq!(
-            unicode_range_of(
-                font_faces(SAMPLE)
-                    .first()
-                    .expect("至少一个字面")
-                    .as_str()
-            )
-            .expect("ok"),
+            unicode_range_of(font_faces(SAMPLE).first().expect("至少一个字面").as_str())
+                .expect("ok"),
             Some(4)
         );
     }
@@ -531,10 +518,7 @@ mod tests {
     #[test]
     fn relocate_deduplicates_targets_and_keeps_order() {
         // 同一个字面出现两次时，目标文件只应被记录一次。
-        let face = font_faces(SAMPLE)
-            .first()
-            .expect("至少一个字面")
-            .clone();
+        let face = font_faces(SAMPLE).first().expect("至少一个字面").clone();
         let faces = vec![face.clone(), face];
         let moved = relocate(
             &faces,
@@ -545,11 +529,7 @@ mod tests {
         assert_eq!(moved.faces.len(), 2);
         assert_eq!(moved.copies.len(), 1, "同一目标只复制一次");
         assert_eq!(
-            moved
-                .copies
-                .first()
-                .expect("一个复制项")
-                .1,
+            moved.copies.first().expect("一个复制项").1,
             Path::new("/out/inter").join("inter-italic-cyrillic-ext.woff2")
         );
     }

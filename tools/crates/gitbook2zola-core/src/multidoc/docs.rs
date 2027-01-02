@@ -156,64 +156,64 @@ fn parse_entry(
     let object = entry
         .as_object()
         .ok_or_else(|| invalid(label, &format!("docs[{index}] must be an object")))?;
-        for key in ["slug", "dir", "title", "repo"] {
-            match object.get(key) {
-                Some(Value::String(value)) if !value.is_empty() => {}
-                _ => return Err(invalid(label, &format!("docs[{index}].{key} is required"))),
-            }
+    for key in ["slug", "dir", "title", "repo"] {
+        match object.get(key) {
+            Some(Value::String(value)) if !value.is_empty() => {}
+            _ => return Err(invalid(label, &format!("docs[{index}].{key} is required"))),
         }
-        let string = |key: &str| -> String {
-            object
-                .get(key)
-                .and_then(Value::as_str)
-                .unwrap_or_default()
-                .to_string()
-        };
-        let slug = string("slug");
-        let dir = string("dir");
-        let title = string("title");
-        if title.chars().any(is_control) {
-            return Err(invalid(
-                label,
-                &format!("docs[{index}].title must not contain control characters"),
-            ));
-        }
-        let repo = string("repo");
+    }
+    let string = |key: &str| -> String {
+        object
+            .get(key)
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_string()
+    };
+    let slug = string("slug");
+    let dir = string("dir");
+    let title = string("title");
+    if title.chars().any(is_control) {
+        return Err(invalid(
+            label,
+            &format!("docs[{index}].title must not contain control characters"),
+        ));
+    }
+    let repo = string("repo");
 
-        if seen.contains(&slug) {
-            return Err(invalid(label, &format!("duplicate slug \"{slug}\"")));
-        }
-        seen.push(slug.clone());
-        // The slug becomes a directory under content/static and a toc file
-        // name; dir is joined under --sources. Reject separators and dot
-        // segments.
-        if !is_safe_slug(&slug) {
-            return Err(invalid(
-                label,
-                &format!("docs[{index}].slug must be a single safe path segment"),
-            ));
-        }
-        if !is_safe_dir(&dir) {
-            return Err(invalid(
-                label,
-                &format!("docs[{index}].dir must stay under --sources"),
-            ));
-        }
-        // `repo` is spliced into `https://github.com/<repo>/edit/...`; the
-        // reference implementation accepts any non-empty string, but an unsafe
-        // value would only produce a broken link, so keep the same leniency and
-        // validate the shape loosely.
-        if !is_safe_repo(&repo) {
-            return Err(invalid(
-                label,
-                &format!("docs[{index}].repo must be an owner/repo pair"),
-            ));
-        }
+    if seen.contains(&slug) {
+        return Err(invalid(label, &format!("duplicate slug \"{slug}\"")));
+    }
+    seen.push(slug.clone());
+    // The slug becomes a directory under content/static and a toc file
+    // name; dir is joined under --sources. Reject separators and dot
+    // segments.
+    if !is_safe_slug(&slug) {
+        return Err(invalid(
+            label,
+            &format!("docs[{index}].slug must be a single safe path segment"),
+        ));
+    }
+    if !is_safe_dir(&dir) {
+        return Err(invalid(
+            label,
+            &format!("docs[{index}].dir must stay under --sources"),
+        ));
+    }
+    // `repo` is spliced into `https://github.com/<repo>/edit/...`; the
+    // reference implementation accepts any non-empty string, but an unsafe
+    // value would only produce a broken link, so keep the same leniency and
+    // validate the shape loosely.
+    if !is_safe_repo(&repo) {
+        return Err(invalid(
+            label,
+            &format!("docs[{index}].repo must be an owner/repo pair"),
+        ));
+    }
 
-        let branch = parse_branch(object, index, label)?;
-        let assets = parse_assets(object, index, label)?;
-        let group = parse_group(object, index, label)?;
-        let subtitle = parse_subtitle(object, index, label)?;
+    let branch = parse_branch(object, index, label)?;
+    let assets = parse_assets(object, index, label)?;
+    let group = parse_group(object, index, label)?;
+    let subtitle = parse_subtitle(object, index, label)?;
 
     Ok(DocSpec {
         slug,
@@ -371,7 +371,8 @@ fn is_segment(part: &str) -> bool {
 pub fn is_safe_slug(value: &str) -> bool {
     let mut chars = value.chars();
     matches!(chars.next(), Some(first) if first.is_ascii_alphanumeric())
-        && chars.all(|character| character.is_ascii_alphanumeric() || matches!(character, '_' | '-'))
+        && chars
+            .all(|character| character.is_ascii_alphanumeric() || matches!(character, '_' | '-'))
 }
 
 /// Segmented path with no `.`/`..`/empty segment.
