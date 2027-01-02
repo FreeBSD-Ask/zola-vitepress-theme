@@ -45,16 +45,17 @@ jobs:
         run: cargo test --workspace --locked
       - name: Check build cache budget
         # tools/cache-budget.toml: target total 2048 MiB, debug/release 1024 MiB,
-        # llvm-cov 512 MiB, release binary 64 MiB. Drop the artifacts Clippy
-        # (--all-targets) and Doc left in target/ first: the budget describes the
-        # tree a plain `cargo test` produces, and measuring Clippy's extra harness
-        # binaries plus rustdoc output reported a false violation (2026-01-02 CI:
+        # llvm-cov 512 MiB, release binary 64 MiB. The budget describes the tree
+        # a plain `cargo test` produces, but Clippy (--all-targets) and Doc run
+        # earlier and leave extra harness binaries and rustdoc output behind:
+        # measuring the combined tree reported a false violation (2026-01-02 CI,
         # 2135.7 MiB total / 1209 MiB debug, versus 1432 / 675 for a clean test
-        # build). `target/doc` is rustdoc output; incremental is disabled by
-        # [profile.test], but Clippy runs under the dev profile and recreates it.
-        # This still runs before Coverage, so the measured tree is the test build.
+        # build). `cargo clean -p` cannot drop those selectively, so wipe the dev
+        # profile and re-create exactly the test artifacts; this still runs
+        # before Coverage, so the measured tree is the test build.
         run: |
-          rm -rf target/doc target/debug/incremental
+          cargo clean --profile dev
+          cargo test --workspace --locked --no-run
           cargo run --release --locked -p xtask -- cache check
       - name: Install rumdl
         working-directory: .
