@@ -2,64 +2,146 @@
 #
 # 位置说明：本文件放在 **workspace 根**（`tools/`）。CI 的所有 cargo 命令都在
 # `tools/` 下执行，cargo-deny 从当前目录向上查找 deny.toml，因此
-# `cd tools && cargo deny check` 正好命中它；仓库根不再放第二份，避免"改错文件"。
+# `cd tools && cargo deny check` 正好命中它；仓库根不再放第二份，避免“改错文件”。
 #
 # 跑法：`cd tools && cargo deny check`
 
 [graph]
+# 空列表 = 检查所有目标平台：只在 Windows / Linux 上才编译的依赖同样要过门。
 targets = []
+
+[output]
+feature-depth = 1
 
 [advisories]
 # 已知漏洞库（RustSec）。
 db-urls = ["https://github.com/rustsec/advisory-db"]
-# 目前没有需要豁免的公告。加豁免必须写 reason，并在 PR 里说明为什么不能升级。
+# 目前没有需要豁免的公告。加豁免必须写 reason 与 expiry，并在 PR 里说明为什么不能升级。
 ignore = []
+# 被 yank 的版本一律阻断：yank 即“已知有问题”。
+yanked = "deny"
+# 停维 / 不健全的 crate 连传递依赖也纳入（默认只看工作区直接依赖）。
+unmaintained = "all"
+unsound = "all"
+# 豁免一旦不再命中立即报错，防止过期豁免残留在表里。
+unused-ignored-advisory = "deny"
 
 [licenses]
-# 只允许宽松 / 文件级许可证。新增条目要单独评审：允许一个 copyleft 许可证等于
-# 允许这份代码以同样条款分发，不是"配置细节"。
+# 只允许当前依赖树实际出现的许可证（“最小充分集”）。新增条目要单独评审：允许一个
+# copyleft 许可证等于允许这份代码以同样条款分发，不是“配置细节”。
+# 2026-01-01 按全部目标平台（含 dev-dependencies）逐项核对，实际出现的就是下列 11 类。
 allow = [
     "MIT",
-    "MIT-0",
     "Apache-2.0",
     "Apache-2.0 WITH LLVM-exception",
+    "Unicode-3.0",
     "BSD-2-Clause",
     "BSD-3-Clause",
     "ISC",
-    "Unicode-3.0",
     "Zlib",
-    "CC0-1.0",
-    "MPL-2.0",
-    "OFL-1.1",
     "Unlicense",
     "0BSD",
-    "BSL-1.0",
     # webpki-roots 的根证书数据（Mozilla CA bundle）用 CDLA-Permissive-2.0，
     # 是数据文件专用、非 copyleft 的许可；ureq 只经它拿根证书。
     "CDLA-Permissive-2.0",
 ]
-confidence-threshold = 0.8
+# 文本匹配阈值：越高越严，识别结果必须更接近标准许可文本。
+confidence-threshold = 0.93
+# dev-dependencies 同样会被编译与执行，一并检查。
+include-dev = true
 # 按 crate 逐个豁免时必须写清原因；当前无豁免。
 exceptions = []
+# allow 列表里出现从未用到的许可证即报错，保证列表保持最小。
+unused-allowed-license = "deny"
+unused-license-exception = "deny"
 
 [licenses.private]
-# 公开项目不该出现私有 crate：出现就说明有人加了本地 path 依赖。
+# 工作区成员全部 publish = false，但清单里声明了 license = "BSD-2-Clause"，照常核对。
 ignore = false
 
 [bans]
-# 同一 crate 出现多个版本只警告（windows-sys / getrandom 等必然重复）；
-# 具体要 deny 的重复项留空，等真的出现不安全重复再逐条加。
-multiple-versions = "warn"
-# 禁止 crates.io 依赖写 `*` 这类通配版本要求：依赖必须能被 Cargo.lock 精确
-# 复现，版本范围由维护者显式选择（workspace 内部 path 依赖不受影响）。
+# 同一 crate 出现多个版本 = 多余的攻击面与体积：默认 deny。当前的重复项全是上游传递
+# 依赖，逐条登记在 skip 里并写明来源；上游升级后条目失效，cargo-deny 会提示删除。
+multiple-versions = "deny"
+# 禁止 crates.io 依赖写 `*` 这类通配版本要求：依赖必须能被 Cargo.lock 精确复现，
+# 版本范围由维护者显式选择。
 wildcards = "deny"
 highlight = "all"
 workspace-default-features = "allow"
 external-default-features = "allow"
 allow = []
-deny = []
-skip = []
+# 禁入清单：把“TLS 只走 rustls + ring”写成硬门禁。
+deny = [
+    { crate = "openssl-sys", reason = "不引入 OpenSSL：C 依赖链大、windows-gnu 上难以构建；TLS 只走 rustls。" },
+    { crate = "aws-lc-sys", reason = "需要 CMake/nasm 级别的 C 工具链；rustls 的 crypto provider 只用 ring。" },
+    { crate = "aws-lc-rs", reason = "同 aws-lc-sys。" },
+    { crate = "native-tls", reason = "会拉入 OpenSSL / SChannel；TLS 只走 rustls。" },
+]
+skip = [
+    { crate = "getrandom@0.2.17", reason = "ring 0.17 的依赖（rustls 自身用 getrandom 0.4）；待 ring 升级。" },
+    { crate = "windows-sys@0.52.0", reason = "ring 0.17 的依赖；待 ring 升级。" },
+    { crate = "windows-sys@0.61.2", reason = "errno（rustix）与 winapi-util（same-file）的依赖。" },
+    { crate = "windows-link@0.2.1", reason = "windows-sys 0.61 的依赖。" },
+]
 skip-tree = []
+
+# rustls 的 feature 集合精确白名单：任何依赖只要给 rustls 拉入 aws_lc_rs 等特性就会被拦下。
+[[bans.features]]
+crate = "rustls"
+allow = ["log", "logging", "ring", "std", "tls12"]
+exact = true
+
+# 构建脚本管控：构建脚本是构建期的任意代码执行。只有白名单内的 crate 允许带 build.rs
+# （2026-01-01 按 Cargo.lock 逐个核对，绝大多数只是探测 rustc 版本），新增即失败，
+# 逐个过目后再登记；同时拒绝二进制或解释型脚本形式的构建脚本 / 过程宏。
+[bans.build]
+allow-build-scripts = [
+    "anyhow",
+    "cpufeatures",
+    "crc32fast",
+    "filetime",
+    "getrandom",
+    "httparse",
+    "icu_normalizer_data",
+    "icu_properties_data",
+    "libc",
+    "proc-macro2",
+    "pulldown-cmark",
+    "quote",
+    "ring",
+    "rustix",
+    "rustls",
+    "serde",
+    "serde_core",
+    "serde_json",
+    "thiserror",
+    "walkdir",
+    "windows_aarch64_gnullvm",
+    "windows_aarch64_msvc",
+    "windows_i686_gnu",
+    "windows_i686_gnullvm",
+    "windows_i686_msvc",
+    "windows_x86_64_gnu",
+    "windows_x86_64_gnullvm",
+    "windows_x86_64_msvc",
+    "zmij",
+]
+executables = "deny"
+interpreted = "deny"
+enable-builtin-globs = true
+
+# 豁免必须钉到具体构建脚本的 SHA-256：构建脚本一变，豁免即失效、重新进入审查。
+# ring 的 crypto/**/*.pl 是维护者生成汇编的脚本，构建时不执行；
+# walkdir 的 compare/walk.py 是维护者的对比脚本，与构建无关。
+[[bans.build.bypass]]
+name = "ring"
+build-script = "9d1928ffb1d8e15766c1c1b9ead73e4b81a21703dd25f7c27b87842a2e6e9cee"
+allow-globs = ["crypto/**/*.pl"]
+
+[[bans.build.bypass]]
+name = "walkdir"
+build-script = "248fc347d86c50210b57a8c40bb829c974c0a8ab6b2462ec916d2ffdab2fa488"
+allow-globs = ["compare/walk.py"]
 
 [sources]
 # 只允许 crates.io；出现 git / 私有 registry 依赖直接失败（供应链风险 + 可复现性）。

@@ -15,7 +15,8 @@ use anyhow::{Context, Result};
 use crate::paths::Repo;
 
 /// 执行任务，返回进程退出码。
-pub fn run(repo: &Repo, base: &str, content_dir: &str) -> Result<i32> {
+#[expect(clippy::print_stderr, clippy::print_stdout, reason = "CLI 正常输出")]
+pub(crate) fn run(repo: &Repo, base: &str, content_dir: &str) -> Result<i32> {
     let root = repo.root();
     let output = Command::new("git")
         .args([
@@ -40,7 +41,12 @@ pub fn run(repo: &Repo, base: &str, content_dir: &str) -> Result<i32> {
     let deleted: Vec<String> = String::from_utf8_lossy(&output.stdout)
         .lines()
         .map(str::trim)
-        .filter(|line| !line.is_empty() && line.ends_with(".md"))
+        .filter(|line| {
+            !line.is_empty()
+                && Path::new(line)
+                    .extension()
+                    .is_some_and(|ext| ext.eq_ignore_ascii_case("md"))
+        })
         .map(str::to_string)
         .collect();
     if deleted.is_empty() {
@@ -118,16 +124,15 @@ fn collect_markers(dir: &Path, markers: &mut BTreeSet<String>) {
             };
             for quote in ['"', '\''] {
                 let mut rest = value;
-                while let Some(start) = rest.find(quote) {
-                    let after = &rest[start + 1..];
-                    let Some(end) = after.find(quote) else {
+                while let Some((_, after)) = rest.split_once(quote) {
+                    let Some((inner, remainder)) = after.split_once(quote) else {
                         break;
                     };
-                    let target = normalize_redirect_path(&after[..end]);
+                    let target = normalize_redirect_path(inner);
                     if !target.is_empty() {
                         markers.insert(target);
                     }
-                    rest = &after[end + 1..];
+                    rest = remainder;
                 }
             }
         }
@@ -173,14 +178,14 @@ mod tests {
     fn redirect_entries_match_only_exact_paths() {
         let temp = tempfile::tempdir().expect("tempdir");
         let dir = temp.path().join("content");
-        std::fs::create_dir_all(&dir).expect("mkdir");
-        std::fs::write(
+        fs::create_dir_all(&dir).expect("mkdir");
+        fs::write(
             dir.join("moved.md"),
             "+++\ntitle = \"x\"\naliases = [\"/guide/foo/\", \"/old/bar/\"]\n+++\nbody\n",
         )
         .expect("write");
         // `aliases = ...` in body must not count as front matter.
-        std::fs::write(
+        fs::write(
             dir.join("body.md"),
             "+++\ntitle = \"y\"\n+++\naliases = [\"/guide/foobar/\"]\n",
         )

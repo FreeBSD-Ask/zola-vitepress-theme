@@ -8,11 +8,8 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
+publish.workspace = true
 description = "GitBook（SUMMARY.md）→ Zola 转换器 CLI：单书 nav/build 与多书聚合"
-
-[[bin]]
-name = "gitbook2zola"
-path = "src/main.rs"
 
 [dependencies]
 anyhow.workspace = true

@@ -1,6 +1,10 @@
 #![forbid(unsafe_code)]
+#![expect(
+    clippy::multiple_crate_versions,
+    reason = "重复版本来自上游传递依赖（windows-link/windows-sys 等），已在 tools/deny.toml skip 登记"
+)]
 
-//! Parsing and tree building for GitBook `SUMMARY.md` → TOC v1.
+//! Parsing and tree building for `GitBook` `SUMMARY.md` → TOC v1.
 //!
 //! The crate is split into two stages:
 //!
@@ -45,10 +49,16 @@ pub const BUILD_SCRIPT: &str = include_str!("../../../../scripts/build-site.sh")
 /// path with its real letter case so later stages can read the file.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PageEntry {
+    /// Display title: the SUMMARY link text, or the file stem when empty.
     pub title: String,
+    /// Logical content key without `@/` or a trailing fragment, for example
+    /// `guide/page.md` or `guide/_index.md`.
     pub key: String,
+    /// Zola internal link form `@/<key>`, as written into TOC items.
     pub path: String,
+    /// On-disk path relative to the book root, keeping its real letter case.
     pub source_rel: String,
+    /// Fragment from the SUMMARY link, if any (`page.md#intro` → `intro`).
     pub anchor: Option<String>,
     /// One-based SUMMARY line, used by P2b to interleave section indexes and
     /// pages when building `prev`/`next`.
@@ -72,6 +82,7 @@ pub struct ParsedSummary {
 
 impl ParsedSummary {
     /// Number of `error` diagnostics.
+    #[must_use]
     pub fn error_count(&self) -> usize {
         self.diagnostics
             .iter()
@@ -80,6 +91,7 @@ impl ParsedSummary {
     }
 
     /// Number of `warning` diagnostics.
+    #[must_use]
     pub fn warning_count(&self) -> usize {
         self.diagnostics
             .iter()
@@ -92,6 +104,7 @@ impl ParsedSummary {
     /// For a book shaped like the reference site (`# Table of contents` plus
     /// 47 `##` chapters) this is 47, matching the "47 groups" metric used in
     /// the P2a acceptance check.
+    #[must_use]
     pub fn group_count(&self) -> usize {
         fn count(items: &[TocItem]) -> usize {
             items
@@ -99,7 +112,7 @@ impl ParsedSummary {
                 .map(|item| {
                     let is_group =
                         item.path.is_none() && item.href.is_none() && item.children.is_some();
-                    usize::from(is_group) + item.children.as_deref().map(count).unwrap_or(0)
+                    usize::from(is_group).saturating_add(item.children.as_deref().map_or(0, count))
                 })
                 .sum()
         }
@@ -108,6 +121,7 @@ impl ParsedSummary {
 
     /// Number of pages whose SUMMARY link carried an anchor. v1 keeps the
     /// page path and leaves anchor availability to P2b (`GB003`).
+    #[must_use]
     pub fn anchor_count(&self) -> usize {
         self.pages
             .iter()
@@ -117,10 +131,12 @@ impl ParsedSummary {
     }
 
     /// Diagnostic counts keyed by code, sorted by code for stable output.
+    #[must_use]
     pub fn counts_by_code(&self) -> BTreeMap<String, usize> {
         let mut counts = BTreeMap::new();
         for diagnostic in &self.diagnostics {
-            *counts.entry(diagnostic.code.clone()).or_insert(0) += 1;
+            let count = counts.entry(diagnostic.code.clone()).or_insert(0usize);
+            *count = (*count).saturating_add(1);
         }
         counts
     }
@@ -139,11 +155,13 @@ pub struct ParseOptions<'a> {
 
 /// Parse SUMMARY text only. No filesystem access; useful for tests and for
 /// callers that resolve targets themselves.
+#[must_use]
 pub fn parse_summary_text(summary: &str) -> (RawSummary, Vec<Diagnostic>) {
     parse::parse(summary, "SUMMARY.md")
 }
 
 /// Parse and resolve a SUMMARY.md against `source_root`.
+#[must_use]
 pub fn parse_summary(summary: &str, source_root: &Path) -> ParsedSummary {
     parse_summary_with_options(
         summary,
@@ -155,6 +173,7 @@ pub fn parse_summary(summary: &str, source_root: &Path) -> ParsedSummary {
 }
 
 /// Parse and resolve a SUMMARY.md, using `summary_label` in diagnostics.
+#[must_use]
 pub fn parse_summary_with_options(summary: &str, options: &ParseOptions<'_>) -> ParsedSummary {
     let (raw, mut diagnostics) = parse::parse(summary, options.summary_label);
     let mut resolved = resolve::resolve(&raw, options.source_root, options.summary_label);
@@ -174,8 +193,8 @@ mod tests {
     #[test]
     fn empty_summary_yields_no_groups() {
         let parsed = parse_summary_text("");
-        assert!(parsed.0.groups.is_empty());
-        assert!(parsed.1.is_empty());
+        assert_eq!(parsed.0.groups.len(), 0);
+        assert_eq!(parsed.1, []);
     }
 
     #[test]
@@ -193,6 +212,6 @@ mod tests {
         let counts = parsed.counts_by_code();
         let keys: Vec<_> = counts.keys().cloned().collect();
         assert_eq!(keys, vec!["GB001".to_string(), "GB009".to_string()]);
-        assert_eq!(counts["GB001"], 2);
+        assert_eq!(counts.get("GB001"), Some(&2));
     }
 }

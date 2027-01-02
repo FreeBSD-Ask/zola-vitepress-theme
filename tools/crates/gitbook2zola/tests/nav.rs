@@ -1,5 +1,8 @@
+//! End-to-end `gitbook2zola nav` integration tests.
 #![forbid(unsafe_code)]
 
+#[cfg(test)]
+mod tests {
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -78,13 +81,13 @@ fn stats(document: &TocDocument) -> Stats {
         for item in items {
             if let Some(path) = &item.path {
                 if path.ends_with("_index.md") {
-                    stats.indexes += 1;
+                    stats.indexes = stats.indexes.saturating_add(1);
                 } else {
-                    stats.pages += 1;
+                    stats.pages = stats.pages.saturating_add(1);
                 }
             }
             if item.path.is_none() && item.href.is_none() && item.children.is_some() {
-                stats.group_items += 1;
+                stats.group_items = stats.group_items.saturating_add(1);
             }
             if let Some(children) = &item.children {
                 walk(children, stats);
@@ -129,10 +132,11 @@ fn nav_writes_valid_v1_document() {
     assert_eq!(stats.indexes, 1);
     assert_eq!(stats.group_items, 1);
 
-    let root = &document.groups[0];
+    let root = document.groups.first().expect("首个分组");
     assert_eq!(root.title, "Table of contents");
-    assert_eq!(root.items[1].title, "Guide");
-    assert_eq!(root.items[1].path, None);
+    let guide = root.items.get(1).expect("第二个条目");
+    assert_eq!(guide.title, "Guide");
+    assert_eq!(guide.path, None);
 }
 
 #[test]
@@ -147,7 +151,10 @@ fn nested_group_titles_and_order_are_preserved() {
     assert_eq!(result.status.code(), Some(0));
 
     let document = read_document(&output);
-    let titles: Vec<_> = document.groups[0]
+    let titles: Vec<_> = document
+        .groups
+        .first()
+        .expect("首个分组")
         .items
         .iter()
         .map(|item| item.title.as_str())
@@ -165,7 +172,13 @@ fn external_links_use_href_and_have_no_page_key() {
     let result = run_nav(book.path(), "SUMMARY.md", &output, &[]);
     assert_eq!(result.status.code(), Some(0));
     let document = read_document(&output);
-    let item = &document.groups[0].items[0];
+    let item = document
+        .groups
+        .first()
+        .expect("首个分组")
+        .items
+        .first()
+        .expect("首个条目");
     assert_eq!(item.href.as_deref(), Some("https://example.com"));
     assert_eq!(item.key, None);
     assert_eq!(item.path, None);
@@ -206,8 +219,15 @@ fn nested_summary_resolves_links_relative_to_its_directory() {
         String::from_utf8_lossy(&result.stderr)
     );
     let document = read_document(&output);
-    assert_eq!(document.groups[0].items[0].key.as_deref(), Some("a.md"));
-    assert_eq!(document.groups[0].items[0].path.as_deref(), Some("@/a.md"));
+    let first_item = document
+        .groups
+        .first()
+        .expect("首个分组")
+        .items
+        .first()
+        .expect("首个条目");
+    assert_eq!(first_item.key.as_deref(), Some("a.md"));
+    assert_eq!(first_item.path.as_deref(), Some("@/a.md"));
 }
 
 #[test]
@@ -327,12 +347,27 @@ fn json_format_emits_one_object_per_line() {
     let stderr = String::from_utf8_lossy(&result.stderr);
     let lines: Vec<_> = stderr.lines().filter(|line| !line.is_empty()).collect();
     assert_eq!(lines.len(), 1);
-    let value: serde_json::Value = serde_json::from_str(lines[0]).expect("json line");
-    assert_eq!(value["code"], "GB009");
-    assert_eq!(value["severity"], "warning");
-    assert_eq!(value["path"], "SUMMARY.md");
-    assert_eq!(value["line"], 3);
-    assert!(value["message"].as_str().is_some());
+    let value: serde_json::Value =
+        serde_json::from_str(lines.first().expect("json line")).expect("json line");
+    assert_eq!(value.get("code").and_then(serde_json::Value::as_str), Some("GB009"));
+    assert_eq!(
+        value.get("severity").and_then(serde_json::Value::as_str),
+        Some("warning")
+    );
+    assert_eq!(
+        value.get("path").and_then(serde_json::Value::as_str),
+        Some("SUMMARY.md")
+    );
+    assert_eq!(
+        value.get("line").and_then(serde_json::Value::as_u64),
+        Some(3)
+    );
+    assert!(
+        value
+            .get("message")
+            .and_then(serde_json::Value::as_str)
+            .is_some()
+    );
 }
 
 #[test]
@@ -348,7 +383,13 @@ fn crlf_and_tabs_are_accepted() {
     let result = run_nav(book.path(), "SUMMARY.md", &output, &[]);
     assert_eq!(result.status.code(), Some(0));
     let document = read_document(&output);
-    let item = &document.groups[0].items[0];
+    let item = document
+        .groups
+        .first()
+        .expect("首个分组")
+        .items
+        .first()
+        .expect("首个条目");
     assert_eq!(item.children.as_ref().map(Vec::len), Some(1));
 }
 
@@ -412,14 +453,15 @@ fn freebsd_book_matches_expected_counts() {
     assert_eq!(stats.indexes, 1, "section indexes (README → _index.md)");
     assert_eq!(stats.group_items, 47, "chapter groups");
 
-    assert_eq!(document.groups[0].title, "Table of contents");
+    let first_group = document.groups.first().expect("首个分组");
+    assert_eq!(first_group.title, "Table of contents");
     let summary_text = fs::read_to_string(source.join("SUMMARY.md")).expect("read SUMMARY.md");
     let expected_groups: Vec<&str> = summary_text
         .lines()
         .filter_map(|line| line.strip_prefix("## "))
         .map(str::trim)
         .collect();
-    let actual_groups: Vec<&str> = document.groups[0]
+    let actual_groups: Vec<&str> = first_group
         .items
         .iter()
         .filter(|item| item.path.is_none() && item.href.is_none() && item.children.is_some())
@@ -436,4 +478,5 @@ fn freebsd_book_matches_expected_counts() {
         "stdout: {stdout}"
     );
     assert!(stdout.contains("by code: GB009=1"), "stdout: {stdout}");
+}
 }

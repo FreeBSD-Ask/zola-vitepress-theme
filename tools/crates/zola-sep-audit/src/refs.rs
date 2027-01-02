@@ -14,7 +14,7 @@ use std::path::{Path, PathBuf};
 
 /// 一条引用的拆分结果。
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Splitted {
+pub(crate) struct Splitted {
     /// 去掉 `?query` 与 `#hash` 后的部分。
     pub pathname: String,
     /// `#` 之后的内容（不含 `#`）；没有则为空串。
@@ -24,15 +24,9 @@ pub struct Splitted {
 }
 
 /// 按 `#` → `?` → 协议 的顺序拆分引用，顺序与 TS 版一致。
-pub fn split_ref(reference: &str) -> Splitted {
-    let (without_hash, hash) = match reference.find('#') {
-        Some(at) => (&reference[..at], &reference[at + 1..]),
-        None => (reference, ""),
-    };
-    let pathname = match without_hash.find('?') {
-        Some(at) => &without_hash[..at],
-        None => without_hash,
-    };
+pub(crate) fn split_ref(reference: &str) -> Splitted {
+    let (without_hash, hash) = reference.split_once('#').unwrap_or((reference, ""));
+    let (pathname, _query) = without_hash.split_once('?').unwrap_or((without_hash, ""));
     let scheme = scheme_of(pathname).to_ascii_lowercase();
     Splitted {
         pathname: pathname.to_string(),
@@ -44,59 +38,63 @@ pub fn split_ref(reference: &str) -> Splitted {
 /// `^([a-z][a-z0-9+.-]*):`（大小写不敏感）。
 fn scheme_of(pathname: &str) -> &str {
     let bytes = pathname.as_bytes();
-    let Some(&first) = bytes.first() else {
+    let Some(first) = bytes.first() else {
         return "";
     };
     if !first.is_ascii_alphabetic() {
         return "";
     }
-    let mut index = 1;
-    while index < bytes.len() {
-        let byte = bytes[index];
-        if byte.is_ascii_alphanumeric() || byte == b'+' || byte == b'.' || byte == b'-' {
-            index += 1;
-            continue;
+    let mut end = 1usize;
+    for (offset, byte) in bytes.iter().enumerate().skip(1) {
+        if byte.is_ascii_alphanumeric() || matches!(byte, b'+' | b'.' | b'-') {
+            end = offset.saturating_add(1);
+        } else {
+            break;
         }
-        break;
     }
-    if index < bytes.len() && bytes[index] == b':' {
-        &pathname[..index]
+    if bytes.get(end) == Some(&b':') {
+        pathname.get(..end).unwrap_or("")
     } else {
         ""
     }
 }
 
 /// `decodeURIComponent(value)` 的等价实现；任何非法转义或非法 UTF-8 都退回原文。
-pub fn decode_uri_component(value: &str) -> String {
+pub(crate) fn decode_uri_component(value: &str) -> String {
     let bytes = value.as_bytes();
     let mut out: Vec<u8> = Vec::with_capacity(bytes.len());
     let mut index = 0usize;
-    while index < bytes.len() {
-        if bytes[index] == b'%' {
+    while let Some(byte) = bytes.get(index).copied() {
+        if byte == b'%' {
             // JS 要求 %XX 恰好两位十六进制，否则整个解码抛错 → 调用方用原文。
-            if index + 2 >= bytes.len() {
-                return value.to_string();
-            }
-            let (Some(high), Some(low)) =
-                (hex_value(bytes[index + 1]), hex_value(bytes[index + 2]))
-            else {
+            let high = index
+                .checked_add(1)
+                .and_then(|at| bytes.get(at))
+                .copied()
+                .and_then(hex_value);
+            let low = index
+                .checked_add(2)
+                .and_then(|at| bytes.get(at))
+                .copied()
+                .and_then(hex_value);
+            let (Some(high), Some(low)) = (high, low) else {
                 return value.to_string();
             };
-            out.push(high * 16 + low);
-            index += 3;
+            out.push(high.saturating_mul(16).saturating_add(low));
+            index = index.saturating_add(3);
             continue;
         }
-        out.push(bytes[index]);
-        index += 1;
+        out.push(byte);
+        index = index.saturating_add(1);
     }
     String::from_utf8(out).unwrap_or_else(|_| value.to_string())
 }
 
 fn hex_value(byte: u8) -> Option<u8> {
     match byte {
-        b'0'..=b'9' => Some(byte - b'0'),
-        b'a'..=b'f' => Some(byte - b'a' + 10),
-        b'A'..=b'F' => Some(byte - b'A' + 10),
+        b'0'..=b'9' => Some(byte.wrapping_sub(b'0')),
+        b'a'..=b'f' => Some(byte.wrapping_sub(b'a').wrapping_add(10)),
+        b'A'..=b'F' => Some(byte.wrapping_sub(b'A').wrapping_add(10)),
         _ => None,
     }
 }
@@ -110,8 +108,8 @@ fn hex_value(byte: u8) -> Option<u8> {
 /// `nntp`、`magnet`、`xmpp`、`webcal`）。脚本执行、本地文件与未注册协议
 /// （`javascript:`、`vbscript:`、`data:`、`blob:`、`file:`、`intent:` 等）
 /// 一律视为不安全。
-pub fn is_unsafe_scheme(value: &str) -> bool {
-    let cleaned: String = value.chars().filter(|c| (*c as u32) > 0x20).collect();
+pub(crate) fn is_unsafe_scheme(value: &str) -> bool {
+    let cleaned: String = value.chars().filter(|c| u32::from(*c) > 0x20).collect();
     let lower = cleaned.to_ascii_lowercase();
     if lower.starts_with("//")
         || lower.starts_with('/')
@@ -120,10 +118,9 @@ pub fn is_unsafe_scheme(value: &str) -> bool {
     {
         return false;
     }
-    let Some(colon) = lower.find(':') else {
+    let Some((scheme, _)) = lower.split_once(':') else {
         return false;
     };
-    let scheme = &lower[..colon];
     let mut chars = scheme.chars();
     let Some(first) = chars.next() else {
         return false;
@@ -159,7 +156,10 @@ pub fn is_unsafe_scheme(value: &str) -> bool {
 /// 是否是需要直接拒绝的绝对路径（镜像 Node 在 Windows 上的 `path.isAbsolute`）。
 fn is_absolute_reference(value: &str) -> bool {
     let bytes = value.as_bytes();
-    if bytes.len() >= 2 && bytes[1] == b':' && bytes[0].is_ascii_alphabetic() {
+    if bytes.len() >= 2
+        && bytes.get(1) == Some(&b':')
+        && bytes.first().is_some_and(u8::is_ascii_alphabetic)
+    {
         // `C:\x`、`C:/x`、`C:x`（Node 视 `C:x` 为绝对路径的相对驱动器形式）。
         return true;
     }
@@ -167,7 +167,7 @@ fn is_absolute_reference(value: &str) -> bool {
 }
 
 /// 按 `/` 与 `\` 切分，丢弃空段与 `.`。
-pub fn components_of(value: &str) -> Vec<String> {
+pub(crate) fn components_of(value: &str) -> Vec<String> {
     value
         .split(['/', '\\'])
         .filter(|part| !part.is_empty() && *part != ".")
@@ -176,11 +176,11 @@ pub fn components_of(value: &str) -> Vec<String> {
 }
 
 /// 在 `base` 分量之上解析相对路径；`..` 越过根时返回 `None`。
-pub fn join_from(base: &[String], relative: &str) -> Option<Vec<String>> {
+pub(crate) fn join_from(base: &[String], relative: &str) -> Option<Vec<String>> {
     let mut parts = base.to_vec();
     for part in relative.split(['/', '\\']) {
         match part {
-            "" | "." => continue,
+            "" | "." => {}
             ".." => {
                 parts.pop()?;
             }
@@ -198,14 +198,14 @@ pub fn join_from(base: &[String], relative: &str) -> Option<Vec<String>> {
 /// 缓存用 `HashSet` 而不是 `Vec`：多书产物里 `articles/` 这类目录有两千多个条目，
 /// 线性扫描会把审计拖到分钟级。这里只做成员判定、从不遍历集合，因此不影响输出的
 /// 确定性。
-pub struct SiteFs {
+pub(crate) struct SiteFs {
     root: PathBuf,
     dirs: RefCell<HashMap<PathBuf, HashSet<String>>>,
 }
 
 impl SiteFs {
     /// 以 `root` 为站点根构造。
-    pub fn new(root: PathBuf) -> Self {
+    pub(crate) fn new(root: PathBuf) -> Self {
         Self {
             root,
             dirs: RefCell::new(HashMap::new()),
@@ -213,7 +213,7 @@ impl SiteFs {
     }
 
     /// 把分量序列还原成磁盘路径。
-    pub fn path_of(&self, parts: &[String]) -> PathBuf {
+    pub(crate) fn path_of(&self, parts: &[String]) -> PathBuf {
         let mut path = self.root.clone();
         for part in parts {
             path.push(part);
@@ -239,7 +239,7 @@ impl SiteFs {
     /// `existsExact(rel)`：逐段大小写精确匹配，最后要求是普通文件。
     ///
     /// 任何 `..` 分量直接返回 `false`（不跟随、不越出站点根）。
-    pub fn exists_exact(&self, parts: &[String]) -> bool {
+    pub(crate) fn exists_exact(&self, parts: &[String]) -> bool {
         let mut current = self.root.clone();
         for part in parts {
             if part == ".." || part.is_empty() {
@@ -250,25 +250,23 @@ impl SiteFs {
             }
             current.push(part);
         }
-        fs::metadata(&current)
-            .map(|meta| meta.is_file())
-            .unwrap_or(false)
+        fs::metadata(&current).is_ok_and(|meta| meta.is_file())
     }
 }
 
 /// 把引用解析成站点内的真实文件；失败返回 `None`。
 ///
 /// 成功时返回的是"相对站点根的路径分量"，最后一段是真实存在的文件。
-pub struct Resolver<'a> {
+pub(crate) struct Resolver<'a> {
     /// 站点目录句柄。
     pub site: &'a SiteFs,
-    /// base_url 的 pathname（通常以 `/` 结尾）。
+    /// `base_url` 的 pathname（通常以 `/` 结尾）。
     pub base_path: &'a str,
 }
 
 impl Resolver<'_> {
     /// 镜像 TS 的 `resolveLocal(ref, pageFile)`。
-    pub fn resolve(&self, reference: &str, page: &[String]) -> Option<Vec<String>> {
+    pub(crate) fn resolve(&self, reference: &str, page: &[String]) -> Option<Vec<String>> {
         let pathname = split_ref(reference).pathname;
         if pathname.is_empty() {
             return None;
@@ -315,7 +313,7 @@ fn candidates(parts: &[String]) -> Vec<Vec<String>> {
 
     let mut with_html = parts.to_vec();
     match with_html.last_mut() {
-        Some(last) => last.push_str(".html"),
+        Some(tail) => tail.push_str(".html"),
         None => with_html.push(".html".to_string()),
     }
     list.push(with_html);
@@ -405,7 +403,7 @@ mod tests {
     }
 
     fn parts(values: &[&str]) -> Vec<String> {
-        values.iter().map(|value| value.to_string()).collect()
+        values.iter().copied().map(str::to_string).collect()
     }
 
     #[test]

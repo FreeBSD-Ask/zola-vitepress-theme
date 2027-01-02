@@ -16,7 +16,7 @@ use url::Url;
 
 /// 一条 CSS 引用。
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct CssRef {
+pub(crate) struct CssRef {
     /// 引用值（去掉外层引号，保留内部转义原文，与 TS 的捕获结果一致）。
     pub value: String,
     /// 在文件里的字节偏移，用于行号。
@@ -25,25 +25,30 @@ pub struct CssRef {
     pub from_import: bool,
 }
 
+/// 读取指定偏移的字节；越界返回 `None`。
+fn byte_at(bytes: &[u8], index: usize) -> Option<u8> {
+    bytes.get(index).copied()
+}
+
 /// 扫描 CSS，按出现顺序返回所有引用。
-pub fn scan(css: &str) -> Vec<CssRef> {
+pub(crate) fn scan(css: &str) -> Vec<CssRef> {
     let bytes = css.as_bytes();
     let mut refs = Vec::new();
     let mut index = 0usize;
-    while index < bytes.len() {
+    while let Some(byte) = byte_at(bytes, index) {
         // 注释：整段跳过（TS 的正则会误报注释里的 url）。
-        if bytes[index] == b'/' && bytes.get(index + 1) == Some(&b'*') {
-            index = skip_comment(bytes, index + 2);
+        if byte == b'/' && byte_at(bytes, index.saturating_add(1)) == Some(b'*') {
+            index = skip_comment(bytes, index.saturating_add(2));
             continue;
         }
         // 字符串：整体跳过，避免把字符串里的 `url(` 当成函数。
-        if bytes[index] == b'"' || bytes[index] == b'\'' {
+        if byte == b'"' || byte == b'\'' {
             index = skip_string(bytes, index).unwrap_or(bytes.len());
             continue;
         }
         if matches_identifier(bytes, index, b"url")
-            && bytes.get(index + 3) == Some(&b'(')
-            && let Some((value, end)) = parse_url_function(bytes, index + 4)
+            && byte_at(bytes, index.saturating_add(3)) == Some(b'(')
+            && let Some((value, end)) = parse_url_function(bytes, index.saturating_add(4))
         {
             refs.push(CssRef {
                 value,
@@ -54,7 +59,7 @@ pub fn scan(css: &str) -> Vec<CssRef> {
             continue;
         }
         if matches_identifier(bytes, index, b"@import")
-            && let Some((value, end, offset)) = parse_import(bytes, index + 7)
+            && let Some((value, end, offset)) = parse_import(bytes, index.saturating_add(7))
         {
             refs.push(CssRef {
                 value,
@@ -64,24 +69,31 @@ pub fn scan(css: &str) -> Vec<CssRef> {
             index = end;
             continue;
         }
-        index += 1;
+        index = index.saturating_add(1);
     }
     refs
 }
 
 fn matches_identifier(bytes: &[u8], index: usize, keyword: &[u8]) -> bool {
     // CSS 函数名与 at-rule 名不区分 ASCII 大小写（URL()、@IMPORT 均合法）。
-    if index + keyword.len() > bytes.len()
-        || !bytes[index..index + keyword.len()]
-            .iter()
-            .zip(keyword)
-            .all(|(actual, expected)| actual.eq_ignore_ascii_case(expected))
+    let Some(end) = index.checked_add(keyword.len()) else {
+        return false;
+    };
+    let Some(window) = bytes.get(index..end) else {
+        return false;
+    };
+    if !window
+        .iter()
+        .zip(keyword)
+        .all(|(actual, expected)| actual.eq_ignore_ascii_case(expected))
     {
         return false;
     }
     // 前面不能紧贴标识符字符，否则是 `myurl(` / `@media@import` 之类。
     if index > 0 {
-        let previous = bytes[index - 1];
+        let Some(previous) = index.checked_sub(1).and_then(|at| byte_at(bytes, at)) else {
+            return false;
+        };
         if previous.is_ascii_alphanumeric() || previous == b'-' || previous == b'_' {
             return false;
         }
@@ -91,51 +103,50 @@ fn matches_identifier(bytes: &[u8], index: usize, keyword: &[u8]) -> bool {
 
 /// 从 `/*` 之后开始，跳到注释结束；未闭合时返回文本末尾。
 fn skip_comment(bytes: &[u8], mut index: usize) -> usize {
-    while index + 1 < bytes.len() {
-        if bytes[index] == b'*' && bytes[index + 1] == b'/' {
-            return index + 2;
+    while let Some(byte) = byte_at(bytes, index) {
+        if byte == b'*' && byte_at(bytes, index.saturating_add(1)) == Some(b'/') {
+            return index.saturating_add(2);
         }
-        index += 1;
+        index = index.saturating_add(1);
     }
     bytes.len()
 }
 
 /// 跳过一段字符串，返回结束引号之后的位置。
 fn skip_string(bytes: &[u8], index: usize) -> Option<usize> {
-    let quote = bytes[index];
-    let mut cursor = index + 1;
-    while cursor < bytes.len() {
-        match bytes[cursor] {
-            b'\\' => cursor += 2,
-            byte if byte == quote => return Some(cursor + 1),
-            _ => cursor += 1,
+    let quote = byte_at(bytes, index)?;
+    let mut cursor = index.checked_add(1)?;
+    while let Some(byte) = byte_at(bytes, cursor) {
+        match byte {
+            b'\\' => cursor = cursor.saturating_add(2),
+            byte if byte == quote => return Some(cursor.saturating_add(1)),
+            _ => cursor = cursor.saturating_add(1),
         }
     }
     None
 }
 
 /// 解析 `url(` 之后的部分，返回 `(值, 结束位置)`。
-fn parse_url_function(bytes: &[u8], mut index: usize) -> Option<(String, usize)> {
-    index = skip_ascii_space(bytes, index);
-    if index >= bytes.len() {
-        return None;
-    }
-    if bytes[index] == b'"' || bytes[index] == b'\'' {
-        let quote = bytes[index];
-        let start = index + 1;
+fn parse_url_function(bytes: &[u8], index: usize) -> Option<(String, usize)> {
+    let index = skip_ascii_space(bytes, index);
+    let byte = byte_at(bytes, index)?;
+    if byte == b'"' || byte == b'\'' {
+        let quote = byte;
+        let start = index.checked_add(1)?;
         let mut cursor = start;
-        while cursor < bytes.len() {
-            match bytes[cursor] {
-                b'\\' => cursor += 2,
+        while let Some(byte) = byte_at(bytes, cursor) {
+            match byte {
+                b'\\' => cursor = cursor.saturating_add(2),
                 byte if byte == quote => {
-                    let value = String::from_utf8_lossy(&bytes[start..cursor]).into_owned();
-                    let mut after = skip_ascii_space(bytes, cursor + 1);
-                    if bytes.get(after) == Some(&b')') {
-                        after += 1;
+                    let value = String::from_utf8_lossy(bytes.get(start..cursor).unwrap_or(&[]))
+                        .into_owned();
+                    let mut after = skip_ascii_space(bytes, cursor.saturating_add(1));
+                    if byte_at(bytes, after) == Some(b')') {
+                        after = after.saturating_add(1);
                     }
                     return Some((value, after));
                 }
-                _ => cursor += 1,
+                _ => cursor = cursor.saturating_add(1),
             }
         }
         return None;
@@ -144,27 +155,30 @@ fn parse_url_function(bytes: &[u8], mut index: usize) -> Option<(String, usize)>
     // CSS 规则去掉反斜杠、保留被转义字符本身。
     let mut cursor = index;
     let mut value_bytes: Vec<u8> = Vec::new();
-    while cursor < bytes.len() && bytes[cursor] != b')' {
-        if bytes[cursor] == b'\\' {
-            if cursor + 1 < bytes.len() {
-                value_bytes.push(bytes[cursor + 1]);
-                cursor += 2;
+    while let Some(byte) = byte_at(bytes, cursor) {
+        if byte == b')' {
+            break;
+        }
+        if byte == b'\\' {
+            if let Some(next) = byte_at(bytes, cursor.saturating_add(1)) {
+                value_bytes.push(next);
+                cursor = cursor.saturating_add(2);
                 continue;
             }
-            cursor += 1;
+            cursor = cursor.saturating_add(1);
             continue;
         }
-        if bytes[cursor] == b'"' || bytes[cursor] == b'\'' {
+        if byte == b'"' || byte == b'\'' {
             // 未加引号的 url 里出现未转义引号不是合法 CSS，放弃这次匹配。
             return None;
         }
-        value_bytes.push(bytes[cursor]);
-        cursor += 1;
+        value_bytes.push(byte);
+        cursor = cursor.saturating_add(1);
     }
     let raw = String::from_utf8_lossy(&value_bytes).into_owned();
     let value = trim_ascii(&raw);
     let end = if cursor < bytes.len() {
-        cursor + 1
+        cursor.saturating_add(1)
     } else {
         cursor
     };
@@ -172,40 +186,36 @@ fn parse_url_function(bytes: &[u8], mut index: usize) -> Option<(String, usize)>
 }
 
 /// 解析 `@import` 之后的字符串形式引用，返回 `(值, 结束位置, 偏移)`。
-fn parse_import(bytes: &[u8], mut index: usize) -> Option<(String, usize, usize)> {
-    index = skip_ascii_space(bytes, index);
-    if index >= bytes.len() {
-        return None;
-    }
-    let quote = bytes[index];
+fn parse_import(bytes: &[u8], index: usize) -> Option<(String, usize, usize)> {
+    let index = skip_ascii_space(bytes, index);
+    let quote = byte_at(bytes, index)?;
     if quote != b'"' && quote != b'\'' {
         // `@import url(...)` 由 url() 分支处理（TS 的 @import 正则也只认字符串）。
         return None;
     }
-    let start = index + 1;
+    let start = index.checked_add(1)?;
     let mut cursor = start;
-    while cursor < bytes.len() {
-        match bytes[cursor] {
-            b'\\' => cursor += 2,
+    while let Some(byte) = byte_at(bytes, cursor) {
+        match byte {
+            b'\\' => cursor = cursor.saturating_add(2),
             byte if byte == quote => {
-                let value = String::from_utf8_lossy(&bytes[start..cursor]).into_owned();
-                return Some((value, cursor + 1, index));
+                let value =
+                    String::from_utf8_lossy(bytes.get(start..cursor).unwrap_or(&[])).into_owned();
+                return Some((value, cursor.saturating_add(1), index));
             }
-            _ => cursor += 1,
+            _ => cursor = cursor.saturating_add(1),
         }
     }
     None
 }
 
 fn skip_ascii_space(bytes: &[u8], mut index: usize) -> usize {
-    while index < bytes.len()
-        && (bytes[index] == b' '
-            || bytes[index] == b'\t'
-            || bytes[index] == b'\n'
-            || bytes[index] == b'\r'
-            || bytes[index] == 0x0c)
-    {
-        index += 1;
+    while let Some(byte) = byte_at(bytes, index) {
+        if byte == b' ' || byte == b'\t' || byte == b'\n' || byte == b'\r' || byte == 0x0c {
+            index = index.saturating_add(1);
+        } else {
+            break;
+        }
     }
     index
 }
@@ -215,10 +225,10 @@ fn trim_ascii(value: &str) -> String {
 }
 
 /// CSS 审计的累积状态。
-pub struct CssAudit<'a> {
+pub(crate) struct CssAudit<'a> {
     /// 站点目录。
     pub site: &'a crate::refs::SiteFs,
-    /// base_url（同源判定）。
+    /// `base_url（同源判定`）。
     pub base: &'a Url,
     /// 问题列表。
     pub issues: Vec<crate::report::Issue>,
@@ -230,7 +240,7 @@ pub struct CssAudit<'a> {
 
 impl<'a> CssAudit<'a> {
     /// 构造。
-    pub fn new(site: &'a crate::refs::SiteFs, base: &'a Url) -> Self {
+    pub(crate) fn new(site: &'a crate::refs::SiteFs, base: &'a Url) -> Self {
         Self {
             site,
             base,
@@ -241,7 +251,7 @@ impl<'a> CssAudit<'a> {
     }
 
     /// 审计一个样式表。
-    pub fn scan_file(&mut self, page: &crate::walk::Page, css: &str) {
+    pub(crate) fn scan_file(&mut self, page: &crate::walk::Page, css: &str) {
         self.label = page.label();
         self.lines = crate::lines::LineIndex::new(css);
         for reference in scan(css) {
@@ -319,16 +329,15 @@ impl<'a> CssAudit<'a> {
             crate::refs::components_of(rest)
         } else {
             let dirname = page.get(..page.len().saturating_sub(1)).unwrap_or(&[]);
-            match crate::refs::join_from(dirname, &decoded) {
-                Some(parts) => parts,
-                None => {
-                    self.report(
-                        rule::CSS_PATH_ESCAPE,
-                        reference.offset,
-                        format!("CSS 引用的路径越界：{}", parsed.pathname),
-                    );
-                    return;
-                }
+            if let Some(parts) = crate::refs::join_from(dirname, &decoded) {
+                parts
+            } else {
+                self.report(
+                    rule::CSS_PATH_ESCAPE,
+                    reference.offset,
+                    format!("CSS 引用的路径越界：{}", parsed.pathname),
+                );
+                return;
             }
         };
 
@@ -362,7 +371,12 @@ mod tests {
         assert_eq!(values("@import 'b.css';"), vec!["b.css"]);
         // @import url(...) 只被 url() 分支捕获一次（与 TS 一致）。
         assert_eq!(values("@import url(\"c.css\");"), vec!["c.css"]);
-        assert!(!scan("@import url(\"c.css\");")[0].from_import);
+        assert!(
+            !scan("@import url(\"c.css\");")
+                .first()
+                .expect("one ref")
+                .from_import
+        );
     }
 
     #[test]
@@ -394,14 +408,20 @@ mod tests {
         let css = "a{}\nb{background:url(x.png)}";
         let refs = scan(css);
         assert_eq!(refs.len(), 1);
-        let line = crate::lines::LineIndex::new(css).line_of(refs[0].offset);
+        let line = crate::lines::LineIndex::new(css).line_of(refs.first().expect("one ref").offset);
         assert_eq!(line, 2);
     }
 
     #[test]
     fn scan_handles_unclosed_comment_and_string_without_panicking() {
-        assert!(scan("/* unclosed url(x.png)").is_empty());
-        assert!(scan("a{content:\"unclosed").is_empty());
+        assert!(
+            scan("/* unclosed url(x.png)").is_empty(),
+            "未闭合注释里没有引用"
+        );
+        assert!(
+            scan("a{content:\"unclosed").is_empty(),
+            "未闭合字符串里没有引用"
+        );
         assert_eq!(values("a{background:url(x.png"), vec!["x.png"]);
     }
 
@@ -485,7 +505,7 @@ mod tests {
             "css/main.css",
             "a{src:url(data:font/woff2;base64,AAA)}",
         );
-        assert!(rules.is_empty());
+        assert!(rules.is_empty(), "data URI 不应产生引用问题");
     }
 
     #[test]

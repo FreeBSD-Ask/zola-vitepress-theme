@@ -13,20 +13,20 @@
 //!
 //! | TS 里的位置 | 判定 | Rust 位置 | 规则编号 |
 //! |---|---|---|---|
-//! | `readConfig()` | 结构化解析 `zola.toml`，读 `base_url`、`extra.integrity`、`extra.analytics_google` | [`config::parse`](crate::config::parse) | `config/invalid-base-url`、`config/invalid-toml` |
-//! | `walk()` | 收集 `.html` / `.css` | [`walk::collect`](crate::walk::collect) | `site/no-html` |
-//! | `existsExact()` / `insideSite()` / `entriesOf()` | 逐段大小写精确、拒绝 `..` 越界 | [`refs::SiteFs::exists_exact`](crate::refs::SiteFs::exists_exact) | `css/path-escape` |
-//! | `resolveLocal()` | 绝对/相对 → `[p, p/index.html, p.html]` 候选 | [`refs::Resolver::resolve`](crate::refs::Resolver::resolve) | `link/missing-target`、`asset/missing-file` |
-//! | `split()`（`#`→`?`→scheme） | 引用拆分 | [`refs::split_ref`](crate::refs::split_ref) | — |
-//! | `decodeURIComponent` + try/catch | 解码失败退回原文 | [`refs::decode_uri_component`](crate::refs::decode_uri_component) | — |
-//! | `isUnsafeScheme()` | 先删 `U+0000..U+0020` 再判前缀 | [`refs::is_unsafe_scheme`](crate::refs::is_unsafe_scheme) | `link/unsafe-scheme`、`asset/unsafe-scheme` |
-//! | `/h[1-6]\b/gi` + h1 计数 + 跳级 | 标题 | [`html::HtmlAudit::check_headings`](crate::html::HtmlAudit) | `html/heading-count`、`html/heading-order` |
-//! | `\sid\s*=\s*"..."` | id 重复（三种引号形态都认） | [`html::HtmlAudit::check_duplicate_ids`](crate::html::HtmlAudit) | `html/duplicate-id` |
+//! | `readConfig()` | 结构化解析 `zola.toml`，读 `base_url`、`extra.integrity`、`extra.analytics_google` | [`config::parse`] | `config/invalid-base-url`、`config/invalid-toml` |
+//! | `walk()` | 收集 `.html` / `.css` | [`walk::collect`] | `site/no-html` |
+//! | `existsExact()` / `insideSite()` / `entriesOf()` | 逐段大小写精确、拒绝 `..` 越界 | [`refs::SiteFs::exists_exact`] | `css/path-escape` |
+//! | `resolveLocal()` | 绝对/相对 → `[p, p/index.html, p.html]` 候选 | [`refs::Resolver::resolve`] | `link/missing-target`、`asset/missing-file` |
+//! | `split()`（`#`→`?`→scheme） | 引用拆分 | [`refs::split_ref`] | — |
+//! | `decodeURIComponent` + try/catch | 解码失败退回原文 | [`refs::decode_uri_component`] | — |
+//! | `isUnsafeScheme()` | 先删 `U+0000..U+0020` 再判前缀 | [`refs::is_unsafe_scheme`] | `link/unsafe-scheme`、`asset/unsafe-scheme` |
+//! | `/h[1-6]\b/gi` + h1 计数 + 跳级 | 标题 | [`html::HtmlAudit::check_headings`] | `html/heading-count`、`html/heading-order` |
+//! | `\sid\s*=\s*"..."` | id 重复（三种引号形态都认） | [`html::HtmlAudit::check_duplicate_ids`] | `html/duplicate-id` |
 //! | `<a>` 分支（锚点/协议/存在性） | 链接 | [`html::HtmlAudit`]（`check_anchor`） | `link/*` |
 //! | 资源标签分支（外联/媒体/alt/SRI/锚点） | 资源 | [`html::HtmlAudit`]（`check_asset`） | `asset/*` |
-//! | `url(...)` / `@import` 两条正则 | CSS 引用 | [`css::scan`](crate::css::scan)、[`css::CssAudit`] | `css/*` |
-//! | 末尾 `errors` 汇总与退出码 | 输出 | [`report::Report`](crate::report::Report) | — |
-//! | ——（新增，默认关闭） | `--strict` 三条规范规则 | [`strict::check`](crate::strict::check) | `html/doctype-first`、`html/no-empty-class`、`html/line-endings` |
+//! | `url(...)` / `@import` 两条正则 | CSS 引用 | [`css::scan`]、[`css::CssAudit`] | `css/*` |
+//! | 末尾 `errors` 汇总与退出码 | 输出 | [`report::Report`] | — |
+//! | ——（新增，默认关闭） | `--strict` 三条规范规则 | [`strict::check`] | `html/doctype-first`、`html/no-empty-class`、`html/line-endings` |
 //!
 //! # 与 TS 版的差异（都是"更严格地正确"，不是放宽）
 //!
@@ -67,6 +67,8 @@ mod report;
 mod strict;
 mod walk;
 
+use std::collections::BTreeMap;
+use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
@@ -106,12 +108,20 @@ struct Cli {
     strict: bool,
 }
 
+fn out_line(args: std::fmt::Arguments<'_>) {
+    let _ = writeln!(std::io::stdout(), "{args}");
+}
+
+fn err_line(args: std::fmt::Arguments<'_>) {
+    let _ = writeln!(std::io::stderr(), "{args}");
+}
+
 fn main() -> ExitCode {
     let cli = Cli::parse();
     match run(&cli) {
         Ok(code) => ExitCode::from(code),
         Err(err) => {
-            eprintln!("error: {err:#}");
+            err_line(format_args!("error: {err:#}"));
             ExitCode::FAILURE
         }
     }
@@ -123,7 +133,7 @@ fn run(cli: &Cli) -> Result<u8> {
 
     let mut report = base_report(cli, &site_dir, &config_path);
     let config = config::load(&config_path)?;
-    report.base_url = config.base_url.clone();
+    report.base_url.clone_from(&config.base_url);
     // 配置不是合法 TOML 时按默认开关继续审计（产物问题照常列出），但必须失败。
     if let Some(error) = &config.error {
         report.issues.push(Issue::new(
@@ -136,7 +146,10 @@ fn run(cli: &Cli) -> Result<u8> {
 
     let Some(base) = parse_base(&config, &mut report) else {
         emit_json(cli, &report)?;
-        eprintln!("zola.toml 的 base_url 无法解析：{}", config.base_url);
+        err_line(format_args!(
+            "zola.toml 的 base_url 无法解析：{}",
+            config.base_url
+        ));
         print_config_errors(&report);
         return Ok(1);
     };
@@ -153,7 +166,10 @@ fn run(cli: &Cli) -> Result<u8> {
             format!("没有在 {} 找到 HTML，请先构建站点", site_dir.display()),
         ));
         emit_json(cli, &report)?;
-        eprintln!("没有在 {} 找到 HTML，请先构建站点", site_dir.display());
+        err_line(format_args!(
+            "没有在 {} 找到 HTML，请先构建站点",
+            site_dir.display()
+        ));
         print_config_errors(&report);
         return Ok(1);
     }
@@ -198,19 +214,25 @@ fn run(cli: &Cli) -> Result<u8> {
     emit_json(cli, &report)?;
 
     if report.error_count() > 0 {
-        eprintln!("构建产物审计失败，共 {} 项：", report.error_count());
+        err_line(format_args!(
+            "构建产物审计失败，共 {} 项：",
+            report.error_count()
+        ));
         for issue in report.issues.iter().take(100) {
-            eprintln!("  - {}", issue.to_line());
+            err_line(format_args!("  - {}", issue.to_line()));
         }
         if report.error_count() > 100 {
-            eprintln!("  ……另有 {} 项", report.error_count() - 100);
+            err_line(format_args!(
+                "  ……另有 {} 项",
+                report.error_count().saturating_sub(100)
+            ));
         }
         return Ok(1);
     }
 
-    println!("{}", report.success_line());
+    out_line(format_args!("{}", report.success_line()));
     if report.external_media > 0 {
-        println!("{}", report.media_line());
+        out_line(format_args!("{}", report.media_line()));
     }
     Ok(0)
 }
@@ -226,7 +248,7 @@ fn print_config_errors(report: &Report) {
         .iter()
         .filter(|issue| issue.rule == rule::CONFIG_INVALID_TOML)
     {
-        eprintln!("  - {}", issue.to_line());
+        err_line(format_args!("  - {}", issue.to_line()));
     }
 }
 
@@ -247,7 +269,7 @@ fn base_report(cli: &Cli, _site_dir: &Path, _config_path: &Path) -> Report {
         stylesheets: 0,
         asset_refs: 0,
         external_media: 0,
-        by_rule: Default::default(),
+        by_rule: BTreeMap::default(),
         issues: Vec::new(),
     }
 }
@@ -261,18 +283,17 @@ fn parse_base(config: &Config, report: &mut Report) -> Option<Url> {
     };
     report.integrity = config.integrity;
     report.allow_ga = config.allow_ga;
-    match Url::parse(&candidate) {
-        Ok(url) => Some(url),
-        Err(_) => {
-            report.issues.push(Issue::new(
-                rule::CONFIG_BASE_URL,
-                "zola.toml",
-                None,
-                format!("base_url 无法解析：{}", config.base_url),
-            ));
-            report.by_rule = count_by_rule(&report.issues);
-            None
-        }
+    if let Ok(url) = Url::parse(&candidate) {
+        Some(url)
+    } else {
+        report.issues.push(Issue::new(
+            rule::CONFIG_BASE_URL,
+            "zola.toml",
+            None,
+            format!("base_url 无法解析：{}", config.base_url),
+        ));
+        report.by_rule = count_by_rule(&report.issues);
+        None
     }
 }
 
@@ -312,7 +333,7 @@ fn collect_feed_files_into(dir: &Path, parts: &mut Vec<String>, files: &mut Vec<
         return;
     };
     let mut entries: Vec<std::fs::DirEntry> = entries.flatten().collect();
-    entries.sort_by_key(|entry| entry.file_name());
+    entries.sort_by_key(std::fs::DirEntry::file_name);
     for entry in entries {
         let Ok(file_type) = entry.file_type() else {
             continue;
@@ -428,6 +449,10 @@ fn absolute(path: &Path) -> Result<PathBuf> {
 mod tests {
     use super::*;
 
+    fn first_issue(report: &Report) -> &Issue {
+        report.issues.first().expect("report has an issue")
+    }
+
     #[test]
     fn absolute_keeps_absolute_paths() {
         let path = if cfg!(windows) {
@@ -454,7 +479,7 @@ mod tests {
             &mut report,
         );
         assert_eq!(report.issues.len(), 1);
-        assert_eq!(report.issues[0].rule, rule::FEED_MISSING_UPDATED);
+        assert_eq!(first_issue(&report).rule, rule::FEED_MISSING_UPDATED);
 
         let mut ok = base_report_for_test();
         check_feed(
@@ -490,7 +515,7 @@ mod tests {
             &mut rss,
         );
         assert_eq!(rss.issues.len(), 1);
-        assert_eq!(rss.issues[0].rule, rule::FEED_EMPTY);
+        assert_eq!(first_issue(&rss).rule, rule::FEED_EMPTY);
 
         let mut atom = base_report_for_test();
         check_feed(
@@ -499,7 +524,7 @@ mod tests {
             &mut atom,
         );
         assert_eq!(atom.issues.len(), 1);
-        assert_eq!(atom.issues[0].rule, rule::FEED_EMPTY);
+        assert_eq!(first_issue(&atom).rule, rule::FEED_EMPTY);
     }
 
     #[test]
@@ -516,7 +541,7 @@ mod tests {
             stylesheets: 0,
             asset_refs: 0,
             external_media: 0,
-            by_rule: Default::default(),
+            by_rule: BTreeMap::default(),
             issues: Vec::new(),
         };
         let config = Config {
@@ -527,7 +552,7 @@ mod tests {
         };
         assert!(parse_base(&config, &mut report).is_none());
         assert_eq!(report.issues.len(), 1);
-        assert_eq!(report.issues[0].rule, rule::CONFIG_BASE_URL);
+        assert_eq!(first_issue(&report).rule, rule::CONFIG_BASE_URL);
         assert!(!report.integrity);
         assert!(report.allow_ga);
     }
@@ -541,7 +566,7 @@ mod tests {
         };
         let url = parse_base(&config, &mut report).expect("可解析");
         assert_eq!(url.path(), "/");
-        assert!(report.issues.is_empty());
+        assert!(report.issues.is_empty(), "合法 base_url 不应产生问题");
     }
 
     fn base_report_for_test() -> Report {
@@ -557,7 +582,7 @@ mod tests {
             stylesheets: 0,
             asset_refs: 0,
             external_media: 0,
-            by_rule: Default::default(),
+            by_rule: BTreeMap::default(),
             issues: Vec::new(),
         }
     }

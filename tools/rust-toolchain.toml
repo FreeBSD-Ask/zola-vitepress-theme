@@ -1,13 +1,12 @@
-# 本地工具链：使用 stable 通道并附带 rustfmt/clippy/llvm-tools。
+# 本地工具链：精确固定 1.101.0，与 CI、发布工作流的 `toolchain: 1.101.0` 同版，
+# 不随 stable 通道漂移。这同时保证 MSRV 感知解析器在本地与 CI 选出相同的依赖版本。
 #
-# 为什么不写精确版本号：本机宿主是 x86_64-pc-windows-gnullvm（LLVM 原生，无
-# MSVC、无 GNU 工具链），rustup 镜像没有按版本发布的 gnullvm 资产（实测
-# `channel = "1.101.0"` 在 Windows gnullvm 上 404），写死版本会让文档推荐的
-# `cd tools && cargo …` 在本机直接失败。可复现的精确版本由两处负责：
-#   * CI 与发布工作流用 dtolnay/rust-toolchain 显式固定 `toolchain: 1.101.0`；
-#   * `tools/Cargo.toml` 的 `rust-version = "1.101"` 声明最低支持版本。
-# 本地 stable 即 1.101.0（`rustc --version` 可核对）。
+# Windows gnullvm 宿主注意：国内镜像（tuna 等）没有按版本发布的 gnullvm 资产，
+# 直接 `rustup toolchain install 1.101.0` 会 404。改从官方分发服务器装一次即可：
+#   RUSTUP_DIST_SERVER=https://static.rust-lang.org \
+#     rustup toolchain install 1.101.0 --profile minimal \
+#       --component rustfmt --component clippy --component llvm-tools
 [toolchain]
-channel = "stable"
+channel = "1.101.0"
 profile = "minimal"
 components = ["rustfmt", "clippy", "llvm-tools"]

@@ -21,13 +21,18 @@
 //! trailing newline: two-space indentation, `[]`/`{}` for empty containers,
 //! and insertion order for object keys (never sorted).
 
+use std::fmt::Write as _;
+
 /// A JSON value that keeps object keys in insertion order.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Json {
+    /// A JSON boolean (`true` / `false`).
     Bool(bool),
     /// A pre-rendered number; the emitter never re-formats it.
     Number(String),
+    /// A JSON string, escaped with JavaScript rules on output.
     String(String),
+    /// A JSON array in element order.
     Array(Vec<Json>),
     /// Object entries in insertion order; duplicate keys are the caller's bug.
     Object(Vec<(String, Json)>),
@@ -40,11 +45,13 @@ impl Json {
     }
 
     /// Build an integer value.
+    #[must_use]
     pub fn number(value: i64) -> Self {
         Json::Number(value.to_string())
     }
 
     /// Build an object from ordered pairs.
+    #[must_use]
     pub fn object(entries: Vec<(&str, Json)>) -> Self {
         Json::Object(
             entries
@@ -55,6 +62,7 @@ impl Json {
     }
 
     /// Render `JSON.stringify(self, null, 2)` plus a trailing newline.
+    #[must_use]
     pub fn to_pretty(&self) -> String {
         let mut out = String::new();
         self.write_pretty(&mut out, 0);
@@ -63,6 +71,7 @@ impl Json {
     }
 
     /// Render `JSON.stringify(self)` without indentation.
+    #[must_use]
     pub fn to_compact(&self) -> String {
         let mut out = String::new();
         self.write_compact(&mut out);
@@ -80,10 +89,11 @@ impl Json {
                     return;
                 }
                 out.push_str("[\n");
+                let last = items.len().saturating_sub(1);
                 for (index, item) in items.iter().enumerate() {
-                    indent(out, depth + 1);
-                    item.write_pretty(out, depth + 1);
-                    if index + 1 < items.len() {
+                    indent(out, depth.saturating_add(1));
+                    item.write_pretty(out, depth.saturating_add(1));
+                    if index < last {
                         out.push(',');
                     }
                     out.push('\n');
@@ -97,12 +107,13 @@ impl Json {
                     return;
                 }
                 out.push_str("{\n");
+                let last = entries.len().saturating_sub(1);
                 for (index, (key, value)) in entries.iter().enumerate() {
-                    indent(out, depth + 1);
+                    indent(out, depth.saturating_add(1));
                     out.push_str(&escape_json_string(key));
                     out.push_str(": ");
-                    value.write_pretty(out, depth + 1);
-                    if index + 1 < entries.len() {
+                    value.write_pretty(out, depth.saturating_add(1));
+                    if index < last {
                         out.push(',');
                     }
                     out.push('\n');
@@ -154,8 +165,9 @@ fn indent(out: &mut String, depth: usize) {
 ///
 /// The result includes the surrounding double quotes, so callers can push it
 /// straight into JSON or a TOML basic string.
+#[must_use]
 pub fn escape_json_string(value: &str) -> String {
-    let mut out = String::with_capacity(value.len() + 2);
+    let mut out = String::with_capacity(value.len().saturating_add(2));
     out.push('"');
     for character in value.chars() {
         match character {
@@ -167,9 +179,10 @@ pub fn escape_json_string(value: &str) -> String {
             '\r' => out.push_str("\\r"),
             '\t' => out.push_str("\\t"),
             character
-                if (character as u32) < 0x20 || (0x7f..=0x9f).contains(&(character as u32)) =>
+                if u32::from(character) < 0x20 || (0x7f..=0x9f).contains(&u32::from(character)) =>
             {
-                out.push_str(&format!("\\u{:04x}", character as u32));
+                let code = u32::from(character);
+                let _ = write!(&mut out, "\\u{code:04x}");
             }
             character => out.push(character),
         }

@@ -10,7 +10,7 @@ use anyhow::{Context, Result};
 
 /// 一个被审计的文件。
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Page {
+pub(crate) struct Page {
     /// 磁盘上的绝对路径。
     pub path: PathBuf,
     /// 相对站点根的分量序列（用于存在性判断与日志标签）。
@@ -19,14 +19,14 @@ pub struct Page {
 
 impl Page {
     /// 相对站点根的标签，`/` 分隔。
-    pub fn label(&self) -> String {
+    pub(crate) fn label(&self) -> String {
         self.parts.join("/")
     }
 }
 
 /// 遍历结果。
 #[derive(Debug, Clone, Default)]
-pub struct SiteFiles {
+pub(crate) struct SiteFiles {
     /// 所有 `.html`，按路径排序。
     pub html: Vec<Page>,
     /// 所有 `.css`，按路径排序。
@@ -34,7 +34,7 @@ pub struct SiteFiles {
 }
 
 /// 递归收集 `.html` 与 `.css`，目录项按名字排序。
-pub fn collect(root: &Path) -> Result<SiteFiles> {
+pub(crate) fn collect(root: &Path) -> Result<SiteFiles> {
     let mut files = SiteFiles::default();
     let mut parts: Vec<String> = Vec::new();
     visit(root, &mut parts, &mut files)
@@ -47,7 +47,7 @@ fn visit(dir: &Path, parts: &mut Vec<String>, files: &mut SiteFiles) -> Result<(
     for entry in fs::read_dir(dir)? {
         entries.push(entry?);
     }
-    entries.sort_by_key(|entry| entry.file_name());
+    entries.sort_by_key(fs::DirEntry::file_name);
 
     for entry in entries {
         let name = entry.file_name().to_string_lossy().into_owned();
@@ -61,14 +61,14 @@ fn visit(dir: &Path, parts: &mut Vec<String>, files: &mut SiteFiles) -> Result<(
         if !file_type.is_file() {
             continue;
         }
-        if name.ends_with(".html") {
+        if Path::new(&name).extension().and_then(|ext| ext.to_str()) == Some("html") {
             let mut child = parts.clone();
             child.push(name);
             files.html.push(Page {
                 path: entry.path(),
                 parts: child,
             });
-        } else if name.ends_with(".css") {
+        } else if Path::new(&name).extension().and_then(|ext| ext.to_str()) == Some("css") {
             let mut child = parts.clone();
             child.push(name);
             files.css.push(Page {
@@ -105,14 +105,17 @@ mod tests {
         // 目录项按名字排序：`a`(目录) < `a.html` < `b`(目录) < `z.html`。
         assert_eq!(labels, vec!["a.html", "b/index.html", "z.html"]);
         assert_eq!(files.css.len(), 1);
-        assert_eq!(files.css[0].label(), "a/style.css");
+        assert_eq!(
+            files.css.first().expect("css fixture").label(),
+            "a/style.css"
+        );
     }
 
     #[test]
     fn collect_returns_empty_for_empty_directory() {
         let temp = tempfile::tempdir().expect("tempdir");
         let files = collect(temp.path()).expect("遍历成功");
-        assert!(files.html.is_empty());
-        assert!(files.css.is_empty());
+        assert!(files.html.is_empty(), "空目录不应发现 HTML");
+        assert!(files.css.is_empty(), "空目录不应发现 CSS");
     }
 }

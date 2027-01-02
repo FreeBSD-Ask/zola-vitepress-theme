@@ -16,60 +16,164 @@ edition = "2024"
 rust-version = "1.101"
 license = "BSD-2-Clause"
 repository = "https://github.com/FreeBSD-Ask/zola-vitepress-theme"
+# 本工作区全部是私有工具：gitbook2zola 走 GitHub Release 二进制，其余只在仓库内
+# 经 xtask 使用。没有任何 crate 发往 crates.io，因此一律禁止 `cargo publish`；
+# cargo-deny 的 `[licenses.private]` 与 clippy 的 cargo_common_metadata 也以它为准。
+publish = false
 
+# 版本要求统一写三段式，下限取 Cargo.lock 的锁定值：这是实际测过的最低版本
+# （Cargo 手册 “Specifying Dependencies” 的建议），`--locked` 构建时锁文件不变。
 [workspace.dependencies]
-anyhow = "1"
-base64 = "0.23"
-clap = { version = "4", features = ["derive"] }
-flate2 = "1.1"
+anyhow = "1.0.105"
+base64 = "0.23.1"
+clap = { version = "4.6.10", features = ["derive"] }
+flate2 = "1.1.11"
 # 内部 path 依赖同时写 version：cargo-deny 的 `wildcards = "deny"` 把没有
 # version 的 path 依赖也视为通配要求，显式版本让供应链门可以保持严格。
 gitbook2zola-core = { path = "crates/gitbook2zola-core", version = "0.1.0" }
 # Markdown 块/行内解析器：只用于定位原始 HTML 事件（代码块与行内代码由解析器
 # 识别，不能再用正则猜 CommonMark 边界）。与 Zola 使用的版本系列一致。
-pulldown-cmark = { version = "0.13", default-features = false }
-regex = "1"
+pulldown-cmark = { version = "0.13.6", default-features = false }
+regex = "1.13.2"
 # TLS 只走 rustls + ring：不引入 openssl，也不用 aws-lc-rs（后者需要 CMake/nasm
 # 级别的 C 工具链，在 windows-gnu 上一装就炸）。ureq 3.6 的 `rustls` feature 默认
 # 塞 aws-lc-rs，因此这里显式关闭默认 feature，改用 rustls-no-provider 并由本进程
 # 安装 ring 作为 rustls 的默认 CryptoProvider（见 main.rs）。
-rustls = { version = "0.23", default-features = false, features = ["logging", "ring", "std", "tls12"] }
-serde = { version = "1", features = ["derive"] }
-serde_json = "1"
-sha2 = "0.11"
-tar = "0.4"
-tempfile = "3"
-thiserror = "2"
-toml = "1.2"
+rustls = { version = "0.23.49", default-features = false, features = ["logging", "ring", "std", "tls12"] }
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+sha2 = "0.11.3"
+tar = "0.4.47"
+tempfile = "3.27.0"
+thiserror = "2.0.24"
+toml = "1.2.3"
 tungstenite = "0.30.0"
-unicode-normalization = "0.1"
-ureq = { version = "3.6", default-features = false, features = ["gzip", "rustls-no-provider", "rustls-webpki-roots"] }
+unicode-normalization = "0.1.26"
+ureq = { version = "3.6.0", default-features = false, features = ["gzip", "rustls-no-provider", "rustls-webpki-roots"] }
 # WHATWG URL 解析（同源判定、pathname 提取）。gitbook2zola-core 已经间接依赖它。
-url = "2"
-walkdir = "3"
+url = "2.5.9"
+walkdir = "3.1.1"
 zola-toc = { path = "crates/zola-toc", version = "0.1.0" }
 
+# ---------------------------------------------------------------------------
+# lint：全部经 `[lints] workspace = true` 继承，成员只在语义上确有必要时才覆盖。
+# 级别约定：正确性类 deny，风格类 warn；unsafe_code 是唯一 forbid（forbid 不能被
+# crate 内的 #[allow] 覆盖，deny 可以）。CI 的 `clippy -- -D warnings` 把 warn 升级。
+# ---------------------------------------------------------------------------
 [workspace.lints.rust]
+# 内存安全：自有代码一律不允许 unsafe。下面的纵深防御项当前零命中，作用是
+# 将来若有人改动 forbid，也必须逐块写 SAFETY 注释、每块只做一个 unsafe 操作。
 unsafe_code = "forbid"
+unsafe_op_in_unsafe_fn = "deny"
+static_mut_refs = "deny"
+unused_unsafe = "deny"
+# 面向未来 edition：标识符撞上未来关键字（gen）。组与单条同表时，组必须给更低的
+# priority，否则 clippy::lint_groups_priority 会报歧义。
+keyword_idents = { level = "deny", priority = -1 }
+# Trojan Source（CVE-2021-42574）：注释里的双向控制字符会让代码“看起来”与编译
+# 结果不同；字面量版本 cargo 默认已 deny。
+text_direction_codepoint_in_comment = "deny"
+# 标识符只用 ASCII（rustc、rust-analyzer 的同款策略）；注释与字符串不受影响。
+non_ascii_idents = "deny"
+# 风格类。
+rust_2018_idioms = { level = "warn", priority = -1 }
+unreachable_pub = "warn"
+unused_qualifications = "warn"
+variant_size_differences = "warn"
+missing_docs = "warn"
+missing_debug_implementations = "warn"
+missing_copy_implementations = "warn"
 
 [workspace.lints.clippy]
-all = { level = "warn", priority = -1 }
+# 默认组整组 deny：correctness / suspicious / style / complexity / perf 在本地就阻断。
+all = { level = "deny", priority = -1 }
+# pedantic 整组 warn，全部修复，不豁免。
+pedantic = { level = "warn", priority = -1 }
+# 依赖声明卫生：通配版本、负向/冗余 feature 名、重复版本。
+cargo = { level = "warn", priority = -1 }
+# panic 向量（处理不可信文本时的崩溃/DoS 入口）：越界下标、非 UTF-8 边界切片、
+# 可溢出/除零/取模负数的算术、向零截断的整除。一律改 get()/checked_/div_euclid 显式处理。
+indexing_slicing = "deny"
+string_slice = "deny"
+arithmetic_side_effects = "deny"
+integer_division = "deny"
+integer_division_remainder_used = "deny"
+# `as` 会静默截断/回绕/变号，改 try_into()/TryFrom。
+as_conversions = "deny"
+# process::exit 跳过所有析构；map_err(|_| …) 吞掉根因。
+exit = "deny"
+map_err_ignore = "deny"
+# 零成本正确性：占位实现、调试残留、测试模块外的 #[test]、无消息的 assert。
+todo = "deny"
+unimplemented = "deny"
+dbg_macro = "deny"
+unreachable = "deny"
+tests_outside_test_module = "deny"
+missing_assert_message = "deny"
+# unsafe 纵深防御，与 rustc 的 unsafe_code = "forbid" 配套。
+undocumented_unsafe_blocks = "deny"
+multiple_unsafe_ops_per_block = "deny"
+mem_forget = "deny"
+unsafe_derive_deserialize = "deny"
+# allow 卫生：一律 #[expect]，未被触发的 expect 会报 unfulfilled_lint_expectations，
+# 防止豁免过期后仍留在代码里。
+allow_attributes = "deny"
+# clippy.toml 里登记的禁用方法/类型（set_var、process::exit、rustls 危险配置、弱哈希）。
+disallowed_methods = "deny"
+disallowed_types = "deny"
+# panic 与输出：warn。
+unwrap_used = "warn"
+expect_used = "warn"
+panic = "warn"
+unwrap_in_result = "warn"
+print_stdout = "warn"
+print_stderr = "warn"
 
-# 编译产物治理：dev/test 只保留行号表且关闭 incremental，避免
-# tools/target/debug 膨胀到数 GB；release 去调试符号并启用 thin LTO。预算验收见
-# `cargo xtask cache check`（tools/cache-budget.toml）。
-#
-# 注意：[profile.test] 不会自动继承 dev 的 `incremental = false`（Cargo 对
-# test profile 的 incremental 默认值为 true），必须显式写出，否则每次
-# `cargo test` 都会在 tools/target/debug/incremental 留下数百 MiB。
+# rustdoc 只在 `cargo doc` 时触发，CI 跑 `cargo doc --workspace --no-deps`。
+[workspace.lints.rustdoc]
+all = { level = "deny", priority = -1 }
+unescaped_backticks = "deny"
+private_doc_tests = "warn"
+missing_crate_level_docs = "warn"
+
+# cargo 自身的 lint（Cargo 1.100 起）。未用的依赖与未继承的配置都是多余的攻击面或遗漏。
+[workspace.lints.cargo]
+unused_dependencies = "deny"
+unused_workspace_dependencies = "deny"
+unused_workspace_package_fields = "deny"
+missing_lints_inheritance = "deny"
+redundant_homepage = "deny"
+unknown_lints = "deny"
+blanket_hint_mostly_unused = "deny"
+# 包名、bin 名、feature 名一律 kebab-case（crates.io 惯例）；non_snake_case_* 是相反的
+# 约定（要求下划线），不能同时开。
+non_kebab_case_bins = "deny"
+non_kebab_case_features = "deny"
+non_kebab_case_packages = "deny"
+manual_readme = "deny"
+
+# 编译产物治理：dev 只保留行号表且关闭 incremental，避免 tools/target/debug 膨胀到
+# 数 GB。`[profile.test]` 继承 dev，不必再写一份；预算验收见 `cargo xtask cache check`。
 [profile.dev]
 debug = "line-tables-only"
 incremental = false
 
-[profile.test]
-debug = "line-tables-only"
-incremental = false
+# 依赖按 release 优化编译，工作区 crate 保持 opt-level 0：编译仍快，而 cargo test /
+# cargo run 里 regex、pulldown-cmark、serde、rustls 的运行时明显更快。
+[profile.dev.package."*"]
+opt-level = 3
 
+# 构建脚本与过程宏（serde_derive、clap_derive、thiserror-impl、ring 的 cc）优化编译。
+[profile.dev.build-override]
+opt-level = 3
+
+# 发布：体积之外一律取最优。fat LTO + 单 codegen-unit 是 rustc 能给出的最大优化；
+# 符号全剥、路径全裁，产物里不留构建机路径；溢出检查在 release 中保持开启（CWE-190）。
 [profile.release]
-lto = "thin"
-strip = "debuginfo"
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+strip = "symbols"
+debug = 0
+trim-paths = "all"
+overflow-checks = true

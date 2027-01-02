@@ -1,5 +1,8 @@
+//! End-to-end `gitbook2zola build` integration tests.
 #![forbid(unsafe_code)]
 
+#[cfg(test)]
+mod tests {
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -165,7 +168,7 @@ fn generated_files(root: &Path) -> BTreeMap<String, Vec<u8>> {
             .expect("read dir")
             .map(|entry| entry.expect("entry"))
             .collect();
-        entries.sort_by_key(|entry| entry.file_name());
+        entries.sort_by_key(fs::DirEntry::file_name);
         for entry in entries {
             let path = entry.path();
             if path.is_dir() {
@@ -198,9 +201,9 @@ fn toc_page_counts(document: &TocDocument) -> (usize, usize) {
         for item in items {
             if let Some(path) = &item.path {
                 if path.ends_with("_index.md") {
-                    *indexes += 1;
+                    *indexes = indexes.saturating_add(1);
                 } else {
-                    *pages += 1;
+                    *pages = pages.saturating_add(1);
                 }
             }
             if let Some(children) = &item.children {
@@ -287,8 +290,11 @@ fn build_materializes_front_matter_nav_keys_and_pager() {
     // The site-level sidebar data has no title of its own.
     assert_eq!(document.title.as_deref(), None);
     let toc_value: serde_json::Value = serde_json::from_str(&toc_text).expect("parse site toc");
-    assert_eq!(toc_value.as_object().map(|map| map.len()), Some(2));
-    assert_eq!(toc_value.get("version").and_then(|v| v.as_u64()), Some(1));
+    assert_eq!(toc_value.as_object().map(serde_json::Map::len), Some(2));
+    assert_eq!(
+        toc_value.get("version").and_then(serde_json::Value::as_u64),
+        Some(1)
+    );
 
     let config = read(&fixture.site().join("zola.toml"));
     assert!(config.contains("base_url = \"https://example.com\"\n"));
@@ -671,7 +677,8 @@ fn build_is_byte_stable_across_runs() {
     );
     for (name, bytes) in &first_files {
         assert_eq!(
-            bytes, &second_files[name],
+            bytes,
+            second_files.get(name).expect("两侧生成文件集合相同"),
             "generated file differs between runs: {name}"
         );
     }
@@ -794,7 +801,11 @@ fn build_records_book_slug_in_toc() {
     assert!(fixture.site().join("content/demo/guide/a.md").is_file());
     let a = read(&fixture.site().join("content/demo/guide/a.md"));
     assert!(a.contains("nav_key = \"demo/guide/a.md\"\n"));
-    let first = &document.groups[0].items[0];
+    let first = document
+        .groups
+        .first()
+        .and_then(|group| group.items.first())
+        .expect("首个分组首项");
     assert_eq!(first.path.as_deref(), Some("@/demo/_index.md"));
     assert_eq!(first.key.as_deref(), Some("demo/_index.md"));
 }
@@ -835,9 +846,10 @@ fn zola_binary() -> Option<PathBuf> {
     match Command::new("zola").arg("--version").output() {
         Ok(probe) if probe.status.success() => Some(PathBuf::from("zola")),
         _ => {
-            if std::env::var("CI").as_deref() == Ok("true") {
-                panic!("zola binary not found in CI; install Zola before running the tests");
-            }
+            assert!(
+                std::env::var("CI").as_deref() != Ok("true"),
+                "zola binary not found in CI; install Zola before running the tests"
+            );
             None
         }
     }
@@ -957,7 +969,7 @@ fn freebsd_book_materializes_expected_shape() {
     let content = output_dir.path().join("content");
     let index_count = fs::read_dir(&content)
         .expect("read content")
-        .filter_map(|entry| entry.ok())
+        .filter_map(Result::ok)
         .filter(|entry| entry.path().is_dir())
         .filter(|entry| entry.path().join("_index.md").is_file())
         .count();
@@ -1419,4 +1431,5 @@ fn multilingual_generated_site_builds_with_stock_zola() {
         zh_page.contains("/guide/a/") || zh_page.contains("is-active"),
         "default sidebar did not render"
     );
+}
 }

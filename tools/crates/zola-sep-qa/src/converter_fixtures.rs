@@ -1,8 +1,10 @@
-//! Converter fixtures: the GitBook importer and the multi-book builder.
+//! Converter fixtures: the `GitBook` importer and the multi-book builder.
 //!
 //! Ported from `bin/test-theme.ts`. The importer itself is the Rust
 //! `gitbook2zola` CLI, so these fixtures now exercise the implementation that
 //! ships, not a script that is about to be removed.
+
+use std::fmt::Write as _;
 
 use crate::{Harness, count};
 use serde_json::json;
@@ -31,9 +33,10 @@ fn binary(root: &std::path::Path, name: &str) -> Option<std::path::PathBuf> {
     } else {
         name.to_string()
     };
-    let target_dir = std::env::var_os("CARGO_TARGET_DIR")
-        .map(std::path::PathBuf::from)
-        .unwrap_or_else(|| root.join("tools").join("target"));
+    let target_dir = std::env::var_os("CARGO_TARGET_DIR").map_or_else(
+        || root.join("tools").join("target"),
+        std::path::PathBuf::from,
+    );
     let mut dirs = vec![target_dir];
     let default_target = root.join("tools").join("target");
     if !dirs.contains(&default_target) {
@@ -51,13 +54,15 @@ fn binary(root: &std::path::Path, name: &str) -> Option<std::path::PathBuf> {
 }
 
 fn json_text(value: &serde_json::Value) -> String {
-    format!(
-        "{}\n",
-        serde_json::to_string_pretty(value).expect("serialize fixture json")
-    )
+    let text = serde_json::to_string_pretty(value).unwrap_or_default();
+    format!("{text}\n")
 }
 
 /// Run the importer on a single book.
+#[expect(
+    clippy::expect_used,
+    reason = "验收夹具：未构建转换器二进制属于环境配置错误，应立即中止"
+)]
 fn convert_book(harness: &Harness, source: &str, output: &str, extra: &[&str]) -> crate::Outcome {
     let cli = binary(&harness.root, "gitbook2zola")
         .expect("gitbook2zola binary not found; run `cargo build --release -p gitbook2zola` first");
@@ -72,12 +77,16 @@ fn convert_book(harness: &Harness, source: &str, output: &str, extra: &[&str]) -
         "--no-git".to_string(),
         "--no-critical-fonts".to_string(),
     ];
-    args.extend(extra.iter().map(|value| value.to_string()));
+    args.extend(extra.iter().map(ToString::to_string));
     let borrowed: Vec<&str> = args.iter().map(String::as_str).collect();
     harness.run(cli.to_string_lossy().as_ref(), &borrowed, &harness.root)
 }
 
 /// Run the multi-book builder.
+#[expect(
+    clippy::expect_used,
+    reason = "验收夹具：未构建转换器二进制属于环境配置错误，应立即中止"
+)]
 fn convert_multi(harness: &Harness, sources: &str, output: &str, extra: &[&str]) -> crate::Outcome {
     let cli = binary(&harness.root, "gitbook2zola")
         .expect("gitbook2zola binary not found; run `cargo build --release -p gitbook2zola` first");
@@ -91,11 +100,12 @@ fn convert_multi(harness: &Harness, sources: &str, output: &str, extra: &[&str])
         "https://example.com".to_string(),
         "--no-critical-fonts".to_string(),
     ];
-    args.extend(extra.iter().map(|value| value.to_string()));
+    args.extend(extra.iter().map(ToString::to_string));
     let borrowed: Vec<&str> = args.iter().map(String::as_str).collect();
     harness.run(cli.to_string_lossy().as_ref(), &borrowed, &harness.root)
 }
 
+/// Run the converter and audit fixture scenarios against `harness`.
 pub fn run(harness: &mut Harness) {
     multi_book(harness);
     section_nav(harness);
@@ -257,6 +267,10 @@ fn multi_book(harness: &mut Harness) {
 }
 
 /// Second navigation row from `group` and the site footer passthrough.
+#[expect(
+    clippy::too_many_lines,
+    reason = "单个站点夹具从配置生成到断言复核的完整线性流程，拆分会割裂上下文"
+)]
 fn section_nav(harness: &mut Harness) {
     let site = "sections";
     for (slug, title, page) in [
@@ -317,11 +331,11 @@ fn section_nav(harness: &mut Harness) {
 
     let toml_text = harness.read(site, "out/zola.toml");
     let parsed: toml::Value =
-        toml::from_str(&toml_text).unwrap_or(toml::Value::Table(Default::default()));
+        toml::from_str(&toml_text).unwrap_or(toml::Value::Table(toml::map::Map::default()));
     let extra = parsed
         .get("extra")
         .cloned()
-        .unwrap_or(toml::Value::Table(Default::default()));
+        .unwrap_or(toml::Value::Table(toml::map::Map::default()));
     let section_nav = extra
         .get("section_nav")
         .and_then(toml::Value::as_array)
@@ -345,8 +359,12 @@ fn section_nav(harness: &mut Harness) {
     harness.check_with(
         "section-nav groups follow first appearance",
         section_nav.len() == 2
-            && title_of(&section_nav[0]) == "Docs"
-            && title_of(&section_nav[1]) == "Solo",
+            && section_nav
+                .first()
+                .is_some_and(|group| title_of(group) == "Docs")
+            && section_nav
+                .get(1)
+                .is_some_and(|group| title_of(group) == "Solo"),
         "",
         "expected Docs then Solo",
     );
@@ -369,8 +387,7 @@ fn section_nav(harness: &mut Harness) {
             && items.iter().all(|item| {
                 item.get("activeMatch")
                     .and_then(toml::Value::as_str)
-                    .map(|value| value == "^/alpha/" || value == "^/beta/")
-                    .unwrap_or(false)
+                    .is_some_and(|value| value == "^/alpha/" || value == "^/beta/")
             }),
         "",
         "expected one activeMatch per book",
@@ -399,7 +416,7 @@ fn section_nav(harness: &mut Harness) {
     let footer = extra
         .get("footer")
         .cloned()
-        .unwrap_or(toml::Value::Table(Default::default()));
+        .unwrap_or(toml::Value::Table(toml::map::Map::default()));
     harness.check_with(
         "footer table is passed through to extra",
         footer.get("message").and_then(toml::Value::as_str) == Some("Docs")
@@ -429,9 +446,7 @@ fn section_nav(harness: &mut Harness) {
     );
     harness.check_with(
         "section-nav marks the current category and book",
-        regex::Regex::new(r#"class="button section-toggle active""#)
-            .unwrap()
-            .is_match(&html)
+        crate::static_regex(r#"class="button section-toggle active""#).is_match(&html)
             && html.contains("href=\"https://example.com/beta/\""),
         "",
         "expected the Docs category and the Beta item highlighted",
@@ -444,6 +459,10 @@ fn section_nav(harness: &mut Harness) {
 }
 
 /// The importer on a normal book: link guards, badges, assets and fonts.
+#[expect(
+    clippy::too_many_lines,
+    reason = "单个站点夹具从配置生成到断言复核的完整线性流程，拆分会割裂上下文"
+)]
 fn converter_guards(harness: &mut Harness) {
     let site = "conv";
     harness.write(
@@ -596,11 +615,12 @@ fn converter_guards(harness: &mut Harness) {
 fn nested_summary(harness: &mut Harness) {
     let site = "deep";
     let mut summary = String::from("# Deep\n");
-    for index in 0..70 {
-        summary.push_str(&format!(
-            "{}* [N{index}](n{index}.md)\n",
-            "  ".repeat(index + 1)
-        ));
+    for index in 0usize..70 {
+        let _ = writeln!(
+            summary,
+            "{}* [N{index}](n{index}.md)",
+            "  ".repeat(index.saturating_add(1))
+        );
         harness.write(site, &format!("src/n{index}.md"), &format!("# N{index}\n"));
     }
     harness.write(site, "src/SUMMARY.md", &summary);
@@ -619,9 +639,7 @@ fn nested_summary(harness: &mut Harness) {
         use serde::Deserialize;
         let mut deserializer = serde_json::Deserializer::from_str(&toc_text);
         deserializer.disable_recursion_limit();
-        serde_json::Value::deserialize(&mut deserializer)
-            .map(|toc| toc_depth(&toc))
-            .unwrap_or(0)
+        serde_json::Value::deserialize(&mut deserializer).map_or(0, |toc| toc_depth(&toc))
     };
     harness.check_with(
         "converter caps SUMMARY nesting instead of overflowing",
@@ -640,8 +658,7 @@ fn toc_depth(toc: &serde_json::Value) -> usize {
                 let children = item
                     .get("children")
                     .and_then(serde_json::Value::as_array)
-                    .map(|children| items_depth(children, depth + 1))
-                    .unwrap_or(0);
+                    .map_or(0, |children| items_depth(children, depth.saturating_add(1)));
                 depth.max(children)
             })
             .max()
@@ -649,20 +666,18 @@ fn toc_depth(toc: &serde_json::Value) -> usize {
     }
     toc.get("groups")
         .and_then(serde_json::Value::as_array)
-        .map(|groups| {
+        .map_or(0, |groups| {
             groups
                 .iter()
                 .map(|group| {
                     group
                         .get("items")
                         .and_then(serde_json::Value::as_array)
-                        .map(|items| items_depth(items, 1))
-                        .unwrap_or(0)
+                        .map_or(0, |items| items_depth(items, 1))
                 })
                 .max()
                 .unwrap_or(0)
         })
-        .unwrap_or(0)
 }
 
 /// The importer must refuse to write into its own source or into a theme.
@@ -686,9 +701,8 @@ fn path_guards(harness: &mut Harness) {
 
     let theme_site = "theme-guard";
     let fake_theme = harness.work.join(theme_site).join("theme");
-    std::fs::create_dir_all(fake_theme.join("bin")).expect("create fake theme");
-    std::fs::write(fake_theme.join("theme.toml"), "name = \"fake\"\n").expect("write theme.toml");
-    std::fs::write(fake_theme.join("bin").join("marker.sh"), "marker\n").expect("write marker");
+    harness.write(theme_site, "theme/theme.toml", "name = \"fake\"\n");
+    harness.write(theme_site, "theme/bin/marker.sh", "marker\n");
     harness.write(theme_site, "src/SUMMARY.md", "# T\n\n* [Home](README.md)\n");
     harness.write(theme_site, "src/README.md", "# T\n");
     let source = harness.work.join(theme_site).join("src");
@@ -707,8 +721,7 @@ fn path_guards(harness: &mut Harness) {
 
     let multi_site = "multi-guard";
     let fake_theme = harness.work.join(multi_site).join("theme");
-    std::fs::create_dir_all(fake_theme.join("sass")).expect("create fake theme");
-    std::fs::write(fake_theme.join("sass").join("marker.scss"), "marker\n").expect("write marker");
+    harness.write(multi_site, "theme/sass/marker.scss", "marker\n");
     harness.write(
         multi_site,
         "sources/book/SUMMARY.md",
@@ -761,13 +774,13 @@ fn path_guards(harness: &mut Harness) {
 
 /// The output audit must not read files outside the site directory and must
 /// report malformed URLs instead of crashing.
+#[expect(clippy::print_stdout, reason = "CLI 验收输出")]
 fn audit_guards(harness: &mut Harness) {
     let Some(audit) = binary(&harness.root, "zola-sep-audit") else {
-        if std::env::var("CI").as_deref() == Ok("true") {
-            panic!(
-                "zola-sep-audit binary not built; audit fixture assertions must not be skipped in CI"
-            );
-        }
+        assert!(
+            std::env::var("CI").as_deref() != Ok("true"),
+            "zola-sep-audit binary not built; audit fixture assertions must not be skipped in CI"
+        );
         println!("skip audit fixtures (zola-sep-audit binary not built)");
         return;
     };

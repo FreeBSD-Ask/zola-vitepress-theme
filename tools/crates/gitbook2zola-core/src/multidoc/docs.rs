@@ -10,7 +10,6 @@
 
 use std::path::Path;
 
-use regex::Regex;
 use serde_json::Value;
 use thiserror::Error;
 
@@ -38,7 +37,9 @@ pub struct DocSpec {
 /// How `.gitbook/assets/**` is copied into `static/`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AssetMode {
+    /// Copy every asset file.
     All,
+    /// Copy only assets referenced by Markdown.
     Referenced,
 }
 
@@ -52,6 +53,7 @@ impl AssetMode {
     }
 
     /// CLI spelling.
+    #[must_use]
     pub fn as_str(self) -> &'static str {
         match self {
             AssetMode::All => "all",
@@ -63,23 +65,41 @@ impl AssetMode {
 /// Errors raised while loading the document list.
 #[derive(Debug, Error)]
 pub enum DocsError {
+    /// The document list file could not be read.
     #[error("无法读取 {path}: {source}")]
     Read {
+        /// Path of the file that failed to load.
         path: String,
+        /// Underlying I/O error.
         #[source]
         source: std::io::Error,
     },
+    /// The document list file is not valid JSON.
     #[error("{path}: 不是合法 JSON: {source}")]
     Json {
+        /// Path echoed in diagnostics.
         path: String,
+        /// Underlying JSON parse error.
         #[source]
         source: serde_json::Error,
     },
+    /// A field of the document list failed shape validation.
     #[error("{path}: {message}")]
-    Invalid { path: String, message: String },
+    Invalid {
+        /// Path echoed in diagnostics.
+        path: String,
+        /// Explanation of the rejected field.
+        message: String,
+    },
 }
 
 /// Load and validate a `docs.json` file.
+///
+/// # Errors
+///
+/// Returns [`DocsError::Read`] when the file cannot be read,
+/// [`DocsError::Json`] when the text is not valid JSON, and
+/// [`DocsError::Invalid`] when any entry fails validation.
 pub fn load_docs(path: &Path) -> Result<Vec<DocSpec>, DocsError> {
     let text = std::fs::read_to_string(path).map_err(|source| DocsError::Read {
         path: path.display().to_string(),
@@ -90,19 +110,17 @@ pub fn load_docs(path: &Path) -> Result<Vec<DocSpec>, DocsError> {
 
 /// Validate `docs.json` text. `label` is echoed in diagnostics, normally the
 /// path the user passed.
+///
+/// # Errors
+///
+/// Returns [`DocsError::Json`] when the text is not valid JSON, and
+/// [`DocsError::Invalid`] when the structure or any field fails validation.
 pub fn parse_docs(text: &str, label: &str) -> Result<Vec<DocSpec>, DocsError> {
     let raw: Value = serde_json::from_str(text).map_err(|source| DocsError::Json {
         path: label.to_string(),
         source,
     })?;
-    let list = match &raw {
-        Value::Array(items) => items.clone(),
-        Value::Object(map) => match map.get("docs") {
-            Some(Value::Array(items)) => items.clone(),
-            _ => Vec::new(),
-        },
-        _ => Vec::new(),
-    };
+    let list = docs_list(&raw);
     if list.is_empty() {
         return Err(invalid(
             label,
@@ -113,9 +131,31 @@ pub fn parse_docs(text: &str, label: &str) -> Result<Vec<DocSpec>, DocsError> {
     let mut docs: Vec<DocSpec> = Vec::with_capacity(list.len());
     let mut seen: Vec<String> = Vec::new();
     for (index, entry) in list.iter().enumerate() {
-        let object = entry
-            .as_object()
-            .ok_or_else(|| invalid(label, &format!("docs[{index}] must be an object")))?;
+        docs.push(parse_entry(entry, index, label, &mut seen)?);
+    }
+    Ok(docs)
+}
+
+fn docs_list(raw: &Value) -> &[Value] {
+    match raw {
+        Value::Array(items) => items.as_slice(),
+        Value::Object(map) => map
+            .get("docs")
+            .and_then(Value::as_array)
+            .map_or(&[], Vec::as_slice),
+        _ => &[],
+    }
+}
+
+fn parse_entry(
+    entry: &Value,
+    index: usize,
+    label: &str,
+    seen: &mut Vec<String>,
+) -> Result<DocSpec, DocsError> {
+    let object = entry
+        .as_object()
+        .ok_or_else(|| invalid(label, &format!("docs[{index}] must be an object")))?;
         for key in ["slug", "dir", "title", "repo"] {
             match object.get(key) {
                 Some(Value::String(value)) if !value.is_empty() => {}
@@ -170,120 +210,137 @@ pub fn parse_docs(text: &str, label: &str) -> Result<Vec<DocSpec>, DocsError> {
             ));
         }
 
-        let branch = match object.get("branch") {
-            None | Some(Value::Null) => None,
-            Some(Value::String(value)) => {
-                if !is_safe_branch(value) {
-                    return Err(invalid(
-                        label,
-                        &format!("docs[{index}].branch must be a safe git ref"),
-                    ));
-                }
-                Some(value.clone())
-            }
-            Some(_) => {
+        let branch = parse_branch(object, index, label)?;
+        let assets = parse_assets(object, index, label)?;
+        let group = parse_group(object, index, label)?;
+        let subtitle = parse_subtitle(object, index, label)?;
+
+    Ok(DocSpec {
+        slug,
+        dir,
+        title,
+        repo,
+        branch,
+        assets,
+        group,
+        subtitle,
+    })
+}
+
+fn parse_branch(
+    object: &serde_json::Map<String, Value>,
+    index: usize,
+    label: &str,
+) -> Result<Option<String>, DocsError> {
+    match object.get("branch") {
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::String(value)) => {
+            if !is_safe_branch(value) {
                 return Err(invalid(
                     label,
                     &format!("docs[{index}].branch must be a safe git ref"),
                 ));
             }
-        };
+            Ok(Some(value.clone()))
+        }
+        Some(_) => Err(invalid(
+            label,
+            &format!("docs[{index}].branch must be a safe git ref"),
+        )),
+    }
+}
 
-        let assets = match object.get("assets") {
-            None | Some(Value::Null) => None,
-            Some(Value::String(value)) => match AssetMode::parse(value) {
-                Some(mode) => Some(mode),
-                None => {
-                    return Err(invalid(
-                        label,
-                        &format!("docs[{index}].assets must be \"all\" or \"referenced\""),
-                    ));
-                }
-            },
-            Some(_) => {
-                return Err(invalid(
-                    label,
-                    &format!("docs[{index}].assets must be \"all\" or \"referenced\""),
-                ));
-            }
-        };
+fn parse_assets(
+    object: &serde_json::Map<String, Value>,
+    index: usize,
+    label: &str,
+) -> Result<Option<AssetMode>, DocsError> {
+    match object.get("assets") {
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::String(value)) => match AssetMode::parse(value) {
+            Some(mode) => Ok(Some(mode)),
+            None => Err(invalid(
+                label,
+                &format!("docs[{index}].assets must be \"all\" or \"referenced\""),
+            )),
+        },
+        Some(_) => Err(invalid(
+            label,
+            &format!("docs[{index}].assets must be \"all\" or \"referenced\""),
+        )),
+    }
+}
 
-        let group = match object.get("group") {
-            None | Some(Value::Null) => None,
-            Some(Value::String(value)) => {
-                let group = value.trim().to_string();
-                if group.is_empty() {
-                    return Err(invalid(
-                        label,
-                        &format!("docs[{index}].group must be a non-empty string"),
-                    ));
-                }
-                // Counted by code point: CJK and emoji both count as one.
-                if group.chars().count() > 40 {
-                    return Err(invalid(
-                        label,
-                        &format!("docs[{index}].group must be at most 40 characters"),
-                    ));
-                }
-                if group.chars().any(is_control) {
-                    return Err(invalid(
-                        label,
-                        &format!("docs[{index}].group must not contain control characters"),
-                    ));
-                }
-                Some(group)
-            }
-            Some(_) => {
+fn parse_group(
+    object: &serde_json::Map<String, Value>,
+    index: usize,
+    label: &str,
+) -> Result<Option<String>, DocsError> {
+    match object.get("group") {
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::String(value)) => {
+            let group = value.trim().to_string();
+            if group.is_empty() {
                 return Err(invalid(
                     label,
                     &format!("docs[{index}].group must be a non-empty string"),
                 ));
             }
-        };
-
-        let subtitle = match object.get("subtitle") {
-            None | Some(Value::Null) => None,
-            Some(Value::String(value)) => {
-                let subtitle = value.trim().to_string();
-                if subtitle.is_empty() {
-                    None
-                } else {
-                    // Counted by code point: CJK and emoji both count as one.
-                    if subtitle.chars().count() > 200 {
-                        return Err(invalid(
-                            label,
-                            &format!("docs[{index}].subtitle must be at most 200 characters"),
-                        ));
-                    }
-                    if subtitle.chars().any(is_control) {
-                        return Err(invalid(
-                            label,
-                            &format!("docs[{index}].subtitle must not contain control characters"),
-                        ));
-                    }
-                    Some(subtitle)
-                }
-            }
-            Some(_) => {
+            // Counted by code point: CJK and emoji both count as one.
+            if group.chars().count() > 40 {
                 return Err(invalid(
                     label,
-                    &format!("docs[{index}].subtitle must be a string"),
+                    &format!("docs[{index}].group must be at most 40 characters"),
                 ));
             }
-        };
-
-        docs.push(DocSpec {
-            slug,
-            dir,
-            title,
-            repo,
-            branch,
-            assets,
-            group,
-            subtitle,
-        });
+            if group.chars().any(is_control) {
+                return Err(invalid(
+                    label,
+                    &format!("docs[{index}].group must not contain control characters"),
+                ));
+            }
+            Ok(Some(group))
+        }
+        Some(_) => Err(invalid(
+            label,
+            &format!("docs[{index}].group must be a non-empty string"),
+        )),
     }
-    Ok(docs)
+}
+
+fn parse_subtitle(
+    object: &serde_json::Map<String, Value>,
+    index: usize,
+    label: &str,
+) -> Result<Option<String>, DocsError> {
+    match object.get("subtitle") {
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::String(value)) => {
+            let subtitle = value.trim().to_string();
+            if subtitle.is_empty() {
+                Ok(None)
+            } else {
+                // Counted by code point: CJK and emoji both count as one.
+                if subtitle.chars().count() > 200 {
+                    return Err(invalid(
+                        label,
+                        &format!("docs[{index}].subtitle must be at most 200 characters"),
+                    ));
+                }
+                if subtitle.chars().any(is_control) {
+                    return Err(invalid(
+                        label,
+                        &format!("docs[{index}].subtitle must not contain control characters"),
+                    ));
+                }
+                Ok(Some(subtitle))
+            }
+        }
+        Some(_) => Err(invalid(
+            label,
+            &format!("docs[{index}].subtitle must be a string"),
+        )),
+    }
 }
 
 fn invalid(label: &str, message: &str) -> DocsError {
@@ -295,63 +352,61 @@ fn invalid(label: &str, message: &str) -> DocsError {
 
 /// Unicode `\p{Cc}`: C0 and C1 control characters.
 fn is_control(character: char) -> bool {
-    let cp = character as u32;
+    let cp = u32::from(character);
     (0x00..=0x1f).contains(&cp) || (0x7f..=0x9f).contains(&cp)
 }
 
-fn slug_regex() -> &'static Regex {
-    static RE: std::sync::OnceLock<Regex> = std::sync::OnceLock::new();
-    RE.get_or_init(|| Regex::new(r"^[A-Za-z0-9][A-Za-z0-9_-]*$").expect("slug regex"))
+fn is_segment_char(character: char) -> bool {
+    character.is_ascii_alphanumeric() || matches!(character, '.' | '_' | '-')
 }
 
-fn dir_regex() -> &'static Regex {
-    static RE: std::sync::OnceLock<Regex> = std::sync::OnceLock::new();
-    RE.get_or_init(|| {
-        Regex::new(r"^[A-Za-z0-9][A-Za-z0-9._-]*(?:/[A-Za-z0-9][A-Za-z0-9._-]*)*$")
-            .expect("dir regex")
-    })
-}
-
-fn branch_regex() -> &'static Regex {
-    static RE: std::sync::OnceLock<Regex> = std::sync::OnceLock::new();
-    RE.get_or_init(|| Regex::new(r"^[A-Za-z0-9][A-Za-z0-9._/-]*$").expect("branch regex"))
-}
-
-fn repo_regex() -> &'static Regex {
-    static RE: std::sync::OnceLock<Regex> = std::sync::OnceLock::new();
-    RE.get_or_init(|| {
-        Regex::new(r"^[A-Za-z0-9](?:[A-Za-z0-9._-]*)/(?:[A-Za-z0-9._-]+)$").expect("repo regex")
-    })
+fn is_segment(part: &str) -> bool {
+    let mut chars = part.chars();
+    matches!(chars.next(), Some(first) if first.is_ascii_alphanumeric())
+        && chars.all(is_segment_char)
 }
 
 /// `^[A-Za-z0-9][A-Za-z0-9_-]*$`: a single path segment, no separators.
+#[must_use]
 pub fn is_safe_slug(value: &str) -> bool {
-    slug_regex().is_match(value)
+    let mut chars = value.chars();
+    matches!(chars.next(), Some(first) if first.is_ascii_alphanumeric())
+        && chars.all(|character| character.is_ascii_alphanumeric() || matches!(character, '_' | '-'))
 }
 
 /// Segmented path with no `.`/`..`/empty segment.
+#[must_use]
 pub fn is_safe_dir(value: &str) -> bool {
-    if !dir_regex().is_match(value) {
-        return false;
-    }
-    !value
-        .split('/')
-        .any(|part| part.is_empty() || part == "." || part == "..")
+    !value.is_empty()
+        && value
+            .split('/')
+            .all(|part| !part.is_empty() && part != "." && part != ".." && is_segment(part))
 }
 
 /// Safe git ref: letters/digits/`. _ / -`, no empty, `.` or `..` segment.
+#[must_use]
 pub fn is_safe_branch(value: &str) -> bool {
-    if !branch_regex().is_match(value) {
-        return false;
-    }
-    !value
-        .split('/')
-        .any(|part| part.is_empty() || part == "." || part == "..")
+    let mut chars = value.chars();
+    matches!(chars.next(), Some(first) if first.is_ascii_alphanumeric())
+        && chars.all(|character| {
+            character.is_ascii_alphanumeric() || matches!(character, '.' | '_' | '/' | '-')
+        })
+        && !value
+            .split('/')
+            .any(|part| part.is_empty() || part == "." || part == "..")
 }
 
 /// `owner/repo`, both segments non-empty and free of URL separators.
+#[must_use]
 pub fn is_safe_repo(value: &str) -> bool {
-    repo_regex().is_match(value) && !value.contains("..")
+    let Some((owner, name)) = value.split_once('/') else {
+        return false;
+    };
+    let mut owner_chars = owner.chars();
+    let owner_ok = matches!(owner_chars.next(), Some(first) if first.is_ascii_alphanumeric())
+        && owner_chars.all(is_segment_char);
+    let name_ok = !name.is_empty() && name.chars().all(is_segment_char);
+    owner_ok && name_ok && !value.contains("..")
 }
 
 #[cfg(test)]
@@ -366,9 +421,9 @@ mod tests {
     fn accepts_a_top_level_array() {
         let docs = parse_docs(&format!("[{}]", doc("book", "book")), "docs.json").expect("docs");
         assert_eq!(docs.len(), 1);
-        assert_eq!(docs[0].slug, "book");
-        assert_eq!(docs[0].branch, None);
-        assert_eq!(docs[0].assets, None);
+        assert_eq!(docs.first().map(|doc| doc.slug.as_str()), Some("book"));
+        assert_eq!(docs.first().and_then(|doc| doc.branch.clone()), None);
+        assert_eq!(docs.first().and_then(|doc| doc.assets), None);
     }
 
     #[test]

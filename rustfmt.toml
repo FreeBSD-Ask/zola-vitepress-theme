@@ -1,4 +1,7 @@
+# 仓库根一份，cargo fmt 从 crate 目录向上查找即可命中。
 edition = "2024"
+# 风格指南跟随 edition 2024（RFC 3338）；不写则回落到 2015 的风格规则。
+style_edition = "2024"
 max_width = 100
 use_field_init_shorthand = true
 newline_style = "Unix"

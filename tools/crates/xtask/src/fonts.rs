@@ -28,7 +28,7 @@ use regex::Regex;
 
 use crate::check::diff_if_stale;
 use crate::fetch::{Fetcher, Source};
-use crate::js::{to_fixed_0, utf16_len};
+use crate::js::{to_fixed_0, usize_to_f64, utf16_len};
 use crate::paths::{Repo, read_optional, read_text};
 
 /// 上游默认主题（同时提供 Inter 字面与 `fonts.css`）。
@@ -54,7 +54,7 @@ const OUTPUT: &str = "static/css/fonts.css";
 
 /// 一个霞鹜文楷变体：源目录、字体家族名、落盘子目录。
 #[derive(Debug, Clone, Copy)]
-pub struct Wenkai {
+pub(crate) struct Wenkai {
     /// 包里包含 `result.css` 与 woff2 的目录名。
     pub dir: &'static str,
     /// `@font-face` 里的 `font-family`。
@@ -64,7 +64,7 @@ pub struct Wenkai {
 }
 
 /// 需要处理的霞鹜文楷变体，顺序即产物顺序。
-pub const WENKAI: [Wenkai; 2] = [
+pub(crate) const WENKAI: [Wenkai; 2] = [
     Wenkai {
         dir: "lxgwwenkaigbscreen",
         family: "LXGW WenKai GB Screen",
@@ -77,19 +77,22 @@ pub const WENKAI: [Wenkai; 2] = [
     },
 ];
 
+#[expect(clippy::expect_used, reason = "字面量正则固定有效，编译期无法表达校验")]
+fn compile_regex(pattern: &str) -> Regex {
+    Regex::new(pattern).expect("静态正则必然有效")
+}
+
 static FACE_RE: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"@font-face\s*\{[^}]*\}").expect("静态正则必然有效"));
-static FAMILY_RE: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r#"font-family:\s*['"]?([^;'"]+)['"]?\s*;"#).expect("静态正则必然有效")
-});
-static URL_RE: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r#"url\(\s*['"]?(?:\./|\.\./fonts/)([^'")]+)['"]?\s*\)"#).expect("静态正则必然有效")
-});
+    LazyLock::new(|| compile_regex(r"@font-face\s*\{[^}]*\}"));
+static FAMILY_RE: LazyLock<Regex> =
+    LazyLock::new(|| compile_regex(r#"font-family:\s*['"]?([^;'"]+)['"]?\s*;"#));
+static URL_RE: LazyLock<Regex> =
+    LazyLock::new(|| compile_regex(r#"url\(\s*['"]?(?:\./|\.\./fonts/)([^'")]+)['"]?\s*\)"#));
 static RANGE_RE: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"unicode-range:\s*([^;]+);").expect("静态正则必然有效"));
+    LazyLock::new(|| compile_regex(r"unicode-range:\s*([^;]+);"));
 
 /// 抽取 `css` 中所有 `@font-face` 块（保持出现顺序）。
-pub fn font_faces(css: &str) -> Vec<String> {
+pub(crate) fn font_faces(css: &str) -> Vec<String> {
     FACE_RE
         .find_iter(css)
         .map(|m| m.as_str().to_string())
@@ -97,24 +100,26 @@ pub fn font_faces(css: &str) -> Vec<String> {
 }
 
 /// 抽取字面里的 `font-family` 值；找不到时返回空串（对齐 `?? ""`）。
-pub fn family_of(face: &str) -> String {
+pub(crate) fn family_of(face: &str) -> String {
     FAMILY_RE
         .captures(face)
-        .map(|caps| caps[1].to_string())
-        .unwrap_or_default()
+        .map_or_default(|caps| caps[1].to_string())
 }
 
 /// 把 `url(…)` 里的相对字体路径改写成 `url("<prefix><name>")`。
 ///
 /// 返回改写后的字面，以及它引用到的文件名（按出现顺序，可能重复）。
-pub fn rewrite_urls(face: &str, prefix: &str) -> (String, Vec<String>) {
+pub(crate) fn rewrite_urls(face: &str, prefix: &str) -> (String, Vec<String>) {
     let mut out = String::with_capacity(face.len());
     let mut names = Vec::new();
     let mut last = 0usize;
     for caps in URL_RE.captures_iter(face) {
         let Some(whole) = caps.get(0) else { continue };
         let Some(name) = caps.get(1) else { continue };
-        out.push_str(&face[last..whole.start()]);
+        let Some(prefix_part) = face.get(last..whole.start()) else {
+            continue;
+        };
+        out.push_str(prefix_part);
         out.push_str("url(\"");
         out.push_str(prefix);
         out.push_str(name.as_str());
@@ -122,14 +127,14 @@ pub fn rewrite_urls(face: &str, prefix: &str) -> (String, Vec<String>) {
         last = whole.end();
         names.push(name.as_str().to_string());
     }
-    out.push_str(&face[last..]);
+    out.push_str(face.get(last..).unwrap_or_default());
     (out, names)
 }
 
 /// 解析 `unicode-range` 的码点列表（支持 `U+XXXX`、`U+XXXX-YYYY`、`U+XX??`）。
 ///
 /// 仅用于校验上游数据格式合法；不参与产物生成，因此不会改变逐字节结果。
-pub fn parse_unicode_ranges(text: &str) -> Result<Vec<(u32, u32)>> {
+pub(crate) fn parse_unicode_ranges(text: &str) -> Result<Vec<(u32, u32)>> {
     let mut ranges = Vec::new();
     for token in text.split(',') {
         let token = token.trim();
@@ -140,17 +145,16 @@ pub fn parse_unicode_ranges(text: &str) -> Result<Vec<(u32, u32)>> {
             .strip_prefix("U+")
             .or_else(|| token.strip_prefix("u+"))
             .with_context(|| format!("unicode-range 缺少 U+ 前缀：{token}"))?;
-        let (start, end) = match body.split_once('-') {
-            Some((start, end)) => (parse_codepoint(start, false)?, parse_codepoint(end, true)?),
-            None => {
-                let start = parse_codepoint(body, false)?;
-                let end = if body.contains('?') {
-                    parse_codepoint(body, true)?
-                } else {
-                    start
-                };
-                (start, end)
-            }
+        let (start, end) = if let Some((start, end)) = body.split_once('-') {
+            (parse_codepoint(start, false)?, parse_codepoint(end, true)?)
+        } else {
+            let start = parse_codepoint(body, false)?;
+            let end = if body.contains('?') {
+                parse_codepoint(body, true)?
+            } else {
+                start
+            };
+            (start, end)
         };
         if start > end {
             bail!("unicode-range 区间颠倒：{token}");
@@ -167,12 +171,15 @@ fn parse_codepoint(text: &str, wildcard_high: bool) -> Result<u32> {
     }
     let digits = match token.find('?') {
         Some(index) => {
-            if token[index..].chars().any(|c| c != '?') {
+            if token.get(index..).is_some_and(|tail| tail.chars().any(|c| c != '?')) {
                 bail!("unicode-range 通配符位置非法：{token}");
             }
             let filler = if wildcard_high { 'F' } else { '0' };
-            let mut expanded = String::from(&token[..index]);
-            expanded.extend(std::iter::repeat_n(filler, token.len() - index));
+            let mut expanded = String::from(token.get(..index).unwrap_or_default());
+            expanded.extend(std::iter::repeat_n(
+                filler,
+                token.len().saturating_sub(index),
+            ));
             expanded
         }
         None => token.to_string(),
@@ -181,7 +188,7 @@ fn parse_codepoint(text: &str, wildcard_high: bool) -> Result<u32> {
 }
 
 /// 字面里声明的码点区间数；没有 `unicode-range` 时返回 `None`。
-pub fn unicode_range_of(face: &str) -> Result<Option<usize>> {
+pub(crate) fn unicode_range_of(face: &str) -> Result<Option<usize>> {
     let Some(caps) = RANGE_RE.captures(face) else {
         return Ok(None);
     };
@@ -191,7 +198,7 @@ pub fn unicode_range_of(face: &str) -> Result<Option<usize>> {
 
 /// 一组字面的搬移结果。
 #[derive(Debug, Clone, Default)]
-pub struct Relocated {
+pub(crate) struct Relocated {
     /// 改写后的字面。
     pub faces: Vec<String>,
     /// `(源文件, 目标文件)`，按首次出现顺序且目标不重复。
@@ -199,7 +206,12 @@ pub struct Relocated {
 }
 
 /// 改写字面里的字体引用，并记录需要复制的文件。
-pub fn relocate(faces: &[String], from_dir: &Path, to_dir: &Path, prefix: &str) -> Relocated {
+pub(crate) fn relocate(
+    faces: &[String],
+    from_dir: &Path,
+    to_dir: &Path,
+    prefix: &str,
+) -> Relocated {
     let mut relocated = Relocated::default();
     let mut seen: BTreeSet<PathBuf> = BTreeSet::new();
     for face in faces {
@@ -217,7 +229,11 @@ pub fn relocate(faces: &[String], from_dir: &Path, to_dir: &Path, prefix: &str) 
 }
 
 /// 组装 `fonts.css` 文本（纯函数，不触碰文件系统）。
-pub fn compose(lxgw_spec: &str, inter: &Relocated, wenkai: &[(Wenkai, Relocated)]) -> String {
+pub(crate) fn compose(
+    lxgw_spec: &str,
+    inter: &Relocated,
+    wenkai: &[(Wenkai, Relocated)],
+) -> String {
     let inter_faces = inter.faces.len();
     let families = inter
         .faces
@@ -226,7 +242,8 @@ pub fn compose(lxgw_spec: &str, inter: &Relocated, wenkai: &[(Wenkai, Relocated)
         .collect::<BTreeSet<_>>()
         .len();
 
-    let mut parts: Vec<String> = Vec::with_capacity(2 + wenkai.len() * 2);
+    let mut parts: Vec<String> =
+        Vec::with_capacity(wenkai.len().saturating_mul(2).saturating_add(2));
     parts.push(format!(
         "/* Vendored web fonts. Generated by bin/build-fonts.ts — do not edit by hand.\n \
          *\n \
@@ -254,12 +271,13 @@ pub fn compose(lxgw_spec: &str, inter: &Relocated, wenkai: &[(Wenkai, Relocated)
 }
 
 /// 执行任务，返回进程退出码。
-pub fn run(repo: &Repo, check: bool) -> Result<i32> {
+#[expect(clippy::print_stdout, reason = "CLI 正常输出")]
+pub(crate) fn run(repo: &Repo, check: bool) -> Result<i32> {
     let fetcher = Fetcher::new(repo);
 
     let upstream_cache = fetcher.cache_dir("fonts/upstream");
-    let upstream_tgz = fetcher.ensure_tarball(&upstream_cache, &UPSTREAM)?;
-    let upstream = fetcher.extract(
+    let upstream_tgz = Fetcher::ensure_tarball(&upstream_cache, &UPSTREAM)?;
+    let upstream = Fetcher::extract(
         &upstream_tgz,
         &upstream_cache,
         &[
@@ -269,8 +287,8 @@ pub fn run(repo: &Repo, check: bool) -> Result<i32> {
     )?;
 
     let lxgw_cache = fetcher.cache_dir("fonts/lxgw");
-    let lxgw_tgz = fetcher.ensure_tarball(&lxgw_cache, &LXGW)?;
-    let lxgw = fetcher.extract(
+    let lxgw_tgz = Fetcher::ensure_tarball(&lxgw_cache, &LXGW)?;
+    let lxgw = Fetcher::extract(
         &lxgw_tgz,
         &lxgw_cache,
         &[
@@ -333,13 +351,14 @@ pub fn run(repo: &Repo, check: bool) -> Result<i32> {
 }
 
 /// `--check`：只读比较，返回退出码。
+#[expect(clippy::print_stderr, clippy::print_stdout, reason = "CLI 正常输出")]
 fn check_all(repo: &Repo, copies: &[(PathBuf, PathBuf)], css: &str) -> Result<i32> {
     let mut stale = 0usize;
 
     let css_target = repo.join(OUTPUT);
     let current = read_optional(&css_target)?;
     if let Some(diff) = diff_if_stale(OUTPUT, css.as_bytes(), current.as_deref()) {
-        stale += 1;
+        stale = stale.saturating_add(1);
         println!("{diff}");
     }
 
@@ -349,7 +368,7 @@ fn check_all(repo: &Repo, copies: &[(PathBuf, PathBuf)], css: &str) -> Result<i3
         let actual = read_optional(target)?;
         let label = repo.relative(target);
         if let Some(diff) = diff_if_stale(&label, &expected, actual.as_deref()) {
-            stale += 1;
+            stale = stale.saturating_add(1);
             println!("{diff}");
         }
     }
@@ -363,6 +382,7 @@ fn check_all(repo: &Repo, copies: &[(PathBuf, PathBuf)], css: &str) -> Result<i3
 }
 
 /// 写入模式：先落字体文件，再落 `fonts.css`。
+#[expect(clippy::print_stdout, reason = "CLI 正常输出")]
 fn write_all(repo: &Repo, copies: &[(PathBuf, PathBuf)], css: &str) -> Result<i32> {
     for (source, target) in copies {
         let expected =
@@ -387,7 +407,7 @@ fn write_all(repo: &Repo, copies: &[(PathBuf, PathBuf)], css: &str) -> Result<i3
         .with_context(|| format!("无法写入 {}", css_target.display()))?;
     println!(
         "wrote {OUTPUT} ({} KB)",
-        to_fixed_0(utf16_len(css) as f64 / 1024.0)
+        to_fixed_0(usize_to_f64(utf16_len(css)) / 1024.0)
     );
     Ok(0)
 }
@@ -425,27 +445,44 @@ mod tests {
     fn font_faces_extracts_blocks_in_order() {
         let faces = font_faces(SAMPLE);
         assert_eq!(faces.len(), 2);
-        assert!(faces[0].contains("inter-italic-cyrillic-ext.woff2"));
-        assert!(faces[1].contains("0.woff2"));
+        assert!(
+            faces
+                .first()
+                .expect("至少一个字面")
+                .contains("inter-italic-cyrillic-ext.woff2")
+        );
+        assert!(faces.get(1).expect("两个字面").contains("0.woff2"));
     }
 
     #[test]
     fn family_of_handles_quoted_and_bare_values() {
         let faces = font_faces(SAMPLE);
-        assert_eq!(family_of(&faces[0]), "Inter");
-        assert_eq!(family_of(&faces[1]), "Inter Core");
+        assert_eq!(
+            family_of(faces.first().expect("至少一个字面")),
+            "Inter"
+        );
+        assert_eq!(
+            family_of(faces.get(1).expect("两个字面")),
+            "Inter Core"
+        );
         assert_eq!(family_of("color: red;"), "");
     }
 
     #[test]
     fn rewrite_urls_relocates_both_prefix_forms() {
         let faces = font_faces(SAMPLE);
-        let (first, names) = rewrite_urls(&faces[0], "../fonts/inter/");
+        let (first, names) = rewrite_urls(
+            faces.first().expect("至少一个字面"),
+            "../fonts/inter/",
+        );
         assert!(first.contains("url(\"../fonts/inter/inter-italic-cyrillic-ext.woff2\")"));
         assert_eq!(names, vec!["inter-italic-cyrillic-ext.woff2".to_string()]);
 
         // `./0.woff2` 也必须被改写。
-        let (second, names) = rewrite_urls(&faces[1], "../fonts/lxgw-wenkai-gb-screen/");
+        let (second, names) = rewrite_urls(
+            faces.get(1).expect("两个字面"),
+            "../fonts/lxgw-wenkai-gb-screen/",
+        );
         assert!(second.contains("url(\"../fonts/lxgw-wenkai-gb-screen/0.woff2\")"));
         assert_eq!(names, vec!["0.woff2".to_string()]);
     }
@@ -480,7 +517,13 @@ mod tests {
             None
         );
         assert_eq!(
-            unicode_range_of(&font_faces(SAMPLE)[0]).expect("ok"),
+            unicode_range_of(
+                font_faces(SAMPLE)
+                    .first()
+                    .expect("至少一个字面")
+                    .as_str()
+            )
+            .expect("ok"),
             Some(4)
         );
     }
@@ -488,7 +531,10 @@ mod tests {
     #[test]
     fn relocate_deduplicates_targets_and_keeps_order() {
         // 同一个字面出现两次时，目标文件只应被记录一次。
-        let face = font_faces(SAMPLE)[0].clone();
+        let face = font_faces(SAMPLE)
+            .first()
+            .expect("至少一个字面")
+            .clone();
         let faces = vec![face.clone(), face];
         let moved = relocate(
             &faces,
@@ -499,7 +545,11 @@ mod tests {
         assert_eq!(moved.faces.len(), 2);
         assert_eq!(moved.copies.len(), 1, "同一目标只复制一次");
         assert_eq!(
-            moved.copies[0].1,
+            moved
+                .copies
+                .first()
+                .expect("一个复制项")
+                .1,
             Path::new("/out/inter").join("inter-italic-cyrillic-ext.woff2")
         );
     }
@@ -519,7 +569,7 @@ mod tests {
             Path::new("/out/gb"),
             "../fonts/gb/",
         );
-        let wenkai = [(WENKAI[0], moved)];
+        let wenkai = [(*WENKAI.first().expect("存在文楷变体"), moved)];
 
         let css = compose("lxgw-wenkai-screen-web@1.530.0", &inter, &wenkai);
         assert!(css.starts_with("/* Vendored web fonts. Generated by bin/build-fonts.ts"));

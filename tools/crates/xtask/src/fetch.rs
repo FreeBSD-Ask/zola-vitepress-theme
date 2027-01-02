@@ -14,7 +14,7 @@ use crate::paths::Repo;
 
 /// 一个固定版本的 npm 源。
 #[derive(Debug, Clone, Copy)]
-pub struct Source {
+pub(crate) struct Source {
     /// 日志里打印的 `name@version`。
     pub spec: &'static str,
     /// tarball 的完整 URL。
@@ -25,20 +25,20 @@ pub struct Source {
 
 /// 缓存根目录（`<仓库>/.cache`）的句柄。
 #[derive(Debug)]
-pub struct Fetcher {
+pub(crate) struct Fetcher {
     cache_root: PathBuf,
 }
 
 impl Fetcher {
     /// 以 `<仓库>/.cache` 为缓存根。
-    pub fn new(repo: &Repo) -> Self {
+    pub(crate) fn new(repo: &Repo) -> Self {
         Self {
             cache_root: repo.join(".cache"),
         }
     }
 
     /// 缓存子目录（如 `vendor-css`、`fonts/upstream`）。
-    pub fn cache_dir(&self, rel: &str) -> PathBuf {
+    pub(crate) fn cache_dir(&self, rel: &str) -> PathBuf {
         self.cache_root
             .join(rel.replace('/', std::path::MAIN_SEPARATOR_STR))
     }
@@ -48,14 +48,15 @@ impl Fetcher {
     /// 两种失败情形都致命，但提示不同：
     /// * 无缓存且下载失败 → 报告 URL 与网络错误；
     /// * 有缓存但校验失败 → 删除缓存并提示原因（上游换版本或缓存被篡改）。
-    pub fn ensure_tarball(&self, dir: &Path, source: &Source) -> Result<PathBuf> {
+    #[expect(clippy::print_stdout, reason = "CLI 正常输出")]
+    pub(crate) fn ensure_tarball(dir: &Path, source: &Source) -> Result<PathBuf> {
         fs::create_dir_all(dir).with_context(|| format!("无法创建缓存目录 {}", dir.display()))?;
         let tgz = dir.join("package.tgz");
         let integrity = Integrity::parse(source.integrity)
             .with_context(|| format!("{}: integrity 声明无效", source.spec))?;
 
         if !tgz.is_file() {
-            self.download_to(&tgz, source)?;
+            Self::download_to(&tgz, source)?;
         }
 
         let data = fs::read(&tgz).with_context(|| format!("无法读取 {}", tgz.display()))?;
@@ -67,7 +68,7 @@ impl Fetcher {
                 "{}: 缓存校验失败（{first_err}），已删除并重新下载",
                 source.spec
             );
-            if let Err(error) = self.download_to(&tgz, source) {
+            if let Err(error) = Self::download_to(&tgz, source) {
                 bail!(
                     "{}: {first_err} — 已删除旧的缓存文件 {}，重新下载也失败：{error:#}",
                     file_name(&tgz),
@@ -87,7 +88,8 @@ impl Fetcher {
         Ok(tgz)
     }
 
-    fn download_to(&self, tgz: &Path, source: &Source) -> Result<()> {
+    #[expect(clippy::print_stdout, reason = "CLI 正常输出")]
+    fn download_to(tgz: &Path, source: &Source) -> Result<()> {
         println!("download {}", source.spec);
         let bytes = download(source.tarball).with_context(|| {
             format!(
@@ -103,7 +105,7 @@ impl Fetcher {
     /// `<dir>/package/`，返回该目录。
     ///
     /// 解包前先删除旧目录，保证不会残留上一版本的过期文件。
-    pub fn extract(&self, tgz: &Path, dir: &Path, prefixes: &[&str]) -> Result<PathBuf> {
+    pub(crate) fn extract(tgz: &Path, dir: &Path, prefixes: &[&str]) -> Result<PathBuf> {
         let package = dir.join("package");
         if package.exists() {
             fs::remove_dir_all(&package)
@@ -206,9 +208,10 @@ fn sanitise(path: &Path) -> Result<PathBuf> {
 }
 
 fn file_name(path: &Path) -> String {
-    path.file_name()
-        .map(|name| name.to_string_lossy().into_owned())
-        .unwrap_or_else(|| path.display().to_string())
+    path.file_name().map_or_else(
+        || path.display().to_string(),
+        |name| name.to_string_lossy().into_owned(),
+    )
 }
 
 #[cfg(test)]
@@ -256,7 +259,7 @@ mod tests {
                 ("package/noise.txt", &b"skip me"[..]),
             ] {
                 let mut header = tar::Header::new_gnu();
-                header.set_size(data.len() as u64);
+                header.set_size(u64::try_from(data.len()).expect("测试数据长度可放入 u64"));
                 header.set_mode(0o644);
                 header.set_cksum();
                 builder
@@ -273,11 +276,7 @@ mod tests {
 
         let dir = temp.path().join("icons");
         fs::create_dir_all(&dir).expect("mkdir");
-        let fetcher = Fetcher {
-            cache_root: temp.path().to_path_buf(),
-        };
-        let package = fetcher
-            .extract(&tgz, &dir, &["package/icons.json"])
+        let package = Fetcher::extract(&tgz, &dir, &["package/icons.json"])
             .expect("解包成功");
         assert!(package.join("icons.json").is_file(), "只解出请求的文件");
         assert!(!package.join("noise.txt").exists(), "未请求的文件不应解出");
@@ -309,11 +308,7 @@ mod tests {
             // 空字符串的 sha512，与被写入的内容必然不匹配。
             integrity: "sha512-z4PhNX7vuL3xVChQ1m2AB9Yg5AULVxXcg/SpIdNs6c5H0NE8XYXysP+DGNKHfuwvY7kxvUdBeoGlODJ6+SfaPg==",
         };
-        let fetcher = Fetcher {
-            cache_root: temp.path().to_path_buf(),
-        };
-        let err = fetcher
-            .ensure_tarball(&dir, &source)
+        let err = Fetcher::ensure_tarball(&dir, &source)
             .expect_err("integrity 不匹配必须失败");
         let message = err.to_string();
         assert!(message.contains("integrity mismatch"), "{message}");
@@ -330,7 +325,7 @@ mod tests {
         let payload: &[u8] = b"cached tarball bytes";
         fs::write(dir.join("package.tgz"), payload).expect("write");
 
-        let digest = crate::integrity::Integrity::parse(
+        let digest = Integrity::parse(
             "sha512-z4PhNX7vuL3xVChQ1m2AB9Yg5AULVxXcg/SpIdNs6c5H0NE8XYXysP+DGNKHfuwvY7kxvUdBeoGlODJ6+SfaPg==",
         )
         .expect("parse");
@@ -340,10 +335,7 @@ mod tests {
             tarball: "https://example.invalid/demo-1.0.0.tgz",
             integrity: Box::leak(spec.into_boxed_str()),
         };
-        let fetcher = Fetcher {
-            cache_root: temp.path().to_path_buf(),
-        };
-        let tgz = fetcher.ensure_tarball(&dir, &source).expect("校验通过");
+        let tgz = Fetcher::ensure_tarball(&dir, &source).expect("校验通过");
         assert!(tgz.is_file());
         assert!(dir.join("package.tgz").is_file(), "命中缓存不应重新下载");
     }

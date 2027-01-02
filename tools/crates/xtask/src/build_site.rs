@@ -30,7 +30,7 @@ const PAGEFIND_HINT: &str = "pagefind 不在 PATH 中 — 安装 pagefind 1.6+\
 ///
 /// `base_url` 非空时作为 `zola build --base-url <url>` 传入，供部署流水线
 /// 使用托管平台报告的实际地址（例如 GitHub Pages 的自定义域名或子路径）。
-pub fn run(repo: &Repo, base_url: Option<&str>) -> Result<i32> {
+pub(crate) fn run(repo: &Repo, base_url: Option<&str>) -> Result<i32> {
     let root = repo.root().to_path_buf();
     run_with(
         repo,
@@ -48,7 +48,7 @@ pub fn run(repo: &Repo, base_url: Option<&str>) -> Result<i32> {
 }
 
 /// 可注入"查找器"与"执行器"的实现，便于在没有 zola/pagefind 的环境里测试分支。
-pub fn run_with(
+pub(crate) fn run_with(
     repo: &Repo,
     base_url: Option<&str>,
     resolve: impl Fn(&str) -> Option<PathBuf>,
@@ -90,7 +90,7 @@ const HEADERS_MARKER: &str = "# zola-vitepress-theme default headers";
 /// Whether any built HTML page under `public` contains `needle`.
 ///
 /// Reading the built HTML (instead of grepping `zola.toml` lines) is robust to
-/// every TOML spelling of the option (dotted keys, [extra] tables, comments)
+/// every TOML spelling of the option (dotted keys, \[extra\] tables, comments)
 /// and matches `scripts/build-site.sh` exactly.
 fn public_contains(public: &Path, needle: &str) -> bool {
     let mut stack = vec![public.to_path_buf()];
@@ -242,6 +242,7 @@ fn collect_feed_files(dir: &Path, out: &mut Vec<(PathBuf, String, PathBuf)>) -> 
 mod tests {
     use super::*;
 
+    #[expect(clippy::unnecessary_wraps, reason = "符合 run_with 注入点要求的 Result 返回类型")]
     fn noop_execute(_: &Path, _: &[&str]) -> Result<i32> {
         Ok(0)
     }

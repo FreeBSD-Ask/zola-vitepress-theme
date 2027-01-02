@@ -1,4 +1,4 @@
-//! `cargo xtask check-min-version` — 主动校验 Zola 版本不低于 theme.toml 的 min_version。
+//! `cargo xtask check-min-version` — 主动校验 Zola 版本不低于 theme.toml 的 `min_version`。
 //!
 //! Zola 不做运行时强制（`theme.toml` 的 `min_version` 只是元数据），因此主题在
 //! 构建前主动检查，把“晦涩模板错误”转成明确的版本错误。
@@ -11,7 +11,8 @@ use anyhow::{Context, Result};
 use crate::paths::Repo;
 
 /// 执行任务，返回进程退出码。
-pub fn run(repo: &Repo) -> Result<i32> {
+#[expect(clippy::print_stderr, clippy::print_stdout, reason = "CLI 正常输出")]
+pub(crate) fn run(repo: &Repo) -> Result<i32> {
     let theme_toml =
         fs::read_to_string(repo.join("theme.toml")).with_context(|| "无法读取 theme.toml")?;
     let parsed: toml::Value = match toml::from_str(&theme_toml) {

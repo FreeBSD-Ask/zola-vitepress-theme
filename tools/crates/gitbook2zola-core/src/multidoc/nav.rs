@@ -17,7 +17,9 @@ use super::docs::{DocSpec, is_safe_slug};
 /// One book inside a section-nav group.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SiteNavItem {
+    /// Label shown in the top-bar dropdown.
     pub text: String,
+    /// Target `@/` link of the book index.
     pub link: String,
     /// `^/<slug>/` — highlights the group entry on every page of that book.
     pub active_match: String,
@@ -28,17 +30,20 @@ pub struct SiteNavItem {
 /// One top-bar group (a row of books under a shared label).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SectionNavGroup {
+    /// Shared group label.
     pub title: String,
     /// `^/(<slug>|<slug>)/` — highlights the group across all its books.
     pub active_match: String,
     /// Present when the group has exactly one book: the label is the link.
     pub link: Option<String>,
+    /// Books in this group, in first-appearance order.
     pub items: Vec<SiteNavItem>,
 }
 
 /// Errors raised while building the section navigation.
 #[derive(Debug, Error)]
 pub enum NavError {
+    /// A book slug is unsafe to splice into an `activeMatch` alternation.
     #[error("docs: slug \"{0}\" must be a single safe path segment")]
     UnsafeSlug(String),
 }
@@ -48,6 +53,11 @@ pub enum NavError {
 /// Enabled as soon as one book declares a `group`. Groups keep the order of
 /// their first appearance, and books without a group land in the category named
 /// by `docs_title`, so no book can be lost.
+///
+/// # Errors
+///
+/// Returns [`NavError::UnsafeSlug`] when a grouped book's slug is not a single
+/// safe path segment.
 pub fn build_section_nav(
     docs: &[DocSpec],
     docs_title: &str,
@@ -79,14 +89,16 @@ pub fn build_section_nav(
             .as_deref()
             .map(str::trim)
             .filter(|group| !group.is_empty())
-            .map(str::to_string)
-            .unwrap_or_else(|| fallback.clone());
-        match order.iter().position(|existing| existing == &title) {
-            Some(index) => members[index].push(doc),
-            None => {
-                order.push(title);
-                members.push(vec![doc]);
-            }
+            .map_or_else(|| fallback.clone(), str::to_string);
+        if let Some(bucket) = order
+            .iter()
+            .position(|existing| existing == &title)
+            .and_then(|index| members.get_mut(index))
+        {
+            bucket.push(doc);
+        } else {
+            order.push(title);
+            members.push(vec![doc]);
         }
     }
 
@@ -111,7 +123,7 @@ pub fn build_section_nav(
             })
             .collect();
         let link = if items.len() == 1 {
-            Some(items[0].link.clone())
+            items.first().map(|item| item.link.clone())
         } else {
             None
         };
@@ -129,6 +141,7 @@ pub fn build_section_nav(
 ///
 /// Once the grouped row is enabled the books live in the second row, so the
 /// first row keeps only the flat `nav_extra` entries.
+#[must_use]
 pub fn nav_toml(
     docs: &[DocSpec],
     nav_extra: &[super::site::NavItem],
@@ -176,6 +189,7 @@ pub fn nav_toml(
 }
 
 /// `section_nav = [...]` block, empty when no book declares a group.
+#[must_use]
 pub fn section_nav_toml(groups: &[SectionNavGroup]) -> String {
     if groups.is_empty() {
         return String::new();
@@ -194,11 +208,9 @@ pub fn section_nav_toml(groups: &[SectionNavGroup]) -> String {
                 .items
                 .iter()
                 .map(|item| {
-                    let subtitle = item
-                        .subtitle
-                        .as_deref()
-                        .map(|subtitle| format!(", subtitle = {}", escape_json_string(subtitle)))
-                        .unwrap_or_default();
+                    let subtitle = item.subtitle.as_deref().map_or_default(|subtitle| {
+                        format!(", subtitle = {}", escape_json_string(subtitle))
+                    });
                     format!(
                         "      {{ text = {}, link = {}, activeMatch = {}{} }},",
                         escape_json_string(&item.text),
@@ -243,7 +255,10 @@ mod tests {
     #[test]
     fn no_groups_disables_section_nav() {
         let docs = vec![doc("a", None), doc("b", Some("  "))];
-        assert!(build_section_nav(&docs, "文档").expect("nav").is_empty());
+        assert_eq!(
+            build_section_nav(&docs, "文档").expect("nav"),
+            Vec::new()
+        );
     }
 
     #[test]
@@ -255,29 +270,38 @@ mod tests {
         ];
         let groups = build_section_nav(&docs, "文档").expect("nav");
         assert_eq!(groups.len(), 2);
-        assert_eq!(groups[0].title, "官方文档");
-        assert_eq!(groups[0].active_match, "^/(a|c)/");
-        assert_eq!(groups[0].link, None);
-        assert_eq!(groups[0].items.len(), 2);
-        assert_eq!(groups[1].title, "期刊");
+        let first = groups.first().expect("first group");
+        assert_eq!(first.title, "官方文档");
+        assert_eq!(first.active_match, "^/(a|c)/");
+        assert_eq!(first.link, None);
+        assert_eq!(first.items.len(), 2);
+        assert_eq!(groups.get(1).map(|group| group.title.as_str()), Some("期刊"));
     }
 
     #[test]
     fn single_book_group_links_directly() {
         let docs = vec![doc("a", Some("期刊"))];
         let groups = build_section_nav(&docs, "文档").expect("nav");
-        assert_eq!(groups[0].link.as_deref(), Some("@/a/_index.md"));
-        assert_eq!(groups[0].active_match, "^/(a)/");
+        let group = groups.first().expect("group");
+        assert_eq!(group.link.as_deref(), Some("@/a/_index.md"));
+        assert_eq!(group.active_match, "^/(a)/");
     }
 
     #[test]
     fn ungrouped_books_fall_back_to_docs_title() {
         let docs = vec![doc("a", None), doc("b", Some("期刊"))];
         let groups = build_section_nav(&docs, " 书籍 ").expect("nav");
-        assert_eq!(groups[0].title, "书籍");
-        assert_eq!(groups[0].items[0].text, "《a》");
+        let first = groups.first().expect("first group");
+        assert_eq!(first.title, "书籍");
+        assert_eq!(
+            first.items.first().map(|item| item.text.as_str()),
+            Some("《a》")
+        );
         let groups = build_section_nav(&docs, "   ").expect("nav");
-        assert_eq!(groups[0].title, "文档");
+        assert_eq!(
+            groups.first().map(|group| group.title.as_str()),
+            Some("文档")
+        );
     }
 
     #[test]
@@ -327,8 +351,15 @@ mod tests {
             doc("b", Some("官方文档")),
         ];
         let groups = build_section_nav(&docs, "文档").expect("nav");
-        assert_eq!(groups[0].items[0].subtitle.as_deref(), Some("FreeBSD 手册"));
-        assert_eq!(groups[0].items[1].subtitle, None);
+        let first = groups.first().expect("first group");
+        assert_eq!(
+            first.items.first().and_then(|item| item.subtitle.as_deref()),
+            Some("FreeBSD 手册")
+        );
+        assert_eq!(
+            first.items.get(1).and_then(|item| item.subtitle.as_ref()),
+            None
+        );
     }
 
     #[test]

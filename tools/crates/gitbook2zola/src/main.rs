@@ -1,6 +1,15 @@
 #![forbid(unsafe_code)]
+#![expect(
+    clippy::multiple_crate_versions,
+    reason = "重复版本来自上游传递依赖，已在 tools/deny.toml skip 登记"
+)]
+#![expect(
+    clippy::print_stdout,
+    clippy::print_stderr,
+    reason = "CLI 正常输出"
+)]
 
-//! `gitbook2zola` — GitBook importer CLI.
+//! `gitbook2zola` — `GitBook` importer CLI.
 //!
 //! `nav` parses `SUMMARY.md`, validates link targets, and writes a TOC v1
 //! document. `build` materializes a stock-Zola site (content, section
@@ -87,7 +96,7 @@ struct NavArgs {
     /// 人类可读标题，仅写入 TocDocument.title 供诊断使用。
     #[arg(long)]
     title: Option<String>,
-    /// 语言码，仅用于默认输出文件名 toc.<lang>.json。
+    /// 语言码，仅用于默认输出文件名 toc.`<lang>`.json。
     #[arg(long)]
     lang: Option<String>,
     /// 输出文件；省略时按 book/lang 推导。
@@ -102,6 +111,10 @@ struct NavArgs {
 }
 
 #[derive(Args)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "clap 参数结构：每个布尔字段对应一个独立的 CLI 开关"
+)]
 struct BuildArgs {
     /// 书稿根目录（只读）；多书模式改用 --config/--sources。
     #[arg(long)]
@@ -112,10 +125,10 @@ struct BuildArgs {
     /// 站点输出目录；必须位于 --source 之外。
     #[arg(long)]
     output: PathBuf,
-    /// 站点 base_url，写入生成的 zola.toml。
+    /// 站点 `base_url，写入生成的` zola.toml。
     #[arg(long, default_value = "")]
     base_url: String,
-    /// 多书 slug：写入 toc.json 的 book 字段，并给页面键、静态资源目录与导航键加 <slug>/ 前缀。
+    /// 多书 slug：写入 toc.json 的 book 字段，并给页面键、静态资源目录与导航键加 `<slug>/` 前缀。
     #[arg(long)]
     book: Option<String>,
     /// 站点标题；省略时取根 README 的首个 H1，再回退首个分组标题。
@@ -241,31 +254,35 @@ fn main() -> ExitCode {
 
 fn run(cli: Cli) -> Result<i32> {
     match cli.command {
-        Command::Nav(args) => run_nav(args),
-        Command::Build(args) => run_build(*args),
+        Command::Nav(args) => run_nav(&args),
+        Command::Build(args) => run_build(&args),
         Command::Parity(args) => run_parity(args),
     }
 }
 
-fn run_nav(args: NavArgs) -> Result<i32> {
+#[expect(
+    clippy::too_many_lines,
+    reason = "nav 子命令的参数校验、解析与输出是线性早退流程，拆分会打散错误码分支"
+)]
+fn run_nav(args: &NavArgs) -> Result<i32> {
     if let Some(book) = &args.book
         && !is_identifier(book)
     {
-        return usage(format!(
+        return Ok(usage(format!(
             "--book 必须匹配 ^[A-Za-z0-9][A-Za-z0-9_-]*$：{book}"
-        ));
+        )));
     }
     if let Some(lang) = &args.lang
         && !is_safe_lang_code(lang)
     {
-        return usage(format!(
+        return Ok(usage(format!(
             "--lang 必须是 BCP 47 形式的语言代码（如 zh、zh-CN、pt-BR）：{lang}"
-        ));
+        )));
     }
 
     let source = args.source.clone();
     if !source.is_dir() {
-        return usage(format!("源目录不存在或不是目录: {}", source.display()));
+        return Ok(usage(format!("源目录不存在或不是目录: {}", source.display())));
     }
 
     let summary_path = if args.summary.is_absolute() {
@@ -274,7 +291,7 @@ fn run_nav(args: NavArgs) -> Result<i32> {
         source.join(&args.summary)
     };
     let summary_label = summary_label(&summary_path, &source);
-    let output_path = args.output.clone().unwrap_or_else(|| default_output(&args));
+    let output_path = args.output.clone().unwrap_or_else(|| default_output(args));
 
     // The book checkout is read-only: both the SUMMARY input and the TOC
     // output must stay outside it (the output must never become a build input
@@ -286,10 +303,10 @@ fn run_nav(args: NavArgs) -> Result<i32> {
     let summary_abs = fs::canonicalize(&summary_path)
         .with_context(|| format!("无法解析 SUMMARY 路径: {}", summary_path.display()))?;
     if !summary_abs.starts_with(&source_abs) {
-        return unsafe_usage(format!(
+        return Ok(unsafe_usage(format!(
             "--summary 必须位于 --source 之内: {}",
             summary_path.display()
-        ));
+        )));
     }
     let output_abs = multidoc::absolute(&output_path)
         .with_context(|| format!("无法解析输出路径: {}", output_path.display()))?;
@@ -297,24 +314,24 @@ fn run_nav(args: NavArgs) -> Result<i32> {
         .components()
         .any(|component| matches!(component, Component::ParentDir))
     {
-        return unsafe_usage(format!(
+        return Ok(unsafe_usage(format!(
             "--output 无法安全归一化: {}",
             output_path.display()
-        ));
+        )));
     }
     if output_abs.starts_with(&source_abs) || source_abs.starts_with(&output_abs) {
-        return unsafe_usage(format!(
+        return Ok(unsafe_usage(format!(
             "--output 不能与 --source 重叠: {}",
             output_path.display()
-        ));
+        )));
     }
     if let Ok(metadata) = fs::symlink_metadata(&output_abs)
         && metadata.file_type().is_symlink()
     {
-        return unsafe_usage(format!(
+        return Ok(unsafe_usage(format!(
             "--output 不能是符号链接: {}",
             output_path.display()
-        ));
+        )));
     }
     let resolution_root = summary_path.parent().unwrap_or(&source);
 
@@ -345,8 +362,8 @@ fn run_nav(args: NavArgs) -> Result<i32> {
     );
 
     let mut document = TocDocument::new(parsed.groups.clone());
-    document.book = args.book.clone();
-    document.title = args.title.clone();
+    document.book.clone_from(&args.book);
+    document.title.clone_from(&args.title);
 
     let valid = if parsed.groups.is_empty() {
         parsed.diagnostics.push(Diagnostic::error(
@@ -408,10 +425,10 @@ fn run_nav(args: NavArgs) -> Result<i32> {
             let final_output = multidoc::absolute(&output_abs)
                 .with_context(|| format!("无法解析输出路径: {}", output_abs.display()))?;
             if final_output.starts_with(&source_abs) || source_abs.starts_with(&final_output) {
-                return unsafe_usage(format!(
+                return Ok(unsafe_usage(format!(
                     "--output 不能与 --source 重叠: {}",
                     output_path.display()
-                ));
+                )));
             }
             fs::write(&final_output, generated.as_bytes())
                 .with_context(|| format!("写入输出文件失败: {}", output_path.display()))?;
@@ -428,7 +445,11 @@ fn run_nav(args: NavArgs) -> Result<i32> {
     Ok(exit_code(&parsed.diagnostics).max(status_code))
 }
 
-fn run_build(args: BuildArgs) -> Result<i32> {
+#[expect(
+    clippy::too_many_lines,
+    reason = "build 子命令的单书/多语言/多书三条路径共享参数校验与输出，拆分会打散线性早退流程"
+)]
+fn run_build(args: &BuildArgs) -> Result<i32> {
     if args.config.is_some() {
         let mut single_only = Vec::new();
         if args.source.is_some() {
@@ -443,17 +464,17 @@ fn run_build(args: BuildArgs) -> Result<i32> {
         if args.lang.is_some() {
             single_only.push("--lang");
         }
-        if args.summary != std::path::Path::new("SUMMARY.md") {
+        if args.summary != Path::new("SUMMARY.md") {
             single_only.push("--summary");
         }
         if !matches!(args.assets, AssetModeArg::Referenced) {
             single_only.push("--assets");
         }
         if !single_only.is_empty() {
-            return usage(format!(
+            return Ok(usage(format!(
                 "多书模式（--config）不接受单书参数 {}，请移除或改用单书 --source 模式",
                 single_only.join("、")
-            ));
+            )));
         }
         return run_multidoc(args);
     }
@@ -465,45 +486,45 @@ fn run_build(args: BuildArgs) -> Result<i32> {
         multi_only.push("--auto-clone");
     }
     if !multi_only.is_empty() {
-        return usage(format!(
+        return Ok(usage(format!(
             "单书模式（--source）不接受多书参数 {}，请改用 --config 模式或移除",
             multi_only.join("、")
-        ));
+        )));
     }
     if args.source.is_none() {
-        return usage("单书模式必须给 --source，或多书模式给 --config");
+        return Ok(usage("单书模式必须给 --source，或多书模式给 --config"));
     }
     if let Some(book) = &args.book
         && !is_identifier(book)
     {
-        return usage(format!(
+        return Ok(usage(format!(
             "--book 必须匹配 ^[A-Za-z0-9][A-Za-z0-9_-]*$：{book}"
-        ));
+        )));
     }
     if let Some(lang) = &args.lang
         && lang != "auto"
         && !is_safe_lang_code(lang)
     {
-        return usage(format!(
+        return Ok(usage(format!(
             "--lang 必须是 auto 或 BCP 47 形式的语言代码（如 zh、zh-CN、pt-BR）：{lang}"
-        ));
+        )));
     }
     if let Some(site_assets) = &args.site_assets
         && !site_assets.is_dir()
     {
-        return usage(format!(
+        return Ok(usage(format!(
             "--site-assets 必须是目录: {}",
             site_assets.display()
-        ));
+        )));
     }
     let base_url = match checked_base_url(&args.base_url) {
         Ok(value) => value,
-        Err(message) => return usage(message),
+        Err(message) => return Ok(usage(message)),
     };
 
-    let source = args.source.clone().expect("checked above");
+    let source = args.source.clone().unwrap_or_default();
     if !source.is_dir() {
-        return usage(format!("源目录不存在或不是目录: {}", source.display()));
+        return Ok(usage(format!("源目录不存在或不是目录: {}", source.display())));
     }
     let source_abs = fs::canonicalize(&source)
         .with_context(|| format!("无法解析源目录: {}", source.display()))?;
@@ -520,59 +541,53 @@ fn run_build(args: BuildArgs) -> Result<i32> {
         let langs_real = fs::canonicalize(&langs_path)
             .with_context(|| format!("无法解析 LANGS.md 路径: {}", langs_path.display()))?;
         if !langs_real.starts_with(&source_abs) {
-            return unsafe_usage("LANGS.md 解析到书稿之外");
+            return Ok(unsafe_usage("LANGS.md 解析到书稿之外"));
         }
         let langs_text = match fs::read_to_string(&langs_path) {
             Ok(text) => text,
             Err(error) => {
-                return report_langs_read_error(&source, error);
+                return Ok(report_langs_read_error(&source, &error));
             }
         };
         let (specs, mut diagnostics) = parse_langs(&langs_text, "LANGS.md");
         language_diagnostics.append(&mut diagnostics);
         if specs.is_empty() {
             print_diagnostics(&language_diagnostics, OutputFormat::Text);
-            return usage("LANGS.md 中没有有效的语言目录");
+            return Ok(usage("LANGS.md 中没有有效的语言目录"));
         }
         let default_code = match args.lang.as_deref().filter(|code| *code != "auto") {
             Some(code) => {
                 if !specs.iter().any(|spec| spec.code == code) {
                     print_diagnostics(&language_diagnostics, OutputFormat::Text);
-                    return usage(format!("--lang 不在 LANGS.md 中: {code}"));
+                    return Ok(usage(format!("--lang 不在 LANGS.md 中: {code}")));
                 }
                 code
             }
-            None => specs[0].code.as_str(),
+            None => specs.first().map_or("", |spec| spec.code.as_str()),
         };
         default_language_index = specs
             .iter()
             .position(|spec| spec.code == default_code)
-            .expect("selected language exists");
+            .unwrap_or(0);
 
         for spec in specs {
             let language_root = source_abs.join(&spec.code);
-            let language_real = match fs::canonicalize(&language_root) {
-                Ok(path) => path,
-                Err(_) => {
-                    print_diagnostics(&language_diagnostics, OutputFormat::Text);
-                    return usage(format!("LANGS.md 中的语言目录不存在: {}", spec.code));
-                }
+            let Ok(language_real) = fs::canonicalize(&language_root) else {
+                print_diagnostics(&language_diagnostics, OutputFormat::Text);
+                return Ok(usage(format!("LANGS.md 中的语言目录不存在: {}", spec.code)));
             };
             if !language_real.starts_with(&source_abs) || !language_real.is_dir() {
                 print_diagnostics(&language_diagnostics, OutputFormat::Text);
-                return usage(format!("语言目录不在书稿内或不是目录: {}", spec.code));
+                return Ok(usage(format!("语言目录不在书稿内或不是目录: {}", spec.code)));
             }
             let summary_path = language_root.join("SUMMARY.md");
-            let summary_real = match fs::canonicalize(&summary_path) {
-                Ok(path) => path,
-                Err(_) => {
-                    print_diagnostics(&language_diagnostics, OutputFormat::Text);
-                    return usage(format!("语言目录缺少 SUMMARY.md: {}", spec.code));
-                }
+            let Ok(summary_real) = fs::canonicalize(&summary_path) else {
+                print_diagnostics(&language_diagnostics, OutputFormat::Text);
+                return Ok(usage(format!("语言目录缺少 SUMMARY.md: {}", spec.code)));
             };
             if !summary_real.starts_with(&source_abs) {
                 print_diagnostics(&language_diagnostics, OutputFormat::Text);
-                return usage(format!("语言 SUMMARY 解析到书稿之外: {}", spec.code));
+                return Ok(usage(format!("语言 SUMMARY 解析到书稿之外: {}", spec.code)));
             }
             let label = format!("{}/SUMMARY.md", spec.code);
             let summary_text = match fs::read_to_string(&summary_path) {
@@ -627,7 +642,7 @@ fn run_build(args: BuildArgs) -> Result<i32> {
             };
             if !parsed.groups.is_empty() {
                 let mut document = TocDocument::new(parsed.groups.clone());
-                document.book = args.book.clone();
+                document.book.clone_from(&args.book);
                 document.title = Some(title.clone());
                 if let Err(error) = document.validate() {
                     parsed.diagnostics.push(Diagnostic::error(
@@ -652,8 +667,11 @@ fn run_build(args: BuildArgs) -> Result<i32> {
             all_diagnostics.extend(language.parsed.diagnostics.iter().cloned());
         }
         if all_diagnostics.iter().any(Diagnostic::is_error) {
-            let mut summary = languages[default_language_index].parsed.clone();
-            summary.diagnostics = all_diagnostics.clone();
+            let Some(selected) = languages.get(default_language_index) else {
+                return Ok(usage("内部错误：默认语言索引越界"));
+            };
+            let mut summary = selected.parsed.clone();
+            summary.diagnostics.clone_from(&all_diagnostics);
             print_diagnostics(&all_diagnostics, OutputFormat::Text);
             print_summary(&source, "LANGS.md", &summary);
             println!("languages: {}", languages.len());
@@ -669,26 +687,26 @@ fn run_build(args: BuildArgs) -> Result<i32> {
         .components()
         .any(|component| matches!(component, Component::ParentDir))
     {
-        return unsafe_usage(format!(
+        return Ok(unsafe_usage(format!(
             "--output 无法安全归一化: {}",
             args.output.display()
-        ));
+        )));
     }
     if output_abs.starts_with(&source_abs) || source_abs.starts_with(&output_abs) {
-        return unsafe_usage(format!(
+        return Ok(unsafe_usage(format!(
             "--output 不能与 --source 重叠: {}",
             args.output.display()
-        ));
+        )));
     }
     if let Ok(metadata) = fs::symlink_metadata(&output_abs) {
         if metadata.file_type().is_symlink() {
-            return unsafe_usage(format!(
+            return Ok(unsafe_usage(format!(
                 "--output 不能是符号链接: {}",
                 args.output.display()
-            ));
+            )));
         }
         if !metadata.is_dir() {
-            return usage(format!("--output 必须是目录: {}", args.output.display()));
+            return Ok(usage(format!("--output 必须是目录: {}", args.output.display())));
         }
     }
 
@@ -713,10 +731,10 @@ fn run_build(args: BuildArgs) -> Result<i32> {
         let summary_abs = fs::canonicalize(&summary_path)
             .with_context(|| format!("无法解析 SUMMARY 路径: {}", summary_path.display()))?;
         if !summary_abs.starts_with(&source_abs) {
-            return unsafe_usage(format!(
+            return Ok(unsafe_usage(format!(
                 "--summary 必须位于 --source 之内: {}",
                 summary_path.display()
-            ));
+            )));
         }
         let resolution_root = summary_path.parent().unwrap_or(&source);
         let summary_text = match fs::read_to_string(&summary_path) {
@@ -771,7 +789,7 @@ fn run_build(args: BuildArgs) -> Result<i32> {
                 .unwrap_or_else(|| site_title(None, &source_abs, &parsed)),
         };
         let mut document = TocDocument::new(parsed.groups.clone());
-        document.book = args.book.clone();
+        document.book.clone_from(&args.book);
         document.title = Some(title.clone());
         if !parsed.groups.is_empty()
             && let Err(error) = document.validate()
@@ -800,7 +818,7 @@ fn run_build(args: BuildArgs) -> Result<i32> {
                 OutputSetup::Exit(code) => return Ok(code),
             };
 
-            let theme_name = gitbook2zola_core::multidoc::site::theme_name(&theme_root)?;
+            let theme_name = multidoc::site::theme_name(&theme_root)?;
             let language = args
                 .lang
                 .as_deref()
@@ -821,7 +839,7 @@ fn run_build(args: BuildArgs) -> Result<i32> {
                     }
                 });
             let options = build_options(
-                &args,
+                args,
                 &source_abs,
                 &final_output,
                 base_url,
@@ -852,13 +870,13 @@ fn run_build(args: BuildArgs) -> Result<i32> {
                     }
                 }
                 Err(BuildError::OutputNotEmpty(_)) => {
-                    return usage(format!(
+                    return Ok(usage(format!(
                         "输出目录非空，必须显式 --force: {}",
                         args.output.display()
-                    ));
+                    )));
                 }
                 Err(BuildError::OutputNotDirectory(_)) => {
-                    return usage(format!("--output 必须是目录: {}", args.output.display()));
+                    return Ok(usage(format!("--output 必须是目录: {}", args.output.display())));
                 }
                 Err(error) => {
                     eprintln!("error: {error:#}");
@@ -880,7 +898,9 @@ fn run_build(args: BuildArgs) -> Result<i32> {
     }
 
     // Multilingual build. All languages parsed successfully above.
-    let default_language = &languages[default_language_index];
+    let Some(default_language) = languages.get(default_language_index) else {
+        return Ok(usage("内部错误：默认语言索引越界"));
+    };
     // Zola rejects a default-language `title` that duplicates the top-level
     // one, so the default language's SUMMARY title becomes the site title and
     // other languages keep their own `[languages.<code>]` title.
@@ -921,9 +941,9 @@ fn run_build(args: BuildArgs) -> Result<i32> {
         OutputSetup::Ready(path) => path,
         OutputSetup::Exit(code) => return Ok(code),
     };
-    let theme_name = gitbook2zola_core::multidoc::site::theme_name(&theme_root)?;
+    let theme_name = multidoc::site::theme_name(&theme_root)?;
     let options = build_options(
-        &args,
+        args,
         &source_abs,
         &final_output,
         base_url,
@@ -953,13 +973,13 @@ fn run_build(args: BuildArgs) -> Result<i32> {
             }
         }
         Err(BuildError::OutputNotEmpty(_)) => {
-            return usage(format!(
+            return Ok(usage(format!(
                 "输出目录非空，必须显式 --force: {}",
                 args.output.display()
-            ));
+            )));
         }
         Err(BuildError::OutputNotDirectory(_)) => {
-            return usage(format!("--output 必须是目录: {}", args.output.display()));
+            return Ok(usage(format!("--output 必须是目录: {}", args.output.display())));
         }
         Err(error) => {
             eprintln!("error: {error:#}");
@@ -975,7 +995,7 @@ fn run_build(args: BuildArgs) -> Result<i32> {
         all_diagnostics.extend(built.diagnostics.iter().cloned());
     }
     let mut summary = default_language.parsed.clone();
-    summary.diagnostics = all_diagnostics.clone();
+    summary.diagnostics.clone_from(&all_diagnostics);
 
     print_diagnostics(&all_diagnostics, OutputFormat::Text);
     print_summary(&source, "LANGS.md", &summary);
@@ -999,7 +1019,7 @@ fn run_parity(args: ParityArgs) -> Result<i32> {
         }
         ParityMode::Check => {
             let Some(directory) = args.directory else {
-                return usage("parity check 需要 <manifest> <dir>");
+                return Ok(usage("parity check 需要 <manifest> <dir>"));
             };
             // A manifest comparison has no `base_url` masking, but
             // `--normalize-eol` is honored by normalizing file bytes before
@@ -1032,8 +1052,10 @@ fn run_parity(args: ParityArgs) -> Result<i32> {
 }
 
 /// Multi-book build (`build --config docs.json`).
-fn run_multidoc(args: BuildArgs) -> Result<i32> {
-    let config = args.config.clone().expect("checked by caller");
+fn run_multidoc(args: &BuildArgs) -> Result<i32> {
+    let Some(config) = args.config.clone() else {
+        return Ok(usage("多书模式必须给 --config"));
+    };
     let sources = args
         .sources
         .clone()
@@ -1046,16 +1068,16 @@ fn run_multidoc(args: BuildArgs) -> Result<i32> {
     // `https://example.com/` and `https://example.com` build the same file.
     let raw_base = match checked_base_url(&args.base_url) {
         Ok(value) => value,
-        Err(message) => return usage(message),
+        Err(message) => return Ok(usage(message)),
     };
     let base_url = raw_base.trim_end_matches('/').to_string();
     if let Some(site_assets) = &args.site_assets
         && !site_assets.is_dir()
     {
-        return usage(format!(
+        return Ok(usage(format!(
             "--site-assets 必须是目录: {}",
             site_assets.display()
-        ));
+        )));
     }
     let options = multidoc::MultiDocOptions {
         config,
@@ -1122,13 +1144,13 @@ fn run_multidoc(args: BuildArgs) -> Result<i32> {
             Ok(0)
         }
         Err(multidoc::MultiDocError::OutputNotEmpty(path)) => {
-            usage(format!("输出目录非空，必须显式 --force: {path}"))
+            Ok(usage(format!("输出目录非空，必须显式 --force: {path}")))
         }
         Err(multidoc::MultiDocError::UnsafeOutput(path)) => {
-            unsafe_usage(format!("拒绝删除不安全的输出目录: {path}"))
+            Ok(unsafe_usage(format!("拒绝删除不安全的输出目录: {path}")))
         }
         Err(multidoc::MultiDocError::ThemeSource(path)) => {
-            unsafe_usage(format!("拒绝删除主题源目录: {path}"))
+            Ok(unsafe_usage(format!("拒绝删除主题源目录: {path}")))
         }
         Err(error) => {
             eprintln!("error: {error:#}");
@@ -1144,7 +1166,7 @@ struct ParsedLanguage {
     title: String,
 }
 
-#[allow(clippy::too_many_arguments)]
+#[expect(clippy::too_many_arguments)]
 fn build_options<'a>(
     args: &'a BuildArgs,
     source_abs: &'a Path,
@@ -1165,9 +1187,7 @@ fn build_options<'a>(
         output_dir: output_abs,
         base_url,
         title,
-        site_title: preset
-            .map(|preset| preset.site_title().to_string())
-            .unwrap_or_default(),
+        site_title: preset.map_or_default(|preset| preset.site_title().to_string()),
         preset,
         book: args.book.as_deref(),
         language,
@@ -1267,7 +1287,7 @@ fn check_theme_output(output: &Path, theme_root: &Path) -> Result<OutputSetup> {
 /// Zola only finds a theme under `themes/<name>`; the reference converter
 /// creates a link so the generated site builds straight away.
 fn link_theme(output: &Path, theme_root: &Path, theme_name: &str) -> bool {
-    if !gitbook2zola_core::multidoc::site::is_safe_theme_name(theme_name) {
+    if !multidoc::site::is_safe_theme_name(theme_name) {
         return false;
     }
     let dest = strip_verbatim_prefix(&output.join("themes").join(theme_name));
@@ -1330,8 +1350,7 @@ fn link_theme(output: &Path, theme_root: &Path, theme_name: &str) -> bool {
             .arg(&dest)
             .arg(theme_root)
             .output()
-            .map(|output| output.status.success())
-            .unwrap_or(false)
+            .is_ok_and(|output| output.status.success())
     }
     #[cfg(unix)]
     {
@@ -1343,14 +1362,14 @@ fn link_theme(output: &Path, theme_root: &Path, theme_name: &str) -> bool {
 ///
 /// `cmd /C mklink /J` and some symlink APIs reject verbatim paths, so links
 /// must be created from the ordinary drive-letter or UNC form.
-fn strip_verbatim_prefix(path: &Path) -> std::path::PathBuf {
+fn strip_verbatim_prefix(path: &Path) -> PathBuf {
     #[cfg(windows)]
     if let Some(text) = path.to_str() {
         if let Some(rest) = text.strip_prefix(r"\\?\UNC\") {
-            return std::path::PathBuf::from(format!(r"\\{rest}"));
+            return PathBuf::from(format!(r"\\{rest}"));
         }
         if let Some(rest) = text.strip_prefix(r"\\?\") {
-            return std::path::PathBuf::from(rest);
+            return PathBuf::from(rest);
         }
     }
     path.to_path_buf()
@@ -1383,17 +1402,18 @@ fn load_font_subsets(theme_root: &Path) -> Vec<gitbook2zola_core::font_preload::
 }
 
 fn print_build_report(report: &BuildReport, output: &Path) {
+    let content_files = report
+        .pages
+        .saturating_add(report.section_indexes)
+        .saturating_add(report.unlisted_pages);
     println!("unlisted pages: {}", report.unlisted_pages);
-    println!(
-        "content files: {}",
-        report.pages + report.section_indexes + report.unlisted_pages
-    );
+    println!("content files: {content_files}");
     println!("static files: {}", report.static_files);
     println!("generated sections: {}", report.generated_sections);
     println!("wrote: {}", output.display());
 }
 
-fn report_langs_read_error(source: &Path, error: std::io::Error) -> Result<i32> {
+fn report_langs_read_error(source: &Path, error: &std::io::Error) -> i32 {
     let diagnostic = Diagnostic::error(
         "GB005",
         "LANGS.md",
@@ -1405,7 +1425,7 @@ fn report_langs_read_error(source: &Path, error: std::io::Error) -> Result<i32> 
     println!("summary: LANGS.md");
     println!("diagnostics: 1 errors, 0 warnings");
     println!("by code: GB005=1");
-    Ok(1)
+    1
 }
 
 /// Resolve the site title: explicit `--title`, then the root README's first
@@ -1426,8 +1446,7 @@ fn site_title(explicit: Option<&str>, source: &Path, parsed: &ParsedSummary) -> 
         .groups
         .iter()
         .find(|group| !group.title.is_empty())
-        .map(|group| group.title.clone())
-        .unwrap_or_else(|| "GitBook".to_string())
+        .map_or_else(|| "GitBook".to_string(), |group| group.title.clone())
 }
 
 fn print_diagnostics(diagnostics: &[Diagnostic], format: OutputFormat) {
@@ -1478,14 +1497,14 @@ fn exit_code(diagnostics: &[Diagnostic]) -> i32 {
     code
 }
 
-fn usage(message: impl std::fmt::Display) -> Result<i32> {
+fn usage(message: impl std::fmt::Display) -> i32 {
     eprintln!("用法错误: {message}");
-    Ok(2)
+    2
 }
 
-fn unsafe_usage(message: impl std::fmt::Display) -> Result<i32> {
+fn unsafe_usage(message: impl std::fmt::Display) -> i32 {
     eprintln!("不安全输入: {message}");
-    Ok(3)
+    3
 }
 
 /// Pick a default language from the site title. Kana and Hangul win over Han
@@ -1506,7 +1525,7 @@ fn detect_language(title: &str) -> &'static str {
 
 fn is_han(c: char) -> bool {
     matches!(
-        c as u32,
+        u32::from(c),
         0x3400..=0x4dbf
             | 0x4e00..=0x9fff
             | 0xf900..=0xfaff
@@ -1516,11 +1535,11 @@ fn is_han(c: char) -> bool {
 }
 
 fn is_kana(c: char) -> bool {
-    matches!(c as u32, 0x3040..=0x30ff | 0x31f0..=0x31ff | 0xff66..=0xff9f)
+    matches!(u32::from(c), 0x3040..=0x30ff | 0x31f0..=0x31ff | 0xff66..=0xff9f)
 }
 
 fn is_hangul(c: char) -> bool {
-    matches!(c as u32, 0x1100..=0x11ff | 0x3130..=0x318f | 0xac00..=0xd7af)
+    matches!(u32::from(c), 0x1100..=0x11ff | 0x3130..=0x318f | 0xac00..=0xd7af)
 }
 
 fn is_identifier(value: &str) -> bool {
@@ -1588,7 +1607,7 @@ mod tests {
     #[test]
     fn site_title_prioritizes_explicit_then_skips_fenced_fake_h1_then_group() {
         let dir = tempfile::tempdir().expect("tempdir");
-        std::fs::write(
+        fs::write(
             dir.path().join("README.md"),
             "```sh\n# Fake Heading In Fence\n```\n\n# **真实书标题**\n",
         )

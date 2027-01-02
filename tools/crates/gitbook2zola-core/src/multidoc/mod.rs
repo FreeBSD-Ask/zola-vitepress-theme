@@ -1,6 +1,6 @@
 #![forbid(unsafe_code)]
 
-//! Multi-book aggregation: turn several GitBook checkouts into one Zola site.
+//! Multi-book aggregation: turn several `GitBook` checkouts into one Zola site.
 //!
 //! The pipeline mirrors `bin/build-multidoc-demo.ts` step by step:
 //!
@@ -78,13 +78,24 @@ const CHROME_LABELS: &str = "Search Menu On this page Theme Light System Dark Co
 /// Options for [`build`]. Paths may be relative; they are resolved once at the
 /// start of the run.
 #[derive(Debug, Clone)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "命令行开关在 CLI 与选项结构之间一一映射，拆成枚举反而改变调用方接口"
+)]
 pub struct MultiDocOptions {
+    /// Path to `docs.json`.
     pub config: PathBuf,
+    /// Directory holding the book checkouts.
     pub sources: PathBuf,
+    /// Directory where the aggregate site is generated.
     pub output: PathBuf,
+    /// `base_url` written to `zola.toml`; empty falls back to localhost.
     pub base_url: String,
+    /// Path of the theme checkout to mount.
     pub theme_path: PathBuf,
+    /// Optional converter preset; only its `site_title` is used.
     pub preset: Option<PathBuf>,
+    /// Optional `--site-config` TOML path.
     pub site_config: Option<PathBuf>,
     /// Site-level static asset directory. Every regular file below it is
     /// copied into the generated site's `static/` root; symbolic links are
@@ -95,6 +106,7 @@ pub struct MultiDocOptions {
     /// embedded; per-page preload subsets are always
     /// written either way). Recorded in the build report.
     pub no_critical_fonts: bool,
+    /// Remove previously generated entries from a non-empty output directory.
     pub force: bool,
     /// Read `date`/`updated` from git; disabled by `--no-git`.
     pub git_dates: bool,
@@ -127,61 +139,117 @@ impl Default for MultiDocOptions {
 /// What [`build`] produced, for the CLI summary.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MultiDocReport {
+    /// Number of books converted.
     pub books: usize,
+    /// Number of listed pages converted.
     pub pages: usize,
+    /// Number of unlisted pages converted.
     pub unlisted: usize,
+    /// Number of files copied into the generated `static/` tree.
     pub static_files: usize,
+    /// Number of case-mismatched links reported by the source audit.
     pub case_fixes: usize,
     /// The inline-font subsetter is not ported; only per-page `font_preload` is written.
     pub critical_fonts_skipped: bool,
+    /// Absolute output directory that was written.
     pub output: PathBuf,
+    /// Warning lines collected while scanning and rewriting books.
     pub diagnostics: Vec<String>,
 }
 
 /// Errors that stop the aggregate build.
 #[derive(Debug, Error)]
 pub enum MultiDocError {
+    /// `docs.json` could not be loaded or validated.
     #[error(transparent)]
     Docs(#[from] DocsError),
+    /// The site configuration could not be loaded or validated.
     #[error(transparent)]
     Site(#[from] SiteError),
+    /// A book checkout could not be scanned.
     #[error(transparent)]
     Book(#[from] book::BookError),
+    /// Content repair failed on the merged tree.
     #[error(transparent)]
     Fix(#[from] FixError),
+    /// The single-book converter or TOC validation failed.
     #[error(transparent)]
     Build(#[from] BuildError),
+    /// Section navigation could not be built.
     #[error(transparent)]
     Nav(#[from] NavError),
+    /// Tree parity comparison failed.
     #[error(transparent)]
     Parity(#[from] parity::ParityError),
+    /// The output directory overlaps the workspace or sources.
     #[error("拒绝删除不安全的输出目录: {0}")]
     UnsafeOutput(String),
+    /// `--site-assets` overlaps the generated `static/` directory.
     #[error("--site-assets 与生成的 static 目录重叠: {0}")]
     UnsafeSiteAssets(String),
+    /// The output directory is non-empty and `--force` was not given.
     #[error("输出目录非空，必须显式 --force: {0}")]
     OutputNotEmpty(String),
+    /// The output points into one of the theme's own source directories.
     #[error("拒绝删除主题源目录: {0}")]
     ThemeSource(String),
+    /// A `repo` field is not an `owner/name` pair.
     #[error("docs.json 的仓库名不合法: {repo}")]
-    InvalidRepo { repo: String },
+    InvalidRepo {
+        /// Value of the rejected `repo` field.
+        repo: String,
+    },
+    /// A book directory exists but is not an empty checkout target.
     #[error("目录存在但不是书稿: {path}（{title}）")]
-    NotABook { title: String, path: String },
+    NotABook {
+        /// Book title echoed in diagnostics.
+        title: String,
+        /// Directory that was rejected.
+        path: String,
+    },
+    /// `git clone` of a missing book failed.
     #[error("克隆书稿失败: {repo}")]
-    CloneFailed { repo: String },
+    CloneFailed {
+        /// Repository that failed to clone.
+        repo: String,
+    },
+    /// An I/O operation failed.
     #[error("{0}")]
     Io(String),
+    /// The book directory has no `SUMMARY.md`.
     #[error("{title}: SUMMARY.md not found in {path}")]
-    MissingSummary { title: String, path: String },
+    MissingSummary {
+        /// Book title echoed in diagnostics.
+        title: String,
+        /// Directory that was searched.
+        path: String,
+    },
+    /// The single-book converter failed for a book.
     #[error("{title}: 转换失败")]
-    Conversion { title: String },
+    Conversion {
+        /// Book title that failed to convert.
+        title: String,
+    },
+    /// A resolved book source directory escaped `--sources`.
     #[error("{title}: 源目录逃出 --sources: {dir}")]
-    SourceEscape { title: String, dir: String },
+    SourceEscape {
+        /// Book title echoed in diagnostics.
+        title: String,
+        /// Escaping source directory.
+        dir: String,
+    },
+    /// The converted book has no root `_index.md`.
     #[error("{title}: 转换后的书稿缺少 _index.md")]
-    MissingRootIndex { title: String },
+    MissingRootIndex {
+        /// Book title echoed in diagnostics.
+        title: String,
+    },
+    /// A generated file could not be written.
     #[error("无法写入 {path}: {source}")]
     Write {
+        /// Target path that failed.
         path: String,
+        /// Underlying I/O error.
         #[source]
         source: io::Error,
     },
@@ -254,7 +322,9 @@ fn prepare_output(output: &Path, force: bool) -> Result<(), MultiDocError> {
                 let Some(name) = name.to_str() else {
                     continue;
                 };
-                if name == "toc.json" || (name.starts_with("toc.doc.") && name.ends_with(".json")) {
+                if name == "toc.json"
+                    || (name.starts_with("toc.doc.") && name.as_bytes().ends_with(b".json"))
+                {
                     remove_entry(&entry.path())?;
                 }
             }
@@ -302,7 +372,30 @@ impl Drop for Scratch {
     }
 }
 
+/// Shared state for converting and emitting every book of one build.
+struct BuildContext<'a> {
+    options: &'a MultiDocOptions,
+    site: &'a SiteConfig,
+    docs: &'a [DocSpec],
+    preset_title: &'a str,
+    theme_name: &'a str,
+    subsets: &'a [FontSubset],
+    chrome_subsets: &'a [u32],
+    all_slugs: &'a [String],
+    sources: &'a Path,
+    scratch: &'a Path,
+    content_dir: &'a Path,
+    static_dir: &'a Path,
+    output: &'a Path,
+}
+
 /// Build the aggregate site.
+///
+/// # Errors
+///
+/// Returns [`MultiDocError`] when any input cannot be loaded or validated, a
+/// book fails to convert or rewrite, the output layout is unsafe, or a
+/// generated file cannot be written.
 pub fn build(options: &MultiDocOptions) -> Result<MultiDocReport, MultiDocError> {
     let docs = docs::load_docs(&options.config)?;
     let theme_root = absolute(&options.theme_path)?;
@@ -328,32 +421,8 @@ pub fn build(options: &MultiDocOptions) -> Result<MultiDocReport, MultiDocError>
 
     let subsets = load_font_subsets_from(&theme_root);
     let theme_name = site::theme_name(&theme_root)?;
-
     let all_slugs: Vec<String> = docs.iter().map(|doc| doc.slug.clone()).collect();
-    // Site chrome is visible on every page, so its glyphs are preloaded with
-    // every page: top-bar labels, book titles, section names and UI strings.
-    let chrome_text = {
-        let mut parts: Vec<String> = vec![
-            site.title.clone(),
-            site.site_title.clone().unwrap_or_default(),
-            site.nav_docs_title.clone(),
-        ];
-        for doc in &docs {
-            parts.push(doc.title.clone());
-            parts.push(doc.group.clone().unwrap_or_default());
-        }
-        for item in &site.nav_extra {
-            parts.push(item.text.clone());
-        }
-        parts.push(CHROME_LABELS.to_string());
-        parts.join(" ")
-    };
-    let chrome_subsets: Vec<u32> =
-        subsets_for_text(&rendered_markdown_text(&chrome_text), &subsets)
-            .into_iter()
-            .filter(|index| !DEFAULT_PRELOAD.contains(index))
-            .collect();
-
+    let chrome_subsets = compute_chrome_subsets(&site, &docs, &subsets);
     let mut report = MultiDocReport {
         books: docs.len(),
         pages: 0,
@@ -364,191 +433,279 @@ pub fn build(options: &MultiDocOptions) -> Result<MultiDocReport, MultiDocError>
         output: output.clone(),
         diagnostics: Vec::new(),
     };
-
+    let ctx = BuildContext {
+        options,
+        site: &site,
+        docs: &docs,
+        preset_title: &preset_title,
+        theme_name: &theme_name,
+        subsets: &subsets,
+        chrome_subsets: &chrome_subsets,
+        all_slugs: &all_slugs,
+        sources: &sources,
+        scratch: &scratch,
+        content_dir: &content_dir,
+        static_dir: &static_dir,
+        output: &output,
+    };
     for doc in &docs {
-        let source = sources.join(doc.dir.replace('/', std::path::MAIN_SEPARATOR_STR));
-        if !is_same_or_inside(&source, &sources) {
-            return Err(MultiDocError::SourceEscape {
-                title: doc.title.clone(),
-                dir: doc.dir.clone(),
-            });
+        build_book(doc, &ctx, &mut report)?;
+    }
+    apply_site_assets(options, &static_dir)?;
+    // Content repairs run once on the merged, prefixed tree, in the reference order.
+    crate::content_fixes::post_process_content(&content_dir)?;
+    emit_site_files(&ctx, &theme_root)?;
+    report.static_files = count_files(&static_dir)?;
+    Ok(report)
+}
+
+/// Site chrome is visible on every page, so its glyphs are preloaded with
+/// every page: top-bar labels, book titles, section names and UI strings.
+fn compute_chrome_subsets(
+    site: &SiteConfig,
+    docs: &[DocSpec],
+    subsets: &[FontSubset],
+) -> Vec<u32> {
+    let mut parts: Vec<String> = vec![
+        site.title.clone(),
+        site.site_title.clone().unwrap_or_default(),
+        site.nav_docs_title.clone(),
+    ];
+    for doc in docs {
+        parts.push(doc.title.clone());
+        parts.push(doc.group.clone().unwrap_or_default());
+    }
+    for item in &site.nav_extra {
+        parts.push(item.text.clone());
+    }
+    parts.push(CHROME_LABELS.to_string());
+    let chrome_text = parts.join(" ");
+    subsets_for_text(&rendered_markdown_text(&chrome_text), subsets)
+        .into_iter()
+        .filter(|index| !DEFAULT_PRELOAD.contains(index))
+        .collect()
+}
+
+/// Resolve and check one book's checkout directory, fetching it when allowed.
+fn ensure_book_source(
+    doc: &DocSpec,
+    options: &MultiDocOptions,
+    sources: &Path,
+) -> Result<PathBuf, MultiDocError> {
+    let source = sources.join(doc.dir.replace('/', std::path::MAIN_SEPARATOR_STR));
+    if !is_same_or_inside(&source, sources) {
+        return Err(MultiDocError::SourceEscape {
+            title: doc.title.clone(),
+            dir: doc.dir.clone(),
+        });
+    }
+    if !source.join("SUMMARY.md").is_file() {
+        // A book that is not a submodule (SHA-256 object format cannot be
+        // recorded in a SHA-1 superproject) is fetched here.
+        if options.auto_clone {
+            ensure_repo(&source, Some(&doc.repo), &doc.title, doc.branch.as_deref())?;
         }
         if !source.join("SUMMARY.md").is_file() {
-            // A book that is not a submodule (SHA-256 object format cannot be
-            // recorded in a SHA-1 superproject) is fetched here.
-            if options.auto_clone {
-                ensure_repo(&source, Some(&doc.repo), &doc.title, doc.branch.as_deref())?;
-            }
-            if !source.join("SUMMARY.md").is_file() {
-                return Err(MultiDocError::MissingSummary {
-                    title: doc.title.clone(),
-                    path: source.display().to_string(),
-                });
-            }
-        }
-        let audit = rewrite::normalize_source_case(&source)?;
-        report.case_fixes += audit.fixes;
-        for conflict in &audit.conflicts {
-            report.diagnostics.push(format!(
-                "warning: case-insensitive path conflict: {conflict}"
-            ));
-        }
-
-        let model = scan_book(&source, &doc.title, &preset_title)?;
-        report.diagnostics.extend(model.diagnostics.iter().cloned());
-        report.pages += model.listed.len();
-        report.unlisted += model.unlisted.len();
-
-        // One `git log` scan per book, shared by materialization (front-matter
-        // dates) and `rewrite_book` (pager/heading rewriting).
-        let dates = if options.git_dates {
-            book::git_dates_map(&source)
-        } else {
-            std::collections::BTreeMap::new()
-        };
-
-        let work = scratch.join(&doc.slug);
-        let book_options = BuildOptions {
-            source_root: &source,
-            output_dir: &work,
-            base_url: if options.base_url.is_empty() {
-                "http://localhost:1111"
-            } else {
-                &options.base_url
-            },
-            title: &doc.title,
-            site_title: site::preset_site_title(options.preset.as_deref()),
-            // The multi-book pipeline writes its own site config from
-            // `--site-config`; the preset only supplies the fallback title.
-            preset: None,
-            book: None,
-            language: Some(&site.default_language),
-            theme_name: &theme_name,
-            multilingual: None,
-            site_assets: None,
-            asset_mode: match doc.assets.unwrap_or(AssetMode::All) {
-                AssetMode::All => BuildAssetMode::All,
-                AssetMode::Referenced => BuildAssetMode::Referenced,
-            },
-            html_mode: options.html_mode,
-            force: true,
-            include_license_files: true,
-            git_dates: options.git_dates,
-            // The multi-book pipeline rewrites the front matter after the
-            // merge, when the sidebar titles of the whole site are known.
-            font_subsets: None,
-        };
-        materialize_with_git_dates(&model_as_summary(&source)?, &book_options, Some(&dates))?;
-        // Content repair runs once, after merging and `@/` link prefixing (see
-        // below); running it per book here too would traverse every Markdown
-        // file twice and re-apply non-idempotent rewrites twice.
-
-        let work_content = work.join("content");
-        if !work_content.join("_index.md").is_file() && model.root_title.is_empty() {
-            return Err(MultiDocError::MissingRootIndex {
+            return Err(MultiDocError::MissingSummary {
                 title: doc.title.clone(),
+                path: source.display().to_string(),
             });
         }
+    }
+    Ok(source)
+}
 
-        rewrite_book(
-            &model,
-            &source,
-            &work_content,
-            &subsets,
-            &chrome_subsets,
-            &dates,
-            options,
-        )?;
-
-        let destination = content_dir.join(&doc.slug);
-        copy_tree(&work_content, &destination)?;
-        let work_static = work.join("static");
-        if work_static.is_dir() {
-            copy_tree(&work_static, &static_dir.join(&doc.slug))?;
-        }
-
-        rewrite::prefix_markdown_links(&destination, &doc.slug, &all_slugs)?;
-        rewrite::prefix_nav_keys(&destination, &doc.slug, &all_slugs)?;
-        rewrite::add_edit_links(
-            &destination,
-            &doc.repo,
-            doc.branch.as_deref().unwrap_or("main"),
-        )?;
-
-        let mut toc = model.toc_document();
-        crate::build::prefix_toc(&mut toc.groups, &doc.slug);
-        toc.book = Some(doc.slug.clone());
-        toc.title = Some(doc.title.clone());
-        toc.home = Some(format!("@/{}/_index.md", doc.slug));
-        toc.validate()
-            .map_err(|error| MultiDocError::Build(BuildError::InvalidToc(error.to_string())))?;
-        let toc_json = toc
-            .to_json_pretty()
-            .map_err(|error| MultiDocError::Build(BuildError::InvalidToc(error.to_string())))?;
-        write_text(
-            &output.join(format!("toc.doc.{}.json", doc.slug)),
-            &toc_json,
-        )?;
+/// Convert, rewrite and copy one book into the aggregate tree.
+fn build_book(
+    doc: &DocSpec,
+    ctx: &BuildContext<'_>,
+    report: &mut MultiDocReport,
+) -> Result<(), MultiDocError> {
+    let source = ensure_book_source(doc, ctx.options, ctx.sources)?;
+    let audit = rewrite::normalize_source_case(&source)?;
+    report.case_fixes = report.case_fixes.saturating_add(audit.fixes);
+    for conflict in &audit.conflicts {
+        report.diagnostics.push(format!(
+            "warning: case-insensitive path conflict: {conflict}"
+        ));
     }
 
+    let model = scan_book(&source, &doc.title, ctx.preset_title)?;
+    report.diagnostics.extend(model.diagnostics.iter().cloned());
+    report.pages = report.pages.saturating_add(model.listed.len());
+    report.unlisted = report.unlisted.saturating_add(model.unlisted.len());
+
+    // One `git log` scan per book, shared by materialization (front-matter
+    // dates) and `rewrite_book` (pager/heading rewriting).
+    let dates = if ctx.options.git_dates {
+        book::git_dates_map(&source)
+    } else {
+        std::collections::BTreeMap::new()
+    };
+    let work = ctx.scratch.join(&doc.slug);
+    materialize_book(doc, &source, &work, &model, &dates, ctx)?;
+    // Content repair runs once, after merging and `@/` link prefixing (see
+    // below); running it per book here too would traverse every Markdown
+    // file twice and re-apply non-idempotent rewrites twice.
+    let work_content = work.join("content");
+    if !work_content.join("_index.md").is_file() && model.root_title.is_empty() {
+        return Err(MultiDocError::MissingRootIndex {
+            title: doc.title.clone(),
+        });
+    }
+    rewrite_book(
+        &model,
+        &source,
+        &work_content,
+        ctx.subsets,
+        ctx.chrome_subsets,
+        &dates,
+        ctx.options,
+    )?;
+
+    let destination = ctx.content_dir.join(&doc.slug);
+    copy_tree(&work_content, &destination)?;
+    let work_static = work.join("static");
+    if work_static.is_dir() {
+        copy_tree(&work_static, &ctx.static_dir.join(&doc.slug))?;
+    }
+    rewrite::prefix_markdown_links(&destination, &doc.slug, ctx.all_slugs)?;
+    rewrite::prefix_nav_keys(&destination, &doc.slug, ctx.all_slugs)?;
+    rewrite::add_edit_links(
+        &destination,
+        &doc.repo,
+        doc.branch.as_deref().unwrap_or("main"),
+    )?;
+    write_book_toc(doc, &model, ctx.output)
+}
+
+/// Run the single-book converter for one book into its scratch directory.
+fn materialize_book(
+    doc: &DocSpec,
+    source: &Path,
+    work: &Path,
+    _model: &BookModel,
+    dates: &std::collections::BTreeMap<String, String>,
+    ctx: &BuildContext<'_>,
+) -> Result<(), MultiDocError> {
+    let book_options = BuildOptions {
+        source_root: source,
+        output_dir: work,
+        base_url: if ctx.options.base_url.is_empty() {
+            "http://localhost:1111"
+        } else {
+            &ctx.options.base_url
+        },
+        title: &doc.title,
+        site_title: ctx.preset_title.to_string(),
+        // The multi-book pipeline writes its own site config from
+        // `--site-config`; the preset only supplies the fallback title.
+        preset: None,
+        book: None,
+        language: Some(&ctx.site.default_language),
+        theme_name: ctx.theme_name,
+        multilingual: None,
+        site_assets: None,
+        asset_mode: match doc.assets.unwrap_or(AssetMode::All) {
+            AssetMode::All => BuildAssetMode::All,
+            AssetMode::Referenced => BuildAssetMode::Referenced,
+        },
+        html_mode: ctx.options.html_mode,
+        force: true,
+        include_license_files: true,
+        git_dates: ctx.options.git_dates,
+        // The multi-book pipeline rewrites the front matter after the
+        // merge, when the sidebar titles of the whole site are known.
+        font_subsets: None,
+    };
+    materialize_with_git_dates(&model_as_summary(source)?, &book_options, Some(dates))?;
+    Ok(())
+}
+
+/// Validate, serialize and write `toc.doc.<slug>.json`.
+fn write_book_toc(doc: &DocSpec, model: &BookModel, output: &Path) -> Result<(), MultiDocError> {
+    let mut toc = model.toc_document();
+    crate::build::prefix_toc(&mut toc.groups, &doc.slug);
+    toc.book = Some(doc.slug.clone());
+    toc.title = Some(doc.title.clone());
+    toc.home = Some(format!("@/{}/_index.md", doc.slug));
+    toc.validate()
+        .map_err(|error| MultiDocError::Build(BuildError::InvalidToc(error.to_string())))?;
+    let toc_json = toc
+        .to_json_pretty()
+        .map_err(|error| MultiDocError::Build(BuildError::InvalidToc(error.to_string())))?;
+    write_text(
+        &output.join(format!("toc.doc.{}.json", doc.slug)),
+        &toc_json,
+    )
+}
+
+/// Copy `--site-assets` into `static/`, refusing overlap with its destination.
+fn apply_site_assets(options: &MultiDocOptions, static_dir: &Path) -> Result<(), MultiDocError> {
     // Site brand files belong to the site repo's `static/`, not to whichever
     // book happens to be first in docs.json. Books are untrusted input, so the
     // builder never promotes a book icon to the site root: the site's own
     // `--site-assets` directory is the only source, and icon file names come
     // from the site configuration (`logo`, `favicon`).
-    if let Some(site_assets) = &options.site_assets {
-        let assets_dir = absolute(site_assets)?;
-        let assets_real = fs::canonicalize(&assets_dir)
-            .map_err(|source| MultiDocError::Io(format!("无法解析 --site-assets: {source}")))?;
-        let static_real = fs::canonicalize(&static_dir)
-            .map_err(|source| MultiDocError::Io(format!("无法解析 static 目录: {source}")))?;
-        if assets_real == static_real
-            || assets_real.starts_with(&static_real)
-            || static_real.starts_with(&assets_real)
-        {
-            return Err(MultiDocError::UnsafeSiteAssets(
-                assets_dir.display().to_string(),
-            ));
-        }
-        copy_site_assets(&assets_dir, &static_dir)?;
+    let Some(site_assets) = &options.site_assets else {
+        return Ok(());
+    };
+    let assets_dir = absolute(site_assets)?;
+    let assets_real = fs::canonicalize(&assets_dir)
+        .map_err(|source| MultiDocError::Io(format!("无法解析 --site-assets: {source}")))?;
+    let static_real = fs::canonicalize(static_dir)
+        .map_err(|source| MultiDocError::Io(format!("无法解析 static 目录: {source}")))?;
+    if assets_real == static_real
+        || assets_real.starts_with(&static_real)
+        || static_real.starts_with(&assets_real)
+    {
+        return Err(MultiDocError::UnsafeSiteAssets(
+            assets_dir.display().to_string(),
+        ));
     }
+    copy_site_assets(&assets_dir, static_dir)
+}
 
-    // Content repairs run once on the merged, prefixed tree, in the reference order.
-    crate::content_fixes::post_process_content(&content_dir)?;
-
-    // Site-level files.
-    let home = emit::home_markdown(&site, &docs);
-    let home_text = emit::home_critical_text(&site, &home);
-    let home_preload = page_preload_subsets(&subsets, &home_text, &DEFAULT_PRELOAD);
+/// Emit site-level files (`_index.md`, `toc.json`, `zola.toml`, theme mount,
+/// `pagefind.yml`, `build.sh`).
+fn emit_site_files(ctx: &BuildContext<'_>, theme_root: &Path) -> Result<(), MultiDocError> {
+    let home = emit::home_markdown(ctx.site, ctx.docs);
+    let home_text = emit::home_critical_text(ctx.site, &home);
+    let home_preload = page_preload_subsets(ctx.subsets, &home_text, &DEFAULT_PRELOAD);
     write_text(
-        &content_dir.join("_index.md"),
-        &emit::home_page(&site, &home, &home_preload),
+        &ctx.content_dir.join("_index.md"),
+        &emit::home_page(ctx.site, &home, &home_preload),
     )?;
-    let toc_index = emit::toc_index_json(&docs)
+    let toc_index = emit::toc_index_json(ctx.docs)
         .map_err(|error| MultiDocError::Build(BuildError::InvalidToc(error)))?;
-    write_text(&output.join("toc.json"), &toc_index)?;
-    let section_nav = nav::build_section_nav(&docs, &site.nav_docs_title)?;
+    write_text(&ctx.output.join("toc.json"), &toc_index)?;
+    let section_nav = nav::build_section_nav(ctx.docs, &ctx.site.nav_docs_title)?;
     write_text(
-        &output.join("zola.toml"),
-        &emit::zola_toml(&options.base_url, &site, &docs, &section_nav, &theme_name),
+        &ctx.output.join("zola.toml"),
+        &emit::zola_toml(
+            &ctx.options.base_url,
+            ctx.site,
+            ctx.docs,
+            &section_nav,
+            ctx.theme_name,
+        ),
     )?;
 
-    create_dir(&output.join("themes"))?;
-    link_theme(&theme_root, &output.join("themes").join(&theme_name))?;
-
+    create_dir(&ctx.output.join("themes"))?;
+    link_theme(theme_root, &ctx.output.join("themes").join(ctx.theme_name))?;
     // Keep the theme's own Pagefind exclusions with the generated site.
-    fs::copy(theme_root.join("pagefind.yml"), output.join("pagefind.yml")).map_err(|source| {
-        MultiDocError::Write {
-            path: output.join("pagefind.yml").display().to_string(),
-            source,
-        }
+    fs::copy(
+        theme_root.join("pagefind.yml"),
+        ctx.output.join("pagefind.yml"),
+    )
+    .map_err(|source| MultiDocError::Write {
+        path: ctx.output.join("pagefind.yml").display().to_string(),
+        source,
     })?;
-    let build_script = output.join("build.sh");
+    let build_script = ctx.output.join("build.sh");
     write_text(&build_script, emit::BUILD_SH)?;
     set_executable(&build_script);
-
-    report.static_files = count_files(&static_dir)?;
-    Ok(report)
+    Ok(())
 }
 
 /// Convert one book for the single-book converter.
@@ -597,7 +754,7 @@ fn rewrite_book(
         .filter_map(|(page, slug)| slug.map(|slug| (page.content_rel.clone(), slug)))
         .collect();
 
-    for page in model.listed.iter() {
+    for page in &model.listed {
         let date = dates.get(&page.source_rel).cloned();
         // The pager follows the SUMMARY entries, duplicates included: the page
         // is written with its last entry, so its neighbours are the entries
@@ -608,10 +765,11 @@ fn rewrite_book(
             .rposition(|record| record.source_rel == page.source_rel);
         let prev = position
             .and_then(|index| index.checked_sub(1))
-            .map(|index| &model.ordered[index])
+            .and_then(|index| model.ordered.get(index))
             .map(|record| (record.title.as_str(), record.toc_path()));
         let next = position
-            .and_then(|index| model.ordered.get(index + 1))
+            .and_then(|index| index.checked_add(1))
+            .and_then(|index| model.ordered.get(index))
             .map(|record| (record.title.as_str(), record.toc_path()));
         write_page(
             model,
@@ -646,11 +804,25 @@ fn rewrite_book(
         expected.insert(page.content_rel.clone());
     }
 
+    write_section_dirs(model, content, &mut expected)?;
+    write_root_index(model, content, &mut expected)?;
+    remove_stale_sections(content, &expected)?;
+    Ok(())
+}
+
+/// Write the synthetic `_index.md` of every section directory in the model.
+fn write_section_dirs(
+    model: &BookModel,
+    content: &Path,
+    expected: &mut std::collections::BTreeSet<String>,
+) -> Result<(), MultiDocError> {
     for (dir, meta) in &model.section_dirs {
         let target = content
             .join(dir.replace('/', std::path::MAIN_SEPARATOR_STR))
             .join("_index.md");
-        create_dir(target.parent().expect("parent"))?;
+        if let Some(parent) = target.parent() {
+            create_dir(parent)?;
+        }
         let front = FrontMatter {
             title: &meta.title,
             slug: None,
@@ -669,7 +841,15 @@ fn rewrite_book(
         write_text(&target, &book::front_matter(&front))?;
         expected.insert(format!("{dir}/_index.md"));
     }
+    Ok(())
+}
 
+/// Write the book's root `_index.md` when the model supplies a title.
+fn write_root_index(
+    model: &BookModel,
+    content: &Path,
+    expected: &mut std::collections::BTreeSet<String>,
+) -> Result<(), MultiDocError> {
     let root = content.join("_index.md");
     if !model.root_title.is_empty() {
         let title = model.root_title.clone();
@@ -695,9 +875,15 @@ fn rewrite_book(
             title: String::new(),
         });
     }
+    Ok(())
+}
 
-    // Drop section files the converter created for directories this model does
-    // not know about; the reference implementation only writes its own.
+/// Drop section files the converter created for directories this model does
+/// not know about; the reference implementation only writes its own.
+fn remove_stale_sections(
+    content: &Path,
+    expected: &std::collections::BTreeSet<String>,
+) -> Result<(), MultiDocError> {
     for file in walk_markdown_files(content)? {
         let name = file
             .file_name()
@@ -719,7 +905,7 @@ fn rewrite_book(
     Ok(())
 }
 
-#[allow(clippy::too_many_arguments)]
+#[expect(clippy::too_many_arguments)]
 fn write_page(
     model: &BookModel,
     page: &PageRecord,
@@ -794,6 +980,10 @@ fn load_font_subsets_from(theme_root: &Path) -> Vec<FontSubset> {
 }
 
 /// Resolve a path without requiring it to exist.
+///
+/// # Errors
+///
+/// Returns the underlying I/O error when the current directory cannot be read.
 pub fn absolute(path: &Path) -> Result<PathBuf, io::Error> {
     let mut current = if path.is_absolute() {
         path.to_path_buf()
@@ -808,7 +998,7 @@ pub fn absolute(path: &Path) -> Result<PathBuf, io::Error> {
             }
             return Ok(base);
         }
-        let Some(name) = current.file_name().map(|name| name.to_os_string()) else {
+        let Some(name) = current.file_name().map(std::ffi::OsStr::to_os_string) else {
             break;
         };
         suffix.push(name);
@@ -824,12 +1014,19 @@ pub fn absolute(path: &Path) -> Result<PathBuf, io::Error> {
 }
 
 /// `true` when `child` is `parent` or lives under it (lexical check).
+#[must_use]
 pub fn is_same_or_inside(child: &Path, parent: &Path) -> bool {
     child == parent || child.starts_with(parent)
 }
 
 /// Refuse outputs whose deletion would remove the working copy, the theme or
 /// the book sources.
+///
+/// # Errors
+///
+/// Returns [`MultiDocError::UnsafeOutput`] when the output overlaps the working
+/// directory, theme, or sources, and [`MultiDocError::ThemeSource`] when it
+/// points into one of the theme's own source directories.
 pub fn assert_output_removable(
     output: &Path,
     cwd: &Path,
@@ -1018,8 +1215,11 @@ fn copy_site_assets(source: &Path, static_dir: &Path) -> Result<(), MultiDocErro
             }
             let relative = path
                 .strip_prefix(&source_root)
-                .map_err(|_| {
-                    MultiDocError::Io(format!("站点资源越过资源目录: {}", path.display()))
+                .map_err(|error| {
+                    MultiDocError::Io(format!(
+                        "站点资源越过资源目录: {}: {error}",
+                        path.display()
+                    ))
                 })?
                 .to_path_buf();
             let real = fs::canonicalize(&path).map_err(|error| {
@@ -1087,7 +1287,7 @@ fn count_files(root: &Path) -> Result<usize, MultiDocError> {
             if metadata.is_dir() {
                 stack.push(entry.path());
             } else {
-                count += 1;
+                count = count.saturating_add(1);
             }
         }
     }
@@ -1158,7 +1358,7 @@ fn link_theme(theme_root: &Path, destination: &Path) -> Result<(), MultiDocError
         }
         return Ok(());
     }
-    #[allow(unreachable_code)]
+    #[expect(unreachable_code)]
     Ok(())
 }
 
@@ -1187,7 +1387,7 @@ mod ensure_repo_tests {
     #[test]
     fn ensure_repo_rejects_invalid_repo_names() {
         let dir = std::env::temp_dir().join("g2z-ensure-repo-invalid");
-        let _ = std::fs::remove_dir_all(&dir);
+        let _ = fs::remove_dir_all(&dir);
         for repo in ["dev-model", "", "a/b/c", "../escape", "a b/cd", "a/b c"] {
             let error = ensure_repo(&dir, Some(repo), "测试书", None).expect_err(repo);
             assert!(
@@ -1202,13 +1402,13 @@ mod ensure_repo_tests {
     #[test]
     fn ensure_repo_refuses_to_touch_a_filled_directory() {
         let dir = std::env::temp_dir().join("g2z-ensure-repo-filled");
-        std::fs::create_dir_all(&dir).expect("mkdir");
-        std::fs::write(dir.join("something.txt"), b"x").expect("write");
+        fs::create_dir_all(&dir).expect("mkdir");
+        fs::write(dir.join("something.txt"), b"x").expect("write");
         let error = ensure_repo(&dir, Some("FreeBSD-Ask/does-not-exist-zz"), "测试书", None)
             .expect_err("非空目录必须拒绝");
         assert!(matches!(error, MultiDocError::NotABook { .. }), "{error:?}");
         assert!(dir.join("something.txt").exists(), "目录内容必须原样保留");
-        let _ = std::fs::remove_dir_all(&dir);
+        let _ = fs::remove_dir_all(&dir);
     }
 
     /// 空目录允许克隆：git 会在空目录上失败（测试环境无法真正克隆），
@@ -1217,8 +1417,8 @@ mod ensure_repo_tests {
     fn ensure_repo_attempts_clone_for_an_empty_directory() {
         let dir =
             std::env::temp_dir().join(format!("g2z-ensure-repo-empty-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).expect("mkdir");
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).expect("mkdir");
         let error = ensure_repo(&dir, Some("FreeBSD-Ask/does-not-exist-zz"), "测试书", None)
             .expect_err("离线环境必然克隆失败");
         assert!(
@@ -1228,7 +1428,7 @@ mod ensure_repo_tests {
         assert!(!dir.exists(), "失败后不得留下半个目录");
         let temporary = clone_temporary(&dir);
         assert!(!temporary.exists(), "失败后必须清理临时目录");
-        let _ = std::fs::remove_dir_all(&dir);
+        let _ = fs::remove_dir_all(&dir);
     }
 
     /// 没有 repo 字段的书稿直接按缺 SUMMARY 报错。
@@ -1388,7 +1588,11 @@ mod tests {
         out
     }
 
-    #[test]
+#[expect(
+    clippy::too_many_lines,
+    reason = "端到端集成测试：覆盖单书/多书/多语言全链路，拆分会失去整体可读性"
+)]
+#[test]
     fn multidoc_build_emits_valid_v1_tocs_and_matching_nav_keys() {
         let tmp = tempfile::tempdir().expect("tempdir");
         let sources = tmp.path().join("sources");
@@ -1450,7 +1654,10 @@ mod tests {
         assert_eq!(root_toc.version, 1);
         assert_eq!(root_toc.groups.len(), 2);
         assert_eq!(
-            root_toc.groups[0].link.as_deref(),
+            root_toc
+                .groups
+                .first()
+                .and_then(|group| group.link.as_deref()),
             Some("@/alpha/_index.md")
         );
 
@@ -1467,7 +1674,10 @@ mod tests {
         // Every key in toc is a content-relative path with .md and book prefix.
         for key in toc_keys(&alpha_toc) {
             assert!(key.starts_with("alpha/"), "key must carry book slug: {key}");
-            assert!(key.ends_with(".md"), "v1 key carries .md: {key}");
+            assert!(
+                key.as_bytes().ends_with(b".md"),
+                "v1 key carries .md: {key}"
+            );
             assert!(
                 !key.contains("/README.md"),
                 "README maps to _index.md: {key}"

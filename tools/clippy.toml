@@ -1,0 +1,33 @@
+# clippy 配置（clippy 从 crate 目录向上查找，工作区根这一份对所有成员生效）。
+# 测试代码里 unwrap / expect / panic / dbg! / print! 是正常的失败信号，放行。
+allow-unwrap-in-tests = true
+allow-expect-in-tests = true
+allow-panic-in-tests = true
+allow-dbg-in-tests = true
+allow-print-in-tests = true
+
+# 禁用的方法与类型：命中即 clippy::disallowed_methods / clippy::disallowed_types
+# （两者已在 [workspace.lints.clippy] 设为 deny），每条写明理由。
+[[disallowed-methods]]
+path = "std::env::set_var"
+reason = "多线程进程中调用是未定义行为（edition 2024 起标 deprecated）；环境变量只在启动时读取。"
+
+[[disallowed-methods]]
+path = "std::env::remove_var"
+reason = "同 set_var：多线程进程中调用是未定义行为。"
+
+[[disallowed-methods]]
+path = "std::process::exit"
+reason = "跳过所有析构（缓冲丢失、半写文件）；应从 main 返回 ExitCode。clippy::exit 已 deny，此处是纵深防御。"
+
+[[disallowed-types]]
+path = "rustls::client::danger::DangerousClientConfigBuilder"
+reason = "关闭证书校验的入口；TLS 只允许用 webpki-roots 校验的默认配置。"
+
+[[disallowed-types]]
+path = "md5::Md5"
+reason = "弱哈希，不得用于任何完整性校验。"
+
+[[disallowed-types]]
+path = "sha1::Sha1"
+reason = "弱哈希，不得用于任何完整性校验。"

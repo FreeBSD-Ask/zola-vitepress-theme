@@ -13,6 +13,7 @@
 //! host file.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::fmt::Write as _;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -26,21 +27,30 @@ use crate::font_preload::JS_WS_CLASS;
 /// Errors that stop a post-processing pass.
 #[derive(Debug, Error)]
 pub enum FixError {
+    /// A directory could not be listed.
     #[error("无法读取目录 {path}: {source}")]
     ReadDirectory {
+        /// Directory whose entries could not be read.
         path: String,
+        /// Underlying I/O error.
         #[source]
         source: io::Error,
     },
+    /// A Markdown file could not be read.
     #[error("无法读取 {path}: {source}")]
     Read {
+        /// File that could not be read.
         path: String,
+        /// Underlying I/O error.
         #[source]
         source: io::Error,
     },
+    /// A Markdown file could not be written.
     #[error("无法写入 {path}: {source}")]
     Write {
+        /// File that could not be written.
         path: String,
+        /// Underlying I/O error.
         #[source]
         source: io::Error,
     },
@@ -60,9 +70,11 @@ pub struct AnchorReport {
 }
 
 /// Outcome of [`strip_zero_width`].
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct ZeroWidthReport {
+    /// Number of files rewritten because they contained zero-width characters.
     pub files: usize,
+    /// Total number of zero-width characters removed.
     pub removed: usize,
 }
 
@@ -71,6 +83,15 @@ pub struct ZeroWidthReport {
 /// Entries are visited in sorted order so repeated runs write in the same
 /// sequence; the reference implementation uses `readdir` order, but each file
 /// is rewritten independently, so the final bytes do not depend on it.
+///
+/// # Errors
+///
+/// Returns [`FixError::ReadDirectory`] when `root` or any nested directory
+/// cannot be listed.
+#[expect(
+    clippy::case_sensitive_file_extension_comparisons,
+    reason = "只把精确的小写 .md 后缀视为 Markdown 文件，保持原有遍历语义"
+)]
 pub fn walk_markdown_files(root: &Path) -> Result<Vec<PathBuf>, FixError> {
     let mut out = Vec::new();
     let mut stack = vec![root.to_path_buf()];
@@ -89,9 +110,8 @@ pub fn walk_markdown_files(root: &Path) -> Result<Vec<PathBuf>, FixError> {
         }
         names.sort();
         for path in names {
-            let metadata = match fs::symlink_metadata(&path) {
-                Ok(metadata) => metadata,
-                Err(_) => continue,
+            let Ok(metadata) = fs::symlink_metadata(&path) else {
+                continue;
             };
             if metadata.file_type().is_symlink() {
                 continue;
@@ -124,35 +144,53 @@ fn write(path: &Path, text: &str) -> Result<(), FixError> {
     })
 }
 
+#[expect(
+    clippy::expect_used,
+    reason = "正则字面量为常量且已人工校验，构造失败属于程序缺陷"
+)]
 fn link_target_regex() -> &'static Regex {
     static RE: OnceLock<Regex> = OnceLock::new();
     RE.get_or_init(|| {
-        Regex::new(&format!(r"\]\(([^){ws}]+)\)", ws = JS_WS_CLASS))
-            .expect("markdown link target regex")
+        Regex::new(&format!(r"\]\(([^){JS_WS_CLASS}]+)\)")).expect("markdown link target regex")
     })
 }
 
+#[expect(
+    clippy::expect_used,
+    reason = "正则字面量为常量且已人工校验，构造失败属于程序缺陷"
+)]
 fn heading_regex() -> &'static Regex {
     static RE: OnceLock<Regex> = OnceLock::new();
     RE.get_or_init(|| Regex::new(r"^#{1,6}\s+(.+?)\s*$").expect("heading regex"))
 }
 
+#[expect(
+    clippy::expect_used,
+    reason = "正则字面量为常量且已人工校验，构造失败属于程序缺陷"
+)]
 fn explicit_id_regex() -> &'static Regex {
     static RE: OnceLock<Regex> = OnceLock::new();
     RE.get_or_init(|| Regex::new(r"\s*\{#([^}]+)\}\s*$").expect("explicit id regex"))
 }
 
+#[expect(
+    clippy::expect_used,
+    reason = "正则字面量为常量且已人工校验，构造失败属于程序缺陷"
+)]
 fn heading_number_regex() -> &'static Regex {
     static RE: OnceLock<Regex> = OnceLock::new();
     RE.get_or_init(|| {
         Regex::new(&format!(
-            r"^([A-Za-z0-9]+(?:\.[A-Za-z0-9]+)+)\.?[{ws}]",
-            ws = JS_WS_CLASS
+            r"^([A-Za-z0-9]+(?:\.[A-Za-z0-9]+)+)\.?[{JS_WS_CLASS}]"
         ))
         .expect("heading number regex")
     })
 }
 
+#[expect(
+    clippy::expect_used,
+    reason = "正则字面量为常量且已人工校验，构造失败属于程序缺陷"
+)]
 fn anchor_dotted_regex() -> &'static Regex {
     static RE: OnceLock<Regex> = OnceLock::new();
     RE.get_or_init(|| {
@@ -160,27 +198,40 @@ fn anchor_dotted_regex() -> &'static Regex {
     })
 }
 
+#[expect(
+    clippy::expect_used,
+    reason = "正则字面量为常量且已人工校验，构造失败属于程序缺陷"
+)]
 fn anchor_compact_regex() -> &'static Regex {
     static RE: OnceLock<Regex> = OnceLock::new();
     RE.get_or_init(|| Regex::new(r"^(\d{3,})(?:-|$)").expect("anchor compact regex"))
 }
 
+#[expect(
+    clippy::expect_used,
+    reason = "正则字面量为常量且已人工校验，构造失败属于程序缺陷"
+)]
 fn empty_link_regex() -> &'static Regex {
     static RE: OnceLock<Regex> = OnceLock::new();
     RE.get_or_init(|| Regex::new(r"!?\[([^\]]*)\]\(\)").expect("empty link regex"))
 }
 
+#[expect(
+    clippy::expect_used,
+    reason = "正则字面量为常量且已人工校验，构造失败属于程序缺陷"
+)]
 fn summary_link_regex() -> &'static Regex {
     static RE: OnceLock<Regex> = OnceLock::new();
     RE.get_or_init(|| {
-        Regex::new(&format!(
-            r"\]\(@/([^){ws}]*?)SUMMARY\.md\)",
-            ws = JS_WS_CLASS
-        ))
-        .expect("summary link regex")
+        Regex::new(&format!(r"\]\(@/([^){JS_WS_CLASS}]*?)SUMMARY\.md\)"))
+            .expect("summary link regex")
     })
 }
 
+#[expect(
+    clippy::expect_used,
+    reason = "正则字面量为常量且已人工校验，构造失败属于程序缺陷"
+)]
 fn fence_regex() -> &'static Regex {
     static RE: OnceLock<Regex> = OnceLock::new();
     RE.get_or_init(|| Regex::new(r"^(\s*)(`{3,}|~{3,})(.*)$").expect("fence regex"))
@@ -207,6 +258,9 @@ pub(crate) fn is_protected(ranges: &[(usize, usize)], start: usize, end: usize) 
         .is_some_and(|(range_start, range_end)| start < *range_end && end > *range_start)
 }
 
+/// Decode `%XX` escapes in one URL path component, leaving invalid escapes
+/// verbatim.
+#[must_use]
 pub fn decode_component(value: &str) -> String {
     match percent_decode(value, false) {
         Some(decoded) => decoded,
@@ -215,6 +269,7 @@ pub fn decode_component(value: &str) -> String {
 }
 
 /// Decode a URI the way `decodeURI` does: reserved ASCII escapes stay encoded.
+#[must_use]
 pub fn decode_uri(value: &str) -> String {
     match percent_decode(value, true) {
         Some(decoded) => decoded,
@@ -231,71 +286,85 @@ fn percent_decode(value: &str, keep_reserved: bool) -> Option<String> {
     let bytes = value.as_bytes();
     let mut out: Vec<u8> = Vec::with_capacity(bytes.len());
     let mut index = 0usize;
-    while index < bytes.len() {
-        if bytes[index] == b'%' && index + 2 < bytes.len() {
-            let high = hex_value(bytes[index + 1]);
-            let low = hex_value(bytes[index + 2]);
-            if let (Some(high), Some(low)) = (high, low) {
-                let byte = high * 16 + low;
-                if keep_reserved && byte.is_ascii() && RESERVED.contains(&(byte as char)) {
-                    out.extend_from_slice(&bytes[index..index + 3]);
-                } else {
-                    out.push(byte);
-                }
-                index += 3;
-                continue;
+    while let Some(&byte) = bytes.get(index) {
+        if byte == b'%'
+            && let Some(high) = index
+                .checked_add(1)
+                .and_then(|position| bytes.get(position))
+                .copied()
+                .and_then(hex_value)
+            && let Some(low) = index
+                .checked_add(2)
+                .and_then(|position| bytes.get(position))
+                .copied()
+                .and_then(hex_value)
+        {
+            let decoded = high.saturating_mul(16).saturating_add(low);
+            if keep_reserved && decoded.is_ascii() && RESERVED.contains(&char::from(decoded)) {
+                let raw = bytes.get(index..index.saturating_add(3))?;
+                out.extend_from_slice(raw);
+            } else {
+                out.push(decoded);
             }
+            index = index.saturating_add(3);
+            continue;
         }
-        if bytes[index].is_ascii() {
-            out.push(bytes[index]);
-            index += 1;
+        if byte.is_ascii() {
+            out.push(byte);
+            index = index.saturating_add(1);
             continue;
         }
         // Copy one whole UTF-8 character so multi-byte text stays intact.
-        let text = &value[index..];
+        let text = value.get(index..)?;
         let character = text.chars().next()?;
         let mut buffer = [0u8; 4];
         out.extend_from_slice(character.encode_utf8(&mut buffer).as_bytes());
-        index += character.len_utf8();
+        index = index.saturating_add(character.len_utf8());
     }
     String::from_utf8(out).ok()
 }
 
 fn hex_value(byte: u8) -> Option<u8> {
     match byte {
-        b'0'..=b'9' => Some(byte - b'0'),
-        b'a'..=b'f' => Some(byte - b'a' + 10),
-        b'A'..=b'F' => Some(byte - b'A' + 10),
+        b'0'..=b'9' => Some(byte.saturating_sub(b'0')),
+        b'a'..=b'f' => Some(byte.saturating_sub(b'a').saturating_add(10)),
+        b'A'..=b'F' => Some(byte.saturating_sub(b'A').saturating_add(10)),
         _ => None,
     }
 }
 
-/// Remove zero-width spaces and BOMs from every page.
-///
-/// GitBook's HTML export leaves U+200B at the end of headings and paragraphs and
-/// sometimes a U+FEFF BOM. Both are invisible but end up in H1 text, breadcrumbs
-/// and the search index; a trailing zero-width character also breaks anchors.
-/// U+200C/U+200D are kept because the latter is part of emoji sequences.
-/// What the post-processing changed.
+/// What one run of the post-processing passes changed.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct PostProcessReport {
+    /// Zero-width characters removed across all pages.
     pub zero_width_removed: usize,
+    /// Number of files that had zero-width characters removed.
     pub zero_width_files: usize,
+    /// Indented closing fences re-aligned to the opening marker.
     pub fenced_blocks: usize,
+    /// Links to `SUMMARY.md` rewritten to directory indexes.
     pub summary_links: usize,
+    /// Anchors remapped to an explicit heading id.
     pub anchors_fixed: usize,
-    pub anchors_stripped: usize,
+    /// Anchors without a matching heading.
     pub anchors_unmatched: usize,
+    /// Anchors dropped or degraded because no heading matched.
+    pub anchors_stripped: usize,
+    /// Empty `[text]()` links softened to plain text.
     pub empty_links: usize,
 }
 
 /// Run every book fix-up in the order the reference converter uses.
 ///
-/// GitBook books carry constructs that make Zola's link checker fail:
+/// `GitBook` books carry constructs that make Zola's link checker fail:
 /// anchors like `#id-2.8.6.-...`, empty links, SUMMARY links in the body
 /// and fenced blocks inside nested list items. The order matters: the
 /// anchor rewrite runs after the fence and link fixes, because it looks
 /// at the final text.
+///
+/// # Errors
+///
+/// Returns [`FixError`] when any pass cannot read or rewrite a Markdown file.
 pub fn post_process_content(root: &Path) -> Result<PostProcessReport, FixError> {
     let zero_width = strip_zero_width(root)?;
     let fenced_blocks = fix_fenced_code_blocks(root)?;
@@ -314,6 +383,16 @@ pub fn post_process_content(root: &Path) -> Result<PostProcessReport, FixError> 
     })
 }
 
+/// Remove zero-width spaces and BOMs from every page.
+///
+/// `GitBook`'s HTML export leaves U+200B at the end of headings and paragraphs and
+/// sometimes a U+FEFF BOM. Both are invisible but end up in H1 text, breadcrumbs
+/// and the search index; a trailing zero-width character also breaks anchors.
+/// U+200C/U+200D are kept because the latter is part of emoji sequences.
+///
+/// # Errors
+///
+/// Returns [`FixError`] when a Markdown file cannot be read or rewritten.
 pub fn strip_zero_width(root: &Path) -> Result<ZeroWidthReport, FixError> {
     let mut report = ZeroWidthReport::default();
     for file in walk_markdown_files(root)? {
@@ -322,10 +401,10 @@ pub fn strip_zero_width(root: &Path) -> Result<ZeroWidthReport, FixError> {
             .chars()
             .filter(|character| !matches!(character, '\u{200b}' | '\u{feff}'))
             .collect();
-        let removed = text.chars().count() - next.chars().count();
+        let removed = text.chars().count().saturating_sub(next.chars().count());
         if removed > 0 {
-            report.files += 1;
-            report.removed += removed;
+            report.files = report.files.saturating_add(1);
+            report.removed = report.removed.saturating_add(removed);
             write(&file, &next)?;
         }
     }
@@ -337,6 +416,10 @@ pub fn strip_zero_width(root: &Path) -> Result<ZeroWidthReport, FixError> {
 /// Inside a list item the converter may move the opening fence to column zero
 /// while the closing fence keeps its four-space indent; Zola then treats the
 /// closing fence as code and swallows the following headings.
+///
+/// # Errors
+///
+/// Returns [`FixError`] when a Markdown file cannot be read or rewritten.
 pub fn fix_fenced_code_blocks(root: &Path) -> Result<usize, FixError> {
     let mut fixed = 0usize;
     for file in walk_markdown_files(root)? {
@@ -347,7 +430,7 @@ pub fn fix_fenced_code_blocks(root: &Path) -> Result<usize, FixError> {
         let mut fence_length = 0usize;
         let mut indent = 0usize;
         let mut changed = false;
-        for line in lines.iter_mut() {
+        for line in &mut lines {
             let Some(captures) = fence_regex().captures(line) else {
                 continue;
             };
@@ -374,7 +457,7 @@ pub fn fix_fenced_code_blocks(root: &Path) -> Result<usize, FixError> {
             }
             if indent == 0 && !leading.is_empty() {
                 *line = fence.to_string();
-                fixed += 1;
+                fixed = fixed.saturating_add(1);
                 changed = true;
             }
             in_fence = false;
@@ -390,6 +473,10 @@ pub fn fix_fenced_code_blocks(root: &Path) -> Result<usize, FixError> {
 ///
 /// SUMMARY.md is not a site page, so a link to it would 404. When the target
 /// directory has an `_index.md`, the link is rewritten to it.
+///
+/// # Errors
+///
+/// Returns [`FixError`] when a Markdown file cannot be read or rewritten.
 pub fn fix_summary_links(root: &Path) -> Result<usize, FixError> {
     let mut fixed = 0usize;
     for file in walk_markdown_files(root)? {
@@ -399,7 +486,9 @@ pub fn fix_summary_links(root: &Path) -> Result<usize, FixError> {
         let mut next = String::with_capacity(text.len());
         let mut last = 0usize;
         for captures in summary_link_regex().captures_iter(&text) {
-            let whole = captures.get(0).expect("whole match");
+            let Some(whole) = captures.get(0) else {
+                continue;
+            };
             if is_protected(&ranges, whole.start(), whole.end()) {
                 continue;
             }
@@ -408,14 +497,19 @@ pub fn fix_summary_links(root: &Path) -> Result<usize, FixError> {
             if !root.join(&relative).exists() {
                 continue;
             }
-            next.push_str(&text[last..whole.start()]);
-            next.push_str(&format!("](@/{relative})"));
+            let Some(before) = text.get(last..whole.start()) else {
+                continue;
+            };
+            next.push_str(before);
+            let _ = write!(next, "](@/{relative})");
             last = whole.end();
-            fixed += 1;
+            fixed = fixed.saturating_add(1);
             changed = true;
         }
         if changed {
-            next.push_str(&text[last..]);
+            if let Some(tail) = text.get(last..) {
+                next.push_str(tail);
+            }
             write(&file, &next)?;
         }
     }
@@ -423,6 +517,10 @@ pub fn fix_summary_links(root: &Path) -> Result<usize, FixError> {
 }
 
 /// Turn `[text]()` into plain `text`; Zola cannot render an empty link target.
+///
+/// # Errors
+///
+/// Returns [`FixError`] when a Markdown file cannot be read or rewritten.
 pub fn soften_empty_links(root: &Path) -> Result<usize, FixError> {
     let mut count = 0usize;
     for file in walk_markdown_files(root)? {
@@ -432,18 +530,25 @@ pub fn soften_empty_links(root: &Path) -> Result<usize, FixError> {
         let mut next = String::with_capacity(text.len());
         let mut last = 0usize;
         for captures in empty_link_regex().captures_iter(&text) {
-            let whole = captures.get(0).expect("whole match");
+            let Some(whole) = captures.get(0) else {
+                continue;
+            };
             if is_protected(&ranges, whole.start(), whole.end()) {
                 continue;
             }
-            next.push_str(&text[last..whole.start()]);
+            let Some(before) = text.get(last..whole.start()) else {
+                continue;
+            };
+            next.push_str(before);
             next.push_str(captures.get(1).map_or("", |m| m.as_str()));
             last = whole.end();
             changed = true;
         }
         if changed {
-            next.push_str(&text[last..]);
-            count += 1;
+            if let Some(tail) = text.get(last..) {
+                next.push_str(tail);
+            }
+            count = count.saturating_add(1);
             write(&file, &next)?;
         }
     }
@@ -454,15 +559,19 @@ pub fn soften_empty_links(root: &Path) -> Result<usize, FixError> {
 /// derive from automatically (`docs/contracts/gitbook.md` §锚点策略 例外登记).
 ///
 /// Each entry must document its source page when added:
-/// - `"diao-shi-pxe-wen-ti"` → `"35.10.3"`: FreeBSD 中文书稿 PXE 调试小节旧 GitBook
+/// - `"diao-shi-pxe-wen-ti"` → `"35.10.3"`: FreeBSD 中文书稿 PXE 调试小节旧 `GitBook`
 ///   锚点（见契约 `ANCHOR_ALIASES` 唯一例外项），旧链接不含数字编号无法按规则推导。
 const ANCHOR_ALIASES: &[(&str, &str)] = &[("diao-shi-pxe-wen-ti", "35.10.3")];
 
-/// Remap GitBook's numbered anchors onto the converter's explicit heading ids.
+/// Remap `GitBook`'s numbered anchors onto the converter's explicit heading ids.
 ///
 /// The book text links to `#id-23.3.16.-kuo-zhan-chi`, while the converter
 /// writes Chinese explicit ids derived from the heading; the heading numbering
 /// is the only thing both sides share.
+///
+/// # Errors
+///
+/// Returns [`FixError`] when a Markdown file cannot be read or rewritten.
 pub fn normalize_anchors(root: &Path) -> Result<AnchorReport, FixError> {
     let (headings, direct_anchors) = collect_headings(root)?;
     let mut report = AnchorReport::default();
@@ -473,20 +582,29 @@ pub fn normalize_anchors(root: &Path) -> Result<AnchorReport, FixError> {
         let mut next = String::with_capacity(text.len());
         let mut last = 0usize;
         for captures in link_target_regex().captures_iter(&text) {
-            let whole = captures.get(0).expect("whole match");
+            let Some(whole) = captures.get(0) else {
+                continue;
+            };
             if is_protected(&ranges, whole.start(), whole.end()) {
                 continue;
             }
             // Images and non-page resources keep their fragment (an SVG
             // symbol `#icon` or a PDF `#page=2` is not a heading anchor).
-            if whole.start() > 0 && text.as_bytes()[whole.start() - 1] == b'!' {
+            if whole
+                .start()
+                .checked_sub(1)
+                .and_then(|index| text.as_bytes().get(index))
+                == Some(&b'!')
+            {
                 continue;
             }
             let raw_target = captures.get(1).map_or("", |m| m.as_str());
             let Some(hash) = raw_target.find('#') else {
                 continue;
             };
-            let target = &raw_target[..hash];
+            let Some(target) = raw_target.get(..hash) else {
+                continue;
+            };
             if has_scheme(target) {
                 continue;
             }
@@ -502,45 +620,17 @@ pub fn normalize_anchors(root: &Path) -> Result<AnchorReport, FixError> {
                     continue;
                 }
             }
-            let raw_fragment = &raw_target[hash + 1..];
+            let Some(raw_fragment) = raw_target.get(hash.saturating_add(1)..) else {
+                continue;
+            };
             let fragment = decode_component(raw_fragment);
             let key = match fragment.strip_prefix("id-") {
                 Some(rest) => rest.to_string(),
                 None => fragment.clone(),
             };
-            let mut candidates: Vec<String> = Vec::new();
-            if let Some(captures) = anchor_dotted_regex().captures(&key)
-                && let Some(value) = captures.get(1)
-            {
-                candidates.push(value.as_str().to_lowercase());
-            }
-            if let Some(captures) = anchor_compact_regex().captures(&key)
-                && let Some(value) = captures.get(1)
-            {
-                candidates.push(value.as_str().to_string());
-            }
-            for (alias, target_number) in ANCHOR_ALIASES {
-                if fragment == *alias {
-                    candidates.push((*target_number).to_string());
-                }
-            }
-            candidates.push(key.trim_start_matches('_').to_lowercase());
-
-            let target_file = if target.is_empty() {
-                file.clone()
-            } else {
-                let relative = decode_component(target.strip_prefix("@/").unwrap_or(target));
-                root.join(relative)
-            };
-            let mut id = String::new();
-            if let Some(map) = headings.get(&target_file) {
-                for candidate in &candidates {
-                    if let Some(hit) = map.get(candidate) {
-                        id = hit.clone();
-                        break;
-                    }
-                }
-            }
+            let candidates = anchor_candidates(&fragment, &key);
+            let target_file = anchor_target_file(target, root, &file);
+            let id = heading_id_for(&headings, &target_file, &candidates);
             // Non-heading anchors (`<span id="...">`, `<a name="...">`) are
             // legal targets too: keep the link untouched instead of stripping
             // a fragment that happens not to match a heading id.
@@ -551,9 +641,12 @@ pub fn normalize_anchors(root: &Path) -> Result<AnchorReport, FixError> {
             {
                 continue;
             }
-            next.push_str(&text[last..whole.start()]);
+            let Some(before) = text.get(last..whole.start()) else {
+                continue;
+            };
+            next.push_str(before);
             if id.is_empty() {
-                report.unmatched += 1;
+                report.unmatched = report.unmatched.saturating_add(1);
                 if report.samples.len() < 10 {
                     let label = target_file
                         .strip_prefix(root)
@@ -563,27 +656,76 @@ pub fn normalize_anchors(root: &Path) -> Result<AnchorReport, FixError> {
                         .replace('\\', "/");
                     report.samples.push(format!("{label}#{fragment}"));
                 }
-                report.stripped += 1;
+                report.stripped = report.stripped.saturating_add(1);
                 // A cross-page anchor keeps its page link; a same-page anchor
                 // falls back to the page top. Both beat a dead anchor.
                 if target.is_empty() {
                     next.push_str("](#)");
                 } else {
-                    next.push_str(&format!("]({target})"));
+                    let _ = write!(next, "]({target})");
                 }
             } else {
-                report.fixed += 1;
-                next.push_str(&format!("]({target}#{id})"));
+                report.fixed = report.fixed.saturating_add(1);
+                let _ = write!(next, "]({target}#{id})");
             }
             last = whole.end();
             changed = true;
         }
         if changed {
-            next.push_str(&text[last..]);
+            if let Some(tail) = text.get(last..) {
+                next.push_str(tail);
+            }
             write(&file, &next)?;
         }
     }
     Ok(report)
+}
+
+fn anchor_candidates(fragment: &str, key: &str) -> Vec<String> {
+    let mut candidates: Vec<String> = Vec::new();
+    if let Some(captures) = anchor_dotted_regex().captures(key)
+        && let Some(value) = captures.get(1)
+    {
+        candidates.push(value.as_str().to_lowercase());
+    }
+    if let Some(captures) = anchor_compact_regex().captures(key)
+        && let Some(value) = captures.get(1)
+    {
+        candidates.push(value.as_str().to_string());
+    }
+    for (alias, target_number) in ANCHOR_ALIASES {
+        if fragment == *alias {
+            candidates.push((*target_number).to_string());
+        }
+    }
+    candidates.push(key.trim_start_matches('_').to_lowercase());
+    candidates
+}
+
+fn anchor_target_file(target: &str, root: &Path, current_file: &Path) -> PathBuf {
+    if target.is_empty() {
+        current_file.to_path_buf()
+    } else {
+        let relative = decode_component(target.strip_prefix("@/").unwrap_or(target));
+        root.join(relative)
+    }
+}
+
+fn heading_id_for(
+    headings: &BTreeMap<PathBuf, HeadingMap>,
+    target_file: &Path,
+    candidates: &[String],
+) -> String {
+    let mut id = String::new();
+    if let Some(map) = headings.get(target_file) {
+        for candidate in candidates {
+            if let Some(hit) = map.get(candidate) {
+                id.clone_from(hit);
+                break;
+            }
+        }
+    }
+    id
 }
 
 fn has_scheme(target: &str) -> bool {
@@ -606,6 +748,10 @@ type HeadingMap = BTreeMap<String, String>;
 
 type AnchorSet = BTreeSet<String>;
 
+#[expect(
+    clippy::expect_used,
+    reason = "正则字面量为常量且已人工校验，构造失败属于程序缺陷"
+)]
 fn direct_anchor_regex() -> &'static Regex {
     static RE: OnceLock<Regex> = OnceLock::new();
     RE.get_or_init(|| {
@@ -638,8 +784,8 @@ fn collect_headings(root: &Path) -> Result<AnchorMaps, FixError> {
         let mut offset = 0usize;
         for line in text.split_inclusive('\n') {
             let line_start = offset;
-            offset += line.len();
-            if is_protected(&ranges, line_start, line_start + 1) {
+            offset = offset.saturating_add(line.len());
+            if is_protected(&ranges, line_start, line_start.saturating_add(1)) {
                 continue;
             }
             let line = line.trim_end_matches('\n');
@@ -653,7 +799,7 @@ fn collect_headings(root: &Path) -> Result<AnchorMaps, FixError> {
             };
             let id = explicit.get(1).map_or("", |m| m.as_str()).to_string();
             if let Some(whole) = explicit.get(0) {
-                text = text[..whole.start()].trim().to_string();
+                text = text.get(..whole.start()).unwrap_or("").trim().to_string();
             }
             // Some books link to `#4-故障排除`, the generated id without the
             // leading underscore; register that spelling too.
@@ -694,14 +840,23 @@ mod tests {
         let text = "2. 第一步\n\n    这是[组织](a.md)的说明。\n\n    还有[第二段](b.md)。\n";
         let ranges = protected_ranges(text);
         let line = text.find("这是").expect("line");
-        assert!(!is_protected(&ranges, line, line + 1), "{ranges:?}");
+        assert!(
+            !is_protected(&ranges, line, line.saturating_add(1)),
+            "{ranges:?}"
+        );
         let second = text.find("还有").expect("second line");
-        assert!(!is_protected(&ranges, second, second + 1), "{ranges:?}");
+        assert!(
+            !is_protected(&ranges, second, second.saturating_add(1)),
+            "{ranges:?}"
+        );
         // A genuine indented code block after a paragraph is still protected.
         let code = "普通段落\n\n    let x = [a](b.md);\n";
         let ranges = protected_ranges(code);
         let pos = code.find("let x").expect("code");
-        assert!(is_protected(&ranges, pos, pos + 1), "{ranges:?}");
+        assert!(
+            is_protected(&ranges, pos, pos.saturating_add(1)),
+            "{ranges:?}"
+        );
     }
 
     #[test]

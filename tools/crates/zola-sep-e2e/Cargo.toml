@@ -6,7 +6,7 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 description = "浏览器验收门：自建 CDP 客户端，检查控制台消息、失败请求与交互"
-publish = false
+publish.workspace = true
 
 [dependencies]
 anyhow.workspace = true

@@ -47,25 +47,46 @@ impl Preset {
 /// Errors raised while reading a preset.
 #[derive(Debug, Error)]
 pub enum PresetError {
+    /// The preset file could not be read from disk.
     #[error("无法读取预设 {path}: {source}")]
     Read {
+        /// Path shown to the user.
         path: String,
+        /// Underlying I/O error.
         #[source]
         source: std::io::Error,
     },
+    /// The preset text is not valid JSON.
     #[error("{path}: 预设不是合法 JSON: {source}")]
     Json {
+        /// Path shown to the user.
         path: String,
+        /// Underlying JSON parse error.
         #[source]
         source: serde_json::Error,
     },
+    /// The top-level JSON value is not an object.
     #[error("{path}: 预设顶层必须是 JSON 对象")]
-    NotObject { path: String },
+    NotObject {
+        /// Path shown to the user.
+        path: String,
+    },
+    /// A top-level key that must be a string has another JSON type.
     #[error("{path}: 预设的 `{key}` 必须是字符串")]
-    InvalidType { path: String, key: String },
+    InvalidType {
+        /// Path shown to the user.
+        path: String,
+        /// Offending top-level key name.
+        key: String,
+    },
 }
 
 /// Read a preset file.
+///
+/// # Errors
+///
+/// Returns [`PresetError::Read`] when the file cannot be read, and the same
+/// errors as [`from_json`] when its content is invalid.
 pub fn load(path: &Path) -> Result<Preset, PresetError> {
     let text = std::fs::read_to_string(path).map_err(|source| PresetError::Read {
         path: path.display().to_string(),
@@ -75,6 +96,13 @@ pub fn load(path: &Path) -> Result<Preset, PresetError> {
 }
 
 /// Parse preset JSON.
+///
+/// # Errors
+///
+/// Returns [`PresetError::Json`] when `text` is not valid JSON,
+/// [`PresetError::NotObject`] when the top-level value is not an object, and
+/// [`PresetError::InvalidType`] when `title`, `description` or
+/// `default_language` is present but not a string (or `null`).
 pub fn from_json(text: &str, label: &str) -> Result<Preset, PresetError> {
     let value: JsonValue = serde_json::from_str(text).map_err(|source| PresetError::Json {
         path: label.to_string(),
@@ -193,7 +221,11 @@ mod tests {
             .and_then(TomlValue::as_array)
             .expect("nav array");
         assert_eq!(nav.len(), 2);
-        let second = nav[1].as_table().expect("table");
+        let second = nav
+            .get(1)
+            .expect("second nav item")
+            .as_table()
+            .expect("table");
         assert_eq!(
             second.get("activeMatch").and_then(TomlValue::as_str),
             Some("^/resources/")
@@ -202,7 +234,9 @@ mod tests {
             .get("items")
             .and_then(TomlValue::as_array)
             .expect("items");
-        let texts = items[0]
+        let texts = items
+            .first()
+            .expect("first nav item")
             .as_table()
             .and_then(|item| item.get("texts"))
             .and_then(TomlValue::as_table)

@@ -16,6 +16,7 @@
 //! `static/`.
 
 use std::collections::BTreeSet;
+use std::fmt::Write as _;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -24,6 +25,7 @@ use crate::build::BuildError;
 use crate::diagnostic::Diagnostic;
 
 /// Copies one file or tree into the site's `static/` directory.
+#[derive(Debug)]
 pub struct AssetCopier<'a> {
     source_root: &'a Path,
     source_root_real: PathBuf,
@@ -35,6 +37,7 @@ pub struct AssetCopier<'a> {
 
 impl<'a> AssetCopier<'a> {
     /// `source_root` must already be canonical; `static_dir` is created lazily.
+    #[must_use]
     pub fn new(source_root: &'a Path, static_dir: &'a Path) -> Self {
         let source_root_real =
             fs::canonicalize(source_root).unwrap_or_else(|_| source_root.to_path_buf());
@@ -48,11 +51,18 @@ impl<'a> AssetCopier<'a> {
     }
 
     /// Number of distinct files written to `static/`.
+    #[must_use]
     pub fn static_files(&self) -> usize {
         self.copied.len()
     }
 
     /// Copy the whole `.gitbook/assets` tree to `static/assets`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`BuildError::Read`] or [`BuildError::ReadDirectory`] when the
+    /// source tree cannot be inspected, and [`BuildError::Write`] when a file
+    /// cannot be copied into `static/`.
     pub fn copy_book_assets(&mut self) -> Result<(), BuildError> {
         self.copy_tree_if_dir(".gitbook/assets", "assets")
     }
@@ -62,6 +72,12 @@ impl<'a> AssetCopier<'a> {
     /// Multilingual books sometimes keep a separate asset tree per language;
     /// all of them are published under the site-level `assets/` URL so a page
     /// in `/fr/...` can reuse the same relative prefix as the default language.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`BuildError::Read`] or [`BuildError::ReadDirectory`] when the
+    /// source tree cannot be inspected, and [`BuildError::Write`] when a file
+    /// cannot be copied into `static/`.
     pub fn copy_book_assets_under(&mut self, prefix: &str) -> Result<(), BuildError> {
         let source_rel = if prefix.is_empty() {
             ".gitbook/assets".to_string()
@@ -72,11 +88,22 @@ impl<'a> AssetCopier<'a> {
     }
 
     /// Copy `public/` onto `static/` (so `/pic.png` works).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`BuildError::Read`] or [`BuildError::ReadDirectory`] when the
+    /// source tree cannot be inspected, and [`BuildError::Write`] when a file
+    /// cannot be copied into `static/`.
     pub fn copy_public(&mut self) -> Result<(), BuildError> {
         self.copy_tree_if_dir("public", "")
     }
 
     /// Copy the book-root brand files referenced by presets.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`BuildError::Read`] when a brand file's metadata cannot be
+    /// read, and [`BuildError::Write`] when it cannot be copied.
     pub fn copy_brand_files(&mut self) -> Result<(), BuildError> {
         for name in ["logo.svg", "favicon.ico"] {
             let source = self.source_root.join(name);
@@ -119,17 +146,32 @@ impl<'a> AssetCopier<'a> {
     /// Returns `false` when the source does not exist, is not a regular file,
     /// or resolves outside the book. Symlinks inside the book are followed
     /// only after the real path check.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`BuildError::Read`] when the source metadata cannot be read,
+    /// and [`BuildError::Write`] when the copy into `static/` fails.
     pub fn ensure_book_file(&mut self, source_rel: &str) -> Result<bool, BuildError> {
         self.ensure_file(source_rel, source_rel)
     }
 
     /// Copy `public/<public_rel>` to `static/<public_rel>`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`BuildError::Read`] when the source metadata cannot be read,
+    /// and [`BuildError::Write`] when the copy into `static/` fails.
     pub fn ensure_public_file(&mut self, public_rel: &str) -> Result<bool, BuildError> {
         let source_rel = format!("public/{public_rel}");
         self.ensure_file(&source_rel, public_rel)
     }
 
     /// Copy `.gitbook/assets/<relative>` to `static/assets/<relative>`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`BuildError::Read`] when the source metadata cannot be read,
+    /// and [`BuildError::Write`] when the copy into `static/` fails.
     pub fn ensure_asset(&mut self, source_rel: &str, relative: &str) -> Result<bool, BuildError> {
         let dest_rel = format!("assets/{relative}");
         self.ensure_file(source_rel, &dest_rel)
@@ -212,16 +254,15 @@ impl<'a> AssetCopier<'a> {
         // The directory itself may be a symlink or junction; check the real
         // path before following it. Entries are never followed.
         let followed = if metadata.file_type().is_symlink() {
-            match fs::metadata(&source) {
-                Ok(metadata) => metadata,
-                Err(_) => {
-                    self.warn(
-                        "GB001",
-                        source_rel,
-                        format!("目录是失效的符号链接，已跳过: {source_rel}"),
-                    );
-                    return Ok(());
-                }
+            if let Ok(metadata) = fs::metadata(&source) {
+                metadata
+            } else {
+                self.warn(
+                    "GB001",
+                    source_rel,
+                    format!("目录是失效的符号链接，已跳过: {source_rel}"),
+                );
+                return Ok(());
             }
         } else {
             metadata
@@ -265,16 +306,15 @@ impl<'a> AssetCopier<'a> {
         });
 
         for entry in entries {
-            let name = match entry.file_name().to_str() {
-                Some(name) => name.to_string(),
-                None => {
-                    self.warn(
-                        "GB008",
-                        source_rel,
-                        format!("文件名不是 UTF-8，已跳过: {source_rel}"),
-                    );
-                    continue;
-                }
+            let name = if let Some(name) = entry.file_name().to_str() {
+                name.to_string()
+            } else {
+                self.warn(
+                    "GB008",
+                    source_rel,
+                    format!("文件名不是 UTF-8，已跳过: {source_rel}"),
+                );
+                continue;
             };
             let child_source_rel = if source_rel.is_empty() {
                 name.clone()
@@ -364,6 +404,7 @@ impl<'a> AssetCopier<'a> {
 }
 
 /// Join a POSIX relative path under `root`, rejecting escapes and separators.
+#[must_use]
 pub fn safe_join(root: &Path, relative: &str) -> Option<PathBuf> {
     if relative.is_empty() {
         return Some(root.to_path_buf());
@@ -389,9 +430,10 @@ pub fn safe_join(root: &Path, relative: &str) -> Option<PathBuf> {
 /// `_index.md` → 0, `guide/_index.md` → 1, `guide/a.md` → 2. This is the
 /// reference converter's `urlDepth`, which counts the page directory plus the
 /// trailing slash route.
+#[must_use]
 pub fn url_depth(content_rel: &str) -> usize {
     let parts: Vec<&str> = content_rel.split('/').collect();
-    let is_index = matches!(parts.last(), Some(&"_index.md") | Some(&"index.md"));
+    let is_index = matches!(parts.last(), Some(&"_index.md" | &"index.md"));
     if is_index {
         parts.len().saturating_sub(1)
     } else {
@@ -400,6 +442,7 @@ pub fn url_depth(content_rel: &str) -> usize {
 }
 
 /// `../` repeated `depth` times.
+#[must_use]
 pub fn relative_prefix(depth: usize) -> String {
     "../".repeat(depth)
 }
@@ -415,7 +458,7 @@ pub fn encode_path(path: &str) -> String {
 fn encode_segment(segment: &str) -> String {
     let mut out = String::with_capacity(segment.len());
     for &byte in segment.as_bytes() {
-        let character = byte as char;
+        let character = char::from(byte);
         if character.is_ascii_alphanumeric()
             || matches!(
                 character,
@@ -424,7 +467,7 @@ fn encode_segment(segment: &str) -> String {
         {
             out.push(character);
         } else {
-            out.push_str(&format!("%{byte:02X}"));
+            let _ = write!(&mut out, "%{byte:02X}");
         }
     }
     out
@@ -502,7 +545,7 @@ mod tests {
         assert_eq!(read("logo.svg"), "logo");
         assert_eq!(read("favicon.ico"), "icon");
         assert_eq!(copier.static_files(), 5);
-        assert!(copier.diagnostics.is_empty());
+        assert_eq!(copier.diagnostics, []);
     }
 
     #[test]
@@ -524,7 +567,7 @@ mod tests {
                 .expect("asset")
         );
         assert_eq!(copier.static_files(), 0);
-        assert!(copier.diagnostics.is_empty());
+        assert_eq!(copier.diagnostics, []);
     }
 
     #[test]
@@ -575,7 +618,10 @@ mod tests {
                 .expect("unsafe path")
         );
         assert_eq!(copier.diagnostics.len(), 1);
-        assert_eq!(copier.diagnostics[0].code, "GB001");
+        assert_eq!(
+            copier.diagnostics.first().expect("diagnostic").code,
+            "GB001"
+        );
         assert_eq!(copier.static_files(), 0);
     }
 

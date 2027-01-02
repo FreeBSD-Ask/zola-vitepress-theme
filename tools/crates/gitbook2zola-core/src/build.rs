@@ -12,6 +12,7 @@
 //! [`materialize`].
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::fmt::Write as _;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -72,6 +73,7 @@ pub enum HtmlMode {
 /// One language of a `LANGS.md` multilingual build.
 #[derive(Debug, Clone, Copy)]
 pub struct LanguageBuild<'a> {
+    /// Parsed `LANGS.md` entry: language code, display label and directory.
     pub spec: &'a LangSpec,
     /// Title from the language's `SUMMARY.md` first H1, or its LANGS label.
     pub title: &'a str,
@@ -89,6 +91,7 @@ pub struct LanguageBuild<'a> {
 pub struct MultilingualBuild<'a> {
     /// Language code selected by `--lang`, or the first LANGS entry.
     pub default: &'a str,
+    /// All languages from `LANGS.md` in file order, including the default.
     pub languages: &'a [LanguageBuild<'a>],
 }
 
@@ -96,9 +99,13 @@ pub struct MultilingualBuild<'a> {
 /// against the book directory by the caller.
 #[derive(Debug, Clone)]
 pub struct BuildOptions<'a> {
+    /// Book root used to read sources and check real-path containment.
     pub source_root: &'a Path,
+    /// Directory where the generated site is written.
     pub output_dir: &'a Path,
+    /// Site `base_url` written to `zola.toml`.
     pub base_url: &'a str,
+    /// Site/book title written to `zola.toml` and TOC documents.
     pub title: &'a str,
     /// Site title from the converter preset. The root page of a book without
     /// a README uses it; without a preset the reference implementation falls
@@ -108,6 +115,8 @@ pub struct BuildOptions<'a> {
     /// `None` keeps the minimal configuration used by the multi-book pipeline,
     /// which writes its own site config.
     pub preset: Option<&'a crate::preset::Preset>,
+    /// Multi-book slug: content, TOC and static URLs are prefixed with
+    /// `<slug>/`.
     pub book: Option<&'a str>,
     /// Default language written to `zola.toml`. `None` keeps Zola's `en`.
     pub language: Option<&'a str>,
@@ -118,8 +127,11 @@ pub struct BuildOptions<'a> {
     /// Optional directory whose regular files are copied into `static/`.
     /// Symbolic links are rejected; icon names are not guessed from file names.
     pub site_assets: Option<&'a Path>,
+    /// How `.gitbook/assets/**` is copied during this build.
     pub asset_mode: AssetMode,
+    /// Whether raw HTML inside Markdown is sanitized or kept verbatim.
     pub html_mode: HtmlMode,
+    /// Remove previously generated entries under `output_dir` before writing.
     pub force: bool,
     /// Import `LICENSE`/`COPYING` Markdown files as pages.
     ///
@@ -136,55 +148,81 @@ pub struct BuildOptions<'a> {
 /// What [`materialize`] wrote, for the CLI summary.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BuildReport {
+    /// Number of content pages (non-index entries) written.
     pub pages: usize,
+    /// Number of listed section `_index.md` pages written.
     pub section_indexes: usize,
     /// Markdown files imported without a SUMMARY entry.
     pub unlisted_pages: usize,
+    /// Synthetic root and directory sections created beyond listed pages.
     pub generated_sections: usize,
+    /// Number of chapter groups in the resolved SUMMARY.
     pub groups: usize,
     /// Distinct files written under `static/`.
     pub static_files: usize,
     /// Diagnostics produced while rewriting links and copying assets.
     pub diagnostics: Vec<Diagnostic>,
+    /// Output directory the site was written to.
     pub output: PathBuf,
 }
 
 /// Errors that stop materialization.
 #[derive(Debug, Error)]
 pub enum BuildError {
+    /// The output directory exists and is not empty while `--force` is off.
     #[error("输出目录非空，必须显式 --force: {0}")]
     OutputNotEmpty(String),
+    /// The output path exists but is a symlink or not a directory.
     #[error("输出路径已存在但不是目录（或为链接）: {0}")]
     OutputNotDirectory(String),
+    /// Reading a book file or its metadata failed.
     #[error("无法读取书稿文件 {path}: {source}")]
     Read {
+        /// Book-relative path shown to the user.
         path: String,
+        /// Underlying I/O error.
         #[source]
         source: io::Error,
     },
+    /// Reading a book directory or its entries failed.
     #[error("无法读取书稿目录 {path}: {source}")]
     ReadDirectory {
+        /// Book-relative directory path shown to the user.
         path: String,
+        /// Underlying I/O error.
         #[source]
         source: io::Error,
     },
+    /// Writing a generated file or creating a directory failed.
     #[error("无法写入 {path}: {source}")]
     Write {
+        /// Output path shown to the user.
         path: String,
+        /// Underlying I/O error.
         #[source]
         source: io::Error,
     },
+    /// A content or asset path would escape the allowed root.
     #[error("内容路径不安全: {0}")]
     UnsafePath(String),
+    /// The generated TOC v1 document failed validation or serialization.
     #[error("生成的 TOC 未通过 v1 校验: {0}")]
     InvalidToc(String),
+    /// The multilingual plan has no entry matching its default language.
     #[error("多语言计划缺少默认语言: {0}")]
     MissingDefaultLanguage(String),
+    /// Serializing or validating the generated site configuration failed.
     #[error("生成的站点配置无效: {0}")]
     Config(String),
 }
 
 /// Write a stock Zola site for `parsed` into `options.output_dir`.
+///
+/// # Errors
+///
+/// Returns [`BuildError`] when the output directory cannot be prepared, a book
+/// source cannot be read, a generated file cannot be written, or the TOC /
+/// configuration fails validation.
 pub fn materialize(
     parsed: &ParsedSummary,
     options: &BuildOptions<'_>,
@@ -194,6 +232,16 @@ pub fn materialize(
 
 /// [`materialize`] with a precomputed git date map so multi-book builds can
 /// reuse one `git log` scan for both front-matter dates and pager/rewrite dates.
+///
+/// # Errors
+///
+/// Returns the same errors as [`materialize`], plus
+/// [`BuildError::MissingDefaultLanguage`] when a multilingual plan has no
+/// matching default language.
+#[expect(
+    clippy::too_many_lines,
+    reason = "站点物化的线性流水线：各阶段共享 runs、dir_metas、tasks、page_indexes、slug_lookup 等十余项中间状态，拆分需引入贯穿全函数的上下文结构体并改变既有调用形态，留待独立重构"
+)]
 pub fn materialize_with_git_dates(
     parsed: &ParsedSummary,
     options: &BuildOptions<'_>,
@@ -201,10 +249,7 @@ pub fn materialize_with_git_dates(
 ) -> Result<BuildReport, BuildError> {
     prepare_output(options.output_dir, options.force, options)?;
 
-    let prefix = options
-        .book
-        .map(|book| format!("{book}/"))
-        .unwrap_or_default();
+    let prefix = options.book.map_or_default(|book| format!("{book}/"));
     let content_dir = options.output_dir.join("content");
     fs::create_dir_all(&content_dir).map_err(|source| BuildError::Write {
         path: content_dir.display().to_string(),
@@ -277,13 +322,12 @@ pub fn materialize_with_git_dates(
 
             // Default-language order is authoritative: translated pages keep
             // the same weight even when their SUMMARY lists them differently.
-            let weight = match weights_by_logical.get(&key) {
-                Some(weight) => *weight,
-                None => {
-                    let next = weights_by_logical.len() + 1;
-                    weights_by_logical.insert(key.clone(), next);
-                    next
-                }
+            let weight = if let Some(weight) = weights_by_logical.get(&key) {
+                *weight
+            } else {
+                let next = weights_by_logical.len().saturating_add(1);
+                weights_by_logical.insert(key.clone(), next);
+                next
             };
 
             tasks.push(PageTask {
@@ -307,7 +351,9 @@ pub fn materialize_with_git_dates(
         }
         // One pager per language: translations only pair with their own
         // language's neighbours, never with the default-language sequence.
-        assign_pager(&mut tasks[task_start..]);
+        if let Some(language_tasks) = tasks.get_mut(task_start..) {
+            assign_pager(language_tasks);
+        }
         if run.is_default {
             default_listed_count = tasks.len();
         }
@@ -364,7 +410,7 @@ pub fn materialize_with_git_dates(
         } else {
             title
         };
-        unlisted_pages += 1;
+        unlisted_pages = unlisted_pages.saturating_add(1);
         let is_index = is_index_key(&content_key);
         tasks.push(PageTask {
             title,
@@ -378,7 +424,7 @@ pub fn materialize_with_git_dates(
                 Some(default_run.dir.to_string())
             },
             depth: page_depth(&inner_key, options.book.is_some(), false),
-            weight: default_listed_count + unlisted_pages,
+            weight: default_listed_count.saturating_add(unlisted_pages),
             is_index,
             listed: false,
             prev: None,
@@ -442,16 +488,15 @@ pub fn materialize_with_git_dates(
     // One batched `git log` per build (empty map when --no-git or no git repo),
     // unless the caller already scanned it once for the whole multi-book build.
     let computed_dates;
-    let git_dates: &BTreeMap<String, String> = match dates {
-        Some(map) => map,
-        None => {
-            computed_dates = if options.git_dates {
-                crate::multidoc::book::git_dates_map(options.source_root)
-            } else {
-                BTreeMap::new()
-            };
-            &computed_dates
-        }
+    let git_dates: &BTreeMap<String, String> = if let Some(map) = dates {
+        map
+    } else {
+        computed_dates = if options.git_dates {
+            crate::multidoc::book::git_dates_map(options.source_root)
+        } else {
+            BTreeMap::new()
+        };
+        &computed_dates
     };
     let mut pages = 0usize;
     let mut section_indexes = 0usize;
@@ -476,9 +521,9 @@ pub fn materialize_with_git_dates(
     for (task_index, task) in tasks.iter().enumerate() {
         if task.listed {
             if task.is_index {
-                section_indexes += 1;
+                section_indexes = section_indexes.saturating_add(1);
             } else {
-                pages += 1;
+                pages = pages.saturating_add(1);
             }
         }
 
@@ -536,7 +581,7 @@ pub fn materialize_with_git_dates(
             dir_meta,
             fonts.as_ref(),
             date,
-            assigned_slugs[task_index].as_deref(),
+            assigned_slugs.get(task_index).and_then(Option::as_deref),
         );
         write_generated(&target, &front_matter, numbered.trim_start())?;
     }
@@ -584,14 +629,14 @@ pub fn materialize_with_git_dates(
             }
             let target = content_path(&content_dir, &physical_key)?;
             create_parent(&target)?;
-            let title = dir_meta
-                .get(&dir)
-                .map(|meta| meta.title.clone())
-                .unwrap_or_else(|| dir.rsplit('/').next().unwrap_or(&dir).to_string());
+            let title = dir_meta.get(&dir).map_or_else(
+                || dir.rsplit('/').next().unwrap_or(&dir).to_string(),
+                |meta| meta.title.clone(),
+            );
             let weight = dir_meta.get(&dir).map_or(999, |meta| meta.weight);
             let front_matter = synthetic_section_front_matter(&title, &key, weight);
             write_generated(&target, &front_matter, "")?;
-            generated_sections += 1;
+            generated_sections = generated_sections.saturating_add(1);
         }
     }
 
@@ -623,7 +668,7 @@ pub fn materialize_with_git_dates(
             };
             let front_matter = root_section_front_matter(title);
             write_generated(&target, &front_matter, "")?;
-            generated_sections += 1;
+            generated_sections = generated_sections.saturating_add(1);
         }
     }
 
@@ -744,7 +789,9 @@ fn with_lang_suffix(key: &str, lang: &str) -> String {
 /// adds one `../` to the asset-relative prefix. `url_depth` already counts the
 /// book prefix because callers pass the logical key without it.
 fn page_depth(inner_key: &str, book: bool, translated: bool) -> usize {
-    url_depth(inner_key) + usize::from(book) + usize::from(translated)
+    url_depth(inner_key)
+        .saturating_add(usize::from(book))
+        .saturating_add(usize::from(translated))
 }
 
 fn assign_pager(tasks: &mut [PageTask]) {
@@ -753,12 +800,14 @@ fn assign_pager(tasks: &mut [PageTask]) {
         .map(|task| (task.title.clone(), format!("@/{}", task.key)))
         .collect();
     for (index, task) in tasks.iter_mut().enumerate() {
-        if index > 0 {
-            task.prev = Some(pager[index - 1].clone());
-        }
-        if index + 1 < pager.len() {
-            task.next = Some(pager[index + 1].clone());
-        }
+        task.prev = index
+            .checked_sub(1)
+            .and_then(|previous| pager.get(previous))
+            .cloned();
+        task.next = index
+            .checked_add(1)
+            .and_then(|next| pager.get(next))
+            .cloned();
     }
 }
 
@@ -819,7 +868,7 @@ fn directory_metadata(groups: &[TocGroup]) -> BTreeMap<String, DirMeta> {
     for group in groups {
         for (index, item) in group.items.iter().enumerate() {
             if let Some(children) = &item.children {
-                collect_dir_meta(children, &item.title, index + 1, &mut map);
+                collect_dir_meta(children, &item.title, index.saturating_add(1), &mut map);
             }
         }
     }
@@ -937,7 +986,7 @@ fn task_front_matter(
     }
 }
 
-#[allow(clippy::too_many_arguments)]
+#[expect(clippy::too_many_arguments)]
 fn page_front_matter(
     title: &str,
     key: &str,
@@ -953,13 +1002,13 @@ fn page_front_matter(
     out.push_str("+++\n");
     push_key_value(&mut out, "title", title);
     out.push_str("template = \"page.html\"\n");
-    out.push_str(&format!("weight = {weight}\n"));
+    let _ = writeln!(out, "weight = {weight}");
     if let Some(slug) = slug {
         push_key_value(&mut out, "slug", slug);
     }
     if let Some(date) = date {
         // `%cI` is strict RFC 3339 and valid as an unquoted TOML datetime.
-        out.push_str(&format!("date = {date}\n"));
+        let _ = writeln!(out, "date = {date}");
     }
     out.push_str("[extra]\n");
     push_key_value(&mut out, "nav_key", key);
@@ -973,7 +1022,7 @@ fn page_front_matter(
     out
 }
 
-#[allow(clippy::too_many_arguments)]
+#[expect(clippy::too_many_arguments)]
 fn section_front_matter(
     title: &str,
     key: &str,
@@ -998,7 +1047,7 @@ fn section_front_matter(
     // (`_index.md`) which matches the root toc item's v1 key. Sections in Zola
     // do not accept top-level `date`/`updated`, so only `extra.updated` is set.
     if !dir.is_empty() {
-        out.push_str(&format!("weight = {weight}\n"));
+        let _ = writeln!(out, "weight = {weight}");
     }
     out.push_str("[extra]\n");
     if !dir.is_empty() {
@@ -1027,10 +1076,10 @@ fn push_font_fields(out: &mut String, fonts: Option<&crate::multidoc::book::Page
         let list = fonts
             .preload
             .iter()
-            .map(|index| index.to_string())
+            .map(ToString::to_string)
             .collect::<Vec<_>>()
             .join(", ");
-        out.push_str(&format!("font_preload = [{list}]\n"));
+        let _ = writeln!(out, "font_preload = [{list}]");
     }
 }
 
@@ -1043,7 +1092,7 @@ fn synthetic_section_front_matter(title: &str, nav_key: &str, weight: usize) -> 
     // page of its own.
     out.push_str("render = false\n");
     out.push_str("sort_by = \"weight\"\n");
-    out.push_str(&format!("weight = {weight}\n"));
+    let _ = writeln!(out, "weight = {weight}");
     out.push_str("[extra]\n");
     // The directory exists only to keep the Zola section hierarchy; the
     // page itself is not rendered. `no_page` is a boolean, so it must not be
@@ -1072,10 +1121,11 @@ fn natural_file_stem(content_rel: &str) -> Option<String> {
     if file.eq_ignore_ascii_case("_index.md") || file.eq_ignore_ascii_case("index.md") {
         return None;
     }
-    let stem = if file.to_lowercase().ends_with(".md") {
-        &file[..file.len() - 3]
-    } else {
-        file
+    let stem = match file.get(file.len().saturating_sub(3)..) {
+        Some(extension) if extension.eq_ignore_ascii_case(".md") => {
+            file.get(..file.len().saturating_sub(3)).unwrap_or(file)
+        }
+        _ => file,
     };
     if stem.is_empty() {
         None
@@ -1112,7 +1162,7 @@ fn dotted_slug_base(content_rel: &str) -> Option<String> {
 /// `entries`, each entry being `(namespace_dir, stem_source_rel)`. Sections
 /// (`_index.md`) and dot-free stems stay `None` so output is unchanged for them.
 pub(crate) fn assign_dotted_slugs(entries: &[(String, String)]) -> Vec<Option<String>> {
-    let mut used: std::collections::BTreeSet<(String, String)> = std::collections::BTreeSet::new();
+    let mut used: BTreeSet<(String, String)> = BTreeSet::new();
     for (ns_dir, source) in entries {
         if let Some(stem) = natural_file_stem(source)
             && !stem.contains('.')
@@ -1127,7 +1177,7 @@ pub(crate) fn assign_dotted_slugs(entries: &[(String, String)]) -> Vec<Option<St
             let mut candidate = base.clone();
             let mut suffix = 1usize;
             while used.contains(&(ns_dir.clone(), candidate.clone())) {
-                suffix += 1;
+                suffix = suffix.saturating_add(1);
                 candidate = format!("{base}-{suffix}");
             }
             used.insert((ns_dir.clone(), candidate.clone()));
@@ -1322,7 +1372,7 @@ fn write_zola_config(options: &BuildOptions<'_>) -> Result<(), BuildError> {
         config.push_str(&toml_string(language));
         config.push('\n');
     }
-    config.push_str(&format!("theme = {}\n", toml_string(options.theme_name)));
+    let _ = writeln!(config, "theme = {}", toml_string(options.theme_name));
     config.push_str("compile_sass = false\n");
     // 与多书构建器一致：主题脚本按 DOM 读值，不受 HTML 压缩影响。
     config.push_str("minify_html = true\n");
@@ -1400,21 +1450,22 @@ fn write_zola_config(options: &BuildOptions<'_>) -> Result<(), BuildError> {
         let generate_feeds = options.preset.is_some();
         for language in multilingual.languages {
             let code = &language.spec.code;
-            config.push_str(&format!("\n[languages.{code}]\n"));
+            let _ = writeln!(config, "\n[languages.{code}]");
             // Zola rejects a default-language `title` that duplicates the
             // top-level one; the default language uses the site title there.
             if code != multilingual.default {
-                config.push_str(&format!("title = {}\n", toml_string(language.title)));
+                let _ = writeln!(config, "title = {}", toml_string(language.title));
             }
             if generate_feeds {
                 config.push_str(
                     "generate_feeds = true\nfeed_filenames = [\"feed.xml\", \"atom.xml\"]\n",
                 );
             }
-            config.push_str(&format!(
-                "\n[languages.{code}.translations]\nlanguage_name = {}\n",
+            let _ = writeln!(
+                config,
+                "\n[languages.{code}.translations]\nlanguage_name = {}",
                 toml_string(&language.spec.label)
-            ));
+            );
         }
     }
 
@@ -1604,7 +1655,7 @@ struct Body<'a> {
 
 /// Drop a leading TOML or YAML front matter block.
 ///
-/// GitBook books rarely have one, but a migrated page may; the converter
+/// `GitBook` books rarely have one, but a migrated page may; the converter
 /// writes its own front matter and must not nest the old block inside the
 /// body. `line_offset` keeps diagnostics pointed at the original file.
 fn strip_front_matter(content: &str) -> Body<'_> {
@@ -1632,14 +1683,11 @@ fn strip_front_matter(content: &str) -> Body<'_> {
                 let mut chars = first_line.chars();
                 match chars.next() {
                     Some(first) if first.is_ascii_alphabetic() || first == '_' => {
-                        let head = first_line
-                            .split_once(':')
-                            .map(|(key, _)| {
-                                key.chars().all(|c| {
-                                    c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.' | ' ')
-                                })
+                        let head = first_line.split_once(':').is_some_and(|(key, _)| {
+                            key.chars().all(|c| {
+                                c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.' | ' ')
                             })
-                            .unwrap_or(false);
+                        });
                         head && !first_line.trim_start().starts_with('#')
                     }
                     _ => false,
@@ -1652,10 +1700,15 @@ fn strip_front_matter(content: &str) -> Body<'_> {
         let mut offset = 0usize;
         for line in rest.split_inclusive('\n') {
             let trimmed = line.trim_end_matches(['\r', '\n']).trim_end();
-            offset += line.len();
+            offset = offset.saturating_add(line.len());
             if trimmed == delimiter {
-                let body = &rest[offset..];
-                let removed = &content[..content.len() - body.len()];
+                let Some(body) = rest.get(offset..) else {
+                    break;
+                };
+                let removed_len = content.len().saturating_sub(body.len());
+                let Some(removed) = content.get(..removed_len) else {
+                    break;
+                };
                 return Body {
                     text: body,
                     line_offset: removed.matches('\n').count(),
@@ -1745,9 +1798,11 @@ fn copy_site_assets(source: &Path, static_dir: &Path) -> Result<(), BuildError> 
             if !metadata.is_file() {
                 continue;
             }
+            // `strip_prefix` only fails when `path` is not under `source_root`;
+            // the original error is a unit `StripPrefixError` with no detail.
             let relative = path
                 .strip_prefix(&source_root)
-                .map_err(|_| BuildError::UnsafePath(path.display().to_string()))?;
+                .map_err(|_error| BuildError::UnsafePath(path.display().to_string()))?;
             let real = fs::canonicalize(&path).map_err(|source| BuildError::Read {
                 path: path.display().to_string(),
                 source,
@@ -1772,7 +1827,12 @@ fn copy_site_assets(source: &Path, static_dir: &Path) -> Result<(), BuildError> 
 }
 
 fn write_generated(path: &Path, front_matter: &str, body: &str) -> Result<(), BuildError> {
-    let mut content = String::with_capacity(front_matter.len() + body.len() + 1);
+    let mut content = String::with_capacity(
+        front_matter
+            .len()
+            .saturating_add(body.len())
+            .saturating_add(1),
+    );
     content.push_str(front_matter);
     content.push('\n');
     content.push_str(body);
@@ -1796,7 +1856,7 @@ fn parent_dir(path: &str) -> String {
 fn file_stem(path: &str) -> String {
     let file = path.rsplit('/').next().unwrap_or(path);
     match file.rfind('.') {
-        Some(index) => file[..index].to_string(),
+        Some(index) => file.get(..index).unwrap_or(file).to_string(),
         None => file.to_string(),
     }
 }
@@ -1821,8 +1881,9 @@ fn is_license_file(source_rel: &str) -> bool {
 
 /// Encode a TOML basic string. Book titles can contain quotes, backslashes and
 /// newlines, so this is not a `replace('"', "\\\"")` shortcut.
+#[must_use]
 pub fn toml_string(value: &str) -> String {
-    let mut out = String::with_capacity(value.len() + 2);
+    let mut out = String::with_capacity(value.len().saturating_add(2));
     out.push('"');
     for character in value.chars() {
         match character {
@@ -1831,10 +1892,14 @@ pub fn toml_string(value: &str) -> String {
             '\n' => out.push_str("\\n"),
             '\r' => out.push_str("\\r"),
             '\t' => out.push_str("\\t"),
-            character if (character as u32) < 0x20 || character == '\u{7f}' => {
-                out.push_str(&format!("\\u{:04X}", character as u32));
+            character => {
+                let code = u32::from(character);
+                if code < 0x20 || character == '\u{7f}' {
+                    let _ = write!(out, "\\u{code:04X}");
+                } else {
+                    out.push(character);
+                }
             }
-            character => out.push(character),
         }
     }
     out.push('"');
@@ -2023,7 +2088,10 @@ impl CaseIndex {
             return CaseLookup::Exact(exact.clone());
         }
         if candidates.len() == 1 {
-            CaseLookup::Normalized(candidates[0].clone())
+            candidates
+                .first()
+                .cloned()
+                .map_or(CaseLookup::Missing, CaseLookup::Normalized)
         } else {
             CaseLookup::Ambiguous(candidates.clone())
         }
@@ -2152,7 +2220,7 @@ impl<'a, 'b> PageLinkRewriter<'a, 'b> {
         matches!(self.file_index.lookup(path), CaseLookup::Exact(_))
     }
 
-    #[allow(clippy::too_many_arguments)]
+    #[expect(clippy::too_many_arguments)]
     fn new(
         file_index: &'a CaseIndex,
         page_index: &'a CaseIndex,
@@ -2205,7 +2273,7 @@ impl<'a, 'b> PageLinkRewriter<'a, 'b> {
             return trimmed.to_string();
         }
         let (target, fragment) = match rest.find('#') {
-            Some(index) => (&rest[..index], &rest[index..]),
+            Some(index) => rest.split_at_checked(index).unwrap_or((rest, "")),
             None => (rest, ""),
         };
         let mut logical = target;
@@ -2241,7 +2309,7 @@ impl<'a, 'b> PageLinkRewriter<'a, 'b> {
         is_image: bool,
         line: usize,
     ) -> Result<Rewrite, BuildError> {
-        let line = line + self.line_offset;
+        let line = line.saturating_add(self.line_offset);
         let target = raw_target.trim();
         if target.is_empty() {
             return Ok(Rewrite::Keep);
@@ -2251,7 +2319,7 @@ impl<'a, 'b> PageLinkRewriter<'a, 'b> {
         }
 
         let (path_part, fragment) = match target.find('#') {
-            Some(index) => (&target[..index], &target[index..]),
+            Some(index) => target.split_at_checked(index).unwrap_or((target, "")),
             None => (target, ""),
         };
         if path_part.is_empty() {
@@ -2308,36 +2376,13 @@ impl<'a, 'b> PageLinkRewriter<'a, 'b> {
             return Ok(unresolved(is_image));
         }
 
-        let mut resolved = self.resolve_path(&clean);
-
-        // Books often write `../.gitbook/assets/x.png`, one level above the
-        // book root. The reference implementation retries such an image with
-        // the leading `../` segments removed and keeps it when the file
-        // really exists inside the book, instead of dropping the picture.
-        if is_image
-            && !resolved
-                .as_deref()
-                .is_some_and(|path| self.file_exists(path))
-        {
-            let in_book = strip_leading_parents(&clean);
-            if in_book != clean
-                && let Some(candidate) = self.resolve_path(&in_book)
-                && self.file_exists(&candidate)
-            {
-                resolved = Some(candidate);
-            }
-        }
-
-        let resolved = match resolved {
-            Some(resolved) => resolved,
-            None => {
-                self.error("GB001", line, format!("链接路径越界，已保留原样: {clean}"));
-                return Ok(unresolved(is_image));
-            }
+        let Some(resolved) = self.resolve_link_path(&clean, is_image) else {
+            self.error("GB001", line, format!("链接路径越界，已保留原样: {clean}"));
+            return Ok(unresolved(is_image));
         };
 
         if resolved.to_ascii_lowercase().ends_with(".md") {
-            return self.rewrite_page_link(&resolved, fragment, line);
+            return Ok(self.rewrite_page_link(&resolved, fragment, line));
         }
 
         match self.file_index.lookup(&resolved) {
@@ -2364,54 +2409,8 @@ impl<'a, 'b> PageLinkRewriter<'a, 'b> {
             CaseLookup::Missing => {}
         }
 
-        // Root-relative links fall back to `public/`.
-        if let Some(public_rel) = clean.strip_prefix('/') {
-            let candidate = format!("public/{public_rel}");
-            match self.file_index.lookup(&candidate) {
-                CaseLookup::Exact(actual) => {
-                    let actual_rel = actual.strip_prefix("public/").unwrap_or(public_rel);
-                    if self.assets.ensure_public_file(actual_rel)? {
-                        return Ok(Rewrite::Replace(format!(
-                            "{}{}{}{}",
-                            relative_prefix(self.depth),
-                            self.asset_prefix,
-                            encode_path(actual_rel),
-                            fragment
-                        )));
-                    }
-                    return Ok(unresolved(is_image));
-                }
-                CaseLookup::Normalized(actual) => {
-                    let actual_rel = actual.strip_prefix("public/").unwrap_or(public_rel);
-                    self.warn(
-                        "GB007",
-                        line,
-                        format!("public/ 路径大小写已按磁盘文件名归一化: {candidate} → {actual}"),
-                    );
-                    if self.assets.ensure_public_file(actual_rel)? {
-                        return Ok(Rewrite::Replace(format!(
-                            "{}{}{}{}",
-                            relative_prefix(self.depth),
-                            self.asset_prefix,
-                            encode_path(actual_rel),
-                            fragment
-                        )));
-                    }
-                    return Ok(unresolved(is_image));
-                }
-                CaseLookup::Ambiguous(candidates) => {
-                    self.error(
-                        "GB007",
-                        line,
-                        format!(
-                            "public/ 大小写冲突，无法确定目标: {candidate}（候选：{}）",
-                            candidates.join(", ")
-                        ),
-                    );
-                    return Ok(unresolved(is_image));
-                }
-                CaseLookup::Missing => {}
-            }
+        if let Some(result) = self.public_fallback(&clean, fragment, is_image, line)? {
+            return Ok(result);
         }
 
         self.warn(
@@ -2422,31 +2421,114 @@ impl<'a, 'b> PageLinkRewriter<'a, 'b> {
         Ok(unresolved(is_image))
     }
 
-    fn rewrite_page_link(
+    /// Resolve a local target, retrying an image path that points above the
+    /// book root with its leading `../` segments stripped.
+    fn resolve_link_path(&self, clean: &str, is_image: bool) -> Option<String> {
+        let resolved = self.resolve_path(clean);
+        // Books often write `../.gitbook/assets/x.png`, one level above the
+        // book root. The reference implementation retries such an image with
+        // the leading `../` segments removed and keeps it when the file
+        // really exists inside the book, instead of dropping the picture.
+        if is_image
+            && !resolved
+                .as_deref()
+                .is_some_and(|path| self.file_exists(path))
+        {
+            let in_book = strip_leading_parents(clean);
+            if in_book != clean
+                && let Some(candidate) = self.resolve_path(&in_book)
+                && self.file_exists(&candidate)
+            {
+                return Some(candidate);
+            }
+        }
+        resolved
+    }
+
+    /// Root-relative links fall back to `public/`.
+    fn public_fallback(
         &mut self,
-        resolved: &str,
+        clean: &str,
         fragment: &str,
+        is_image: bool,
         line: usize,
+    ) -> Result<Option<Rewrite>, BuildError> {
+        let Some(public_rel) = clean.strip_prefix('/') else {
+            return Ok(None);
+        };
+        let candidate = format!("public/{public_rel}");
+        match self.file_index.lookup(&candidate) {
+            CaseLookup::Exact(actual) => {
+                let actual_rel = actual.strip_prefix("public/").unwrap_or(public_rel);
+                Ok(Some(
+                    self.public_asset_rewrite(actual_rel, fragment, is_image)?,
+                ))
+            }
+            CaseLookup::Normalized(actual) => {
+                let actual_rel = actual.strip_prefix("public/").unwrap_or(public_rel);
+                self.warn(
+                    "GB007",
+                    line,
+                    format!("public/ 路径大小写已按磁盘文件名归一化: {candidate} → {actual}"),
+                );
+                Ok(Some(
+                    self.public_asset_rewrite(actual_rel, fragment, is_image)?,
+                ))
+            }
+            CaseLookup::Ambiguous(candidates) => {
+                self.error(
+                    "GB007",
+                    line,
+                    format!(
+                        "public/ 大小写冲突，无法确定目标: {candidate}（候选：{}）",
+                        candidates.join(", ")
+                    ),
+                );
+                Ok(Some(unresolved(is_image)))
+            }
+            CaseLookup::Missing => Ok(None),
+        }
+    }
+
+    fn public_asset_rewrite(
+        &mut self,
+        actual_rel: &str,
+        fragment: &str,
+        is_image: bool,
     ) -> Result<Rewrite, BuildError> {
+        if self.assets.ensure_public_file(actual_rel)? {
+            Ok(Rewrite::Replace(format!(
+                "{}{}{}{}",
+                relative_prefix(self.depth),
+                self.asset_prefix,
+                encode_path(actual_rel),
+                fragment
+            )))
+        } else {
+            Ok(unresolved(is_image))
+        }
+    }
+
+    fn rewrite_page_link(&mut self, resolved: &str, fragment: &str, line: usize) -> Rewrite {
         match self.page_index.lookup(resolved) {
-            CaseLookup::Exact(actual) => Ok(Rewrite::Replace(page_url(
+            CaseLookup::Exact(actual) => Rewrite::Replace(page_url(
                 &actual,
                 fragment,
                 self.lang_dir.as_deref(),
                 self.book.as_deref(),
-            ))),
+            )),
             CaseLookup::Normalized(actual) => {
                 self.warn(
                     "GB007",
                     line,
                     format!("页面链接大小写已按磁盘文件名归一化: {resolved} → {actual}"),
                 );
-                Ok(Rewrite::Replace(page_url(
+                Rewrite::Replace(page_url(
                     &actual,
                     fragment,
                     self.lang_dir.as_deref(),
                     self.book.as_deref(),
-                )))
+                ))
             }
             CaseLookup::Ambiguous(candidates) => {
                 self.error(
@@ -2457,7 +2539,7 @@ impl<'a, 'b> PageLinkRewriter<'a, 'b> {
                         candidates.join(", ")
                     ),
                 );
-                Ok(Rewrite::Keep)
+                Rewrite::Keep
             }
             CaseLookup::Missing => {
                 // A file that exists in the book tree but is not an imported
@@ -2473,7 +2555,7 @@ impl<'a, 'b> PageLinkRewriter<'a, 'b> {
                         self.source_rel
                     ),
                 );
-                Ok(Rewrite::Degrade)
+                Rewrite::Degrade
             }
         }
     }
@@ -2619,11 +2701,11 @@ fn relative_page_url_with_slug(
             .collect()
     }
     let (target, fragment) = match key.find('#') {
-        Some(index) => (&key[..index], &key[index..]),
+        Some(index) => key.split_at_checked(index).unwrap_or((key, "")),
         None => (key, ""),
     };
     let target = target.strip_prefix("@/").unwrap_or(target);
-    let prefix = book.map(|book| format!("{book}/")).unwrap_or_default();
+    let prefix = book.map_or_default(|book| format!("{book}/"));
     let target = target.strip_prefix(&prefix).unwrap_or(target);
     // The target key is relative to the book root; the current page's source
     // path also drops the language directory, so both are in the same space.
@@ -2649,7 +2731,7 @@ fn relative_page_url_with_slug(
         .zip(target_dir.iter())
         .take_while(|(left, right)| left == right)
         .count();
-    let mut parts: Vec<String> = vec!["..".to_string(); current.len() - common];
+    let mut parts: Vec<String> = vec!["..".to_string(); current.len().saturating_sub(common)];
     parts.extend(target_dir.into_iter().skip(common));
     let encoded = parts
         .iter()
@@ -2683,7 +2765,7 @@ fn page_url(
         .and_then(|dir| source_rel.strip_prefix(dir))
         .and_then(|rest| rest.strip_prefix('/'))
         .unwrap_or(source_rel);
-    let prefix = book.map(|book| format!("{book}/")).unwrap_or_default();
+    let prefix = book.map_or_default(|book| format!("{book}/"));
     format!("@/{prefix}{}{}", content_path_for_source(inner), fragment)
 }
 
@@ -2694,17 +2776,19 @@ fn page_url(
 /// shared under `static/assets/`; single-language builds keep the previous
 /// behavior for nested `.gitbook/assets` directories.
 fn asset_relative(actual: &str, nested: bool) -> Option<&str> {
+    const ROOT_MARKER: &str = ".gitbook/assets/";
     let lower = actual.to_ascii_lowercase();
-    if lower.starts_with(".gitbook/assets/") {
-        return Some(&actual[".gitbook/assets/".len()..]);
+    if lower.starts_with(ROOT_MARKER) {
+        return actual.get(ROOT_MARKER.len()..);
     }
     if !nested {
         return None;
     }
     let marker = "/.gitbook/assets/";
-    lower
-        .find(marker)
-        .map(|index| &actual[index + marker.len()..])
+    lower.find(marker).and_then(|index| {
+        let start = index.checked_add(marker.len())?;
+        actual.get(start..)
+    })
 }
 
 /// Normalize a POSIX path; leading `..` segments escape the book and yield
@@ -2726,7 +2810,7 @@ fn normalize_posix(path: &str) -> Option<String> {
     let mut parts: Vec<&str> = Vec::new();
     for segment in path.split('/') {
         match segment {
-            "" | "." => continue,
+            "" | "." => {}
             ".." => {
                 parts.pop()?;
             }
@@ -2742,35 +2826,40 @@ fn decode_uri(input: &str) -> String {
     let bytes = input.as_bytes();
     let mut out: Vec<u8> = Vec::with_capacity(bytes.len());
     let mut index = 0usize;
-    while index < bytes.len() {
-        if bytes[index] == b'%'
-            && index + 2 < bytes.len()
-            && let (Some(high), Some(low)) =
-                (hex_value(bytes[index + 1]), hex_value(bytes[index + 2]))
+    while let Some(&current) = bytes.get(index) {
+        if current == b'%'
+            && let Some(high_byte) = bytes.get(index.saturating_add(1))
+            && let Some(low_byte) = bytes.get(index.saturating_add(2))
+            && let (Some(high), Some(low)) = (hex_value(*high_byte), hex_value(*low_byte))
         {
-            let byte = high * 16 + low;
+            let byte = high.saturating_mul(16).saturating_add(low);
             if matches!(
                 byte,
                 b';' | b'/' | b'?' | b':' | b'@' | b'&' | b'=' | b'+' | b'$' | b',' | b'#'
-            ) {
-                out.extend_from_slice(&bytes[index..index + 3]);
+            ) && let Some(triplet) = bytes.get(index..index.saturating_add(3))
+            {
+                out.extend_from_slice(triplet);
             } else {
                 out.push(byte);
             }
-            index += 3;
+            index = index.saturating_add(3);
             continue;
         }
-        out.push(bytes[index]);
-        index += 1;
+        out.push(current);
+        index = index.saturating_add(1);
     }
     String::from_utf8(out).unwrap_or_else(|_| input.to_string())
 }
 
 fn hex_value(byte: u8) -> Option<u8> {
     match byte {
-        b'0'..=b'9' => Some(byte - b'0'),
-        b'a'..=b'f' => Some(byte - b'a' + 10),
-        b'A'..=b'F' => Some(byte - b'A' + 10),
+        b'0'..=b'9' => byte.checked_sub(b'0'),
+        b'a'..=b'f' => byte
+            .checked_sub(b'a')
+            .and_then(|value| value.checked_add(10)),
+        b'A'..=b'F' => byte
+            .checked_sub(b'A')
+            .and_then(|value| value.checked_add(10)),
         _ => None,
     }
 }
@@ -3223,12 +3312,12 @@ mod tests {
     #[test]
     fn assign_dotted_slugs_cleans_dots_and_resolves_collisions() {
         let entries = vec![
-            ("".to_string(), "a/foo.org.md".to_string()),
-            ("".to_string(), "a/foo-org.md".to_string()),
-            ("".to_string(), "13.2.md".to_string()),
-            ("".to_string(), "a/bar.html.md".to_string()),
-            ("".to_string(), "a/bar-html.md".to_string()),
-            ("".to_string(), "a/_index.md".to_string()),
+            (String::new(), "a/foo.org.md".to_string()),
+            (String::new(), "a/foo-org.md".to_string()),
+            (String::new(), "13.2.md".to_string()),
+            (String::new(), "a/bar.html.md".to_string()),
+            (String::new(), "a/bar-html.md".to_string()),
+            (String::new(), "a/_index.md".to_string()),
             ("en/a".to_string(), "a/plain.md".to_string()),
         ];
         let out = assign_dotted_slugs(&entries);

@@ -41,7 +41,7 @@ const FILES: [(&str, &str); 6] = [
 
 /// 一份待落盘的产物。
 #[derive(Debug, Clone)]
-pub struct Vendored {
+pub(crate) struct Vendored {
     /// 完整文件内容（含文件头）。
     pub text: String,
     /// 上游 CSS 的行数，用于 `wrote … (N lines)` 日志。
@@ -49,7 +49,7 @@ pub struct Vendored {
 }
 
 /// 去掉上游品牌痕迹：只替换级联层名与两处注释文案。
-pub fn neutralise(css: &str) -> String {
+pub(crate) fn neutralise(css: &str) -> String {
     css.replace("__vitepress_base", "__theme_base")
         .replace("vitepress variables", "theme variables")
         .replace("#region VitePress Overrides", "#region Theme Overrides")
@@ -60,7 +60,7 @@ pub fn neutralise(css: &str) -> String {
 /// CRLF 先归一化为 LF，再中和品牌词，最后拼上固定文件头。文件头里的脚本名保持
 /// 原样（`bin/sync-vendor-css.ts`），以便与已提交产物逐字节一致；P5 删除 TS 脚本
 /// 时再一并更新文件头。
-pub fn render(relative_src: &str, upstream: &str) -> Vendored {
+pub(crate) fn render(relative_src: &str, upstream: &str) -> Vendored {
     let normalized = upstream.replace("\r\n", "\n");
     let css = neutralise(&normalized);
     let css_lines = css.split('\n').count();
@@ -75,11 +75,12 @@ pub fn render(relative_src: &str, upstream: &str) -> Vendored {
 }
 
 /// 执行任务，返回进程退出码。
-pub fn run(repo: &Repo, check: bool) -> Result<i32> {
+#[expect(clippy::print_stderr, clippy::print_stdout, reason = "CLI 正常输出")]
+pub(crate) fn run(repo: &Repo, check: bool) -> Result<i32> {
     let fetcher = Fetcher::new(repo);
     let cache = fetcher.cache_dir("vendor-css");
-    let tgz = fetcher.ensure_tarball(&cache, &SOURCE)?;
-    let package = fetcher.extract(&tgz, &cache, &[&format!("package/{STYLES}/")])?;
+    let tgz = Fetcher::ensure_tarball(&cache, &SOURCE)?;
+    let package = Fetcher::extract(&tgz, &cache, &[&format!("package/{STYLES}/")])?;
 
     let out_dir = repo.join("sass/vendor");
     let mut stale = 0usize;
@@ -94,7 +95,7 @@ pub fn run(repo: &Repo, check: bool) -> Result<i32> {
         let current = read_optional(&target)?;
 
         if let Some(diff) = diff_if_stale(&relative, vendored.text.as_bytes(), current.as_deref()) {
-            stale += 1;
+            stale = stale.saturating_add(1);
             if check {
                 println!("{diff}");
                 continue;
