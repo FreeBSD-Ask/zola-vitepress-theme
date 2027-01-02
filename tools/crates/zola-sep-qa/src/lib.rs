@@ -200,14 +200,21 @@ impl Harness {
 
 /// Only the `<nav>` part of the sidebar: the pager, the navigation bar and the
 /// footer live outside it and would disturb the link counts.
+///
+/// `minify_html` 会把 `id="VPSidebarNav"` 压缩成 `id=VPSidebarNav`，所以定位
+/// 标记时同时接受两种形态。
 #[must_use]
 pub fn sidebar_nav(html: &str) -> String {
-    const MARKER: &str = "id=\"VPSidebarNav\"";
-    let Some((_, tail)) = html.split_once(MARKER) else {
+    const PATTERN: &str = r#"id=(?:"VPSidebarNav"|VPSidebarNav)"#;
+    let Ok(re) = regex::Regex::new(PATTERN) else {
         return String::new();
     };
+    let Some(found) = re.find(html) else {
+        return String::new();
+    };
+    let tail = html.get(found.start()..).unwrap_or("");
     let body = tail.split_once("</nav>").map_or(tail, |(before, _)| before);
-    format!("{MARKER}{body}")
+    body.to_string()
 }
 
 /// Compile a fixture regex from a static pattern.
@@ -226,6 +233,45 @@ pub fn count(text: &str, needle: &str) -> usize {
         return 0;
     }
     text.matches(needle).count()
+}
+
+/// 统计 HTML 里属性 `name` 出现的次数，兼容 `minify_html` 与未压缩两种产物。
+///
+/// Zola 的 `minify_html = true`（本仓库默认，见 `zola.toml` 与多书构建器的
+/// `minify_html`）会**去掉可省的属性引号**并重排属性顺序，于是
+/// `aria-current="page"` 变成 `aria-current=page`、`href="…"` 变成 `href=…`。
+/// 断言若只匹配带引号的字面量，在压缩产物上必然为 0 次命中，与代码是否正确
+/// 无关。这里按「属性名 + 值」两段匹配：值可带引号，也可无引号，因此压缩前后
+/// 结果一致。
+///
+/// 只匹配属性名边界（前面是空白），避免把 `data-aria-current="x"` 算进来。
+#[must_use]
+pub fn count_attr(html: &str, name: &str, value: &str) -> usize {
+    if name.is_empty() || value.is_empty() {
+        return 0;
+    }
+    let pattern = format!(
+        r#"\s{}\s*=\s*(?:"{v}"|'{v}'|{v}(?:\s|>|/))"#,
+        regex::escape(name),
+        v = regex::escape(value)
+    );
+    match regex::Regex::new(&pattern) {
+        Ok(re) => re.find_iter(html).count(),
+        Err(_) => 0,
+    }
+}
+
+/// 判断 HTML 里是否存在属性 `name`（不论值有无引号）。
+#[must_use]
+pub fn has_attr(html: &str, name: &str) -> bool {
+    if name.is_empty() {
+        return false;
+    }
+    let pattern = format!(r"\s{}\s*=", regex::escape(name));
+    match regex::Regex::new(&pattern) {
+        Ok(re) => re.is_match(html),
+        Err(_) => false,
+    }
 }
 
 /// Locate the Zola binary: `ZOLA`, the `PATH`, then `../tools/zola.exe`.
@@ -361,6 +407,40 @@ mod tests {
             sidebar_nav("<nav id=\"VPSidebarNav\">unclosed"),
             "id=\"VPSidebarNav\">unclosed"
         );
+    }
+
+    #[test]
+    fn count_attr_matches_quoted_and_minified_attributes() {
+        // 未压缩产物：属性值带引号。
+        let pretty = r#"<a aria-current="page" href="https://x/y/edit">a</a>"#;
+        assert_eq!(count_attr(pretty, "aria-current", "page"), 1);
+        assert_eq!(count_attr(pretty, "href", "https://x/y/edit"), 1);
+        // minify_html 产物：引号被省掉，属性顺序也可能变。
+        let minified = "<a href=https://x/y/edit aria-current=page>a</a>";
+        assert_eq!(count_attr(minified, "aria-current", "page"), 1);
+        assert_eq!(count_attr(minified, "href", "https://x/y/edit"), 1);
+        // 值必须整体匹配：前缀相同的更长值不算。
+        assert_eq!(count_attr(pretty, "href", "https://x"), 0);
+        // 属性名必须边界匹配：`data-aria-current` 不是 `aria-current`。
+        assert_eq!(
+            count_attr(
+                r#"<b data-aria-current="page">b</b>"#,
+                "aria-current",
+                "page"
+            ),
+            0
+        );
+        // 空参数不误报。
+        assert_eq!(count_attr(pretty, "", "page"), 0);
+        assert_eq!(count_attr(pretty, "href", ""), 0);
+    }
+
+    #[test]
+    fn has_attr_accepts_both_quoting_styles() {
+        assert!(has_attr(r#"<i class="breadcrumb-static">i</i>"#, "class"));
+        assert!(has_attr("<i class=breadcrumb-static>i</i>", "class"));
+        assert!(!has_attr("<i id=x>i</i>", "class"));
+        assert!(!has_attr("<i class=x>i</i>", ""));
     }
 
     #[test]

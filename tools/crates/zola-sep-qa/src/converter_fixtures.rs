@@ -6,7 +6,7 @@
 
 use std::fmt::Write as _;
 
-use crate::{Harness, count};
+use crate::Harness;
 use serde_json::json;
 
 /// Locate a built binary of this workspace (`tools/target/<profile>/<name>`).
@@ -250,13 +250,17 @@ fn multi_book(harness: &mut Harness) {
     let alpha_html = harness.read(site, "out/public/alpha/one/index.html");
     harness.check_with(
         "multi-doc active highlight matches prefixed nav_key",
-        count(&alpha_html, "aria-current=\"page\"") == 1,
+        crate::count_attr(&alpha_html, "aria-current", "page") == 1,
         "",
         "expected exactly one active sidebar item",
     );
     harness.check(
         "multi-doc renders the per-book edit link",
-        alpha_html.contains("href=\"https://github.com/x/alpha/edit/main/one.md\""),
+        crate::count_attr(
+            &alpha_html,
+            "href",
+            "https://github.com/x/alpha/edit/main/one.md",
+        ) == 1,
         "",
     );
     harness.check(
@@ -437,17 +441,20 @@ fn section_nav(harness: &mut Harness) {
     let html = harness.read(site, "out/public/alpha/index.html");
     harness.check_with(
         "section-nav renders the category row",
-        html.contains("class=\"has-section-nav\"")
+        crate::count_attr(&html, "class", "has-section-nav") == 1
             && html.contains("VPNavBarSections")
             && html.contains("section-toggle")
-            && html.contains("class=\"section-link\""),
+            && html.contains("section-link"),
         "",
         "expected the class, row, dropdown and direct link",
     );
     harness.check_with(
         "section-nav marks the current category and book",
-        crate::static_regex(r#"class="button section-toggle active""#).is_match(&html)
-            && html.contains("href=\"https://example.com/beta/\""),
+        crate::static_regex(
+            r#"class=(?:"button section-toggle active"|button\s+section-toggle\s+active)"#,
+        )
+        .is_match(&html)
+            && crate::count_attr(&html, "href", "https://example.com/beta/") == 1,
         "",
         "expected the Docs category and the Beta item highlighted",
     );
@@ -583,8 +590,8 @@ fn converter_guards(harness: &mut Harness) {
     let chapter_html = harness.read(site, "out/public/ch1/one/index.html");
     harness.check_with(
         "breadcrumb renders a non-rendered chapter as text",
-        chapter_html.contains("class=\"breadcrumb-static\"")
-            && !chapter_html.contains("href=\"https://example.com/ch1/\""),
+        crate::count_attr(&chapter_html, "class", "breadcrumb-static") == 1
+            && crate::count_attr(&chapter_html, "href", "https://example.com/ch1/") == 0,
         "",
         "expected a static chapter crumb instead of a 404 link",
     );
