@@ -137,11 +137,14 @@ jobs:
         id: sync
         env:
           GH_TOKEN: ${{ github.token }}
+          # 经 env 传入而不是直接插值进 run：值即使被污染也只是普通变量内容，
+          # 不会展开成 shell 代码。
+          COMMIT_CHANGED: ${{ steps.commit.outputs.changed }}
         shell: bash
         run: |
           set -euo pipefail
           remote="https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
-          if [ "${{ steps.commit.outputs.changed }}" = "true" ]; then
+          if [ "$COMMIT_CHANGED" = "true" ]; then
             for attempt in 1 2 3; do
               if git push -q "$remote" HEAD:main; then
                 break
@@ -169,7 +172,11 @@ jobs:
       - name: Resolve the source revision
         id: source
         shell: bash
-        run: echo "revision=${{ needs.sync.outputs.revision || github.sha }}" >> "$GITHUB_OUTPUT"
+        env:
+          # 同上：经 env 传入，避免把上游作业输出直接拼进 shell 脚本。
+          SYNC_REVISION: ${{ needs.sync.outputs.revision }}
+          FALLBACK_SHA: ${{ github.sha }}
+        run: echo "revision=${SYNC_REVISION:-$FALLBACK_SHA}" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ steps.source.outputs.revision }}
