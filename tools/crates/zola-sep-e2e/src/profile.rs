@@ -639,7 +639,7 @@ fn build_frames(nodes: &[Value], self_us: &HashMap<u64, f64>) -> (Vec<Frame>, Ve
     for (index, entry) in list.iter_mut().enumerate() {
         let ids: Vec<u64> = nodes
             .get(index)
-            .and_then(|node| node.get("children"))
+            .and_then(|cpu_entry| cpu_entry.get("children"))
             .and_then(Value::as_array)
             .map_or_default(|ids| ids.iter().filter_map(Value::as_u64).collect());
         entry.children = ids

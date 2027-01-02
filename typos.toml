@@ -50,4 +50,9 @@ extend-ignore-identifiers-re = [
   "hreflang",
   "PagefindExtended",
   "Font Awesome",
+  # Crate 名称按原拼写出现：上游 crates.io 的注册名，不能改写。
+  # `flate2` 里的 `flate`、`writeable` 的 `writeable` 都是上游真实拼写，
+  # 出现在 `tools/supply-chain/config.toml` 的 `[[exemptions.*]]` 表头。
+  "flate2",
+  "writeable",
 ]

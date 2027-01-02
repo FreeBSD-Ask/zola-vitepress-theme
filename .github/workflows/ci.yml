@@ -210,7 +210,7 @@ jobs:
 
   miri:
     name: Miri
-    runs-on: ubuntu-26.04
+    runs-on: ubuntu-24.04
     timeout-minutes: 45
     defaults:
       run:

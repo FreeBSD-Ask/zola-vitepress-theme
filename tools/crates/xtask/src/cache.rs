@@ -617,9 +617,9 @@ mod tests {
         {
             use std::os::unix::fs::PermissionsExt;
             for path in [&debug_big, &release_big] {
-                let mut perms = std::fs::metadata(path).expect("meta").permissions();
+                let mut perms = fs::metadata(path).expect("meta").permissions();
                 perms.set_mode(0o755);
-                std::fs::set_permissions(path, perms).expect("chmod");
+                fs::set_permissions(path, perms).expect("chmod");
             }
         }
         fs::write(target.join("llvm-cov-target/prof.raw"), b"x").expect("write");
