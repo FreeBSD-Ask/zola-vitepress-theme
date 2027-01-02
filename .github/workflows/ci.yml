@@ -43,20 +43,19 @@ jobs:
         run: cargo doc --workspace --no-deps --document-private-items
       - name: Test
         run: cargo test --workspace --locked
-      - name: Prune pre-test build artifacts
-        # Clippy (--all-targets) and Doc run before Test and leave extra artifacts
-        # in target/. The cache budget describes the tree a normal `cargo test`
-        # produces, so drop those extras first; otherwise the check also measures
-        # Clippy's all-target harness binaries and rustdoc output and reports a
-        # false violation (2026-01-02 CI measured 2135.7 MiB against 1432 MiB for
-        # a clean test build). `target/doc` is rustdoc output; incremental is
-        # disabled by [profile.test] but Clippy runs under the dev profile.
-        run: rm -rf target/doc target/debug/incremental
       - name: Check build cache budget
         # tools/cache-budget.toml: target total 2048 MiB, debug/release 1024 MiB,
-        # llvm-cov 512 MiB, release binary 64 MiB. Runs before Coverage so the
-        # measured tree is the one the test build produced.
-        run: cargo run --release --locked -p xtask -- cache check
+        # llvm-cov 512 MiB, release binary 64 MiB. Drop the artifacts Clippy
+        # (--all-targets) and Doc left in target/ first: the budget describes the
+        # tree a plain `cargo test` produces, and measuring Clippy's extra harness
+        # binaries plus rustdoc output reported a false violation (2026-01-02 CI:
+        # 2135.7 MiB total / 1209 MiB debug, versus 1432 / 675 for a clean test
+        # build). `target/doc` is rustdoc output; incremental is disabled by
+        # [profile.test], but Clippy runs under the dev profile and recreates it.
+        # This still runs before Coverage, so the measured tree is the test build.
+        run: |
+          rm -rf target/doc target/debug/incremental
+          cargo run --release --locked -p xtask -- cache check
       - name: Install rumdl
         working-directory: .
         run: bash scripts/install-rumdl.sh
@@ -144,7 +143,7 @@ jobs:
           # check-headers 比对；CI 里缺少它会被 check-headers 判为失败。
           mkdir -p ../FreeBSD-Ask.github.io
           curl -fsSL --retry 3 --retry-delay 2 \
-            https://raw.githubusercontent.com/FreeBSD-Ask/FreeBSD-Ask.github.io/1534dd4923908cf356c9b5ab75c5084b72a33726/vercel.json \
+            https://raw.githubusercontent.com/FreeBSD-Ask/FreeBSD-Ask.github.io/4af01bb17c9eecee26910878a77bfb6d1ade0340/vercel.json \
             -o ../FreeBSD-Ask.github.io/vercel.json
       - name: Check theme security headers
         run: cargo run --locked -p xtask -- check-headers
