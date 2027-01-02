@@ -132,7 +132,11 @@ jobs:
 
       - name: Build
         id: build
-        uses: ./.theme/.github/actions/build
+        # zizmor: ignore[self-repository] 误报：`$/.theme/...` 的自引用语义是
+        # 「本工作流所在仓库」，而 .theme 是上面 actions/checkout 把**另一个仓库**
+        # （主题仓库）检出到 path: .theme 的产物，不是本仓库的路径。改成
+        # `$/.theme/...` 会指向不存在的动作，构建作业直接失败。
+        uses: ./.theme/.github/actions/build  # zizmor: ignore[self-repository]
         with:
           source: ${{ inputs.source }}
           summary: ${{ inputs.summary }}
